@@ -1,0 +1,19 @@
+name: Security
+
+# Weekly, so new advisories against unchanged code are caught. ci.yml calls the same
+# reusable workflow on every PR and push, where it feeds the merge gate.
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "23 5 * * 1"
+
+permissions: {}
+
+jobs:
+  security:
+    uses: ZeleMate/workflows/.github/workflows/security.yml@1908ed9c83fa76ed4361d2cccff80ae401503fc5  # v1.1.0
+    permissions:
+      contents: read
+    with:
+      # Semgrep runs on private repos; public repos use CodeQL default setup instead.
+      sast: true
