@@ -1,26 +1,20 @@
 # Service levels and operations
 
-Only needed once something is deployed. Based on the Google SRE Workbook: start small and imperfect.
+Bubble Trouble is a **local-only browser application** (not publicly deployed). Hosted service availability/latency SLOs, Sentry, and Grafana Cloud are **not applicable** unless public deployment is brought into scope later.
 
-## SLOs (≤ 5, 4-week rolling window)
+## Agent Run targets (local evals & cost guardrails)
 
 | SLI | Target | Measured by |
 |---|---|---|
-| Availability: successful requests / all requests | 99.5% | _uptime monitor / metrics_ |
-| Latency: requests under _X_ ms | 95% | _metrics_ |
-| Agent task success rate | _set after first evals_ | eval + production traces |
-| Cost per task | ≤ _$X_ | provider usage / traces |
+| Agent task success rate | _set after first evals_ | `evals/` + local Agent Run logs |
+| Cost per task | ≤ _$X_ | OpenRouter usage / local run budgets |
 
-**Error-budget policy:** when the budget is spent, stop feature work and fix reliability until it recovers.
+## Observability & spend controls
 
-## Observability
-
-- Errors: Sentry (free Developer plan) or equivalent.
-- Traces and metrics: OpenTelemetry → Grafana Cloud free tier (or any OTLP backend).
-- Logs: structured JSON with trace IDs.
-- Model calls: OpenTelemetry GenAI semantic conventions (still "Development" status, so pin versions). Prompt/response capture is **off** by default (`OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT=NO_CONTENT`); if you need model I/O for debugging (SP 800-218A RV.1.1), store it in a retention-limited store, not in span attributes.
-- Spend: provider-level spend caps per environment; treat Anthropic's `enforced_spend_limit_reached` 429 as non-retryable.
+- Logs: structured local run traces without capturing secrets.
+- Model calls: OpenTelemetry GenAI semantic conventions if exported locally. Prompt/response capture is **off** by default (`OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT=NO_CONTENT`); store any debugging I/O in retention-limited local logs only.
+- Spend: enforce OpenRouter provider/key spend caps per environment and treat credit/spend-limit errors (`402` / `429`) as non-retryable.
 
 ## Incidents
 
-Write a blameless postmortem for user-visible outages, data loss, security incidents or a spent error budget: what happened, impact, timeline, root cause, what we'll change. Store under `docs/runbooks/postmortems/`.
+If an Agent Run security issue or secret leak occurs, record a blameless postmortem (what happened, impact, timeline, root cause, what we'll change) under `docs/runbooks/postmortems/`.

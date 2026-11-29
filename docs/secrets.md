@@ -9,15 +9,26 @@ Following the OWASP Secrets Management Cheat Sheet: centralise, prefer short-liv
 | `CLAUDE_CODE_OAUTH_TOKEN` | GitHub Actions secret | `claude-review.yml` | yearly (the token expires after 1 year) or on leak |
 | `RELEASE_PLEASE_TOKEN` (not needed while `release.yml` is disabled) | GitHub Actions secret | `release.yml` | fine-grained PAT, ≤ 1 year |
 | `TEMPLATE_READ_TOKEN` (only if the template repo is private) | GitHub Actions secret | `template-update.yml` | fine-grained PAT, contents:read on the template repo, ≤ 1 year |
-| Model API keys | Secrets manager → runtime env | the app | 90 days |
-| `EVAL_ANTHROPIC_API_KEY` | GitHub Actions secret | `evals.yml` | 90 days |
+| Model API keys (`OPENROUTER_API_KEY`) | macOS Keychain → runtime env | the app | 90 days |
+| `EVAL_OPENROUTER_API_KEY` | GitHub Actions secret | `evals.yml` | 90 days |
 
 The machine-readable list is `.github/secret-requirements.json`; `scripts/bootstrap-github.sh` reads it, and with `--check` reports a needed secret that isn't set.
 
 Publishing to package registries uses **OIDC trusted publishing**: no stored registry tokens.
+
 ## Local development
 
-Pick one and record it here: 1Password CLI (`op run --env-file=…`), Infisical, Doppler, or SOPS + age for encrypted files in the repo. Never put secrets in `.env` files that could be committed, in Docker `ENV`/`ARG`, or in prompts.
+Store local development secrets in **macOS Keychain** (`security` CLI) and inject them into the process environment at runtime rather than writing `.env*` files on disk:
+
+```bash
+# Store or update OPENROUTER_API_KEY in your login Keychain
+security add-generic-password -U -a "$USER" -s "bubble-trouble/OPENROUTER_API_KEY" -w
+
+# Inject at runtime without creating a .env file
+OPENROUTER_API_KEY="$(security find-generic-password -a "$USER" -s "bubble-trouble/OPENROUTER_API_KEY" -w)" <command>
+```
+
+Never put secrets in `.env` files that could be committed, in Docker `ENV`/`ARG`, or in prompts.
 
 ## If a secret leaks
 
