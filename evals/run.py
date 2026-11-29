@@ -1,6 +1,6 @@
 # /// script
 # requires-python = ">=3.12"
-# dependencies = ["inspect-ai==0.3.285", "anthropic>=0.70"]
+# dependencies = ["inspect-ai==0.3.285", "openai>=1.0"]
 #
 # [tool.uv]
 # # Same 7-day supply-chain cooldown as the app's dependencies.
@@ -13,8 +13,8 @@ Dependencies are locked in run.py.lock; after changing the list above, run
 
 Harness check (no API key, thresholds not enforced):
     uv run --locked evals/run.py --mock
-Real run (needs ANTHROPIC_API_KEY):
-    uv run --locked evals/run.py --model anthropic/claude-sonnet-5-5
+Real run (needs OPENROUTER_API_KEY):
+    uv run --locked evals/run.py --model openrouter/openai/gpt-4.1-mini
 """
 
 import argparse

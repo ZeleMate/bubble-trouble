@@ -47,8 +47,23 @@ Repo-wide hooks: `uvx pre-commit run --all-files` (or `prek run --all-files`).
 
 | Path | Purpose |
 |---|---|
+| `docs/agents/` | Engineering skills config (issue tracker, triage labels, domain docs) |
 | `docs/decisions/` | Architecture decision records (MADR 4.0) |
 | `docs/THREAT_MODEL.md` | Threats, mitigations and accepted risks |
 | `docs/agent-policy.md` | Tool allowlists, budgets, approval gates for the app's agents |
 | `evals/` | Eval suites (Inspect AI) |
 | `REVIEW.md` | What reviewers (human or AI) check |
+
+## Agent skills
+
+### Issue tracker
+
+GitHub Issues on `ZeleMate/bubble-trouble` (`gh` CLI). See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+Default 5 triage labels (`needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`). See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context (`GLOSSARY.md` at repo root + MADR 4.0 ADRs in `docs/decisions/`). See `docs/agents/domain.md`.
