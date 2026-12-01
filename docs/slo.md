@@ -7,13 +7,14 @@ Bubble Trouble is a **local-only browser application** (not publicly deployed). 
 | SLI | Target | Measured by |
 |---|---|---|
 | Agent task success rate | _set after first evals_ | `evals/` + local Agent Run logs |
-| Cost per task | ≤ _$X_ | OpenRouter usage / local run budgets |
+| Cost per **Run** (default cap) | `≤ $0.25` (HUD-adjustable up to `$1.00` session cap) | OpenRouter `usage.cost` + local BFF spend tracker (`docs/agent-policy.md`) |
+| Cost per local BFF session | `≤ $1.00` (backed by `$5.00/day` OpenRouter key cap) | BFF session tracker + `GET /api/v1/key` `limit_remaining` |
 
 ## Observability & spend controls
 
 - Logs: structured local run traces without capturing secrets.
 - Model calls: OpenTelemetry GenAI semantic conventions if exported locally. Prompt/response capture is **off** by default (`OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT=NO_CONTENT`); store any debugging I/O in retention-limited local logs only.
-- Spend: enforce OpenRouter provider/key spend caps per environment and treat credit/spend-limit errors (`402` / `429`) as non-retryable.
+- Spend: enforce OpenRouter provider/key spend caps (`$5.00/day`) and BFF session/Run USD caps (`docs/agent-policy.md`), and treat auth/credit/spend-limit errors (`401`/`402`/`403`/spend-`429`) as non-retryable.
 
 ## Incidents
 

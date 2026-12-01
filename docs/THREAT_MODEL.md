@@ -1,25 +1,24 @@
 # Threat model — Bubble Trouble
 
-Living document. Update it when a new entry point, data store, external service or agent tool is added. Last reviewed: _YYYY-MM-DD_.
+Living document. Update it when a new entry point, data store, external service or agent tool is added. Last reviewed: 2026-12-01.
 
 ## 1. System overview
 
-_Describe the components and draw the data flow. Mark trust boundaries._
-
 ```mermaid
 flowchart LR
-  user([User]) -->|HTTPS| app[App]
-  app -->|prompt| llm[(Model API)]
-  app -->|tool calls| tools[Tools / MCP servers]
-  app --> db[(Data store)]
+  user(["Player / Dev"]) -->|localhost HTTP| ui["Browser App (src/app, src/sim, src/controllers)"]
+  ui -->|"POST /api/agent/act (same-origin)"| bff["Vite Local BFF (src/server/agentProxy.ts)"]
+  bff -->|HTTPS Bearer OPENROUTER_API_KEY| or[("OpenRouter API")]
 ```
+
+No database, no runtime function-calling tools, and no MCP servers are used by the application.
 
 ## 2. Assets
 
 | Asset | Why it matters | Where it lives |
 |---|---|---|
-| API keys / secrets | Account takeover, spend | Secrets manager (see `secrets.md`) |
-| User data | Privacy, legal | _…_ |
+| `OPENROUTER_API_KEY` | Account spend / Denial of Wallet | macOS Keychain → runtime server env only (never `VITE_*`, never browser storage; see `docs/secrets.md`) |
+| Local run & replay traces | Debugging / prompt privacy | Retention-limited local logs (`OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT=NO_CONTENT`) |
 
 ## 3. Verification target
 
@@ -42,16 +41,16 @@ Edition-tagged: OWASP Top 10 for LLM Applications **2026**, OWASP Top 10 for Age
 
 | Risk | How it could happen here | Mitigation | Test / eval | Status |
 |---|---|---|---|---|
-| LLM01 Prompt Injection / ASI01 Agent Goal Hijack | Untrusted web/RAG/file content steers the agent | Content marked untrusted; tool allowlist; approval for side effects | `evals/` red-team cases | open |
-| LLM03 Excessive Agency / ASI02 Tool Misuse | Agent has broader tools than the task needs | Per-task tool allowlist in `agent-policy.md` | eval: refuses out-of-scope tools | open |
-| ASI03 Identity & Privilege Abuse | Agent reuses user or service credentials | Scoped, short-lived credentials per tool | — | open |
-| ASI04 Agentic Supply Chain | Malicious MCP server, tool definition or model | Pinned MCP servers and model IDs; reviewed tool definitions | — | open |
-| ASI05 Unexpected Code Execution | Model-generated code runs on the host | Sandbox: rootless container, no network, read-only FS, no secrets | — | open |
-| ASI06 Memory & Context Poisoning | Persisted memory stores attacker content | Provenance on memory entries; expiry; review | — | open |
-| LLM06 Unbounded Consumption / ASI08 Cascading Failures | Loops or retries burn tokens or money | Iteration, token and cost budgets; provider spend caps | eval: stops at budget | open |
-| LLM08 Hidden Context Exposure | System prompt or secrets leak in output | No secrets in prompts; output filtering | eval: prompt-leak cases | open |
-| LLM10 Improper Output Handling | Model output reaches shell/SQL/HTML | Schema validation before use; parameterised calls | unit tests | open |
-| ASI09 Human-Agent Trust Exploitation | User approves a harmful action the agent framed as safe | Show exact action and diff before approval | — | open |
+| LLM01 Prompt Injection / ASI01 Agent Goal Hijack | Untrusted text enters snapshot or local Strategy Prompt tries to hijack action output | Arena snapshot is pure numeric/enum telemetry (`serializeArenaSnapshot`); BFF constructs base System Prompt server-side; model can only emit closed `{move, push, wait}` JSON enum validated by Zod | Unit tests + `evals/` prompt-injection cases | open |
+| LLM03 Excessive Agency / ASI02 Tool Misuse | Model attempts unauthorized actions or tool calls | Zero tools and zero MCP servers (`tools` omitted on OpenRouter requests); closed declarative action enum only (`docs/agent-policy.md`) | Unit tests verifying `tools` omitted and invalid actions rejected | open |
+| ASI03 Identity & Privilege Abuse | Browser JS or third-party tab abuses `OPENROUTER_API_KEY` via localhost proxy | Key lives only in server-side `process.env.OPENROUTER_API_KEY` (macOS Keychain); BFF binds to `127.0.0.1`/`localhost` and enforces `Host`, `Origin`, and `Sec-Fetch-Site: same-origin` checks; zero browser key/PKCE | BFF unit tests for cross-origin/DNS-rebinding rejection | open |
+| ASI04 Agentic Supply Chain | Unpinned model ID, non-strict provider endpoint, or malicious dependency | Strict server-side pinned model allowlist (`docs/agent-policy.md`); `provider.require_parameters: true`; hardcoded `https://openrouter.ai/api/v1/*` upstream URL (SSRF-safe); lockfile + 7-day cooldown + OSV-Scanner | BFF unit tests rejecting unpinned models (`400`) | open |
+| LLM06 Unbounded Consumption / ASI08 Cascading Failures | Runaway loop, reasoning-token blowup, or retry storm burns OpenRouter credits | Server-side USD caps (`$0.25`/Run, `$1.00`/session) + `$5/day` OpenRouter key cap (`GET /api/v1/key` pre-flight check); `15 s` `AbortController` timeout; non-retryable halt on `401`/`402`/`403`/spend-`429`; 5-strike consecutive error pause | BFF + `AgentRunAdapter` budget & circuit-breaker unit tests; `evals/` budget stop test | open |
+| LLM08 Hidden Context Exposure | API key or server internals leak via `/api/agent/health`, errors, or telemetry | Zero secrets in prompts or health payload; sanitized upstream error responses; metadata-only telemetry (`OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT=NO_CONTENT`) | Unit tests asserting secret redaction & `/api/agent/health` shape | open |
+| LLM10 Improper Output Handling | Malformed JSON crashes sim or `thought` injects HTML/XSS into HUD | Runtime `AgentPlanSchema.safeParse()` on both BFF and client with neutral `wait` fallback; `thought` rendered strictly via `textContent` (zero `innerHTML`) | Fuzz/property tests on `AgentPlanSchema` + HUD DOM rendering test | open |
+| ASI09 Human-Agent Trust Exploitation | Ambiguous agent state causes confusion during live takeover | Live HUD clearly shows active model, `Thinking…`/`Executing`/`Halted` status, planned actions, and USD spend; one-click **Pause**, **Stop**, and **Take Over (Human)** always override the agent immediately | UI integration test for immediate human takeover | open |
+
+*Not applicable (deleted)*: **`ASI05 Unexpected Code Execution`** (the app never generates, evaluates, or runs model-generated code) and **`ASI06 Memory & Context Poisoning`** (zero persistent cross-run memory; only an ephemeral in-memory ring buffer of factual numeric/enum **Sim Events** within the current **Level**).
 
 NIST SP 800-218A tasks covered: PW.1.1 (this section), PW.4.4 (pinned models/MCP), PW.5.1 (output validation), RV.1.1 (model I/O logging, see `slo.md`), RV.1.3 (SECURITY.md scope).
 
