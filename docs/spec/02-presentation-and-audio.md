@@ -1,0 +1,126 @@
+# 02 — Presentation, Asset Pipeline & Dual Web Audio
+
+Authoritative specification for `src/render/`, `src/audio/`, and outer UI shells in `src/app/`. See [ADR 0004](../decisions/0004-pure-simulation-architecture-and-seams.md) and [ADR 0005](../decisions/0005-modern-webgpu-renderer-and-showcase-extensions.md) for seam rationales.
+
+---
+
+## 1. `Renderer` Seam & Mode/Era Decoupling
+
+`src/render/` hides both `RetroRenderer` and `ModernRenderer` behind one symmetric 4-method **Interface**:
+
+```typescript
+export interface RenderFrame {
+  readonly prevState: Readonly<RunState>;
+  readonly currState: Readonly<RunState>;
+  readonly alpha: number; // [0, 1]
+  readonly events: readonly SimEvent[];
+}
+
+export interface RendererOptions {
+  readonly reducedMotion: boolean;
+  readonly quality: "high" | "balanced";
+  readonly cameraMode: "diorama" | "overhead";
+  readonly scanlines: boolean;
+  readonly retroScaling?: "integer" | "fit";
+}
+
+export interface Renderer {
+  mount(container: HTMLElement): Promise<void>;
+  render(frame: RenderFrame): void;
+  setOptions(options: RendererOptions): void;
+  dispose(): void;
+}
+```
+
+### Decoupling & Host-Side Hit-Stop
+
+- **Independent Toggles**: **Mode** (`classic` vs. `showcase`) and **Renderer** (`retro` vs. `modern`) switch independently at any moment, including mid-**Run** during human or **Agent Run** play. `createRenderer("modern")` dynamically `import()`s Three.js so `Retro` mode pays zero 3D bundle cost. `dispose()` tears down all GPU resources before mounting the replacement **Adapter**.
+- **Outer Shell Transformation**: Toggling `Retro` ↔ `Modern` swaps both the in-**Arena** `Renderer`, the outer HTML shell (1996 Classic Mac OS 7 window ↔ full-bleed glassmorphic 3D HUD), and the `AudioSink` `SoundBank` profile (`retro` ↔ `modern`).
+- **Host-Side Hit-Stop (`src/app/`)**: Reconciled in Ticket `#19` — `src/app/` pauses simulation **Tick** stepping while keeping rendering alive for **`2` Frames** on normal enemy crush / standard **Dynamite** detonation in both eras, escalating to **`4` Frames** in `Modern` on peak spectacle events (`3+` multi-kill, Super **Dynamite**, **Jewel Fusion**, **Abyssal Kraken** phase break). Disabled under `prefers-reduced-motion` and replay fast-forward (`> 1×`), leaving `src/sim/` 100% deterministic.
+
+---
+
+## 2. 1996 Classic Mac Retro Stack (`src/render/retro/`)
+
+- **Logical Canvas & Scaling**: `32 × 32` px tiles over the `17 × 15` rendered grid (`15 × 13` interior + 1-tile outer reef wall) → **`544 × 480` px** logical canvas. Uses `imageSmoothingEnabled = false`, `image-rendering: pixelated`, integer CSS zoom (`1×` / `2×` / `3×`) by default, optional `fit` scaling, and optional scanline overlay (off by default).
+- **Logical-Pixel Snapping**: Interpolates entity coordinates using `RenderFrame.alpha`, then snaps (`Math.round`) to whole logical pixels on the `544 × 480` canvas (zero mixels).
+- **Classic Mac OS 7 Shell (`src/app/`)**: Muted desktop backdrop, 1 px-beveled window with horizontal pinstripe title bar (*Tide Poppers*) and cosmetic widgets, `144–160` px right-hand HUD sidebar (Score, High Score, **Pip** lives, **P-E-A-R-L**, **Bonus Multiplier**, **Act**/**Level**, Time Bonus bar, Mute/Settings), plus a collapsible Classic Mac utility palette for **Agent Run** and **Replay** controls. End-of-**Level** banners avoid obscuring the center **Arena** lane.
+- **Local Fonts (`public/fonts/`)**: Bundled SIL OFL 1.1 `.woff2` fonts — **Pixelify Sans** (window titles/headings) and **Silkscreen** (crisp pixel HUD counters) — with clean system monospace fallback and zero external CDN requests.
+
+### Curated 256-Color-Era Palettes (6 Reconciled Themes)
+
+Standardized across Ticket `#13`, Ticket `#14`, and Ticket `#19`:
+
+| Theme ID | Usage | Floor Primary / Alt | Wall Base / Highlight |
+|---|---|---|---|
+| `act1_shallows` | Act 1 (`classic-01..03`), `showcase-01` | `#144B5E` / `#195C72` | `#2E8B8B` / `#76D7C4` |
+| `act2_coral` | Act 2 (`classic-04..06`) | `#28294A` / `#32345C` | `#9E4758` / `#E88B84` |
+| `act3_kelp` | Act 3 (`classic-07..09`) | `#0E3330` / `#14423C` | `#2B6B4F` / `#6FBF73` |
+| `act4_abyss` | Act 4 (`classic-10..12`) | `#101730` / `#172142` | `#3D3466` / `#8A7CE0` |
+| `showcase_biolum` | `showcase-02` | Inherits `act4_abyss` (`#101730` / `#172142`) + `#38F2D6` bioluminescent cyan floor glints | `#3D3466` / `#38F2D6` |
+| `showcase_volcanic` | `showcase-03` | `#1C161B` / `#261D22` | `#592622` / `#FF7838` fissure glow |
+
+- **Invariant Colorblind-Safe Foregrounds**: **Pip** `#FFD23F` + brass `#C47B2B`, **Clear** `#E8F7FF`, **Blue (1)** `#3FA9F5`, **Purple (2)** `#B66CFF`, **Gold (3)** `#FFBE2E`, **Dynamite** `#FF3B30` / `#FFF066`, **Jewel** `#38F2D6` / `#FFFFFF`.
+- **Readability & Telegraphs** (locked in `#10`): Sliding Bounce **Bubbles** decrement live geometric pips (`3 -> 2 -> 1 -> hollow ring`); blocked pushes on Bounce/**Jewel** trigger a cosmetic nudge + glint; **Pinch Crab**/**Volt Jelly** telegraphs show directional indicator + target-tile highlight; lit **Dynamite** shows pulsing `3 × 3` / `13`-tile star floor outlines in final `30` **Ticks**.
+
+### `SpriteAtlas` Seam & ~`56`-ID Manifest
+
+- **Interface**: `tileSize` (`32`), `getFrame(spriteId, frameIndex) -> { source, sx, sy, sw, sh }`, `getFrameCount(spriteId)`. Horizontal-flip mirroring handled in `RetroRenderer`.
+- **`ProceduralSpriteAtlas` (Default)**: Boot-baked `32 × 32` (`96 × 96` for **Abyssal Kraken**) palette-indexed pixel recipes with 1 px dark outlines, 2 px shadows, and Bayer-dithered floor/wall tiles (zero external binaries required).
+- **`SheetSpriteAtlas` (Optional Override)**: Zod-validated `/assets/sprites/manifest.json` (`{ schemaVersion: 1, tileSize: 32, sheets, sprites }`) with per-`SpriteId` fallback to `ProceduralSpriteAtlas`.
+- **`SpriteId` Manifest (~`56` IDs, ~`140` frames)**:
+  - **Pip**: `pip_idle` (2f), `pip_swim_h` (4f), `pip_swim_up` (4f), `pip_swim_down` (4f), `pip_push_h` (2f), `pip_push_up` (2f), `pip_push_down` (2f), `pip_dying` (4f)
+  - **Enemies & Ink Trap**: `urchin_move` (4f), `urchin_trapped` (2f), `crab_move_h` (4f), `crab_move_v` (4f), `crab_telegraph` (2f), `crab_trapped` (2f), `squid_move` (4f), `squid_push_telegraph` (2f), `squid_spit_telegraph` (2f), `squid_trapped` (2f), `jelly_move` (4f), `jelly_telegraph` (2f), `jelly_trapped` (2f), `enemy_incubating` (3f), `ink_trap` (2f)
+  - **Bubbles**: `bubble_clear` (1f), `bubble_bounce_1` (1f), `bubble_bounce_2` (1f), `bubble_bounce_3` (1f), `dynamite_std_idle` (1f), `dynamite_std_fuse` (4f), `dynamite_super_idle` (1f), `dynamite_super_fuse` (4f), `jewel` (4f)
+  - **Drifters**: `drifter_pearl_p/e/a/r/l` (2f each), `drifter_freeze` (2f), `drifter_invis` (2f)
+  - **Tiles (across 6 themes), Showcase & VFX**: `tile_floor_<theme>` (2f), `tile_wall_outer_<theme>` (1f), `tile_wall_inner_<theme>` (1f), `current_n/e/s/w` (4f), `ammo_spawner` (2f), `96 × 96` `kraken_phase1/2/3` (4f each), `96 × 96` `kraken_shield` (2f), `kraken_tentacle_telegraph` (2f), `kraken_tentacle_slam` (3f), `vfx_pop` (4f), `vfx_blast_core` (4f), `vfx_blast_arm` (4f), `vfx_jewel_fusion` (4f), `vfx_push_glint` (2f)
+
+---
+
+## 3. Modern WebGPU 3D Stack (`src/render/modern/`)
+
+- **Engine**: Lazy-loaded Three.js `three/webgpu` (`WebGPURenderer` + `three/tsl` node shaders + native `RenderPipeline`) with transparent WebGL2 fallback and zero runtime sub-dependencies.
+- **Diorama Camera & Shell**: ~62° tilted 3D perspective camera (`32°` narrow FOV for pinpoint lane reads, `V` toggle to `85°` overhead, 1.5 s `ready` fly-in, subtle trauma shake disabled under `prefers-reduced-motion`). Full-bleed widescreen glassmorphic HUD shell.
+- **`ModelRegistry` Seam**: `load(manifestUrl?)`, `createInstance(modelId)`, `dispose()`.
+  - Right-handed Y-up tile units (`1` unit = `1` tile), floor `y = 0`, forward `+Z`, pivot `(0, 0, 0)`, bounding envelope `≤ 0.9 × 1.1 × 0.9` (`≤ 2.8 × 2.4 × 2.8` for **Abyssal Kraken**).
+  - Named sub-groups (`body`, `limbs`, `telegraph`, plus `armor_plates`, `eyes`, `tentacles`) driven procedurally, plus optional glTF `AnimationClip`s (`idle`, `move`, `telegraph`, `trapped`, `hit`).
+  - Optional plain uncompressed `.glb` override manifest (`/assets/models/manifest.json`, Zod-validated, zero Draco/KTX2 WASM): `≤ 2,500` tris/actor, `≤ 8,000` tris **Abyssal Kraken**, `≤ 500` tris/**Bubble**/tile, `≤ 1024²` textures, `≤ 2 MB`/`.glb`. Invalid/over-budget overrides warn and fall back per-`ModelId`.
+- **`23`-ID `ModelId` Manifest**:
+  - Pooled actor `Group`s (`8`): `pip`, `drift_urchin`, `pinch_crab`, `ink_squid`, `volt_jelly`, `abyssal_kraken`, `kraken_tentacle`, `ink_trap`
+  - Instanced **Bubble** templates (`7`): `bubble_clear`, `bubble_bounce_1/2/3`, `dynamite_std`, `dynamite_super`, `jewel`
+  - Pooled **Drifter** `Group`s (`3`): `drifter_pearl` (dynamic `CanvasTexture` decal), `drifter_freeze`, `drifter_invis`
+  - Instanced environment (`5`): `tile_floor`, `tile_wall_outer`, `tile_wall_inner`, `current_ribbon`, `ammo_spawner`
+- **4 Shared TSL Materials**: `BubblePhysicalMaterial` (transmission/iridescence on `high`, Fresnel translucency on `balanced`, + live bounce-pip rings), `ReefCausticsMaterial` (dual/single-layer animated world caustics), `CurrentFlowMaterial` (scrolling UV chevrons), `BiolumEmissiveMaterial` (selective HDR Bloom for fuses, **Volt Jelly**, **Jewels**, **Abyssal Kraken** cracks/telegraphs).
+- **Quality Matrix**:
+  - **`high`** (Apple M5 default): `dpr ≤ 2`, `2048²` soft shadows, GTAO + HDR ACES Bloom + tilt-shift DoF, dual-layer caustics, physical **Bubble** transmission, up to `8` dynamic point lights.
+  - **`balanced`** (battery / WebGL2 fallback): `dpr ≤ 1.5`, `1024²` shadows, HDR Bloom only, single-layer caustics, Fresnel **Bubbles**, up to `4` dynamic point lights.
+
+---
+
+## 4. Dual Procedural Web Audio (`src/audio/`)
+
+- **`AudioSink` Seam**: `sync(context: AudioSyncState, events: readonly SimEvent[])`, `setSettings(settings: AudioSettings)`, `unlock()`, `dispose()`, backed by `WebAudioSink` and headless `NullAudioSink`.
+- **Reconciled `AudioSyncState`**:
+
+```typescript
+export interface AudioSyncState {
+  readonly phase: RunState["phase"];
+  readonly musicTrack: "act1" | "act2" | "act3" | "act4" | "kraken";
+  readonly bossPhase: 0 | 1 | 2 | 3;
+  readonly freezeActive: boolean;
+  readonly lowTime: boolean;
+  readonly paused: boolean;
+  readonly simSpeedMultiplier: number;
+}
+```
+
+- **Internal `SoundBank` Seam**: Swaps `RetroSoundBank` (mono-centered chiptune/FM) ↔ `ModernSoundBank` (lush underwater pads, `StereoPannerNode.pan ∈ [-0.65, +0.65]` mapped to `x ∈ [0..14]`, procedural `ConvolverNode` reverb) with `~300 ms` music crossfade and zero external audio files.
+- **Mix Protections**: Master `DynamicsCompressorNode`, `≤ 12` concurrent SFX voices, `30–50 ms` per-event cooldown, visibility/pause auto-suspend, **Agent Run** `waiting` ducking (`-6 dB` + `1,200 Hz` low-pass sweep over `300 ms`), and SFX suppression at `> 2×` replay fast-forward.
+- **5 In-Key Loopable Motifs + Stingers** (`25 ms` poll / `100 ms` lookahead scheduler):
+  1. `act1` (**Act 1** + `showcase-01`): **C Major**, `116 BPM`
+  2. `act2` (**Act 2**): **D Dorian**, `122 BPM`
+  3. `act3` (**Act 3** + `showcase-02`): **A Minor**, `112 BPM`
+  4. `act4` (**Act 4**): **E Minor / Phrygian**, `128 BPM`
+  5. `kraken` (`showcase-03`): **G Minor**, `126 → 134 → 142 BPM` across `bossPhase: 1 | 2 | 3`
+  - **Reactive & Stingers**: `lowTime` (`< 15 s`) adds `+10%` tempo + pulse tick; `freezeActive` shifts to crystalline high-pass/celesta; non-looping stingers for `ready` (`1.2 s`), `level_clear` (`1.6 s`), `run_won` (`3.0 s`), `game_over` (`2.0 s`).
+  - **SFX Escalation**: `bubbleBounced` steps up C-major pentatonic (`C5→D5→E5→G5`); `enemyCrushed` steps up pentatonic chord swells across multi-kills; `ammoRespawned` (`80 ms` low-priority bloop) never steals combat voices.

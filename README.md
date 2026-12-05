@@ -14,6 +14,8 @@ See [AGENTS.md](AGENTS.md) for the build, lint and test commands.
 
 ## Docs
 
+- [Game Design & Architecture Spec](docs/spec/README.md)
+- [Domain Glossary](GLOSSARY.md)
 - [Setup checklist](docs/SETUP.md)
 - [Architecture decisions](docs/decisions/)
 - [Threat model](docs/THREAT_MODEL.md)
