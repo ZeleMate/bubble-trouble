@@ -2,12 +2,41 @@ import { defineConfig } from "vitest/config";
 
 export default defineConfig({
   test: {
-    include: ["test/**/*.test.ts", "src/**/*.test.ts"],
+    projects: [
+      {
+        test: {
+          name: "node",
+          environment: "node",
+          include: ["test/**/*.test.ts", "src/**/*.test.ts"],
+          exclude: [
+            "test/app/**/*.test.ts",
+            "src/app/**/*.test.ts",
+            "test/e2e/**",
+          ],
+        },
+      },
+      {
+        test: {
+          name: "app",
+          environment: "happy-dom",
+          include: ["test/app/**/*.test.ts", "src/app/**/*.test.ts"],
+        },
+      },
+    ],
     coverage: {
       provider: "v8",
       include: ["src/**/*.ts"],
+      exclude: [
+        "src/**/*.test.ts",
+        "src/app/main.ts",
+        "src/render/modern/webgpu*.ts",
+        "src/render/modern/tsl*.ts",
+      ],
       reporter: ["text", "lcov", "cobertura"],
-      thresholds: { lines: 80, branches: 80 },
+      thresholds: {
+        lines: 90,
+        branches: 90,
+      },
     },
   },
 });

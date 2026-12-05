@@ -1,0 +1,12 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["es2024", "DOM", "DOM.Iterable"],
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    "types": ["vite/client"],
+    "noEmit": true
+  },
+  "include": ["src/app/**/*.ts", "src/render/**/*.ts", "src/audio/**/*.ts"],
+  "exclude": ["src/**/*.test.ts"]
+}

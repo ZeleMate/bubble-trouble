@@ -1,0 +1,13 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["es2024"],
+    "module": "nodenext",
+    "moduleResolution": "nodenext",
+    "types": [],
+    "rootDir": "src/sim",
+    "noEmit": true
+  },
+  "include": ["src/sim/**/*.ts"],
+  "exclude": ["src/sim/**/*.test.ts"]
+}
