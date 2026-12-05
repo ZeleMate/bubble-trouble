@@ -18,3 +18,21 @@ cross-spawn 7.0.6 Windows argument injection via backslashes before double quote
 via eslint dev tooling in pnpm-lock.yaml; fixed in 7.1.0 (published 2026-11-28T18:48Z), \
 currently held by the 7-day supply-chain cooldown (clears 2026-12-05T18:48Z). Dev runs on \
 macOS and CI runs on Ubuntu Linux; zero runtime use. Upgrade once cooldown clears."""
+
+[[IgnoredVulns]]
+id = "GHSA-w3gc-668g-rf8f"
+ignoreUntil = 2026-12-07T00:00:00Z
+reason = """
+cross-spawn 7.0.6 Windows command injection when command is not a plain program name or path \
+via eslint dev tooling in pnpm-lock.yaml; fixed in 7.1.1 (published 2026-11-28T23:09Z), \
+currently held by the 7-day supply-chain cooldown (clears 2026-12-05T23:09Z). Dev runs on \
+macOS and CI runs on Ubuntu Linux; zero runtime use. Upgrade once cooldown clears."""
+
+[[IgnoredVulns]]
+id = "GHSA-3924-r96c-gp9w"
+ignoreUntil = 2026-12-09T00:00:00Z
+reason = """
+minimatch 11.0.9 prototype-key cache-weighting bypass in shared matcher cache via eslint and \
+typescript-eslint dev tooling in pnpm-lock.yaml; fixed in 11.0.10 (published 2026-11-30T19:39Z), \
+currently held by the 7-day supply-chain cooldown (clears 2026-12-07T19:39Z). Dev-only linter \
+glob matching with zero runtime use. Upgrade once cooldown clears."""
