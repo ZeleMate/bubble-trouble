@@ -40,6 +40,10 @@ _Avoid_: Keypress, Command, Move
 A discrete gameplay occurrence produced during a **Tick** (such as a bounce, crush, detonation, or pickup) that presentation, audio, and telemetry react to.
 _Avoid_: Callback, Hook, Signal
 
+**Replay**:
+A deterministic recording of a **Run**'s initial **Level**, seed, rules version, and **Tick**-aligned **Intents** that reproduces the exact sequence of simulation states and **Sim Events**.
+_Avoid_: Recording, Demo, Trace
+
 ## Cast & Arena Mechanics
 
 **Pip**:

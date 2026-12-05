@@ -47,6 +47,7 @@ Repo-wide hooks: `uvx pre-commit run --all-files` (or `prek run --all-files`).
 
 | Path | Purpose |
 |---|---|
+| `docs/spec/` | Canonical Game Design & Architecture Spec and milestone roadmap (start at `docs/spec/README.md`) |
 | `docs/agents/` | Engineering skills config (issue tracker, triage labels, domain docs) |
 | `docs/decisions/` | Architecture decision records (MADR 4.0) |
 | `docs/THREAT_MODEL.md` | Threats, mitigations and accepted risks |

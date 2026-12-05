@@ -28,7 +28,7 @@ Chosen option: **Pure 60 Hz fixed-timestep simulation core with sub-tile lane mo
 
 1. **Pure state-transition Simulation Module (`src/sim/`)**:
    - Exposes `stepSimulation(state, intent) -> { state, events }` on plain readonly data snapshots (copy-on-write per **Tick**), wrapped by a thin stateful runner only in `src/app/`.
-   - Owns the full `RunState` discriminated union (`mode: "classic" | "showcase"`, `phase: "ready" | "playing" | "player_dying" | "level_clear" | "run_won" | "game_over"`, persistent score, lives, bonus multiplier, `EXTRA`-style letters, level index, and active `ArenaState`), keeping menus, pause overlay, settings, model selector, and replay transport strictly in `src/app/`.
+   - Owns the full `RunState` discriminated union (`mode: "classic" | "showcase"`, `phase: "ready" | "playing" | "player_dying" | "level_clear" | "run_won" | "game_over"`, persistent score, lives, **Bonus Multiplier**, **PEARL** letters, level index, and active `ArenaState`), keeping menus, pause overlay, settings, model selector, and replay transport strictly in `src/app/`.
 2. **60 Hz fixed timestep, interpolation, and deterministic replays**:
    - Fixed **Tick** (`dt = 1/60 s`, integer `tick` counter, zero `Date.now()` or `Math.random()` inside `src/sim/`).
    - Browser `src/app/` runs a `requestAnimationFrame` accumulator with frame-delta clamping (spiral-of-death guard) and passes render interpolation `alpha ∈ [0, 1]` alongside `prevState` and `currState`.

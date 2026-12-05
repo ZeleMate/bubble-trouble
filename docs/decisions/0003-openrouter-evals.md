@@ -16,3 +16,7 @@ Use OpenRouter for nightly Inspect AI evals (`EVAL_OPENROUTER_API_KEY`, `openai>
 
 - Good: single provider, billing cap, and rotation policy; evals exercise the same OpenRouter routing stack as the app.
 - Neutral/trade-off: intentional deviation from `ZeleMate/repo-template`. Future `copier update` runs may report merge conflicts in `.github/workflows/evals.yml`, `.github/secret-requirements.json`, and `evals/run.py`, where the OpenRouter configuration should be retained.
+
+## Amendment (2026-12-04 — ADR 0006 / ADR 0007)
+
+Aligned the default nightly Inspect AI model in `.github/workflows/evals.yml` from `openrouter/openai/gpt-4.1-mini` to `openrouter/deepseek/deepseek-v4.1-flash-1017`, matching the pinned late-2026 Flash roster in `docs/agent-policy.md` and ADR `0006`, with `workflow_dispatch` model selection across all four pinned models (`deepseek/deepseek-v4.1-flash-1017`, `z-ai/glm-5.3-flash`, `openai/gpt-6-luna`, `anthropic/claude-haiku-5.5`, or `all`).
