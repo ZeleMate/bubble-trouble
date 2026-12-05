@@ -129,6 +129,13 @@ export interface ShowcaseLevelDefinition extends LevelDefinitionBase {
 
 export type LevelDefinition = ClassicLevelDefinition | ShowcaseLevelDefinition;
 
+export interface CreateInitialRunStateOptions {
+  readonly mode: GameMode;
+  readonly seed: number;
+  readonly startLevelIndex?: number;
+  readonly rulesOverrides?: RulesOverrides;
+}
+
 export interface Intent {
   readonly move: CardinalDir | null;
   readonly push: boolean;
@@ -278,6 +285,8 @@ interface RunStateBase {
   readonly phase: RunPhase;
   readonly rulesVersion: string;
   readonly rules: RulesConfig;
+  readonly levels: readonly LevelDefinition[];
+  readonly runRulesOverrides?: RulesOverrides;
   readonly levelIndex: number;
   readonly levelId: string;
   readonly score: number;
