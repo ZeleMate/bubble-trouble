@@ -9,3 +9,12 @@ reason = """
 cross-spawn 7.0.6 Windows .bat/.cmd command injection via eslint dev tooling in pnpm-lock.yaml; \
 fixed in 7.1.0 (published 2026-11-28), currently held by the 7-day supply-chain cooldown (clears \
 2026-12-05). Dev runs on macOS and CI runs on Ubuntu Linux; zero runtime use. Upgrade once cooldown clears."""
+
+[[IgnoredVulns]]
+id = "GHSA-m6qr-m48x-3xhh"
+ignoreUntil = 2026-12-07T00:00:00Z
+reason = """
+cross-spawn 7.0.6 Windows argument injection via backslashes before double quotes in cmd.exe \
+via eslint dev tooling in pnpm-lock.yaml; fixed in 7.1.0 (published 2026-11-28T18:48Z), \
+currently held by the 7-day supply-chain cooldown (clears 2026-12-05T18:48Z). Dev runs on \
+macOS and CI runs on Ubuntu Linux; zero runtime use. Upgrade once cooldown clears."""
