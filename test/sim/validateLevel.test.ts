@@ -437,6 +437,7 @@ describe("level schema and validateLevel()", () => {
       { ...CLASSIC_01, extraUnexpectedKey: true },
       { ...CLASSIC_01, mode: "arcade" },
       { ...CLASSIC_01, rulesOverrides: { pipSpeed: -1 } },
+      { ...CLASSIC_01, rulesOverrides: { tickRateHz: 30 } },
     ];
 
     for (const bad of badInputs) {

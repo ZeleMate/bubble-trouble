@@ -1,6 +1,12 @@
 import { z } from "zod";
 
-import { ARENA_HEIGHT, ARENA_WIDTH, type RulesOverrides } from "../rules.js";
+import {
+  ARENA_HEIGHT,
+  ARENA_WIDTH,
+  SIM_TICK_RATE_HZ,
+  type RulesConfig,
+  type RulesOverrides,
+} from "../rules.js";
 import type {
   BossConfig,
   BossPhaseConfig,
@@ -69,7 +75,7 @@ export const EnemySpawnSchema = z
 
 export const RulesOverridesSchema = z
   .object({
-    tickRateHz: z.number().int().positive().optional(),
+    tickRateHz: z.literal(SIM_TICK_RATE_HZ).optional(),
     pipSpeed: z.number().positive().optional(),
     bubbleSpeed: z.number().positive().optional(),
     urchinSpeed: z.number().positive().optional(),
@@ -227,10 +233,12 @@ function normalizeRulesOverrides(
     return undefined;
   }
 
-  const normalized: Record<string, number | string> = {};
-  for (const [key, value] of Object.entries(raw)) {
+  const normalized: { -readonly [K in keyof RulesConfig]?: RulesConfig[K] } =
+    {};
+  for (const key of Object.keys(raw) as (keyof RulesConfig)[]) {
+    const value = raw[key];
     if (value !== undefined) {
-      normalized[key] = value;
+      Object.assign(normalized, { [key]: value });
     }
   }
   return normalized;
