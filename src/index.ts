@@ -1,4 +1,6 @@
-/** Return a greeting. Replace with real code. */
-export function greet(name: string): string {
-  return `Hello, ${name}!`;
-}
+export {
+  SIM_RULES_VERSION,
+  SIM_TICK_RATE_HZ,
+  getSimBootstrapInfo,
+  type SimBootstrapInfo,
+} from "./sim/index.js";
