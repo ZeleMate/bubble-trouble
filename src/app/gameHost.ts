@@ -32,10 +32,11 @@ import {
 } from "../controllers/index.js";
 import {
   DEFAULT_RENDERER_OPTIONS,
-  RetroRenderer,
   advanceHitStop,
+  createRenderer,
   planHitStopFrames,
   type Renderer,
+  type RendererKind,
   type RendererOptions,
 } from "../render/index.js";
 import {
@@ -125,8 +126,10 @@ export interface ClassicMacHostConfig {
   readonly classicLevels?: readonly LevelDefinition[];
   readonly showcaseLevels?: readonly LevelDefinition[];
   readonly initialMode?: GameMode;
+  readonly initialRenderer?: RendererKind;
   readonly seed?: number;
   readonly renderer?: Renderer;
+  readonly createRendererImpl?: (kind: RendererKind) => Promise<Renderer>;
   readonly audioSink?: AudioSink;
   readonly inputController?: KeyboardController;
   readonly agentTransport?: AgentTransport;
@@ -155,6 +158,9 @@ export interface ClassicMacHostHandle {
   getReplaySpeed(): ReplaySpeed;
   isReplayActive(): boolean;
   stopReplay(): void;
+  setRenderer(kind: RendererKind): Promise<void>;
+  getRendererKind(): RendererKind;
+  getRendererOptions(): RendererOptions;
   getState(): Readonly<RunState>;
   isPaused(): boolean;
   isMuted(): boolean;
@@ -278,7 +284,12 @@ export function createClassicMacGameHost(
   const getActiveLevels = (): readonly LevelDefinition[] =>
     currentMode === "showcase" ? showcaseLevels : classicLevels;
   const baseSeed = config.seed ?? 1;
-  const renderer = config.renderer ?? new RetroRenderer();
+  let currentRendererKind: RendererKind = config.initialRenderer ?? "retro";
+  let targetRendererKind: RendererKind = currentRendererKind;
+  let activeRenderer: Renderer | null = config.renderer ?? null;
+  const createRendererFn =
+    config.createRendererImpl ?? ((kind: RendererKind) => createRenderer(kind));
+  let rendererSwapToken = 0;
   const audioSink = config.audioSink ?? new WebAudioSink();
   const keyboardController = config.inputController ?? new KeyboardController();
   const hostFetch = config.fetchImpl ?? defaultHostFetch;
@@ -349,6 +360,9 @@ export function createClassicMacGameHost(
     masterVolume: DEFAULT_AUDIO_SETTINGS.masterVolume,
     musicVolume: DEFAULT_AUDIO_SETTINGS.musicVolume,
     sfxVolume: DEFAULT_AUDIO_SETTINGS.sfxVolume,
+    renderer: currentRendererKind,
+    cameraMode: DEFAULT_RENDERER_OPTIONS.cameraMode,
+    quality: DEFAULT_RENDERER_OPTIONS.quality,
   };
   let audioSettings: AudioSettings = DEFAULT_AUDIO_SETTINGS;
 
@@ -407,6 +421,8 @@ export function createClassicMacGameHost(
   const buildRendererOptions = (): RendererOptions => ({
     ...DEFAULT_RENDERER_OPTIONS,
     reducedMotion: isReducedMotion(),
+    cameraMode: uiSettings.cameraMode ?? DEFAULT_RENDERER_OPTIONS.cameraMode,
+    quality: uiSettings.quality ?? DEFAULT_RENDERER_OPTIONS.quality,
     scanlines: uiSettings.scanlines,
     retroScaling: uiSettings.scaling,
   });
@@ -631,7 +647,7 @@ export function createClassicMacGameHost(
       agentAdapter.start(currState);
       lastAgentTelemetry = agentAdapter.getTelemetry();
     }
-    renderer.render({
+    activeRenderer?.render({
       prevState,
       currState,
       alpha: 0,
@@ -816,7 +832,7 @@ export function createClassicMacGameHost(
     hitStopRemainingFrames = 0;
     keyboardController.clear();
 
-    renderer.render({
+    activeRenderer?.render({
       prevState,
       currState,
       alpha: 0,
@@ -844,6 +860,101 @@ export function createClassicMacGameHost(
     }
     restartRun();
   };
+
+  const setRenderer = async (kind: RendererKind): Promise<void> => {
+    if (disposed) {
+      return;
+    }
+    if (kind === targetRendererKind && activeRenderer !== null && started) {
+      return;
+    }
+    targetRendererKind = kind;
+    rendererSwapToken += 1;
+    const token = rendererSwapToken;
+
+    if (!started) {
+      currentRendererKind = kind;
+      if (activeRenderer !== null) {
+        activeRenderer.dispose();
+        activeRenderer = null;
+      }
+      uiSettings = { ...uiSettings, renderer: kind };
+      mountedShell.updateSettings(uiSettings);
+      return;
+    }
+
+    if (kind === currentRendererKind && activeRenderer !== null) {
+      uiSettings = { ...uiSettings, renderer: kind };
+      mountedShell.updateSettings(uiSettings);
+      return;
+    }
+
+    try {
+      const nextRenderer = await createRendererFn(kind);
+      if (isDisposed() || token !== rendererSwapToken) {
+        nextRenderer.dispose();
+        return;
+      }
+
+      if (activeRenderer !== null) {
+        activeRenderer.dispose();
+        activeRenderer = null;
+      }
+
+      try {
+        await nextRenderer.mount(mountedShell.arenaMount);
+      } catch (mountErr) {
+        nextRenderer.dispose();
+        throw mountErr;
+      }
+
+      if (isDisposed() || token !== rendererSwapToken) {
+        nextRenderer.dispose();
+        return;
+      }
+
+      activeRenderer = nextRenderer;
+      currentRendererKind = kind;
+      targetRendererKind = kind;
+      uiSettings = { ...uiSettings, renderer: kind };
+      mountedShell.arenaMount.setAttribute("data-renderer", kind);
+      activeRenderer.setOptions(buildRendererOptions());
+      activeRenderer.render({
+        prevState,
+        currState,
+        alpha: 0,
+        events: [],
+      });
+      mountedShell.updateSettings(uiSettings);
+    } catch {
+      if (isDisposed() || token !== rendererSwapToken) {
+        return;
+      }
+      if (activeRenderer === null) {
+        const fallback = await createRendererFn("retro").catch(() => null);
+        if (fallback !== null && !isDisposed() && token === rendererSwapToken) {
+          await fallback.mount(mountedShell.arenaMount);
+          activeRenderer = fallback;
+          currentRendererKind = "retro";
+          activeRenderer.setOptions(buildRendererOptions());
+          activeRenderer.render({
+            prevState,
+            currState,
+            alpha: 0,
+            events: [],
+          });
+        }
+      }
+      targetRendererKind = currentRendererKind;
+      uiSettings = { ...uiSettings, renderer: currentRendererKind };
+      mountedShell.arenaMount.setAttribute(
+        "data-renderer",
+        currentRendererKind,
+      );
+      mountedShell.updateSettings(uiSettings);
+    }
+  };
+
   const applyUiSettingsPatch = (patch: Partial<ShellUiSettings>): void => {
     uiSettings = {
       ...uiSettings,
@@ -855,7 +966,7 @@ export function createClassicMacGameHost(
       musicVolume: uiSettings.musicVolume,
       sfxVolume: uiSettings.sfxVolume,
     });
-    renderer.setOptions(buildRendererOptions());
+    activeRenderer?.setOptions(buildRendererOptions());
     audioSink.setSettings(audioSettings);
     mountedShell.updateSettings(uiSettings);
   };
@@ -886,6 +997,10 @@ export function createClassicMacGameHost(
       onSelectMode: (mode) => {
         void audioSink.unlock();
         setMode(mode);
+      },
+      onSelectRenderer: (kind) => {
+        void audioSink.unlock();
+        void setRenderer(kind);
       },
       onChangeSettings: (patch) => {
         void audioSink.unlock();
@@ -1002,6 +1117,15 @@ export function createClassicMacGameHost(
     if (event.code === "KeyM" || keyLower === "m") {
       event.preventDefault?.();
       toggleMute();
+      return;
+    }
+    if (event.code === "KeyV" || keyLower === "v") {
+      event.preventDefault?.();
+      const nextCam =
+        (uiSettings.cameraMode ?? "diorama") === "diorama"
+          ? "overhead"
+          : "diorama";
+      applyUiSettingsPatch({ cameraMode: nextCam });
     }
   };
 
@@ -1055,7 +1179,7 @@ export function createClassicMacGameHost(
 
     const speedMultiplier = getActiveSpeedMultiplier();
     const hitStopCtx = {
-      renderer: "retro" as const,
+      renderer: currentRendererKind,
       reducedMotion: isReducedMotion(),
       speedMultiplier,
     };
@@ -1065,7 +1189,7 @@ export function createClassicMacGameHost(
 
     if (hitStopStep.freezeSim) {
       accumulatorMs = 0;
-      renderer.render({
+      activeRenderer?.render({
         prevState: currState,
         currState,
         alpha: 1,
@@ -1121,7 +1245,7 @@ export function createClassicMacGameHost(
         ? 1
         : Math.max(0, Math.min(1, accumulatorMs / FIXED_TICK_MS));
 
-    renderer.render({
+    activeRenderer?.render({
       prevState,
       currState,
       alpha,
@@ -1150,16 +1274,28 @@ export function createClassicMacGameHost(
         return;
       }
       started = true;
-      await renderer.mount(mountedShell.arenaMount);
+      if (activeRenderer === null) {
+        const created = await createRendererFn(currentRendererKind);
+        if (isDisposed()) {
+          created.dispose();
+          return;
+        }
+        activeRenderer = created;
+      }
+      await activeRenderer.mount(mountedShell.arenaMount);
       if (isDisposed()) {
         return;
       }
 
-      renderer.setOptions(buildRendererOptions());
+      mountedShell.arenaMount.setAttribute(
+        "data-renderer",
+        currentRendererKind,
+      );
+      activeRenderer.setOptions(buildRendererOptions());
       keyboardController.start(currState);
       mountedShell.updateSettings(uiSettings);
       audioSink.setSettings(audioSettings);
-      renderer.render({
+      activeRenderer.render({
         prevState,
         currState,
         alpha: 0,
@@ -1187,6 +1323,13 @@ export function createClassicMacGameHost(
       return replayController !== null;
     },
     stopReplay,
+    setRenderer,
+    getRendererKind(): RendererKind {
+      return currentRendererKind;
+    },
+    getRendererOptions(): RendererOptions {
+      return buildRendererOptions();
+    },
     getState(): Readonly<RunState> {
       return currState;
     },
@@ -1220,7 +1363,8 @@ export function createClassicMacGameHost(
       detachListeners();
       agentAdapter.dispose();
       keyboardController.dispose();
-      renderer.dispose();
+      activeRenderer?.dispose();
+      activeRenderer = null;
       audioSink.dispose();
       mountedShell.dispose();
     },

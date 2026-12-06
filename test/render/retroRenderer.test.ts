@@ -240,7 +240,12 @@ describe("RetroRenderer and createRenderer seam", () => {
     const seamRetro = await createRenderer("retro");
     expect(seamRetro).toBeInstanceOf(RetroRenderer);
 
-    await expect(createRenderer("modern")).rejects.toThrow("M5b");
+    const seamModern = await createRenderer("modern");
+    expect(typeof seamModern.mount).toBe("function");
+    expect(typeof seamModern.render).toBe("function");
+    expect(typeof seamModern.setOptions).toBe("function");
+    expect(typeof seamModern.dispose).toBe("function");
+    seamModern.dispose();
 
     win.close();
   });

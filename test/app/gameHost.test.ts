@@ -1249,4 +1249,188 @@ describe("createClassicMacGameHost", () => {
       }
     }
   });
+
+  it("hot-swaps Retro <-> Modern mid-Run with disposal-before-mount, V camera toggle, quality presets, and fallback safety", async () => {
+    const container = document.createElement("div");
+    const fakeWin = createFakeWindowTarget();
+    const lifecycleLog: string[] = [];
+
+    const makeTrackedRenderer = (tag: "retro" | "modern") => {
+      const base = createFakeRenderer();
+      const tracked: Renderer = {
+        async mount(el) {
+          lifecycleLog.push(`${tag}:mount`);
+          await base.renderer.mount(el);
+        },
+        render(frame) {
+          base.renderer.render(frame);
+        },
+        setOptions(opts) {
+          base.renderer.setOptions(opts);
+        },
+        dispose() {
+          lifecycleLog.push(`${tag}:dispose`);
+          base.renderer.dispose();
+        },
+      };
+      return { tracked, base };
+    };
+
+    const retro1 = makeTrackedRenderer("retro");
+    const modern1 = makeTrackedRenderer("modern");
+    const retro2 = makeTrackedRenderer("retro");
+    let retroCount = 0;
+    let shouldFailModern = false;
+
+    const host = createClassicMacGameHost({
+      container,
+      levels: [makeMicroCrushLevel()],
+      seed: 9,
+      audioSink: new NullAudioSink(),
+      createRendererImpl: (kind) => {
+        if (kind === "retro") {
+          retroCount += 1;
+          return Promise.resolve(
+            retroCount === 1 ? retro1.tracked : retro2.tracked,
+          );
+        }
+        if (shouldFailModern) {
+          return Promise.reject(new Error("WebGPU context failed"));
+        }
+        return Promise.resolve(modern1.tracked);
+      },
+      requestFrame: () => 1,
+      cancelFrame: vi.fn(),
+      windowTarget: fakeWin.target,
+    });
+
+    await host.start();
+    expect(host.getRendererKind()).toBe("retro");
+    expect(lifecycleLog).toEqual(["retro:mount"]);
+
+    // Advance Pip slightly mid-Run before hot-swapping
+    let ts = 0;
+    host.stepFrame(ts);
+    fakeWin.emitKey("keydown", { code: "ArrowRight", repeat: false });
+    ts += FIXED_TICK_MS;
+    host.stepFrame(ts);
+    fakeWin.emitKey("keyup", { code: "ArrowRight" });
+    const midRunTick = host.getState().tick;
+    const midRunPipX = host.getState().arena.pip.x;
+
+    // Hot-swap Retro -> Modern via UI selector
+    const rendererSelect = mustSelect(
+      container,
+      '[data-testid="setting-renderer"]',
+    );
+    rendererSelect.value = "modern";
+    rendererSelect.dispatchEvent(new Event("change"));
+
+    await vi.waitFor(() => {
+      expect(host.getRendererKind()).toBe("modern");
+    });
+
+    // Old Retro renderer was disposed BEFORE Modern mounted, and RunState stayed intact!
+    expect(lifecycleLog).toEqual([
+      "retro:mount",
+      "retro:dispose",
+      "modern:mount",
+    ]);
+    expect(host.getState().tick).toBe(midRunTick);
+    expect(host.getState().arena.pip.x).toBe(midRunPipX);
+    expect(modern1.base.frames.length).toBeGreaterThanOrEqual(1);
+
+    // V hotkey toggles cameraMode diorama <-> overhead, Quality switches high <-> balanced
+    expect(host.getRendererOptions().cameraMode).toBe("diorama");
+    fakeWin.emitKey("keydown", { code: "KeyV", repeat: false });
+    expect(host.getRendererOptions().cameraMode).toBe("overhead");
+    fakeWin.emitKey("keydown", { key: "v", repeat: false });
+    expect(host.getRendererOptions().cameraMode).toBe("diorama");
+
+    const qualitySelect = mustSelect(
+      container,
+      '[data-testid="setting-quality"]',
+    );
+    qualitySelect.value = "balanced";
+    qualitySelect.dispatchEvent(new Event("change"));
+    expect(host.getRendererOptions().quality).toBe("balanced");
+
+    // Hot-swap Modern -> Retro disposes Modern cleanly before mounting replacement Retro
+    await host.setRenderer("retro");
+    expect(host.getRendererKind()).toBe("retro");
+    expect(lifecycleLog).toEqual([
+      "retro:mount",
+      "retro:dispose",
+      "modern:mount",
+      "modern:dispose",
+      "retro:mount",
+    ]);
+
+    // Failed Modern swap preserves working Retro renderer without crashing
+    shouldFailModern = true;
+    await host.setRenderer("modern");
+    expect(host.getRendererKind()).toBe("retro");
+    expect(rendererSelect.value).toBe("retro");
+
+    // Failed mount() after old renderer disposal falls back cleanly to Retro
+    const brokenDisposeSpy = vi.fn();
+    const brokenMountRenderer: Renderer = {
+      mount: () => Promise.reject(new Error("WebGPU init crash")),
+      render: vi.fn(),
+      setOptions: vi.fn(),
+      dispose: brokenDisposeSpy,
+    };
+    const fallbackHost = createClassicMacGameHost({
+      container: document.createElement("div"),
+      levels: [makeMicroCrushLevel()],
+      audioSink: new NullAudioSink(),
+      createRendererImpl: (kind) =>
+        Promise.resolve(
+          kind === "modern"
+            ? brokenMountRenderer
+            : makeTrackedRenderer("retro").tracked,
+        ),
+      requestFrame: () => 1,
+      cancelFrame: vi.fn(),
+    });
+    await fallbackHost.start();
+    await fallbackHost.setRenderer("modern");
+    expect(fallbackHost.getRendererKind()).toBe("retro");
+    expect(brokenDisposeSpy).toHaveBeenCalledTimes(1);
+
+    // Rapid swap race: pending modern load is discarded if retro is requested before it resolves
+    const delayedRef: { resolve: ((r: Renderer) => void) | null } = {
+      resolve: null,
+    };
+    const delayedModern = makeTrackedRenderer("modern").tracked;
+    const raceHost = createClassicMacGameHost({
+      container: document.createElement("div"),
+      levels: [makeMicroCrushLevel()],
+      audioSink: new NullAudioSink(),
+      createRendererImpl: (kind) => {
+        if (kind === "modern") {
+          return new Promise<Renderer>((resolve) => {
+            delayedRef.resolve = resolve;
+          });
+        }
+        return Promise.resolve(makeTrackedRenderer("retro").tracked);
+      },
+      requestFrame: () => 1,
+      cancelFrame: vi.fn(),
+    });
+    await raceHost.setRenderer("modern");
+    expect(raceHost.getRendererKind()).toBe("modern");
+    await raceHost.setRenderer("retro");
+    await raceHost.start();
+    const pendingSwap = raceHost.setRenderer("modern");
+    await raceHost.setRenderer("retro");
+    delayedRef.resolve?.(delayedModern);
+    await pendingSwap;
+    expect(raceHost.getRendererKind()).toBe("retro");
+
+    fallbackHost.dispose();
+    raceHost.dispose();
+    host.dispose();
+    await host.setRenderer("modern");
+  });
 });
