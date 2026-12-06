@@ -1,4 +1,34 @@
 import { z } from "zod";
+import {
+  DEFAULT_RULES_CONFIG,
+  type Intent,
+  type RulesConfig,
+} from "../sim/index.js";
+
+/** Pinned OpenRouter model roster permitted by docs/agent-policy.md. */
+export const PINNED_AGENT_MODELS = [
+  "deepseek/deepseek-v4.1-flash-1017",
+  "z-ai/glm-5.3-flash",
+  "openai/gpt-6-luna",
+  "anthropic/claude-haiku-5.5",
+] as const;
+
+export const DEFAULT_AGENT_MODEL = "deepseek/deepseek-v4.1-flash-1017" as const;
+
+export const PinnedAgentModelSchema = z.enum(PINNED_AGENT_MODELS);
+export type PinnedAgentModel = z.infer<typeof PinnedAgentModelSchema>;
+
+export const AGENT_REASONING_EFFORTS = ["minimal", "low", "medium"] as const;
+export const DEFAULT_REASONING_EFFORT = "low" as const;
+
+export const ReasoningEffortSchema = z.enum(AGENT_REASONING_EFFORTS);
+export type ReasoningEffort = z.infer<typeof ReasoningEffortSchema>;
+
+export const DEFAULT_MAX_RUN_USD = 0.25;
+export const MAX_SESSION_USD = 1.0;
+export const DEFAULT_REQUEST_TIMEOUT_MS = 15_000;
+export const MAX_CONSECUTIVE_AGENT_FAILURES = 5;
+export const MAX_STRATEGY_PROMPT_LENGTH = 2_000;
 
 export const AgentActionKindSchema = z.enum(["move", "push", "wait"]);
 export const AgentActionDirSchema = z.enum([
@@ -81,4 +111,98 @@ export function parseAgentPlan(input: unknown): ParseAgentPlanResult {
     ok: true,
     plan: parsed.data,
   };
+}
+
+/** Generate the flat strict JSON Schema object for OpenRouter structured outputs. */
+export function createAgentPlanJsonSchema(): Record<string, unknown> {
+  return z.toJSONSchema(AgentPlanSchema);
+}
+
+/** Pre-generated flat strict JSON Schema for AgentPlanSchema. */
+export const AGENT_PLAN_JSON_SCHEMA: Readonly<Record<string, unknown>> =
+  Object.freeze(createAgentPlanJsonSchema());
+
+export interface CompiledAgentIntent {
+  readonly intent: Intent;
+  readonly stepIndex: number;
+}
+
+const NEUTRAL_INTENT: Intent = Object.freeze({ move: null, push: false });
+
+function sanitizeStepAmount(amount: number): number {
+  if (!Number.isFinite(amount)) {
+    return 1;
+  }
+  return Math.max(1, Math.min(30, Math.round(amount)));
+}
+
+function resolveMoveTicks(
+  amount: number,
+  rules: Pick<RulesConfig, "tickRateHz" | "pipSpeed">,
+): number {
+  const tickRateHz =
+    Number.isFinite(rules.tickRateHz) && rules.tickRateHz > 0
+      ? rules.tickRateHz
+      : DEFAULT_RULES_CONFIG.tickRateHz;
+  const pipSpeed =
+    Number.isFinite(rules.pipSpeed) && rules.pipSpeed > 0
+      ? rules.pipSpeed
+      : DEFAULT_RULES_CONFIG.pipSpeed;
+  return Math.max(1, Math.round((amount * tickRateHz) / pipSpeed));
+}
+
+/**
+ * Compile a single validated AgentPlanStep into 60 Hz simulation Intents
+ * with zero hardcoded tactical overrides.
+ */
+export function compileAgentPlanStep(
+  step: AgentPlanStep,
+  rules: Pick<RulesConfig, "tickRateHz" | "pipSpeed"> = DEFAULT_RULES_CONFIG,
+): Intent[] {
+  const amount = sanitizeStepAmount(step.amount);
+
+  if (step.action === "wait" || step.dir === "none") {
+    return Array.from({ length: amount }, () => NEUTRAL_INTENT);
+  }
+
+  if (step.action === "move") {
+    const ticks = resolveMoveTicks(amount, rules);
+    const moveIntent: Intent = { move: step.dir, push: false };
+    return Array.from({ length: ticks }, () => moveIntent);
+  }
+
+  const intents: Intent[] = [{ move: step.dir, push: true }];
+  for (let i = 1; i < amount; i += 1) {
+    intents.push(NEUTRAL_INTENT);
+  }
+  return intents;
+}
+
+/**
+ * Compile a validated AgentPlan sequentially into tick-aligned Intents paired with
+ * their originating step index for HUD progress tracking.
+ */
+export function compileAgentPlanWithSteps(
+  plan: AgentPlan,
+  rules: Pick<RulesConfig, "tickRateHz" | "pipSpeed"> = DEFAULT_RULES_CONFIG,
+): CompiledAgentIntent[] {
+  const compiled: CompiledAgentIntent[] = [];
+  for (let stepIndex = 0; stepIndex < plan.actions.length; stepIndex += 1) {
+    const step = plan.actions[stepIndex];
+    if (step === undefined) {
+      continue;
+    }
+    for (const intent of compileAgentPlanStep(step, rules)) {
+      compiled.push({ intent, stepIndex });
+    }
+  }
+  return compiled;
+}
+
+/** Compile a validated AgentPlan sequentially into a flat 60 Hz Intent stream. */
+export function compileAgentPlan(
+  plan: AgentPlan,
+  rules: Pick<RulesConfig, "tickRateHz" | "pipSpeed"> = DEFAULT_RULES_CONFIG,
+): Intent[] {
+  return compileAgentPlanWithSteps(plan, rules).map((entry) => entry.intent);
 }
