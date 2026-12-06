@@ -1320,4 +1320,157 @@ describe("Showcase branch & edge-case coverage", () => {
       ),
     ).toBe(true);
   });
+
+  it("handles asymmetric post-deflection head-on collisions without lower-id bubbles passing through higher-id deflected peers", () => {
+    // Regression for advanceProjectiles pre-pass head-on symmetry:
+    // B (bounce1, lower entityId at y=6) at (7, 5) moving "up" meets
+    // A (clear, higher entityId at y=7) at (7, 4) deflecting "right" -> "down".
+    const asymHeadOnLevel = makeShowcaseLevel({
+      grid: emptyGrid([
+        "...............",
+        "...............",
+        "...............",
+        "...............",
+        "...............",
+        "...............",
+        ".......1.......", // B (bounce1, lower entityId) at (7, 6)
+        ".....c.........", // A (clear, higher entityId) at (5, 7)
+        ".....P.........", // P starts at (5, 8)
+      ]),
+      currentGrid: emptyGrid([
+        "...............",
+        "...............",
+        "...............",
+        "...............",
+        ".....>.v.......", // A bends "up"->"right" at (5,4), then "right"->"down" at (7,4)
+      ]),
+      enemies: [{ archetype: "urchin", x: 13, y: 11 }],
+      rulesOverrides: {
+        readyTicks: 0,
+        drifterSpawnTicks: 0,
+        pipSpeed: 12, // 5 ticks per tile (0.2/tick)
+        bubbleSpeed: 6, // 10 ticks per tile (0.1/tick)
+      },
+    });
+
+    let state = createInitialRunState([asymHeadOnLevel], {
+      mode: "showcase",
+      seed: 71,
+    });
+    const events: SimEvent[] = [];
+
+    // Verify B's entityId < A's entityId strictly
+    const bInitial = state.arena.bubbles.resting[6]?.[7];
+    const aInitial = state.arena.bubbles.resting[7]?.[5];
+    expect(bInitial).not.toBeNull();
+    expect(aInitial).not.toBeNull();
+    if (
+      bInitial === null ||
+      aInitial === null ||
+      bInitial === undefined ||
+      aInitial === undefined
+    ) {
+      throw new Error("Expected initial bubbles A and B");
+    }
+    expect(bInitial.entityId).toBeLessThan(aInitial.entityId);
+
+    // Tick 1: P pushes A (5, 7) UP; P reaches (5, 7.8)
+    let res = stepSimulation(state, { move: "up", push: true });
+    state = res.state;
+    events.push(...res.events);
+    // Tick 2: step back down to (5, 8.0)
+    res = stepSimulation(state, { move: "down", push: false });
+    state = res.state;
+    events.push(...res.events);
+    // Ticks 3..12 (10t): walk right to (7, 8)
+    const walkR = stepMany(state, 10, { move: "right", push: false });
+    state = walkR.state;
+    events.push(...walkR.events);
+    // Ticks 13..17 (5t): walk up to (7, 7) directly below B at (7, 6)
+    const walkU = stepMany(state, 5, { move: "up", push: false });
+    state = walkU.state;
+    events.push(...walkU.events);
+    // Ticks 18..40 (23t): wait at (7, 7) so B reaches (7, 5) on tick 51 when A hits (7, 4)
+    const waitAtB = stepMany(state, 23, IDLE);
+    state = waitAtB.state;
+    events.push(...waitAtB.events);
+    // Tick 41: push B (7, 6) UP
+    res = stepSimulation(state, { move: "up", push: true });
+    state = res.state;
+    events.push(...res.events);
+    // Ticks 42..50 (9t): step left out of column 7 before B rebounds
+    const stepClear = stepMany(state, 9, { move: "left", push: false });
+    state = stepClear.state;
+    events.push(...stepClear.events);
+
+    // Ticks 51..75 (25t): tick 51 executes symmetric collision; B bounces down safely!
+    const collideAndSlide = stepMany(state, 25, IDLE);
+    state = collideAndSlide.state;
+    events.push(...collideAndSlide.events);
+
+    // A deflected right->down at (7, 4) and stopped cleanly in resting[4][7]
+    const restingA = state.arena.bubbles.resting[4]?.[7];
+    expect(restingA?.entityId).toBe(aInitial.entityId);
+    expect(
+      events.some(
+        (e) =>
+          e.type === "currentDeflect" &&
+          e.entityId === aInitial.entityId &&
+          e.x === 7 &&
+          e.y === 4 &&
+          e.fromDir === "right" &&
+          e.toDir === "down",
+      ),
+    ).toBe(true);
+
+    // B bounced symmetrically (0 remaining bounces, heading "down") and NEVER passed above row 5
+    const bounceB = events.find(
+      (e) => e.type === "bubbleBounced" && e.entityId === bInitial.entityId,
+    );
+    expect(bounceB).toBeDefined();
+    if (bounceB?.type === "bubbleBounced") {
+      expect(bounceB.dir).toBe("down");
+      expect(bounceB.remainingBounces).toBe(0);
+    }
+    const finalBSliding = state.arena.bubbles.sliding.find(
+      (b) => b.entityId === bInitial.entityId,
+    );
+    const finalBResting = state.arena.bubbles.resting
+      .flat()
+      .find((b) => b?.entityId === bInitial.entityId);
+    expect((finalBSliding?.y ?? finalBResting?.y ?? 0) >= 5).toBe(true);
+    expect(state.arena.bubbles.resting[3]?.[7]).toBeNull();
+
+    // Multi-tile step (bubbleSpeed: 120 -> 2 tiles/tick) covers mid-tick current deflection
+    const midTickHeadOn = makeShowcaseLevel({
+      grid: emptyGrid([
+        "...............",
+        "...............",
+        "...............",
+        "...............",
+        "..P1...........",
+        "....c..........",
+        "...............",
+      ]),
+      currentGrid: emptyGrid([
+        "...............",
+        "...............",
+        "...............",
+        "...............",
+        "....v..........",
+      ]),
+      enemies: [{ archetype: "urchin", x: 13, y: 11 }],
+      rulesOverrides: {
+        readyTicks: 0,
+        drifterSpawnTicks: 0,
+        bubbleSpeed: 120,
+      },
+    });
+    const mStart = createInitialRunState([midTickHeadOn], {
+      mode: "showcase",
+      seed: 12,
+    });
+    const mRes = stepMany(mStart, 3, { move: "right", push: true });
+    expect(mRes.events.some((e) => e.type === "currentDeflect")).toBe(true);
+  });
 });

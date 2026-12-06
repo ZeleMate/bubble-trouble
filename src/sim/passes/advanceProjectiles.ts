@@ -83,6 +83,53 @@ function findHeadOnPairs(
 function advanceSlidingBubbles(ctx: TickContext): void {
   ctx.sliding.sort((a, b) => a.entityId - b.entityId);
   const tickDist = ctx.rules.bubbleSpeed / ctx.rules.tickRateHz;
+  const excludedLaunchCells = new Map<number, string>();
+  const preDeflectedIds = new Set<number>();
+
+  // Resolve tick-start launch-cell exclusions and integer-center Current deflections
+  // before head-on pair detection so oncoming peers see post-deflection directions symmetrically.
+  for (const bubble of ctx.sliding) {
+    const delta = DIR_DELTA[bubble.dir];
+    const isHoriz = delta.x !== 0;
+    const pos = isHoriz ? bubble.x : bubble.y;
+    if (Math.abs(pos - Math.round(pos)) > EPS) {
+      continue;
+    }
+
+    const cx = Math.round(bubble.x);
+    const cy = Math.round(bubble.y);
+    bubble.x = cx;
+    bubble.y = cy;
+
+    if (ctx.justLaunchedBubbleIds.delete(bubble.entityId)) {
+      excludedLaunchCells.set(bubble.entityId, coordKey(cx, cy));
+      continue;
+    }
+
+    if (
+      ctx.currentGrid !== undefined &&
+      bubble.currentDeflections < ctx.rules.maxCurrentDeflections
+    ) {
+      const currentDir = ctx.currentGrid[cy]?.[cx] ?? null;
+      if (currentDir !== null && arePerpendicularDirs(bubble.dir, currentDir)) {
+        const fromDir = bubble.dir;
+        bubble.dir = currentDir;
+        bubble.currentDeflections += 1;
+        preDeflectedIds.add(bubble.entityId);
+        ctx.events.push({
+          type: "currentDeflect",
+          tick: ctx.tick,
+          entityId: bubble.entityId,
+          x: cx,
+          y: cy,
+          fromDir,
+          toDir: currentDir,
+          deflections: bubble.currentDeflections,
+        });
+      }
+    }
+  }
+
   const initialPos = new Map(
     ctx.sliding.map((b) => [b.entityId, { x: b.x, y: b.y }]),
   );
@@ -113,9 +160,13 @@ function advanceSlidingBubbles(ctx: TickContext): void {
         bubble.x = cx;
         bubble.y = cy;
 
-        if (ctx.justLaunchedBubbleIds.has(bubble.entityId)) {
-          ctx.justLaunchedBubbleIds.delete(bubble.entityId);
-        } else if (
+        const cellKey = coordKey(cx, cy);
+        const skipCurrentDeflect =
+          excludedLaunchCells.get(bubble.entityId) === cellKey ||
+          (safety === 1 && preDeflectedIds.has(bubble.entityId));
+
+        if (
+          !skipCurrentDeflect &&
           ctx.currentGrid !== undefined &&
           bubble.currentDeflections < ctx.rules.maxCurrentDeflections
         ) {
