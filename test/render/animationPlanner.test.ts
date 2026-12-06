@@ -451,6 +451,39 @@ describe("retro animation, bounce pip, telegraph, and VFX planner", () => {
     );
     expect(pushH.pip.spriteId).toBe("pip_push_h");
 
+    // Enemy bubble pushes or chain fuse lighting must not trigger Pip's push animation
+    const enemyPushEvents: SimEvent[] = [
+      {
+        type: "bubblePushed",
+        tick: 10,
+        entityId: 777,
+        kind: "clear",
+        x: 2,
+        y: 2,
+        dir: "right",
+      },
+      {
+        type: "dynamiteFuseLit",
+        tick: 10,
+        entityId: 778,
+        kind: "dynamite_std",
+        x: 3,
+        y: 2,
+        fuseTicks: 10,
+      },
+    ];
+    const idleDuringEnemyPush = planRetroScene(
+      {
+        prevState: base,
+        currState: { ...base, tick: 10, phase: "playing" },
+        alpha: 0,
+        events: enemyPushEvents,
+      },
+      INITIAL_RETRO_VFX_STATE,
+      DEFAULT_RENDERER_OPTIONS,
+    );
+    expect(idleDuringEnemyPush.pip.spriteId).toBe("pip_idle");
+
     const dyingState = withModifiedArena(
       base,
       (a) => ({ ...a, pip: { ...a.pip, alive: false } }),

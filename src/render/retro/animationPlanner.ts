@@ -709,13 +709,7 @@ function planPip(
   }
 
   const pushedRecently =
-    pip.pushCooldownTicks > Math.max(0, rules.pushCooldownTicks - 5) ||
-    events.some(
-      (e) =>
-        e.type === "bubblePushed" ||
-        e.type === "bubblePushBlocked" ||
-        e.type === "dynamiteFuseLit",
-    );
+    pip.pushCooldownTicks > Math.max(0, rules.pushCooldownTicks - 5);
 
   const movedRecently =
     events.some((e) => e.type === "pipMoved") ||

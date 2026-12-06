@@ -162,6 +162,15 @@ export function drawLine(
   y1: number,
   rgba: RgbaColor,
 ): void {
+  if (
+    !Number.isFinite(x0) ||
+    !Number.isFinite(y0) ||
+    !Number.isFinite(x1) ||
+    !Number.isFinite(y1)
+  ) {
+    return;
+  }
+
   let ix0 = Math.round(x0);
   let iy0 = Math.round(y0);
   const ix1 = Math.round(x1);

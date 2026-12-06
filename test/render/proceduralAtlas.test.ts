@@ -56,6 +56,13 @@ describe("pixel surface primitives and ProceduralSpriteAtlas", () => {
     const rectBuf = createPixelBuffer(4, 4);
     fillRect(rectBuf, 1, 1, 2, 2, [255, 255, 255, 255]);
     expect(getPixel(rectBuf, 1, 1)).toEqual([255, 255, 255, 255]);
+
+    const nanBuf = createPixelBuffer(4, 4);
+    drawLine(nanBuf, Number.NaN, 0, 3, 3, [255, 0, 0, 255]);
+    drawLine(nanBuf, 0, Number.POSITIVE_INFINITY, 3, 3, [255, 0, 0, 255]);
+    drawLine(nanBuf, 0, 0, Number.NaN, 3, [255, 0, 0, 255]);
+    drawLine(nanBuf, 0, 0, 3, Number.NEGATIVE_INFINITY, [255, 0, 0, 255]);
+    expect(nanBuf.data.every((v) => v === 0)).toBe(true);
   });
 
   it("bakes all canonical SpriteIds with valid sheet coordinates and non-empty pixels", () => {
@@ -125,5 +132,59 @@ describe("pixel surface primitives and ProceduralSpriteAtlas", () => {
       }
       expect(diffs).toBeGreaterThan(0);
     }
+  });
+
+  it("orients current_n/e/s/w chevron arrowheads in their true flow directions", () => {
+    const atlas = new ProceduralSpriteAtlas();
+
+    const getOpaqueCoords = (
+      id: "current_n" | "current_e" | "current_s" | "current_w",
+    ): { readonly x: number; readonly y: number }[] => {
+      const slice = atlas.getFrame(id, 0);
+      const coords: { readonly x: number; readonly y: number }[] = [];
+      if (!isPixelBuffer(slice.source)) {
+        return coords;
+      }
+      for (let y = 0; y < slice.sh; y += 1) {
+        for (let x = 0; x < slice.sw; x += 1) {
+          if (getPixel(slice.source, slice.sx + x, slice.sy + y)[3] > 0) {
+            coords.push({ x, y });
+          }
+        }
+      }
+      return coords;
+    };
+
+    const north = getOpaqueCoords("current_n");
+    const minYNorth = Math.min(...north.map((p) => p.y));
+    const maxYNorth = Math.max(...north.map((p) => p.y));
+    expect(north.filter((p) => p.y === minYNorth)).toHaveLength(1);
+    expect(
+      north.filter((p) => p.y === maxYNorth).length,
+    ).toBeGreaterThanOrEqual(2);
+
+    const south = getOpaqueCoords("current_s");
+    const minYSouth = Math.min(...south.map((p) => p.y));
+    const maxYSouth = Math.max(...south.map((p) => p.y));
+    expect(south.filter((p) => p.y === maxYSouth)).toHaveLength(1);
+    expect(
+      south.filter((p) => p.y === minYSouth).length,
+    ).toBeGreaterThanOrEqual(2);
+
+    const west = getOpaqueCoords("current_w");
+    const minXWest = Math.min(...west.map((p) => p.x));
+    const maxXWest = Math.max(...west.map((p) => p.x));
+    expect(west.filter((p) => p.x === minXWest)).toHaveLength(1);
+    expect(west.filter((p) => p.x === maxXWest).length).toBeGreaterThanOrEqual(
+      2,
+    );
+
+    const east = getOpaqueCoords("current_e");
+    const minXEast = Math.min(...east.map((p) => p.x));
+    const maxXEast = Math.max(...east.map((p) => p.x));
+    expect(east.filter((p) => p.x === maxXEast)).toHaveLength(1);
+    expect(east.filter((p) => p.x === minXEast).length).toBeGreaterThanOrEqual(
+      2,
+    );
   });
 });

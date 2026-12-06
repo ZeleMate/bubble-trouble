@@ -468,14 +468,14 @@ function paintShowcaseOrVfxSprite(
     const shift = (frame * 5) % 16;
     if (spriteId === "current_n" || spriteId === "current_s") {
       const dir = spriteId === "current_n" ? -1 : 1;
-      const cy = ((16 + dir * shift) % 24) + 4;
-      drawLine(buf, 10, cy + dir * 4, 16, cy, arrow);
-      drawLine(buf, 22, cy + dir * 4, 16, cy, arrow);
+      const cy = ((16 + dir * shift + 24) % 24) + 4;
+      drawLine(buf, 10, cy - dir * 4, 16, cy, arrow);
+      drawLine(buf, 22, cy - dir * 4, 16, cy, arrow);
     } else {
       const dir = spriteId === "current_w" ? -1 : 1;
-      const cx = ((16 + dir * shift) % 24) + 4;
-      drawLine(buf, cx + dir * 4, 10, cx, 16, arrow);
-      drawLine(buf, cx + dir * 4, 22, cx, 16, arrow);
+      const cx = ((16 + dir * shift + 24) % 24) + 4;
+      drawLine(buf, cx - dir * 4, 10, cx, 16, arrow);
+      drawLine(buf, cx - dir * 4, 22, cx, 16, arrow);
     }
     return buf;
   }
