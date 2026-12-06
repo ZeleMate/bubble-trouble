@@ -8,7 +8,8 @@ import {
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import {
-  ACT1_CLASSIC_LEVELS,
+  CLASSIC_CAMPAIGN_LEVELS,
+  SHOWCASE_LEVELS,
   deserializeReplay,
   rehashReplay,
   serializeReplay,
@@ -69,7 +70,6 @@ export function rehashReplayFiles(
     readonly levels?: readonly LevelDefinition[];
   },
 ): RehashSummary {
-  const levels = options?.levels ?? ACT1_CLASSIC_LEVELS;
   const checkOnly = options?.check === true;
   const filePaths = discoverReplayFiles(targets);
 
@@ -90,9 +90,14 @@ export function rehashReplayFiles(
       throw new Error(`Invalid replay fixture "${filePath}": ${detail}`);
     }
 
-    const updated = rehashReplay(parsed.replay, levels);
+    const levelsForReplay =
+      options?.levels ??
+      (parsed.replay.mode === "showcase"
+        ? SHOWCASE_LEVELS
+        : CLASSIC_CAMPAIGN_LEVELS);
+    const updated = rehashReplay(parsed.replay, levelsForReplay);
     const nextJson = serializeReplay(updated);
-    const changed = nextJson !== raw;
+    const changed = serializeReplay(parsed.replay) !== nextJson;
 
     if (changed) {
       changedCount += 1;

@@ -187,4 +187,52 @@ describe("pixel surface primitives and ProceduralSpriteAtlas", () => {
       2,
     );
   });
+
+  it("produces distinct Act 1–4 tile buffers and distinct crab_move_v vs crab_move_h sprites", () => {
+    const atlas = new ProceduralSpriteAtlas();
+    const extractPixels = (
+      spriteId: (typeof SPRITE_IDS)[number],
+      frame = 0,
+    ) => {
+      const f = atlas.getFrame(spriteId, frame);
+      if (!isPixelBuffer(f.source)) {
+        throw new Error(`Expected PixelBuffer for ${spriteId}`);
+      }
+      const pixels: number[] = [];
+      for (let y = f.sy; y < f.sy + f.sh; y += 1) {
+        for (let x = f.sx; x < f.sx + f.sw; x += 1) {
+          pixels.push(...getPixel(f.source, x, y));
+        }
+      }
+      return pixels.join(",");
+    };
+
+    const actThemes = [
+      "act1_shallows",
+      "act2_coral",
+      "act3_kelp",
+      "act4_abyss",
+    ] as const;
+
+    const floorSignatures = new Set(
+      actThemes.map((t) => extractPixels(`tile_floor_${t}`)),
+    );
+    const outerWallSignatures = new Set(
+      actThemes.map((t) => extractPixels(`tile_wall_outer_${t}`)),
+    );
+    const innerWallSignatures = new Set(
+      actThemes.map((t) => extractPixels(`tile_wall_inner_${t}`)),
+    );
+
+    expect(floorSignatures.size).toBe(4);
+    expect(outerWallSignatures.size).toBe(4);
+    expect(innerWallSignatures.size).toBe(4);
+
+    expect(extractPixels("crab_move_v", 0)).not.toBe(
+      extractPixels("crab_move_h", 0),
+    );
+    expect(extractPixels("crab_move_v", 1)).not.toBe(
+      extractPixels("crab_move_h", 1),
+    );
+  });
 });

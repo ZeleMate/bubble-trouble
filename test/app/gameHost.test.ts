@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 
 import {
@@ -6,27 +8,58 @@ import {
   type HostWindowTarget,
 } from "../../src/app/gameHost.js";
 import type { StorageLike } from "../../src/app/hudState.js";
-import { NullAudioSink } from "../../src/audio/index.js";
+import {
+  DEFAULT_AUDIO_SETTINGS,
+  INITIAL_AUDIO_PLANNER_STATE,
+  NullAudioSink,
+  planAudioStep,
+  type AudioSyncState,
+} from "../../src/audio/index.js";
 import {
   KeyboardController,
+  MAX_REPLAY_JSON_BYTES,
   MockAgentTransport,
+  deserializeReplay,
+  recordReplay,
+  serializeReplay,
+  verifyReplay,
+  type AgentTransport,
   type KeyInputEvent,
+  type ReplayArtifact,
 } from "../../src/controllers/index.js";
 import type { RenderFrame, Renderer } from "../../src/render/index.js";
 import {
   ACT1_CLASSIC_LEVELS,
   CLASSIC_01,
+  CLASSIC_CAMPAIGN_LEVELS,
   SHOWCASE_LEVELS,
   createInitialRunState,
   type ClassicLevelDefinition,
   type PollIntentResult,
   type RunState,
+  type SimEvent,
 } from "../../src/sim/index.js";
 
 function mustEl(root: ParentNode, selector: string): HTMLElement {
   const el = root.querySelector(selector);
   if (!(el instanceof HTMLElement)) {
     throw new Error(`Expected HTMLElement matching "${selector}"`);
+  }
+  return el;
+}
+
+function mustButton(root: ParentNode, selector: string): HTMLButtonElement {
+  const el = root.querySelector(selector);
+  if (!(el instanceof HTMLButtonElement)) {
+    throw new Error(`Expected HTMLButtonElement matching "${selector}"`);
+  }
+  return el;
+}
+
+function mustInput(root: ParentNode, selector: string): HTMLInputElement {
+  const el = root.querySelector(selector);
+  if (!(el instanceof HTMLInputElement)) {
+    throw new Error(`Expected HTMLInputElement matching "${selector}"`);
   }
   return el;
 }
@@ -542,7 +575,7 @@ describe("createClassicMacGameHost", () => {
     host.dispose();
   });
 
-  it("boots default ACT1_CLASSIC_LEVELS in ready banner, transitions to playing after 90 ticks, and moves Pip", async () => {
+  it("boots default 12-level CLASSIC_CAMPAIGN_LEVELS in ready banner, transitions to playing after 90 ticks, and moves Pip", async () => {
     const container = document.createElement("div");
     const fakeRenderer = createFakeRenderer();
     const audioSink = new NullAudioSink();
@@ -559,6 +592,10 @@ describe("createClassicMacGameHost", () => {
     });
 
     await host.start();
+    expect(host.getState().levels).toEqual(CLASSIC_CAMPAIGN_LEVELS);
+    expect(mustEl(container, '[data-testid="hud-level"]').textContent).toBe(
+      "LV 1/12",
+    );
     expect(host.getState().phase).toBe("ready");
     const banner = mustEl(container, '[role="status"]');
     expect(banner.getAttribute("data-banner-kind")).toBe("ready");
@@ -716,5 +753,500 @@ describe("createClassicMacGameHost", () => {
     expect(host.getControlMode()).toBe("human");
 
     host.dispose();
+  });
+
+  it("exports live replays, plays back at 1x/2x/4x with 0-frame hit-stop and >2x SFX suppression, and verifies golden fixtures", async () => {
+    const container = document.createElement("div");
+    const fakeRenderer = createFakeRenderer();
+    const syncHistory: {
+      readonly context: AudioSyncState;
+      readonly events: readonly SimEvent[];
+    }[] = [];
+    const audioSink = new NullAudioSink();
+    const origSync = audioSink.sync.bind(audioSink);
+    audioSink.sync = (context, events) => {
+      syncHistory.push({ context, events });
+      origSync(context, events);
+    };
+
+    const fakeWin = createFakeWindowTarget();
+    const downloads: { readonly filename: string; readonly json: string }[] =
+      [];
+    const store = new Map<string, string>();
+    const storage: StorageLike = {
+      getItem: (k) => store.get(k) ?? null,
+      setItem: (k, v) => {
+        store.set(k, v);
+      },
+    };
+
+    const twoLevels: ClassicLevelDefinition[] = [
+      makeMicroCrushLevel(),
+      {
+        ...makeMicroCrushLevel(),
+        id: "classic-02",
+        order: 2,
+        name: "Crush Two",
+        enemies: [{ archetype: "urchin", x: 10, y: 5 }],
+      },
+    ];
+
+    const host = createClassicMacGameHost({
+      container,
+      levels: twoLevels,
+      seed: 1,
+      renderer: fakeRenderer.renderer,
+      audioSink,
+      storage,
+      requestFrame: () => 1,
+      cancelFrame: vi.fn(),
+      matchReducedMotion: () => false,
+      windowTarget: fakeWin.target,
+      downloadReplay: (filename, json) => {
+        downloads.push({ filename, json });
+      },
+    });
+
+    await host.start();
+    expect(host.isReplayActive()).toBe(false);
+    expect(host.getReplaySpeed()).toBe(1);
+    expect(mustEl(container, '[data-testid="replay-status"]').textContent).toBe(
+      "Live run",
+    );
+
+    // Play a live run segment that pushes clear bubble right to crush urchin at (10,5)
+    let ts = 0;
+    host.stepFrame(ts);
+    fakeWin.emitKey("keydown", { code: "ArrowRight", repeat: false });
+    fakeWin.emitKey("keydown", { code: "Space", repeat: false });
+    ts += FIXED_TICK_MS;
+    host.stepFrame(ts);
+    fakeWin.emitKey("keyup", { code: "Space" });
+    fakeWin.emitKey("keyup", { code: "ArrowRight" });
+    for (let i = 0; i < 16; i += 1) {
+      ts += FIXED_TICK_MS;
+      host.stepFrame(ts);
+    }
+    const recordedScore = host.getState().score;
+    expect(recordedScore).toBe(100);
+
+    // Export Replay via UI button
+    mustButton(container, '[data-testid="btn-export-replay"]').click();
+    expect(downloads).toHaveLength(1);
+    const exported = downloads[0];
+    if (exported === undefined) {
+      throw new Error("Expected exported replay");
+    }
+    expect(exported.filename).toBe("tide-poppers-classic-01-seed1.replay.json");
+    expect(
+      mustEl(container, '[data-testid="replay-status"]').textContent,
+    ).toContain("Exported classic-01");
+
+    const parsedExport = deserializeReplay(exported.json);
+    expect(parsedExport.ok).toBe(true);
+    if (parsedExport.ok) {
+      expect(verifyReplay(parsedExport.replay, twoLevels).ok).toBe(true);
+    }
+
+    // Clear storage high score to prove replay playback does not overwrite highScore
+    store.set("tide_poppers_high_score_v1", "0");
+    host.restartRun(99);
+    expect(host.getState().score).toBe(0);
+
+    // Load exported replay at 1x speed -> triggers 2-frame hit-stop on crush
+    const loadResult = host.loadReplayJson(exported.json);
+    expect(loadResult.ok).toBe(true);
+    expect(host.isReplayActive()).toBe(true);
+    expect(
+      mustButton(container, '[data-testid="btn-stop-replay"]').hidden,
+    ).toBe(false);
+
+    // Export while replay is active re-exports the loaded replay artifact
+    const reExported = host.exportReplay();
+    expect(reExported.replay.seed).toBe(1);
+
+    let crushTickAt1x = -1;
+    ts += FIXED_TICK_MS;
+    host.stepFrame(ts);
+    for (let i = 0; i < 25; i += 1) {
+      ts += FIXED_TICK_MS;
+      host.stepFrame(ts);
+      const lastFrame = fakeRenderer.frames[fakeRenderer.frames.length - 1];
+      if (lastFrame?.events.some((e) => e.type === "enemyCrushed")) {
+        crushTickAt1x = host.getState().tick;
+        break;
+      }
+    }
+    expect(crushTickAt1x).toBeGreaterThan(0);
+
+    // 1x speed applies 2-frame hit-stop (next frame holds tick, switching to 2x clears pending hit-stop)
+    ts += FIXED_TICK_MS;
+    host.stepFrame(ts);
+    expect(host.getState().tick).toBe(crushTickAt1x);
+
+    mustButton(container, '[data-testid="replay-speed-2"]').click();
+    expect(host.getReplaySpeed()).toBe(2);
+    ts += FIXED_TICK_MS;
+    host.stepFrame(ts);
+    expect(host.getState().tick).toBeGreaterThan(crushTickAt1x);
+
+    // Play the same replay at 2x from tick 0: 0-frame hit-stop & SFX still audible (simSpeedMultiplier === 2)
+    syncHistory.length = 0;
+    host.loadReplayJson(exported.json);
+    let crushTickAt2x = -1;
+    for (let i = 0; i < 20; i += 1) {
+      ts += FIXED_TICK_MS;
+      host.stepFrame(ts);
+      const lastFrame = fakeRenderer.frames[fakeRenderer.frames.length - 1];
+      if (lastFrame?.events.some((e) => e.type === "enemyCrushed")) {
+        crushTickAt2x = host.getState().tick;
+        break;
+      }
+    }
+    expect(crushTickAt2x).toBe(crushTickAt1x);
+    ts += FIXED_TICK_MS;
+    host.stepFrame(ts);
+    // At 2x, 0-frame hit-stop means sim advances by 2 ticks immediately
+    expect(host.getState().tick).toBe(crushTickAt2x + 2);
+
+    const crushSync2x = syncHistory.find((entry) =>
+      entry.events.some((e) => e.type === "enemyCrushed"),
+    );
+    expect(crushSync2x?.context.simSpeedMultiplier).toBe(2);
+    if (crushSync2x !== undefined) {
+      const plan2x = planAudioStep(
+        INITIAL_AUDIO_PLANNER_STATE,
+        crushSync2x.context,
+        crushSync2x.events,
+        1000,
+        DEFAULT_AUDIO_SETTINGS,
+      );
+      expect(plan2x.cues.length).toBeGreaterThan(0);
+    }
+
+    // Play at 4x speed: 4 ticks/frame, 0-frame hit-stop, and > 2x SFX suppression
+    mustButton(container, '[data-testid="replay-speed-4"]').click();
+    expect(host.getReplaySpeed()).toBe(4);
+    syncHistory.length = 0;
+    host.loadReplayJson(exported.json);
+    host.stepFrame(ts);
+    ts += FIXED_TICK_MS;
+    host.stepFrame(ts);
+    expect(host.getState().tick).toBe(4);
+    for (let i = 0; i < 10; i += 1) {
+      ts += FIXED_TICK_MS;
+      host.stepFrame(ts);
+    }
+    expect(
+      mustEl(container, '[data-testid="replay-status"]').textContent,
+    ).toContain("Replay done");
+
+    const crushSync4x = syncHistory.find((entry) =>
+      entry.events.some((e) => e.type === "enemyCrushed"),
+    );
+    expect(crushSync4x?.context.simSpeedMultiplier).toBe(4);
+    if (crushSync4x !== undefined) {
+      const plan4x = planAudioStep(
+        INITIAL_AUDIO_PLANNER_STATE,
+        crushSync4x.context,
+        crushSync4x.events,
+        1000,
+        DEFAULT_AUDIO_SETTINGS,
+      );
+      expect(plan4x.cues).toHaveLength(0);
+    }
+
+    // Stop Replay button returns to Live run
+    mustButton(container, '[data-testid="btn-stop-replay"]').click();
+    expect(host.isReplayActive()).toBe(false);
+    expect(mustEl(container, '[data-testid="replay-status"]').textContent).toBe(
+      "Live run",
+    );
+    // Calling stopReplay when inactive is a clean no-op
+    host.stopReplay();
+    expect(host.isReplayActive()).toBe(false);
+
+    // Also verify a full Classic campaign golden fixture loads and verifies in GameHost!
+    const campaignHost = createClassicMacGameHost({
+      container: document.createElement("div"),
+      renderer: createFakeRenderer().renderer,
+      audioSink: new NullAudioSink(),
+      requestFrame: () => 1,
+      cancelFrame: vi.fn(),
+      windowTarget: null,
+    });
+    await campaignHost.start();
+    const fixtureJson = readFileSync(
+      resolve(
+        process.cwd(),
+        "test/fixtures/replays/03-classic-09-dynamite-cascade.replay.json",
+      ),
+      "utf8",
+    );
+    const fixtureLoad = campaignHost.loadReplayJson(fixtureJson);
+    expect(fixtureLoad.ok).toBe(true);
+    if (!fixtureLoad.ok) {
+      throw new Error("Expected golden fixture to load");
+    }
+    campaignHost.setReplaySpeed(4);
+    let campaignTs = 0;
+    campaignHost.stepFrame(campaignTs);
+    const maxFrames = Math.ceil(fixtureLoad.replay.totalTicks / 20) + 10;
+    for (let i = 0; i < maxFrames; i += 1) {
+      campaignTs += 100;
+      campaignHost.stepFrame(campaignTs);
+      if (campaignHost.getState().phase === "run_won") {
+        break;
+      }
+    }
+    expect(campaignHost.getState().phase).toBe("run_won");
+    campaignHost.dispose();
+
+    host.dispose();
+  });
+
+  it("validates untrusted Replay inputs, detects checkpoint/outcome drift, uses textContent safely, and coexists with Agent Run", async () => {
+    const container = document.createElement("div");
+    const fakeRenderer = createFakeRenderer();
+    const audioSink = new NullAudioSink();
+    const fakeWin = createFakeWindowTarget();
+
+    // Stub URL.createObjectURL / URL.revokeObjectURL to exercise defaultDownloadReplay cleanly
+    const origCreateDesc = Object.getOwnPropertyDescriptor(
+      URL,
+      "createObjectURL",
+    );
+    const origRevokeDesc = Object.getOwnPropertyDescriptor(
+      URL,
+      "revokeObjectURL",
+    );
+    const createUrlSpy = vi.fn(() => "blob:mock-replay");
+    const revokeUrlSpy = vi.fn();
+    Object.defineProperty(URL, "createObjectURL", {
+      configurable: true,
+      writable: true,
+      value: createUrlSpy,
+    });
+    Object.defineProperty(URL, "revokeObjectURL", {
+      configurable: true,
+      writable: true,
+      value: revokeUrlSpy,
+    });
+
+    let actCount = 0;
+    const transport: AgentTransport = {
+      requestPlan: () => {
+        actCount += 1;
+        return Promise.resolve({
+          ok: true,
+          plan: {
+            thought: `Step ${String(actCount)}`,
+            actions: [{ action: "wait", dir: "none", amount: 5 }],
+          },
+          costUsd: 0.0001,
+          latencyMs: 5,
+        });
+      },
+    };
+
+    try {
+      const host = createClassicMacGameHost({
+        container,
+        levels: [makeMicroCrushLevel()],
+        seed: 3,
+        renderer: fakeRenderer.renderer,
+        audioSink,
+        agentTransport: transport,
+        requestFrame: () => 1,
+        cancelFrame: vi.fn(),
+        windowTarget: fakeWin.target,
+      });
+      await host.start();
+
+      // Default downloadReplay path executes cleanly
+      const defaultExported = host.exportReplay();
+      expect(defaultExported.filename).toBe(
+        "tide-poppers-classic-01-seed3.replay.json",
+      );
+      expect(createUrlSpy).toHaveBeenCalledTimes(1);
+      expect(revokeUrlSpy).toHaveBeenCalledWith("blob:mock-replay");
+
+      const statusEl = mustEl(container, '[data-testid="replay-status"]');
+
+      // Oversized JSON strings (UTF-16 and multi-byte UTF-8) rejected
+      const oversizedResult = host.loadReplayJson(
+        " ".repeat(MAX_REPLAY_JSON_BYTES + 1),
+      );
+      expect(oversizedResult.ok).toBe(false);
+      expect(statusEl.textContent).toContain("exceeds");
+
+      const multibyteOversized = "é".repeat(MAX_REPLAY_JSON_BYTES / 2 + 1);
+      expect(multibyteOversized.length).toBeLessThan(MAX_REPLAY_JSON_BYTES);
+      expect(host.loadReplayJson(multibyteOversized).ok).toBe(false);
+      expect(statusEl.textContent).toContain("exceeds");
+
+      // Malformed JSON rejected
+      expect(host.loadReplayJson("{bad json").ok).toBe(false);
+      expect(statusEl.textContent).toContain("Invalid replay");
+
+      // Valid JSON failing schema rejected
+      expect(host.loadReplayJson('{"schemaVersion":2}').ok).toBe(false);
+      expect(statusEl.textContent).toContain("Invalid replay");
+
+      // Rules mismatch rejected
+      const baseRec = recordReplay([makeMicroCrushLevel()], {
+        levelId: "classic-01",
+        mode: "classic",
+        seed: 3,
+        intents: Array.from({ length: 4 }, () => ({ move: null, push: false })),
+      }).replay;
+
+      expect(
+        host.loadReplayJson(
+          serializeReplay({ ...baseRec, rulesVersion: "0.0.0-bad" }),
+        ).ok,
+      ).toBe(false);
+      expect(statusEl.textContent).toContain("Rules mismatch");
+
+      // Missing levelId rejected with XSS-safe textContent, and long schema error is clamped to <= 140 chars
+      const missingXssLevel = '<img src=x onerror="alert(1)">missing';
+      expect(
+        host.loadReplayJson(
+          serializeReplay({ ...baseRec, levelId: missingXssLevel }),
+        ).ok,
+      ).toBe(false);
+      expect(statusEl.textContent).toContain("not found.");
+      expect(statusEl.textContent).toContain(missingXssLevel);
+      expect(container.querySelectorAll("img")).toHaveLength(0);
+
+      expect(
+        host.loadReplayJson(
+          JSON.stringify({
+            ...baseRec,
+            [`extra_${"k".repeat(140)}`]: true,
+          }),
+        ).ok,
+      ).toBe(false);
+      expect(statusEl.textContent.length).toBeLessThanOrEqual(140);
+      expect(statusEl.textContent).toContain("...");
+
+      // Tick-0 checkpoint hash mismatch rejected immediately
+      const badTick0: ReplayArtifact = {
+        ...baseRec,
+        checkpoints: baseRec.checkpoints.map((cp, idx) =>
+          idx === 0 ? { ...cp, stateHash: "0000000000000000" } : cp,
+        ),
+      };
+      expect(host.loadReplayJson(serializeReplay(badTick0)).ok).toBe(false);
+      expect(statusEl.textContent).toBe("Checkpoint hash mismatch at tick 0.");
+
+      // Mid-replay checkpoint hash mismatch (tick 4) surfaces during playback
+      const badTick4: ReplayArtifact = {
+        ...baseRec,
+        checkpoints: baseRec.checkpoints.map((cp, idx) =>
+          idx === 1 ? { ...cp, stateHash: "ffffffffffffffff" } : cp,
+        ),
+      };
+      expect(host.loadReplayJson(serializeReplay(badTick4)).ok).toBe(true);
+      let ts = 0;
+      host.stepFrame(ts);
+      ts += FIXED_TICK_MS * 4;
+      host.stepFrame(ts);
+      expect(statusEl.textContent).toBe("Hash mismatch at tick 4.");
+
+      // Outcome mismatch on completion surfaces error
+      const badOutcome: ReplayArtifact = {
+        ...baseRec,
+        expectedOutcome: { ...baseRec.expectedOutcome, score: 9999 },
+      };
+      expect(host.loadReplayJson(serializeReplay(badOutcome)).ok).toBe(true);
+      host.stepFrame(ts);
+      ts += FIXED_TICK_MS * 4;
+      host.stepFrame(ts);
+      expect(statusEl.textContent).toBe("Replay outcome mismatch.");
+
+      // File upload error via shell input (oversized file) updates replay status cleanly
+      const fileInput = mustInput(
+        container,
+        '[data-testid="replay-file-input"]',
+      );
+      const hugeFile = {
+        size: MAX_REPLAY_JSON_BYTES + 10,
+        text: () => Promise.resolve(""),
+      } as unknown as File;
+      Object.defineProperty(fileInput, "files", {
+        configurable: true,
+        value: [hugeFile],
+      });
+      fileInput.dispatchEvent(new Event("change"));
+      await Promise.resolve();
+      expect(statusEl.textContent).toContain("Replay file exceeds");
+
+      // Valid file upload via shell input loads replay cleanly
+      const validFile = new File([serializeReplay(baseRec)], "ok.replay.json", {
+        type: "application/json",
+      });
+      Object.defineProperty(fileInput, "files", {
+        configurable: true,
+        value: [validFile],
+      });
+      fileInput.dispatchEvent(new Event("change"));
+      await vi.waitFor(() => {
+        expect(host.isReplayActive()).toBe(true);
+      });
+
+      // Coexistence with #29 Agent Run HUD:
+      // 1) Starting Agent Run while a replay is active exits replay cleanly and starts Agent Run
+      host.startAgentRun();
+      expect(host.isReplayActive()).toBe(false);
+      expect(host.getControlMode()).toBe("agent");
+      expect(statusEl.textContent).toBe("Live run");
+
+      host.stepFrame(ts);
+      ts += FIXED_TICK_MS;
+      host.stepFrame(ts);
+      await vi.waitFor(() => {
+        expect(host.getAgentTelemetry().status).toBe("executing");
+      });
+      for (let i = 0; i < 3; i += 1) {
+        ts += FIXED_TICK_MS;
+        host.stepFrame(ts);
+      }
+
+      // 2) Exporting replay during/after Agent Run captures the agent's deterministic intents
+      const agentExport = host.exportReplay();
+      expect(agentExport.replay.totalTicks).toBe(3);
+
+      // 3) Loading a replay while Agent Run is active stops agentAdapter cleanly and switches to human control
+      const countBeforeLoad = actCount;
+      expect(host.loadReplayJson(serializeReplay(baseRec)).ok).toBe(true);
+      expect(host.isReplayActive()).toBe(true);
+      expect(host.getControlMode()).toBe("human");
+      expect(host.getAgentTelemetry().status).toBe("stopped");
+      ts += FIXED_TICK_MS * 4;
+      host.stepFrame(ts);
+      expect(actCount).toBe(countBeforeLoad);
+
+      host.dispose();
+
+      // Post-dispose replay methods are safe no-ops / clean errors
+      expect(host.loadReplayJson(serializeReplay(baseRec))).toEqual({
+        ok: false,
+        error: "Game host is disposed.",
+      });
+      host.setReplaySpeed(4);
+      host.stopReplay();
+    } finally {
+      if (origCreateDesc !== undefined) {
+        Object.defineProperty(URL, "createObjectURL", origCreateDesc);
+      } else {
+        Reflect.deleteProperty(URL, "createObjectURL");
+      }
+      if (origRevokeDesc !== undefined) {
+        Object.defineProperty(URL, "revokeObjectURL", origRevokeDesc);
+      } else {
+        Reflect.deleteProperty(URL, "revokeObjectURL");
+      }
+    }
   });
 });

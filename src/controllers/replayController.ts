@@ -18,6 +18,19 @@ import {
 export const REPLAY_SCHEMA_VERSION = 1 as const;
 export const REPLAY_CHECKPOINT_INTERVAL_TICKS = 60;
 export const MAX_REPLAY_TICKS = 216_000;
+export const MAX_REPLAY_JSON_BYTES = 4 * 1024 * 1024;
+const UTF8_ENCODER = new TextEncoder();
+
+/** Return true when a JSON string's UTF-8 byte length does not exceed maxBytes. */
+export function isReplayJsonWithinByteLimit(
+  json: string,
+  maxBytes: number = MAX_REPLAY_JSON_BYTES,
+): boolean {
+  if (json.length > maxBytes) {
+    return false;
+  }
+  return UTF8_ENCODER.encode(json).length <= maxBytes;
+}
 
 const TERMINAL_CHECKPOINT_PHASES: ReadonlySet<RunPhase> = new Set([
   "level_clear",
@@ -80,13 +93,13 @@ const ReplayCheckpointSchema = z
 export const ReplayArtifactSchema = z
   .object({
     schemaVersion: z.literal(REPLAY_SCHEMA_VERSION),
-    rulesVersion: z.string().min(1),
-    levelId: z.string().min(1),
+    rulesVersion: z.string().min(1).max(64),
+    levelId: z.string().min(1).max(64),
     mode: z.enum(["classic", "showcase"]),
     seed: z.number().int(),
     totalTicks: z.number().int().min(0).max(MAX_REPLAY_TICKS),
-    inputs: z.array(ReplayInputRunSchema),
-    checkpoints: z.array(ReplayCheckpointSchema),
+    inputs: z.array(ReplayInputRunSchema).max(MAX_REPLAY_TICKS),
+    checkpoints: z.array(ReplayCheckpointSchema).max(MAX_REPLAY_TICKS + 1),
     expectedOutcome: z
       .object({
         phase: RunPhaseSchema,
@@ -187,8 +200,20 @@ export function parseReplayArtifact(input: unknown): ParseReplayResult {
   return { ok: true, replay: parsed.data };
 }
 
-/** Parse and validate a ReplayArtifact JSON string without throwing. */
+/** Parse and validate a bounded ReplayArtifact JSON string without throwing. */
 export function deserializeReplay(json: string): ParseReplayResult {
+  if (!isReplayJsonWithinByteLimit(json)) {
+    return {
+      ok: false,
+      issues: [
+        {
+          path: "<root>",
+          message: `Replay JSON exceeds maximum allowed length (${String(MAX_REPLAY_JSON_BYTES)} bytes).`,
+        },
+      ],
+    };
+  }
+
   let raw: unknown;
   try {
     raw = JSON.parse(json) as unknown;

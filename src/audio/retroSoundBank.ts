@@ -9,7 +9,7 @@ import {
 
 const MIN_GAIN = 0.0001;
 
-interface MotifStep {
+export interface MotifStep {
   readonly leadHz: number | null;
   readonly leadSteps: number;
   readonly bassHz: number | null;
@@ -19,6 +19,8 @@ interface MotifStep {
 
 // Note frequencies (Hz) for our 100% original Tide Poppers motifs across all keys.
 const N = {
+  D2: 73.42,
+  E2: 82.41,
   F2: 87.31,
   G2: 98.0,
   A2: 110.0,
@@ -314,6 +316,11 @@ const MOTIFS_BY_TRACK: Readonly<Record<MusicTrackId, readonly MotifStep[]>> =
     kraken: KRAKEN_G_MINOR_MOTIF,
   });
 
+/** Return the 64-step procedural motif assigned to a MusicTrackId. */
+export function getMotifForTrack(track: MusicTrackId): readonly MotifStep[] {
+  return MOTIFS_BY_TRACK[track];
+}
+
 interface StingerNote {
   readonly offsetSec: number;
   readonly durationSec: number;
@@ -579,7 +586,7 @@ export class RetroSoundBank {
   }
 
   getStepCount(track: MusicTrackId = "act1"): number {
-    return MOTIFS_BY_TRACK[track].length;
+    return getMotifForTrack(track).length;
   }
 
   playCue(cue: PlannedSfxCue, startTime: number): void {
@@ -792,7 +799,7 @@ export class RetroSoundBank {
     stepDurationSec: number,
     state: PlannedMusicState,
   ): void {
-    const motif = MOTIFS_BY_TRACK[state.track];
+    const motif = getMotifForTrack(state.track);
     const wrapped = ((stepIndex % motif.length) + motif.length) % motif.length;
     const step = motif[wrapped];
     if (step === undefined) {

@@ -219,12 +219,20 @@ function paintEnemySprite(spriteId: SpriteId, frame: number): PixelBuffer {
     const body = hexToRgba(RETRO_FOREGROUND_PALETTE.crabPrimary);
     const deep = hexToRgba(RETRO_FOREGROUND_PALETTE.crabDeep);
     const legShift = frame % 2 === 0 ? 0 : 2;
-    fillRect(buf, 5, 18 + legShift, 3, 5, deep);
-    fillRect(buf, 24, 20 - legShift, 3, 5, deep);
-    fillEllipse(buf, 16, 17 + bob, 9, 7, body);
-    const clawY = spriteId === "crab_telegraph" ? 6 - frame : 9 + bob;
-    fillRect(buf, 6, clawY, 4, 5, body);
-    fillRect(buf, 22, clawY, 4, 5, body);
+    if (spriteId === "crab_move_v") {
+      fillRect(buf, 6, 15 + legShift, 3, 6, deep);
+      fillRect(buf, 23, 17 - legShift, 3, 6, deep);
+      fillEllipse(buf, 16, 17 + bob, 8, 8, body);
+      fillRect(buf, 8, 7 + (frame % 2), 4, 5, body);
+      fillRect(buf, 20, 7 + ((frame + 1) % 2), 4, 5, body);
+    } else {
+      fillRect(buf, 5, 18 + legShift, 3, 5, deep);
+      fillRect(buf, 24, 20 - legShift, 3, 5, deep);
+      fillEllipse(buf, 16, 17 + bob, 9, 7, body);
+      const clawY = spriteId === "crab_telegraph" ? 6 - frame : 9 + bob;
+      fillRect(buf, 6, clawY, 4, 5, body);
+      fillRect(buf, 22, clawY, 4, 5, body);
+    }
     fillRect(buf, 12, 14 + bob, 2, 3, WHITE);
     fillRect(buf, 18, 14 + bob, 2, 3, WHITE);
     fillRect(buf, 13, 15 + bob, 1, 2, OUTLINE);
