@@ -1,0 +1,389 @@
+.mac-desktop {
+  min-height: 100vh;
+  padding: 16px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background-color: #536876;
+  background-image:
+    linear-gradient(45deg, #4b5e6b 25%, transparent 25%),
+    linear-gradient(-45deg, #4b5e6b 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, #4b5e6b 75%),
+    linear-gradient(-45deg, transparent 75%, #4b5e6b 75%);
+  background-size: 4px 4px;
+  background-position:
+    0 0,
+    0 2px,
+    2px -2px,
+    -2px 0;
+}
+
+.mac-window {
+  background-color: #d4d8de;
+  border: 1px solid #0b1020;
+  box-shadow:
+    inset 1px 1px 0 #ffffff,
+    inset -1px -1px 0 #7b8391,
+    3px 3px 0 rgba(6, 9, 20, 0.55);
+  max-width: 100%;
+}
+
+.mac-titlebar {
+  height: 24px;
+  padding: 3px 6px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  border-bottom: 1px solid #0b1020;
+  background-color: #d4d8de;
+  background-image: repeating-linear-gradient(
+    to bottom,
+    #0b1020 0 1px,
+    #e9edf2 1px 3px
+  );
+}
+
+.mac-title-widget {
+  width: 14px;
+  height: 14px;
+  padding: 0;
+  flex: 0 0 14px;
+  background-color: #e9edf2;
+  border: 1px solid #0b1020;
+  box-shadow:
+    inset 1px 1px 0 #ffffff,
+    inset -1px -1px 0 #7b8391;
+  cursor: pointer;
+}
+
+.mac-title-widget:active {
+  background-color: #9ba3b0;
+}
+
+.mac-zoom-box {
+  background-image: linear-gradient(
+    to bottom,
+    transparent 3px,
+    #0b1020 3px 4px,
+    transparent 4px 6px,
+    #0b1020 6px 7px,
+    transparent 7px 9px,
+    #0b1020 9px 10px,
+    transparent 10px
+  );
+}
+
+.mac-title-pill {
+  margin: 0;
+  padding: 0 10px;
+  background-color: #d4d8de;
+  color: #0b1020;
+  font-family: var(--font-display);
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 18px;
+  letter-spacing: 0.03em;
+}
+
+.mac-window-body {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+  padding: 8px;
+}
+
+.mac-arena-column {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.mac-arena-bevel {
+  position: relative;
+  padding: 3px;
+  background-color: #0b1020;
+  border: 1px solid #0b1020;
+  box-shadow:
+    inset 1px 1px 0 #7b8391,
+    inset -1px -1px 0 #ffffff;
+}
+
+.mac-arena-stage {
+  width: min(1088px, calc(100vw - 224px), calc((100vh - 116px) * 544 / 480));
+  max-height: calc(100vh - 116px);
+  aspect-ratio: 544 / 480;
+  min-width: 544px;
+  min-height: 480px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background-color: #060914;
+  overflow: hidden;
+}
+
+.mac-controls-hint {
+  margin: 0;
+  font-size: 10px;
+  line-height: 14px;
+  color: #242b38;
+  text-align: center;
+}
+
+.mac-sidebar {
+  width: 156px;
+  flex: 0 0 156px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.mac-hud-panel {
+  padding: 5px 6px;
+  background-color: #c2c8d2;
+  border: 1px solid #0b1020;
+  box-shadow:
+    inset 1px 1px 0 #7b8391,
+    inset -1px -1px 0 #ffffff;
+}
+
+.mac-hud-panel--urgent {
+  background-color: #e6b8b5;
+}
+
+.mac-hud-label {
+  font-size: 9px;
+  line-height: 11px;
+  color: #1f2633;
+  letter-spacing: 0.04em;
+}
+
+.mac-hud-value {
+  margin-top: 2px;
+  padding: 2px 4px;
+  background-color: #101730;
+  color: #e8f7ff;
+  border: 1px solid #0b1020;
+  font-size: 12px;
+  line-height: 15px;
+  text-align: right;
+}
+
+.mac-pearl-strip {
+  margin-top: 3px;
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 3px;
+}
+
+.mac-pearl-chip {
+  padding: 2px 0;
+  text-align: center;
+  font-size: 11px;
+  line-height: 14px;
+  background-color: #172142;
+  color: #5c7094;
+  border: 1px solid #0b1020;
+}
+
+.mac-pearl-chip--collected {
+  background-color: #ffd23f;
+  color: #0b1020;
+  font-weight: 700;
+}
+
+.mac-stage-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+}
+
+.mac-hud-badge {
+  font-size: 10px;
+  line-height: 12px;
+  font-weight: 700;
+  color: #0b1020;
+}
+
+.mac-level-name {
+  margin-top: 2px;
+  font-size: 9px;
+  line-height: 12px;
+  color: #242b38;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.mac-time-text {
+  font-size: 10px;
+  line-height: 12px;
+  color: #0b1020;
+}
+
+.mac-time-track {
+  margin-top: 4px;
+  height: 8px;
+  background-color: #101730;
+  border: 1px solid #0b1020;
+}
+
+.mac-time-fill {
+  height: 100%;
+  width: 100%;
+  background-color: #38f2d6;
+  transition: width 80ms linear;
+}
+
+.mac-hud-panel--urgent .mac-time-fill {
+  background-color: #ff3b30;
+}
+
+.mac-hud-actions {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 4px;
+}
+
+.mac-button {
+  padding: 4px 6px;
+  background-color: #e9edf2;
+  color: #0b1020;
+  border: 1px solid #0b1020;
+  box-shadow:
+    inset 1px 1px 0 #ffffff,
+    inset -1px -1px 0 #7b8391;
+  font-family: var(--font-hud);
+  font-size: 10px;
+  line-height: 13px;
+  cursor: pointer;
+}
+
+.mac-button:active,
+.mac-button[aria-pressed="true"] {
+  background-color: #101730;
+  color: #e8f7ff;
+  box-shadow: inset 1px 1px 0 #060914;
+}
+
+.mac-button[hidden] {
+  display: none;
+}
+
+.mac-settings-drawer {
+  padding: 6px;
+  background-color: #c2c8d2;
+  border: 1px solid #0b1020;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.mac-settings-drawer--hidden {
+  display: none;
+}
+
+.mac-setting-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  font-size: 9px;
+}
+
+.mac-setting-label {
+  color: #0b1020;
+}
+
+.mac-select {
+  width: 72px;
+  font-family: var(--font-hud);
+  font-size: 9px;
+  background-color: #ffffff;
+  color: #0b1020;
+  border: 1px solid #0b1020;
+}
+
+.mac-range {
+  width: 72px;
+}
+
+.mac-banner--hidden {
+  display: none;
+}
+
+/* Top-strip banners never obscure the center Arena lane. */
+.mac-banner--top_strip {
+  position: absolute;
+  top: 8px;
+  left: 50%;
+  transform: translateX(-50%);
+  pointer-events: none;
+  z-index: 2;
+}
+
+.mac-banner--center_modal {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background-color: rgba(6, 9, 20, 0.62);
+  z-index: 3;
+}
+
+.mac-banner-box {
+  padding: 8px 14px;
+  background-color: #d4d8de;
+  border: 1px solid #0b1020;
+  box-shadow:
+    inset 1px 1px 0 #ffffff,
+    inset -1px -1px 0 #7b8391,
+    2px 2px 0 #060914;
+  text-align: center;
+}
+
+.mac-banner-title {
+  font-family: var(--font-display);
+  font-size: 16px;
+  line-height: 20px;
+  font-weight: 700;
+  color: #0b1020;
+}
+
+.mac-banner-subtitle {
+  margin-top: 2px;
+  font-size: 10px;
+  line-height: 14px;
+  color: #1f2633;
+}
+
+.mac-banner-action {
+  margin-top: 8px;
+  padding: 5px 12px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mac-time-fill {
+    transition: none;
+  }
+}
+
+@media (max-width: 760px) {
+  .mac-window-body {
+    flex-direction: column;
+  }
+
+  .mac-arena-stage {
+    width: 100%;
+    min-width: 0;
+    min-height: 0;
+  }
+
+  .mac-sidebar {
+    width: 100%;
+    flex: none;
+  }
+}

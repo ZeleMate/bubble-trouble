@@ -1,0 +1,561 @@
+import { describe, expect, it } from "vitest";
+
+import {
+  DEFAULT_AUDIO_SETTINGS,
+  INITIAL_AUDIO_PLANNER_STATE,
+  MAX_SFX_VOICES,
+  NullAudioSink,
+  computeDuckingProfile,
+  computeMusicTempoBpm,
+  deriveAudioSyncState,
+  panFromArenaX,
+  planAudioStep,
+  resolveAudioSettings,
+  type AudioSyncState,
+} from "../../src/audio/index.js";
+import {
+  ACT1_CLASSIC_LEVELS,
+  createInitialRunState,
+  type RunState,
+  type SimEvent,
+} from "../../src/sim/index.js";
+
+const BASE_SYNC: AudioSyncState = {
+  phase: "playing",
+  musicTrack: "act1",
+  bossPhase: 0,
+  freezeActive: false,
+  lowTime: false,
+  paused: false,
+  simSpeedMultiplier: 1,
+};
+
+describe("audio settings, sync derivation, and NullAudioSink", () => {
+  it("normalizes and clamps AudioSettings safely", () => {
+    expect(resolveAudioSettings()).toEqual(DEFAULT_AUDIO_SETTINGS);
+    expect(
+      resolveAudioSettings({
+        muted: true,
+        masterVolume: 2.5,
+        musicVolume: -1,
+        sfxVolume: Number.NaN,
+        profile: "modern",
+      }),
+    ).toEqual({
+      muted: true,
+      masterVolume: 1,
+      musicVolume: 0,
+      sfxVolume: DEFAULT_AUDIO_SETTINGS.sfxVolume,
+      profile: "modern",
+    });
+  });
+
+  it("derives freezeActive and lowTime from RunState", () => {
+    const base = createInitialRunState(ACT1_CLASSIC_LEVELS, {
+      mode: "classic",
+      seed: 1,
+    });
+    const playingLowFreeze: RunState = {
+      ...base,
+      phase: "playing",
+      arena: {
+        ...base.arena,
+        levelTicksRemaining: 10 * 60,
+        enemies: base.arena.enemies.map((e, idx) =>
+          idx === 0 ? { ...e, state: "trapped" } : e,
+        ),
+      },
+    };
+
+    expect(deriveAudioSyncState(base)).toEqual({
+      phase: "ready",
+      musicTrack: "act1",
+      bossPhase: 0,
+      freezeActive: false,
+      lowTime: false,
+      paused: false,
+      simSpeedMultiplier: 1,
+    });
+
+    expect(
+      deriveAudioSyncState(playingLowFreeze, {
+        paused: true,
+        simSpeedMultiplier: 2,
+      }),
+    ).toEqual({
+      phase: "playing",
+      musicTrack: "act1",
+      bossPhase: 0,
+      freezeActive: true,
+      lowTime: true,
+      paused: true,
+      simSpeedMultiplier: 2,
+    });
+  });
+
+  it("runs NullAudioSink silently and handles post-dispose calls safely", () => {
+    const sink = new NullAudioSink({ muted: false });
+    sink.unlock();
+    sink.setSettings({ ...DEFAULT_AUDIO_SETTINGS, muted: true });
+    sink.sync(BASE_SYNC, []);
+
+    expect(sink.isUnlocked()).toBe(true);
+    expect(sink.getSettings().muted).toBe(true);
+    expect(sink.getLastSync().context).toEqual(BASE_SYNC);
+
+    sink.dispose();
+    expect(sink.isDisposed()).toBe(true);
+    sink.unlock();
+    sink.setSettings(DEFAULT_AUDIO_SETTINGS);
+    sink.sync(BASE_SYNC, []);
+    expect(sink.getLastSync().context).toBeNull();
+  });
+});
+
+describe("pure audio cue, stinger, voice-cap, tempo, and ducking planners", () => {
+  it("plans panning, tempo, lowTime +10% escalation, and waiting ducking", () => {
+    expect(panFromArenaX(0, "retro")).toBe(0);
+    expect(panFromArenaX(14, "retro")).toBe(0);
+    expect(panFromArenaX(0, "modern")).toBe(-0.65);
+    expect(panFromArenaX(7, "modern")).toBe(0);
+    expect(panFromArenaX(14, "modern")).toBe(0.65);
+    expect(panFromArenaX(Number.NaN, "modern")).toBe(0);
+
+    expect(computeMusicTempoBpm("act1", 0, false)).toBe(116);
+    expect(computeMusicTempoBpm("act1", 0, true)).toBe(127.6);
+    expect(computeMusicTempoBpm("act2", 0, false)).toBe(122);
+    expect(computeMusicTempoBpm("kraken", 1, false)).toBe(126);
+    expect(computeMusicTempoBpm("kraken", 2, false)).toBe(134);
+    expect(computeMusicTempoBpm("kraken", 3, false)).toBe(142);
+
+    const ducked = computeDuckingProfile(true);
+    expect(ducked.gainLinear).toBeCloseTo(0.501187, 5);
+    expect(ducked.lowPassHz).toBe(1200);
+    expect(ducked.sweepSeconds).toBe(0.3);
+
+    const normal = computeDuckingProfile(false);
+    expect(normal).toEqual({
+      gainLinear: 1,
+      lowPassHz: 20_000,
+      sweepSeconds: 0.3,
+    });
+  });
+
+  it("triggers phase stingers once on entry and activates music only during playing after stingers", () => {
+    const stepReady = planAudioStep(
+      INITIAL_AUDIO_PLANNER_STATE,
+      { ...BASE_SYNC, phase: "ready" },
+      [],
+      0,
+      DEFAULT_AUDIO_SETTINGS,
+    );
+    expect(stepReady.stinger).toBe("ready");
+    expect(stepReady.music.active).toBe(false);
+
+    // Same phase does not re-trigger ready stinger.
+    const stepReady2 = planAudioStep(
+      stepReady.nextState,
+      { ...BASE_SYNC, phase: "ready" },
+      [],
+      500,
+      DEFAULT_AUDIO_SETTINGS,
+    );
+    expect(stepReady2.stinger).toBeNull();
+
+    // Entering playing after 1.2s stinger finishes starts Act 1 116 BPM motif.
+    const stepPlaying = planAudioStep(
+      stepReady2.nextState,
+      BASE_SYNC,
+      [],
+      1500,
+      DEFAULT_AUDIO_SETTINGS,
+    );
+    expect(stepPlaying.stinger).toBeNull();
+    expect(stepPlaying.music.active).toBe(true);
+    expect(stepPlaying.music.tempoBpm).toBe(116);
+
+    const stepClear = planAudioStep(
+      stepPlaying.nextState,
+      { ...BASE_SYNC, phase: "level_clear" },
+      [],
+      2000,
+      DEFAULT_AUDIO_SETTINGS,
+    );
+    expect(stepClear.stinger).toBe("level_clear");
+    expect(stepClear.music.active).toBe(false);
+
+    const stepWon = planAudioStep(
+      stepClear.nextState,
+      { ...BASE_SYNC, phase: "run_won" },
+      [],
+      4000,
+      DEFAULT_AUDIO_SETTINGS,
+    );
+    expect(stepWon.stinger).toBe("run_won");
+
+    const stepOver = planAudioStep(
+      stepPlaying.nextState,
+      { ...BASE_SYNC, phase: "game_over" },
+      [],
+      2500,
+      DEFAULT_AUDIO_SETTINGS,
+    );
+    expect(stepOver.stinger).toBe("game_over");
+
+    // Event-driven stinger fallbacks when phase transitions are skipped
+    const instantClear = planAudioStep(
+      stepPlaying.nextState,
+      BASE_SYNC,
+      [
+        {
+          type: "levelCleared",
+          tick: 50,
+          levelId: "classic-01",
+          timeBonus: 100,
+          score: 500,
+        },
+      ],
+      2100,
+      DEFAULT_AUDIO_SETTINGS,
+    );
+    expect(instantClear.stinger).toBe("level_clear");
+
+    const eventWon = planAudioStep(
+      stepPlaying.nextState,
+      BASE_SYNC,
+      [{ type: "runWon", tick: 51, levelId: "classic-03", score: 1000 }],
+      2150,
+      DEFAULT_AUDIO_SETTINGS,
+    );
+    expect(eventWon.stinger).toBe("run_won");
+
+    const eventOver = planAudioStep(
+      stepPlaying.nextState,
+      BASE_SYNC,
+      [{ type: "gameOver", tick: 52, levelId: "classic-01", score: 100 }],
+      2200,
+      DEFAULT_AUDIO_SETTINGS,
+    );
+    expect(eventOver.stinger).toBe("game_over");
+  });
+
+  it("climbs C-major pentatonic bounce steps, enforces cooldowns, and protects combat voices at <= 12 cap", () => {
+    const bounce1: SimEvent = {
+      type: "bubbleBounced",
+      tick: 1,
+      entityId: 1,
+      kind: "bounce3",
+      x: 2,
+      y: 3,
+      dir: "right",
+      remainingBounces: 2,
+    };
+    const bounce2: SimEvent = {
+      ...bounce1,
+      tick: 5,
+      remainingBounces: 1,
+    };
+    const bounce3: SimEvent = {
+      ...bounce1,
+      tick: 10,
+      remainingBounces: 0,
+    };
+    const bounce4: SimEvent = {
+      ...bounce1,
+      tick: 15,
+      entityId: 2,
+      kind: "bounce1",
+      remainingBounces: 0,
+    };
+
+    const s1 = planAudioStep(
+      INITIAL_AUDIO_PLANNER_STATE,
+      BASE_SYNC,
+      [bounce1],
+      1000,
+      DEFAULT_AUDIO_SETTINGS,
+    );
+    expect(s1.cues[0]?.step).toBe(0);
+
+    const s2 = planAudioStep(
+      s1.nextState,
+      BASE_SYNC,
+      [bounce2],
+      1100,
+      DEFAULT_AUDIO_SETTINGS,
+    );
+    expect(s2.cues[0]?.step).toBe(1);
+
+    const s3 = planAudioStep(
+      s2.nextState,
+      BASE_SYNC,
+      [bounce3],
+      1200,
+      DEFAULT_AUDIO_SETTINGS,
+    );
+    expect(s3.cues[0]?.step).toBe(2);
+
+    const s4 = planAudioStep(
+      s3.nextState,
+      BASE_SYNC,
+      [bounce4],
+      1300,
+      DEFAULT_AUDIO_SETTINGS,
+    );
+    expect(s4.cues[0]?.step).toBe(3);
+
+    // Cooldown rejects rapid duplicate event inside 30ms window.
+    const blockedByCooldown = planAudioStep(
+      s4.nextState,
+      BASE_SYNC,
+      [bounce4],
+      1310,
+      DEFAULT_AUDIO_SETTINGS,
+    );
+    expect(blockedByCooldown.cues).toHaveLength(0);
+
+    // Voice cap <= 12: fill 12 active voices (1 low + 11 normal), then test low drop & high steal.
+    const fullState = {
+      ...INITIAL_AUDIO_PLANNER_STATE,
+      lastPhase: "playing" as const,
+      activeVoices: [
+        {
+          id: 1,
+          kind: "ammo_respawned" as const,
+          priority: "low" as const,
+          endsAtMs: 5000,
+        },
+        ...Array.from({ length: MAX_SFX_VOICES - 1 }, (_, idx) => ({
+          id: idx + 2,
+          kind: "bubble_push" as const,
+          priority: "normal" as const,
+          endsAtMs: 5000,
+        })),
+      ],
+      nextVoiceId: 20,
+    };
+
+    const lowDropped = planAudioStep(
+      fullState,
+      BASE_SYNC,
+      [
+        {
+          type: "ammoRespawned",
+          tick: 20,
+          entityId: 99,
+          kind: "bounce1",
+          x: 7,
+          y: 6,
+        },
+      ],
+      2000,
+      DEFAULT_AUDIO_SETTINGS,
+    );
+    expect(lowDropped.cues).toHaveLength(0);
+    expect(lowDropped.nextState.activeVoices).toHaveLength(MAX_SFX_VOICES);
+
+    const highStealsLow = planAudioStep(
+      fullState,
+      BASE_SYNC,
+      [
+        {
+          type: "enemyCrushed",
+          tick: 21,
+          entityId: 4,
+          archetype: "urchin",
+          x: 5,
+          y: 5,
+          points: 200,
+          comboCount: 2,
+          multiplier: 2,
+        },
+      ],
+      2000,
+      DEFAULT_AUDIO_SETTINGS,
+    );
+    expect(highStealsLow.cues).toHaveLength(1);
+    expect(highStealsLow.cues[0]?.kind).toBe("enemy_crushed");
+    expect(highStealsLow.nextState.activeVoices).toHaveLength(MAX_SFX_VOICES);
+    expect(
+      highStealsLow.nextState.activeVoices.some(
+        (v) => v.kind === "ammo_respawned",
+      ),
+    ).toBe(false);
+  });
+
+  it("suppresses SFX above 2x speed, suppresses all audio on pause/mute, and maps every SimEvent", () => {
+    const allEvents: readonly SimEvent[] = [
+      { type: "pipMoved", tick: 1, x: 1, y: 1, dir: "right" },
+      {
+        type: "bubblePushed",
+        tick: 1,
+        entityId: 1,
+        kind: "clear",
+        x: 2,
+        y: 2,
+        dir: "right",
+      },
+      {
+        type: "bubblePushBlocked",
+        tick: 1,
+        entityId: 2,
+        kind: "jewel",
+        x: 3,
+        y: 2,
+        dir: "right",
+      },
+      {
+        type: "bubbleStopped",
+        tick: 1,
+        entityId: 3,
+        kind: "bounce1",
+        x: 4,
+        y: 2,
+      },
+      {
+        type: "bubblePopped",
+        tick: 1,
+        entityId: 4,
+        kind: "clear",
+        x: 5,
+        y: 2,
+        points: 50,
+        reason: "blocked_push",
+      },
+      {
+        type: "dynamiteFuseLit",
+        tick: 1,
+        entityId: 5,
+        kind: "dynamite_std",
+        x: 6,
+        y: 2,
+        fuseTicks: 90,
+      },
+      {
+        type: "dynamiteDetonated",
+        tick: 1,
+        entityId: 6,
+        kind: "dynamite_super",
+        x: 7,
+        y: 2,
+        blastTiles: [{ x: 7, y: 2 }],
+      },
+      {
+        type: "enemyTrapped",
+        tick: 1,
+        entityId: 7,
+        archetype: "crab",
+        x: 8,
+        y: 2,
+        source: "freeze",
+      },
+      {
+        type: "enemyFreed",
+        tick: 1,
+        entityId: 8,
+        archetype: "squid",
+        x: 9,
+        y: 2,
+      },
+      {
+        type: "inkTrapFired",
+        tick: 1,
+        entityId: 9,
+        ownerId: 8,
+        x: 10,
+        y: 2,
+        dir: "left",
+      },
+      {
+        type: "jewelFused",
+        tick: 1,
+        tiles: [
+          { x: 1, y: 1 },
+          { x: 2, y: 1 },
+          { x: 3, y: 1 },
+        ],
+        points: 10000,
+        pattern: "interior_line",
+      },
+      {
+        type: "drifterSpawned",
+        tick: 1,
+        entityId: 10,
+        kind: "pearl",
+        x: 4,
+        y: 12,
+        letter: "P",
+      },
+      {
+        type: "drifterCollected",
+        tick: 1,
+        entityId: 11,
+        kind: "pearl",
+        x: 4,
+        y: 8,
+        points: 5000,
+        letter: "L",
+        pearlCompleted: true,
+      },
+      { type: "extraLife", tick: 1, lives: 4, reason: "pearl_completed" },
+      { type: "pipDied", tick: 1, x: 7, y: 10, cause: "enemy" },
+      { type: "pipRespawned", tick: 1, x: 7, y: 10, lives: 3 },
+      {
+        type: "currentDeflect",
+        tick: 1,
+        entityId: 12,
+        x: 5,
+        y: 5,
+        fromDir: "up",
+        toDir: "right",
+        deflections: 1,
+      },
+      { type: "currentsShifted", tick: 1, phase: 2 },
+      { type: "bossTelegraph", tick: 1, lanes: ["N"], ticksRemaining: 60 },
+      { type: "bossSlam", tick: 1, lanes: ["N"], tiles: [{ x: 7, y: 2 }] },
+      {
+        type: "bossDamaged",
+        tick: 1,
+        hpRemaining: 2,
+        source: "ricochet_bubble",
+        x: 7,
+        y: 5,
+      },
+      { type: "bossPhaseChanged", tick: 1, phase: 2 },
+      { type: "bossDefeated", tick: 1, score: 50000 },
+    ];
+
+    const fastForward = planAudioStep(
+      INITIAL_AUDIO_PLANNER_STATE,
+      { ...BASE_SYNC, simSpeedMultiplier: 4 },
+      allEvents,
+      1000,
+      DEFAULT_AUDIO_SETTINGS,
+    );
+    expect(fastForward.cues).toHaveLength(0);
+
+    const muted = planAudioStep(
+      INITIAL_AUDIO_PLANNER_STATE,
+      { ...BASE_SYNC, phase: "ready" },
+      allEvents,
+      1000,
+      { ...DEFAULT_AUDIO_SETTINGS, muted: true },
+    );
+    expect(muted.cues).toHaveLength(0);
+    expect(muted.stinger).toBeNull();
+    expect(muted.music.active).toBe(false);
+
+    // Unmuted at 1x plays top 12 cues prioritized cleanly and maps every non-silent event.
+    const active = planAudioStep(
+      INITIAL_AUDIO_PLANNER_STATE,
+      BASE_SYNC,
+      allEvents,
+      2000,
+      DEFAULT_AUDIO_SETTINGS,
+      { agentWaiting: true },
+    );
+    expect(active.cues.length).toBe(MAX_SFX_VOICES);
+    expect(active.music.ducked).toBe(true);
+    expect(active.ducking.lowPassHz).toBe(1200);
+  });
+});

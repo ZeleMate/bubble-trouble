@@ -1,0 +1,755 @@
+import {
+  PENTATONIC_BOUNCE_FREQS_HZ,
+  PENTATONIC_CRUSH_FREQS_HZ,
+  type PlannedMusicState,
+  type PlannedSfxCue,
+  type StingerId,
+} from "./cuePlanner.js";
+
+const MIN_GAIN = 0.0001;
+
+interface MotifStep {
+  readonly leadHz: number | null;
+  readonly leadSteps: number;
+  readonly bassHz: number | null;
+  readonly bassSteps: number;
+  readonly hat: boolean;
+}
+
+// Note frequencies (Hz) in C Major for our 100% original Act 1 arcade motif.
+const N = {
+  F2: 87.31,
+  G2: 98.0,
+  A2: 110.0,
+  B2: 123.47,
+  C3: 130.81,
+  D3: 146.83,
+  E3: 164.81,
+  F3: 174.61,
+  G3: 196.0,
+  A3: 220.0,
+  B3: 246.94,
+  C4: 261.63,
+  D4: 293.66,
+  E4: 329.63,
+  F4: 349.23,
+  G4: 392.0,
+  A4: 440.0,
+  B4: 493.88,
+  C5: 523.25,
+  D5: 587.33,
+  E5: 659.25,
+  F5: 698.46,
+  G5: 783.99,
+  A5: 880.0,
+  B5: 987.77,
+  C6: 1046.5,
+  D6: 1174.66,
+  E6: 1318.51,
+  G6: 1567.98,
+} as const;
+
+function m(
+  leadHz: number | null,
+  leadSteps: number,
+  bassHz: number | null,
+  bassSteps: number,
+  hat = false,
+): MotifStep {
+  return { leadHz, leadSteps, bassHz, bassSteps, hat };
+}
+
+/**
+ * 64-step (4-bar, 16th-note grid) C-Major loopable Act 1 motif (116 BPM).
+ * Original Tide Poppers underwater arcade composition.
+ */
+export const ACT1_C_MAJOR_MOTIF: readonly MotifStep[] = Object.freeze([
+  // Bar 1: C major groove
+  m(N.C5, 2, N.C3, 2, false),
+  m(null, 0, null, 0, false),
+  m(N.E5, 2, N.C4, 2, true),
+  m(null, 0, null, 0, false),
+  m(N.G5, 2, N.G3, 2, false),
+  m(null, 0, null, 0, false),
+  m(N.A5, 2, N.C3, 2, true),
+  m(null, 0, null, 0, false),
+  m(N.G5, 2, N.E3, 2, false),
+  m(null, 0, null, 0, false),
+  m(N.E5, 2, N.G3, 2, true),
+  m(null, 0, null, 0, false),
+  m(N.D5, 2, N.C3, 2, false),
+  m(null, 0, null, 0, false),
+  m(N.C5, 2, N.G2, 2, true),
+  m(null, 0, null, 0, false),
+
+  // Bar 2: Am -> F lift
+  m(N.A4, 2, N.A2, 2, false),
+  m(null, 0, null, 0, false),
+  m(N.C5, 2, N.E3, 2, true),
+  m(null, 0, null, 0, false),
+  m(N.E5, 2, N.A3, 2, false),
+  m(null, 0, null, 0, false),
+  m(N.F5, 2, N.E3, 2, true),
+  m(null, 0, null, 0, false),
+  m(N.E5, 2, N.F2, 2, false),
+  m(null, 0, null, 0, false),
+  m(N.D5, 2, N.C3, 2, true),
+  m(null, 0, null, 0, false),
+  m(N.C5, 2, N.F3, 2, false),
+  m(null, 0, null, 0, false),
+  m(N.E5, 2, N.C3, 2, true),
+  m(null, 0, null, 0, false),
+
+  // Bar 3: F -> G tension
+  m(N.F5, 2, N.F2, 2, false),
+  m(null, 0, null, 0, false),
+  m(N.A5, 2, N.C3, 2, true),
+  m(null, 0, null, 0, false),
+  m(N.G5, 2, N.F3, 2, false),
+  m(null, 0, null, 0, false),
+  m(N.E5, 2, N.C3, 2, true),
+  m(null, 0, null, 0, false),
+  m(N.D5, 2, N.G2, 2, false),
+  m(null, 0, null, 0, false),
+  m(N.G5, 2, N.D3, 2, true),
+  m(null, 0, null, 0, false),
+  m(N.F5, 2, N.G3, 2, false),
+  m(null, 0, null, 0, false),
+  m(N.D5, 2, N.B2, 2, true),
+  m(null, 0, null, 0, false),
+
+  // Bar 4: C sparkle -> G turnaround
+  m(N.C5, 2, N.C3, 2, false),
+  m(null, 0, null, 0, false),
+  m(N.E5, 2, N.G3, 2, true),
+  m(null, 0, null, 0, false),
+  m(N.G5, 2, N.C4, 2, false),
+  m(null, 0, null, 0, false),
+  m(N.C6, 2, N.G3, 2, true),
+  m(null, 0, null, 0, false),
+  m(N.G5, 2, N.G2, 2, false),
+  m(null, 0, null, 0, false),
+  m(N.E5, 2, N.D3, 2, true),
+  m(null, 0, null, 0, false),
+  m(N.D5, 2, N.G3, 2, false),
+  m(null, 0, null, 0, false),
+  m(N.G4, 2, N.G2, 2, true),
+  m(null, 0, null, 0, false),
+]);
+
+interface StingerNote {
+  readonly offsetSec: number;
+  readonly durationSec: number;
+  readonly freqHz: number;
+  readonly wave: OscillatorType;
+  readonly gain: number;
+}
+
+const STINGER_PATTERNS: Readonly<Record<StingerId, readonly StingerNote[]>> =
+  Object.freeze({
+    ready: [
+      {
+        offsetSec: 0.0,
+        durationSec: 0.14,
+        freqHz: N.C4,
+        wave: "square",
+        gain: 0.16,
+      },
+      {
+        offsetSec: 0.14,
+        durationSec: 0.14,
+        freqHz: N.E4,
+        wave: "square",
+        gain: 0.16,
+      },
+      {
+        offsetSec: 0.28,
+        durationSec: 0.14,
+        freqHz: N.G4,
+        wave: "square",
+        gain: 0.18,
+      },
+      {
+        offsetSec: 0.42,
+        durationSec: 0.22,
+        freqHz: N.C5,
+        wave: "square",
+        gain: 0.2,
+      },
+      {
+        offsetSec: 0.66,
+        durationSec: 0.45,
+        freqHz: N.E5,
+        wave: "triangle",
+        gain: 0.22,
+      },
+      {
+        offsetSec: 0.66,
+        durationSec: 0.45,
+        freqHz: N.C4,
+        wave: "triangle",
+        gain: 0.16,
+      },
+    ],
+    level_clear: [
+      {
+        offsetSec: 0.0,
+        durationSec: 0.14,
+        freqHz: N.C5,
+        wave: "square",
+        gain: 0.18,
+      },
+      {
+        offsetSec: 0.14,
+        durationSec: 0.14,
+        freqHz: N.D5,
+        wave: "square",
+        gain: 0.18,
+      },
+      {
+        offsetSec: 0.28,
+        durationSec: 0.14,
+        freqHz: N.E5,
+        wave: "square",
+        gain: 0.19,
+      },
+      {
+        offsetSec: 0.44,
+        durationSec: 0.2,
+        freqHz: N.G5,
+        wave: "square",
+        gain: 0.2,
+      },
+      {
+        offsetSec: 0.66,
+        durationSec: 0.18,
+        freqHz: N.A5,
+        wave: "square",
+        gain: 0.2,
+      },
+      {
+        offsetSec: 0.86,
+        durationSec: 0.18,
+        freqHz: N.G5,
+        wave: "square",
+        gain: 0.18,
+      },
+      {
+        offsetSec: 1.06,
+        durationSec: 0.5,
+        freqHz: N.C6,
+        wave: "triangle",
+        gain: 0.24,
+      },
+      {
+        offsetSec: 1.06,
+        durationSec: 0.5,
+        freqHz: N.C4,
+        wave: "triangle",
+        gain: 0.18,
+      },
+    ],
+    run_won: [
+      {
+        offsetSec: 0.0,
+        durationSec: 0.16,
+        freqHz: N.G4,
+        wave: "square",
+        gain: 0.17,
+      },
+      {
+        offsetSec: 0.16,
+        durationSec: 0.16,
+        freqHz: N.C5,
+        wave: "square",
+        gain: 0.18,
+      },
+      {
+        offsetSec: 0.32,
+        durationSec: 0.16,
+        freqHz: N.E5,
+        wave: "square",
+        gain: 0.19,
+      },
+      {
+        offsetSec: 0.48,
+        durationSec: 0.3,
+        freqHz: N.G5,
+        wave: "square",
+        gain: 0.2,
+      },
+      {
+        offsetSec: 0.82,
+        durationSec: 0.18,
+        freqHz: N.F5,
+        wave: "square",
+        gain: 0.19,
+      },
+      {
+        offsetSec: 1.02,
+        durationSec: 0.18,
+        freqHz: N.A5,
+        wave: "square",
+        gain: 0.2,
+      },
+      {
+        offsetSec: 1.22,
+        durationSec: 0.32,
+        freqHz: N.C6,
+        wave: "square",
+        gain: 0.22,
+      },
+      {
+        offsetSec: 1.6,
+        durationSec: 0.18,
+        freqHz: N.G5,
+        wave: "square",
+        gain: 0.2,
+      },
+      {
+        offsetSec: 1.8,
+        durationSec: 0.18,
+        freqHz: N.B5,
+        wave: "square",
+        gain: 0.2,
+      },
+      {
+        offsetSec: 2.0,
+        durationSec: 0.9,
+        freqHz: N.C6,
+        wave: "triangle",
+        gain: 0.24,
+      },
+      {
+        offsetSec: 2.0,
+        durationSec: 0.9,
+        freqHz: N.E5,
+        wave: "triangle",
+        gain: 0.18,
+      },
+      {
+        offsetSec: 2.0,
+        durationSec: 0.9,
+        freqHz: N.C4,
+        wave: "triangle",
+        gain: 0.16,
+      },
+    ],
+    game_over: [
+      {
+        offsetSec: 0.0,
+        durationSec: 0.26,
+        freqHz: N.G4,
+        wave: "triangle",
+        gain: 0.2,
+      },
+      {
+        offsetSec: 0.28,
+        durationSec: 0.26,
+        freqHz: N.F4,
+        wave: "triangle",
+        gain: 0.2,
+      },
+      {
+        offsetSec: 0.56,
+        durationSec: 0.28,
+        freqHz: N.E4,
+        wave: "triangle",
+        gain: 0.19,
+      },
+      {
+        offsetSec: 0.88,
+        durationSec: 0.28,
+        freqHz: N.D4,
+        wave: "triangle",
+        gain: 0.18,
+      },
+      {
+        offsetSec: 1.2,
+        durationSec: 0.7,
+        freqHz: N.C4,
+        wave: "sawtooth",
+        gain: 0.15,
+      },
+      {
+        offsetSec: 1.2,
+        durationSec: 0.7,
+        freqHz: N.G2,
+        wave: "triangle",
+        gain: 0.16,
+      },
+    ],
+  });
+
+/** Clean-room procedural mono chiptune/FM synthesizer for Retro audio playback. */
+export class RetroSoundBank {
+  private readonly context: AudioContext;
+  private readonly sfxBus: AudioNode;
+  private readonly musicBus: AudioNode;
+  private readonly noiseBuffer: AudioBuffer;
+
+  constructor(context: AudioContext, sfxBus: AudioNode, musicBus: AudioNode) {
+    this.context = context;
+    this.sfxBus = sfxBus;
+    this.musicBus = musicBus;
+    this.noiseBuffer = this.createWhiteNoiseBuffer();
+  }
+
+  getStepCount(): number {
+    return ACT1_C_MAJOR_MOTIF.length;
+  }
+
+  playCue(cue: PlannedSfxCue, startTime: number): void {
+    switch (cue.kind) {
+      case "bubble_push":
+        this.playToneSweep(startTime, 0.095, "triangle", 190, 440, 0.2);
+        return;
+      case "bubble_blocked":
+        this.playToneSweep(startTime, 0.065, "triangle", 150, 88, 0.16);
+        return;
+      case "bubble_bounce": {
+        const freq =
+          PENTATONIC_BOUNCE_FREQS_HZ[cue.step] ?? PENTATONIC_BOUNCE_FREQS_HZ[0];
+        this.playToneSweep(startTime, 0.085, "square", freq, freq * 1.06, 0.14);
+        return;
+      }
+      case "bubble_stop":
+        this.playToneSweep(startTime, 0.045, "sine", 185, 130, 0.08);
+        return;
+      case "bubble_pop":
+        if (cue.variant === "high_bonus") {
+          this.playArpeggio(
+            startTime,
+            [N.E5, N.G5, N.C6],
+            0.04,
+            "square",
+            0.14,
+          );
+        } else {
+          this.playToneSweep(startTime, 0.075, "sine", 540, 170, 0.18);
+          this.playFilteredNoise(startTime, 0.06, "bandpass", 1400, 0.12);
+        }
+        return;
+      case "dynamite_fuse":
+        this.playFilteredNoise(startTime, 0.09, "highpass", 2400, 0.13);
+        this.playToneSweep(startTime, 0.06, "square", 720, 460, 0.08);
+        return;
+      case "dynamite_blast": {
+        const dur = cue.variant === "super" ? 0.38 : 0.25;
+        this.playFilteredNoise(startTime, dur, "lowpass", 920, 0.26);
+        this.playToneSweep(startTime, dur * 0.9, "sawtooth", 155, 42, 0.2);
+        return;
+      }
+      case "enemy_crushed": {
+        const root =
+          PENTATONIC_CRUSH_FREQS_HZ[cue.step] ?? PENTATONIC_CRUSH_FREQS_HZ[0];
+        this.playArpeggio(
+          startTime,
+          [root, root * 1.25, root * 1.5],
+          0.045,
+          "square",
+          0.16,
+        );
+        return;
+      }
+      case "enemy_trapped":
+        this.playArpeggio(startTime, [N.E5, N.B5], 0.06, "triangle", 0.16);
+        return;
+      case "enemy_freed":
+        this.playToneSweep(startTime, 0.13, "sawtooth", 230, 340, 0.13);
+        return;
+      case "ink_trap_fired":
+        this.playToneSweep(startTime, 0.13, "square", 740, 240, 0.14);
+        return;
+      case "jewel_fused": {
+        const notes =
+          cue.step >= 2
+            ? [N.E5, N.G5, N.B5, N.E6]
+            : cue.step === 1
+              ? [N.D5, N.G5, N.B5, N.D6]
+              : [N.C5, N.E5, N.G5, N.C6];
+        this.playArpeggio(startTime, notes, 0.065, "square", 0.16);
+        return;
+      }
+      case "drifter_spawned":
+        this.playToneSweep(startTime, 0.11, "sine", 330, 660, 0.12);
+        return;
+      case "drifter_collected":
+        if (cue.variant === "pearl_complete") {
+          this.playArpeggio(
+            startTime,
+            [N.C5, N.E5, N.G5, N.C6, N.E6],
+            0.06,
+            "square",
+            0.18,
+          );
+        } else if (cue.variant === "freeze") {
+          this.playArpeggio(
+            startTime,
+            [N.G5, N.C6, N.E6],
+            0.055,
+            "triangle",
+            0.18,
+          );
+        } else if (cue.variant === "invis") {
+          this.playArpeggio(startTime, [N.E5, N.A5, N.D6], 0.055, "sine", 0.18);
+        } else {
+          this.playArpeggio(
+            startTime,
+            [N.C5, N.E5, N.G5],
+            0.055,
+            "square",
+            0.16,
+          );
+        }
+        return;
+      case "extra_life":
+        this.playArpeggio(
+          startTime,
+          [N.E5, N.G5, N.E6, N.C6, N.D6, N.G6],
+          0.065,
+          "square",
+          0.18,
+        );
+        return;
+      case "pip_died":
+        this.playToneSweep(startTime, 0.45, "sawtooth", 440, 110, 0.2);
+        return;
+      case "pip_respawned":
+        this.playArpeggio(
+          startTime,
+          [N.E4, N.G4, N.C5],
+          0.045,
+          "triangle",
+          0.16,
+        );
+        return;
+      case "ammo_respawned":
+        this.playToneSweep(startTime, 0.08, "sine", 280, 380, 0.08);
+        return;
+      case "current_deflect":
+        this.playToneSweep(
+          startTime,
+          0.07,
+          "sine",
+          420 + cue.step * 45,
+          560,
+          0.09,
+        );
+        return;
+      case "boss_telegraph":
+        this.playToneSweep(startTime, 0.16, "sawtooth", 190, 260, 0.15);
+        return;
+      case "boss_slam":
+        this.playFilteredNoise(startTime, 0.24, "lowpass", 700, 0.24);
+        this.playToneSweep(startTime, 0.22, "triangle", 130, 48, 0.2);
+        return;
+      case "boss_damaged":
+        this.playArpeggio(startTime, [N.C5, N.G4, N.E5], 0.08, "square", 0.18);
+        return;
+      case "boss_defeated":
+        this.playArpeggio(
+          startTime,
+          [N.C5, N.E5, N.G5, N.C6, N.E6, N.G6],
+          0.08,
+          "square",
+          0.2,
+        );
+        return;
+    }
+  }
+
+  playStinger(stinger: StingerId, startTime: number): void {
+    const notes = STINGER_PATTERNS[stinger];
+    for (const note of notes) {
+      this.playMusicTone(
+        startTime + note.offsetSec,
+        note.durationSec,
+        note.wave,
+        note.freqHz,
+        note.gain,
+      );
+    }
+  }
+
+  scheduleMusicStep(
+    stepIndex: number,
+    startTime: number,
+    stepDurationSec: number,
+    state: PlannedMusicState,
+  ): void {
+    const wrapped =
+      ((stepIndex % ACT1_C_MAJOR_MOTIF.length) + ACT1_C_MAJOR_MOTIF.length) %
+      ACT1_C_MAJOR_MOTIF.length;
+    const step = ACT1_C_MAJOR_MOTIF[wrapped];
+    if (step === undefined) {
+      return;
+    }
+
+    if (step.leadHz !== null) {
+      const dur = stepDurationSec * step.leadSteps * 0.88;
+      if (state.freezeTimbre) {
+        this.playMusicTone(startTime, dur, "triangle", step.leadHz * 2, 0.09);
+        this.playMusicTone(startTime, dur, "sine", step.leadHz, 0.08);
+      } else {
+        this.playMusicTone(startTime, dur, "square", step.leadHz, 0.085);
+      }
+    }
+
+    if (step.bassHz !== null) {
+      const dur = stepDurationSec * step.bassSteps * 0.85;
+      this.playMusicTone(startTime, dur, "triangle", step.bassHz, 0.12);
+    }
+
+    if (step.hat || (state.lowTimePulse && wrapped % 2 === 1)) {
+      const gain = state.lowTimePulse ? 0.06 : 0.03;
+      this.playMusicNoiseTick(startTime, 0.025, gain);
+    }
+  }
+
+  private playArpeggio(
+    startTime: number,
+    freqs: readonly number[],
+    noteDurSec: number,
+    wave: OscillatorType,
+    gainLevel: number,
+  ): void {
+    for (let i = 0; i < freqs.length; i += 1) {
+      const freq = freqs[i];
+      if (freq !== undefined) {
+        this.playToneSweep(
+          startTime + i * noteDurSec,
+          noteDurSec * 1.1,
+          wave,
+          freq,
+          freq,
+          gainLevel,
+        );
+      }
+    }
+  }
+
+  private playToneSweep(
+    startTime: number,
+    durationSec: number,
+    wave: OscillatorType,
+    startHz: number,
+    endHz: number,
+    gainLevel: number,
+  ): void {
+    const osc = this.context.createOscillator();
+    const gain = this.context.createGain();
+    osc.type = wave;
+    osc.frequency.setValueAtTime(Math.max(20, startHz), startTime);
+    if (Math.abs(endHz - startHz) > 0.5) {
+      osc.frequency.exponentialRampToValueAtTime(
+        Math.max(20, endHz),
+        startTime + durationSec,
+      );
+    }
+
+    const attack = Math.min(0.008, durationSec * 0.25);
+    gain.gain.setValueAtTime(MIN_GAIN, startTime);
+    gain.gain.linearRampToValueAtTime(gainLevel, startTime + attack);
+    gain.gain.exponentialRampToValueAtTime(MIN_GAIN, startTime + durationSec);
+
+    osc.connect(gain);
+    gain.connect(this.sfxBus);
+
+    osc.start(startTime);
+    osc.stop(startTime + durationSec + 0.01);
+  }
+
+  private playFilteredNoise(
+    startTime: number,
+    durationSec: number,
+    filterType: BiquadFilterType,
+    cutoffHz: number,
+    gainLevel: number,
+  ): void {
+    const src = this.context.createBufferSource();
+    src.buffer = this.noiseBuffer;
+
+    const filter = this.context.createBiquadFilter();
+    filter.type = filterType;
+    filter.frequency.setValueAtTime(cutoffHz, startTime);
+
+    const gain = this.context.createGain();
+    gain.gain.setValueAtTime(gainLevel, startTime);
+    gain.gain.exponentialRampToValueAtTime(MIN_GAIN, startTime + durationSec);
+
+    src.connect(filter);
+    filter.connect(gain);
+    gain.connect(this.sfxBus);
+
+    src.start(startTime);
+    src.stop(startTime + durationSec + 0.01);
+  }
+
+  private playMusicTone(
+    startTime: number,
+    durationSec: number,
+    wave: OscillatorType,
+    freqHz: number,
+    gainLevel: number,
+  ): void {
+    const osc = this.context.createOscillator();
+    const gain = this.context.createGain();
+    osc.type = wave;
+    osc.frequency.setValueAtTime(Math.max(20, freqHz), startTime);
+
+    const attack = Math.min(0.012, durationSec * 0.2);
+    gain.gain.setValueAtTime(MIN_GAIN, startTime);
+    gain.gain.linearRampToValueAtTime(gainLevel, startTime + attack);
+    gain.gain.exponentialRampToValueAtTime(MIN_GAIN, startTime + durationSec);
+
+    osc.connect(gain);
+    gain.connect(this.musicBus);
+
+    osc.start(startTime);
+    osc.stop(startTime + durationSec + 0.01);
+  }
+
+  private playMusicNoiseTick(
+    startTime: number,
+    durationSec: number,
+    gainLevel: number,
+  ): void {
+    const src = this.context.createBufferSource();
+    src.buffer = this.noiseBuffer;
+
+    const filter = this.context.createBiquadFilter();
+    filter.type = "highpass";
+    filter.frequency.setValueAtTime(5000, startTime);
+
+    const gain = this.context.createGain();
+    gain.gain.setValueAtTime(gainLevel, startTime);
+    gain.gain.exponentialRampToValueAtTime(MIN_GAIN, startTime + durationSec);
+
+    src.connect(filter);
+    filter.connect(gain);
+    gain.connect(this.musicBus);
+
+    src.start(startTime);
+    src.stop(startTime + durationSec + 0.01);
+  }
+
+  private createWhiteNoiseBuffer(): AudioBuffer {
+    const length = Math.max(1024, Math.floor(this.context.sampleRate * 0.5));
+    const buffer = this.context.createBuffer(
+      1,
+      length,
+      this.context.sampleRate,
+    );
+    const channel = buffer.getChannelData(0);
+    // Deterministic PRNG white noise buffer so sound bank initialization never calls Math.random().
+    let seed = 0x9e3779b9;
+    for (let i = 0; i < length; i += 1) {
+      seed ^= seed << 13;
+      seed ^= seed >>> 17;
+      seed ^= seed << 5;
+      channel[i] = ((seed >>> 0) / 0xffffffff) * 2 - 1;
+    }
+    return buffer;
+  }
+}

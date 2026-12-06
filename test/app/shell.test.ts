@@ -1,28 +1,242 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
-import { mountBootstrapShell } from "../../src/app/shell.js";
+import { deriveHudSnapshot } from "../../src/app/hudState.js";
+import {
+  mountClassicMacShell,
+  type ShellUiSettings,
+} from "../../src/app/shell.js";
+import {
+  ACT1_CLASSIC_LEVELS,
+  createInitialRunState,
+  type RunState,
+} from "../../src/sim/index.js";
 
-describe("mountBootstrapShell", () => {
-  it("renders title and tick-rate status in a DOM container", () => {
+function mustEl(root: ParentNode, selector: string): HTMLElement {
+  const el = root.querySelector(selector);
+  if (!(el instanceof HTMLElement)) {
+    throw new Error(`Expected HTMLElement matching "${selector}"`);
+  }
+  return el;
+}
+
+function mustSelect(root: ParentNode, selector: string): HTMLSelectElement {
+  const el = root.querySelector(selector);
+  if (!(el instanceof HTMLSelectElement)) {
+    throw new Error(`Expected HTMLSelectElement matching "${selector}"`);
+  }
+  return el;
+}
+
+function mustInput(root: ParentNode, selector: string): HTMLInputElement {
+  const el = root.querySelector(selector);
+  if (!(el instanceof HTMLInputElement)) {
+    throw new Error(`Expected HTMLInputElement matching "${selector}"`);
+  }
+  return el;
+}
+
+describe("Classic Mac OS 7 shell and right-hand HUD sidebar", () => {
+  it("renders title bar, arena mount, right-hand HUD counters, P-E-A-R-L chips, and non-obscuring banners", () => {
     const container = document.createElement("div");
+    const callbacks = {
+      onTogglePause: vi.fn(),
+      onToggleMute: vi.fn(),
+      onRestartRun: vi.fn(),
+      onBannerAction: vi.fn(),
+      onChangeSettings: vi.fn(),
+    };
 
-    const section = mountBootstrapShell(container);
+    const shell = mountClassicMacShell(container, callbacks);
 
-    expect(container.contains(section)).toBe(true);
-    expect(section.querySelector("h1")?.textContent).toBe("Tide Poppers");
-    expect(section.querySelector("p")?.textContent).toContain("60 Hz");
-    expect(section.querySelector("p")?.textContent).toContain("v0.1.0-m0");
+    expect(container.contains(shell.root)).toBe(true);
+    expect(shell.root.querySelector("h1")?.textContent).toBe("Tide Poppers");
+    expect(shell.arenaMount.getAttribute("data-testid")).toBe("arena-stage");
+
+    const base = createInitialRunState(ACT1_CLASSIC_LEVELS, {
+      mode: "classic",
+      seed: 1,
+    });
+
+    // Safe textContent-only rendering of level name (no HTML injection).
+    const xssPayload = '<img src=x onerror="alert(1)">';
+    const state: RunState = {
+      ...base,
+      phase: "playing",
+      score: 2450,
+      lives: 4,
+      bonusMultiplier: 2,
+      pearlProgress: ["P", "R"],
+      levels: base.levels.map((lvl, idx) =>
+        idx === 0 ? { ...lvl, name: xssPayload } : lvl,
+      ),
+      arena: {
+        ...base.arena,
+        levelTicksRemaining: 10 * 60,
+      },
+    };
+
+    shell.updateHud(
+      deriveHudSnapshot(state, 3000, { paused: false, muted: true }),
+    );
+
+    expect(mustEl(container, '[data-testid="hud-score"]').textContent).toBe(
+      "2,450",
+    );
+    expect(
+      mustEl(container, '[data-testid="hud-high-score"]').textContent,
+    ).toBe("3,000");
+    expect(mustEl(container, '[data-testid="hud-lives"]').textContent).toBe(
+      "x4",
+    );
+    expect(
+      mustEl(container, '[data-testid="hud-multiplier"]').textContent,
+    ).toBe("x2");
+    expect(mustEl(container, '[data-testid="hud-act"]').textContent).toBe(
+      "ACT 1",
+    );
+    expect(mustEl(container, '[data-testid="hud-level"]').textContent).toBe(
+      "LV 1/3",
+    );
+    expect(
+      mustEl(container, '[data-testid="hud-level-name"]').textContent,
+    ).toBe(xssPayload);
+    expect(container.querySelectorAll("img")).toHaveLength(0);
+    expect(mustEl(container, '[data-testid="hud-time"]').textContent).toBe(
+      "10s",
+    );
+
+    const collected = container.querySelectorAll(".mac-pearl-chip--collected");
+    expect(collected).toHaveLength(2);
+    expect(collected[0]?.textContent).toBe("P");
+    expect(collected[1]?.textContent).toBe("R");
+
+    const muteBtn = mustEl(container, '[data-testid="btn-mute"]');
+    expect(muteBtn.textContent).toBe("Unmute");
+    expect(muteBtn.getAttribute("aria-pressed")).toBe("true");
+
+    // Ready / level_clear banners render at top strip so center lane stays unobstructed.
+    shell.updateHud(
+      deriveHudSnapshot({ ...state, phase: "level_clear" }, 3000, {
+        paused: false,
+        muted: false,
+      }),
+    );
+    const banner = mustEl(container, '[role="status"]');
+    expect(banner.className).toContain("mac-banner--top_strip");
+
+    // Paused / game_over renders center modal with interactive action button.
+    shell.updateHud(
+      deriveHudSnapshot({ ...state, phase: "game_over" }, 3000, {
+        paused: false,
+        muted: false,
+      }),
+    );
+    expect(banner.className).toContain("mac-banner--center_modal");
+
+    mustEl(container, '[data-testid="btn-pause"]').click();
+    muteBtn.click();
+    mustEl(container, '[data-testid="btn-restart"]').click();
+    mustEl(container, ".mac-close-box").click();
+    mustEl(container, ".mac-banner-action").click();
+
+    expect(callbacks.onTogglePause).toHaveBeenCalledTimes(1);
+    expect(callbacks.onToggleMute).toHaveBeenCalledTimes(1);
+    expect(callbacks.onRestartRun).toHaveBeenCalledTimes(2);
+    expect(callbacks.onBannerAction).toHaveBeenCalledTimes(1);
+
+    shell.dispose();
+    expect(container.children).toHaveLength(0);
   });
 
-  it("clears previous container children on remount without stale elements", () => {
+  it("toggles Settings drawer and dispatches scaling, scanlines, motion, and volume updates", () => {
     const container = document.createElement("div");
-    const stale = document.createElement("span");
-    stale.textContent = "stale";
-    container.append(stale);
+    const onChangeSettings = vi.fn();
+    const shell = mountClassicMacShell(container, { onChangeSettings });
 
-    mountBootstrapShell(container);
+    const initial: ShellUiSettings = {
+      scaling: "integer",
+      scanlines: false,
+      reducedMotion: "auto",
+      masterVolume: 0.85,
+      musicVolume: 0.6,
+      sfxVolume: 0.85,
+    };
+    shell.updateSettings(initial);
 
-    expect(container.querySelectorAll("span")).toHaveLength(0);
-    expect(container.children).toHaveLength(1);
+    const drawer = mustEl(container, '[data-testid="settings-drawer"]');
+    const settingsBtn = mustEl(container, '[data-testid="btn-settings"]');
+    const zoomBox = mustEl(container, ".mac-zoom-box");
+
+    expect(shell.isSettingsOpen()).toBe(false);
+    expect(drawer.className).toContain("mac-settings-drawer--hidden");
+
+    settingsBtn.click();
+    expect(shell.isSettingsOpen()).toBe(true);
+    expect(drawer.className).not.toContain("mac-settings-drawer--hidden");
+
+    zoomBox.click();
+    expect(shell.isSettingsOpen()).toBe(false);
+
+    const scaling = mustSelect(container, '[data-testid="setting-scaling"]');
+    scaling.dispatchEvent(new Event("pointerdown"));
+    scaling.value = "fit";
+    scaling.dispatchEvent(new Event("change"));
+    scaling.value = "integer";
+    scaling.dispatchEvent(new Event("change"));
+
+    const scanlines = mustInput(container, '[data-testid="setting-scanlines"]');
+    scanlines.dispatchEvent(new MouseEvent("click", { detail: 1 }));
+    scanlines.dispatchEvent(new Event("change"));
+
+    const motion = mustSelect(container, '[data-testid="setting-motion"]');
+    motion.dispatchEvent(new Event("pointerdown"));
+    motion.value = "on";
+    motion.dispatchEvent(new Event("change"));
+    motion.value = "off";
+    motion.dispatchEvent(new Event("change"));
+    motion.value = "auto";
+    motion.dispatchEvent(new Event("change"));
+
+    // Pointer click (detail > 0) triggers blur safely
+    const pauseBtn = mustEl(container, '[data-testid="btn-pause"]');
+    pauseBtn.dispatchEvent(new MouseEvent("click", { detail: 1 }));
+
+    const masterVol = mustInput(
+      container,
+      '[data-testid="setting-master-vol"]',
+    );
+    masterVol.value = "50";
+    masterVol.dispatchEvent(new Event("input"));
+    masterVol.dispatchEvent(new Event("pointerup"));
+
+    const musicVol = mustInput(container, '[data-testid="setting-music-vol"]');
+    musicVol.value = "40";
+    musicVol.dispatchEvent(new Event("input"));
+
+    const sfxVol = mustInput(container, '[data-testid="setting-sfx-vol"]');
+    sfxVol.value = "70";
+    sfxVol.dispatchEvent(new Event("input"));
+
+    // Clicking the arena returns focus from any focused sidebar control
+    document.body.append(container);
+    musicVol.focus();
+    expect(document.activeElement).toBe(musicVol);
+    mustEl(container, ".mac-arena-bevel").dispatchEvent(
+      new Event("pointerdown"),
+    );
+    expect(document.activeElement).not.toBe(musicVol);
+    container.remove();
+
+    expect(onChangeSettings).toHaveBeenCalledWith({ scaling: "fit" });
+    expect(onChangeSettings).toHaveBeenCalledWith({ scaling: "integer" });
+    expect(onChangeSettings).toHaveBeenCalledWith({ scanlines: true });
+    expect(onChangeSettings).toHaveBeenCalledWith({ reducedMotion: "on" });
+    expect(onChangeSettings).toHaveBeenCalledWith({ reducedMotion: "off" });
+    expect(onChangeSettings).toHaveBeenCalledWith({ reducedMotion: "auto" });
+    expect(onChangeSettings).toHaveBeenCalledWith({ masterVolume: 0.5 });
+    expect(onChangeSettings).toHaveBeenCalledWith({ musicVolume: 0.4 });
+    expect(onChangeSettings).toHaveBeenCalledWith({ sfxVolume: 0.7 });
+
+    shell.dispose();
   });
 });
