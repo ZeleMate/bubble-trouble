@@ -1,13 +1,124 @@
-import { computeBlastTiles, coordKey, isDynamiteKind } from "../grid.js";
+import {
+  BOSS_SLAM_STRIKE_TICKS,
+  computeBlastTiles,
+  computeBossIdleTicks,
+  coordKey,
+  isDynamiteKind,
+} from "../grid.js";
+import { pickOne } from "../prng.js";
 import { ARENA_HEIGHT, ARENA_WIDTH } from "../rules.js";
+import type { BossSlamLaneId } from "../types.js";
 import {
   awardEnemyKill,
   clearRestingBubble,
+  damageBoss,
+  getActiveSlamTiles,
   killPip,
+  type MutableBossState,
   type MutableExplosionTile,
   type PendingDetonation,
   type TickContext,
 } from "./context.js";
+
+const CARDINAL_SLAMS: readonly BossSlamLaneId[] = ["N", "E", "S", "W"];
+const PERPENDICULAR_SLAM_PAIRS: readonly (readonly [
+  BossSlamLaneId,
+  BossSlamLaneId,
+])[] = [
+  ["N", "E"],
+  ["N", "W"],
+  ["S", "E"],
+  ["S", "W"],
+];
+
+function selectBossSlamLanes(
+  ctx: TickContext,
+  boss: MutableBossState,
+): BossSlamLaneId[] {
+  const phaseCfg = ctx.bossConfig?.phases[boss.phase - 1];
+  const pattern = phaseCfg?.slamPattern ?? "single_cardinal";
+
+  if (pattern === "single_cardinal") {
+    const picked = pickOne(ctx.rngState, CARDINAL_SLAMS);
+    ctx.rngState = picked.nextState;
+    return [picked.value];
+  }
+
+  if (pattern === "double_perpendicular") {
+    const picked = pickOne(ctx.rngState, PERPENDICULAR_SLAM_PAIRS);
+    ctx.rngState = picked.nextState;
+    return [...picked.value];
+  }
+
+  const centerX = boss.anchorX + (boss.width - 1) / 2;
+  const centerY = boss.anchorY + (boss.height - 1) / 2;
+  const dx = ctx.pip.x - centerX;
+  const dy = ctx.pip.y - centerY;
+  const oppositeLane: BossSlamLaneId =
+    Math.abs(dy) >= Math.abs(dx) ? (dy >= 0 ? "N" : "S") : dx >= 0 ? "W" : "E";
+
+  return CARDINAL_SLAMS.filter((lane) => lane !== oppositeLane);
+}
+
+function tickBossSlams(ctx: TickContext): void {
+  const { boss, bossConfig } = ctx;
+  if (boss === undefined || boss.hp <= 0 || bossConfig === undefined) {
+    return;
+  }
+
+  const slam = boss.slamState;
+  if (slam.status === "idle") {
+    if (boss.shieldTicks > 0) {
+      return;
+    }
+    slam.ticksRemaining -= 1;
+    if (slam.ticksRemaining <= 0) {
+      const lanes = selectBossSlamLanes(ctx, boss);
+      slam.status = "telegraphing";
+      slam.activeLanes = lanes;
+      slam.ticksRemaining = bossConfig.slamTelegraphTicks;
+      ctx.events.push({
+        type: "bossTelegraph",
+        tick: ctx.tick,
+        lanes: [...lanes],
+        ticksRemaining: slam.ticksRemaining,
+      });
+    }
+    return;
+  }
+
+  if (slam.status === "telegraphing") {
+    slam.ticksRemaining -= 1;
+    if (slam.ticksRemaining <= 0) {
+      slam.status = "striking";
+      slam.ticksRemaining = BOSS_SLAM_STRIKE_TICKS;
+      const tiles = getActiveSlamTiles(ctx);
+      ctx.events.push({
+        type: "bossSlam",
+        tick: ctx.tick,
+        lanes: [...slam.activeLanes],
+        tiles,
+      });
+      if (ctx.pip.alive && ctx.pip.invulnTicks === 0) {
+        const px = Math.round(ctx.pip.x);
+        const py = Math.round(ctx.pip.y);
+        if (tiles.some((t) => t.x === px && t.y === py)) {
+          killPip(ctx, "tentacle_slam");
+        }
+      }
+    }
+    return;
+  }
+
+  slam.ticksRemaining -= 1;
+  if (slam.ticksRemaining <= 0) {
+    const phaseCfg = bossConfig.phases[boss.phase - 1];
+    slam.status = "idle";
+    slam.activeLanes = [];
+    slam.ticksRemaining =
+      phaseCfg !== undefined ? computeBossIdleTicks(bossConfig, phaseCfg) : 120;
+  }
+}
 
 /** Pass 6: Tick lit Dynamite fuses, resolve staggered cascades (sparing Jewels), and apply blast damage. */
 export function tickFusesAndExplosions(ctx: TickContext): void {
@@ -222,5 +333,32 @@ export function tickFusesAndExplosions(ctx: TickContext): void {
         killPip(ctx, "blast");
       }
     }
+
+    if (
+      ctx.boss !== undefined &&
+      ctx.boss.hp > 0 &&
+      ctx.boss.shieldTicks === 0
+    ) {
+      let damaged = false;
+      for (
+        let y = ctx.boss.anchorY;
+        y < ctx.boss.anchorY + ctx.boss.height && !damaged;
+        y += 1
+      ) {
+        for (
+          let x = ctx.boss.anchorX;
+          x < ctx.boss.anchorX + ctx.boss.width;
+          x += 1
+        ) {
+          if (explosionMap.has(coordKey(x, y))) {
+            damageBoss(ctx, "dynamite_blast", x, y);
+            damaged = true;
+            break;
+          }
+        }
+      }
+    }
   }
+
+  tickBossSlams(ctx);
 }

@@ -156,6 +156,21 @@
   background-color: #e6b8b5;
 }
 
+.mac-mode-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+}
+
+.mac-mode-select {
+  width: 82px;
+}
+
+.mac-boss-panel[hidden] {
+  display: none;
+}
+
 .mac-hud-label {
   font-size: 9px;
   line-height: 11px;

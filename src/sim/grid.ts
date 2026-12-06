@@ -1,11 +1,23 @@
 import { ARENA_HEIGHT, ARENA_WIDTH, type RulesConfig } from "./rules.js";
 import type {
   BonusMultiplier,
+  BossConfig,
+  BossPhaseConfig,
   BubbleKind,
   CardinalDir,
+  CurrentDir,
   EnemyArchetype,
   GridCoord,
 } from "./types.js";
+
+export const BOSS_SLAM_STRIKE_TICKS = 12;
+
+export interface BossFootprintRect {
+  readonly anchorX: number;
+  readonly anchorY: number;
+  readonly width: number;
+  readonly height: number;
+}
 
 export const EPS = 1e-6;
 
@@ -56,17 +68,76 @@ export function coordKey(x: number, y: number): string {
   return `${String(x)},${String(y)}`;
 }
 
-/** Check whether a cell is in-bounds, not a reef wall, and has no resting Bubble. */
+/** Check whether integer coordinates (x, y) lie inside an active Boss footprint. */
+export function isInsideBossFootprint(
+  boss: BossFootprintRect | undefined,
+  x: number,
+  y: number,
+): boolean {
+  if (boss === undefined) {
+    return false;
+  }
+  return (
+    x >= boss.anchorX &&
+    x < boss.anchorX + boss.width &&
+    y >= boss.anchorY &&
+    y < boss.anchorY + boss.height
+  );
+}
+
+/** Convert a 15x13 ASCII currentGrid array into typed CurrentDir rows. */
+export function parseCurrentGrid(rawGrid: readonly string[]): CurrentDir[][] {
+  const grid: CurrentDir[][] = [];
+  for (let y = 0; y < ARENA_HEIGHT; y += 1) {
+    const rowStr = rawGrid[y] ?? "";
+    const row: CurrentDir[] = [];
+    for (let x = 0; x < ARENA_WIDTH; x += 1) {
+      const ch = rowStr[x] ?? ".";
+      if (ch === "^") {
+        row.push("up");
+      } else if (ch === "v") {
+        row.push("down");
+      } else if (ch === "<") {
+        row.push("left");
+      } else if (ch === ">") {
+        row.push("right");
+      } else {
+        row.push(null);
+      }
+    }
+    grid.push(row);
+  }
+  return grid;
+}
+
+/** Compute idle ticks between tentacle slams from phase interval, telegraph, and strike durations. */
+export function computeBossIdleTicks(
+  bossCfg: BossConfig,
+  phaseCfg: BossPhaseConfig,
+): number {
+  return Math.max(
+    1,
+    phaseCfg.slamIntervalTicks -
+      bossCfg.slamTelegraphTicks -
+      BOSS_SLAM_STRIKE_TICKS,
+  );
+}
+
+/** Check whether a cell is in-bounds, not a reef wall, not a boss footprint, and has no resting Bubble. */
 export function isWalkableCell(
   walls: readonly (readonly boolean[])[],
   resting: readonly (readonly (object | null)[])[],
   x: number,
   y: number,
+  boss?: BossFootprintRect,
 ): boolean {
   if (!inBounds(x, y)) {
     return false;
   }
   if (walls[y]?.[x] === true) {
+    return false;
+  }
+  if (isInsideBossFootprint(boss, x, y)) {
     return false;
   }
   return (resting[y]?.[x] ?? null) === null;
@@ -205,6 +276,7 @@ export function findSafeRespawnBfs(
   resting: readonly (readonly (object | null)[])[],
   start: GridCoord,
   occupiedEnemyCoords: ReadonlySet<string>,
+  boss?: BossFootprintRect,
 ): GridCoord {
   const visited = new Set<string>([coordKey(start.x, start.y)]);
   const queue: GridCoord[] = [start];
@@ -212,7 +284,7 @@ export function findSafeRespawnBfs(
 
   for (const current of queue) {
     const key = coordKey(current.x, current.y);
-    const isOpen = isWalkableCell(walls, resting, current.x, current.y);
+    const isOpen = isWalkableCell(walls, resting, current.x, current.y, boss);
     if (isOpen) {
       if (!occupiedEnemyCoords.has(key)) {
         return current;
@@ -224,7 +296,11 @@ export function findSafeRespawnBfs(
       const delta = DIR_DELTA[dir];
       const nx = current.x + delta.x;
       const ny = current.y + delta.y;
-      if (!inBounds(nx, ny) || walls[ny]?.[nx] === true) {
+      if (
+        !inBounds(nx, ny) ||
+        walls[ny]?.[nx] === true ||
+        isInsideBossFootprint(boss, nx, ny)
+      ) {
         continue;
       }
       const nextKey = coordKey(nx, ny);

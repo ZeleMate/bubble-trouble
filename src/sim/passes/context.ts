@@ -1,12 +1,17 @@
 import {
+  CARDINAL_DIRS,
   clampBonusMultiplier,
+  computeBossIdleTicks,
   coordKey,
   DIR_DELTA,
   enemyBasePoints,
+  findSafeRespawnBfs,
   inBounds,
   initialBouncesForKind,
   isWalkableCell,
+  parseCurrentGrid,
 } from "../grid.js";
+import { pickOne } from "../prng.js";
 import {
   ARENA_HEIGHT,
   ARENA_WIDTH,
@@ -19,8 +24,12 @@ import {
 import type {
   ArenaState,
   BonusMultiplier,
+  BossConfig,
+  BossSlamLaneId,
+  BossState,
   BubbleKind,
   CardinalDir,
+  CurrentDir,
   DrifterState,
   EnemyArchetype,
   EnemyLifecycleState,
@@ -36,6 +45,9 @@ import type {
   RunState,
   SimEvent,
 } from "../types.js";
+
+const BOSS_HIT_POINTS = 1_000;
+const BOSS_DEFEAT_POINTS = 5_000;
 
 export interface MutablePipState {
   x: number;
@@ -143,6 +155,35 @@ export interface PendingDetonation {
   readonly y: number;
 }
 
+export interface MutableBossSlamState {
+  status: "idle" | "telegraphing" | "striking";
+  activeLanes: BossSlamLaneId[];
+  ticksRemaining: number;
+}
+
+export interface MutableBossState {
+  readonly kind: "abyssal_kraken";
+  readonly anchorX: number;
+  readonly anchorY: number;
+  readonly width: number;
+  readonly height: number;
+  hp: number;
+  readonly maxHp: 3;
+  phase: 1 | 2 | 3;
+  shieldTicks: number;
+  slamState: MutableBossSlamState;
+  ammoSpawnTimerTicks: number;
+  nextAmmoSpawnerIndex: number;
+  nextAmmoPoolIndex: number;
+}
+
+export interface PendingBossBubbleHit {
+  readonly bubble: MutableSlidingBubble;
+  readonly hitX: number;
+  readonly hitY: number;
+  readonly isRicocheted: boolean;
+}
+
 export interface TickContext {
   readonly mode: GameMode;
   act: 1 | 2 | 3 | 4 | undefined;
@@ -177,6 +218,9 @@ export interface TickContext {
   parTicks: number;
   parTimeBonus: number;
   nextEntityId: number;
+  currentGrid: CurrentDir[][] | undefined;
+  boss: MutableBossState | undefined;
+  bossConfig: BossConfig | undefined;
   readonly intent: Intent;
   readonly events: SimEvent[];
   pipMoveDir: CardinalDir | null;
@@ -184,6 +228,8 @@ export interface TickContext {
   readonly inkTrapSweeps: InkTrapSweep[];
   readonly immediateDetonations: PendingDetonation[];
   readonly stoppedJewels: GridCoord[];
+  readonly justLaunchedBubbleIds: Set<number>;
+  readonly pendingBossBubbleHits: PendingBossBubbleHit[];
   pipDiedThisTick: boolean;
   enteredPhaseThisTick: boolean;
 }
@@ -215,6 +261,10 @@ export function createTickContext(
       ),
     );
   }
+
+  const currentLevel = state.levels[state.levelIndex];
+  const bossConfig =
+    currentLevel?.mode === "showcase" ? currentLevel.boss : undefined;
 
   return {
     mode: state.mode,
@@ -274,6 +324,22 @@ export function createTickContext(
     parTicks: arena.parTicks,
     parTimeBonus: arena.parTimeBonus,
     nextEntityId: arena.nextEntityId,
+    currentGrid:
+      arena.currentGrid !== undefined
+        ? arena.currentGrid.map((row) => [...row])
+        : undefined,
+    boss:
+      arena.boss !== undefined
+        ? {
+            ...arena.boss,
+            slamState: {
+              status: arena.boss.slamState.status,
+              activeLanes: [...arena.boss.slamState.activeLanes],
+              ticksRemaining: arena.boss.slamState.ticksRemaining,
+            },
+          }
+        : undefined,
+    bossConfig,
     intent,
     events: [],
     pipMoveDir: null,
@@ -281,6 +347,8 @@ export function createTickContext(
     inkTrapSweeps: [],
     immediateDetonations: [],
     stoppedJewels: [],
+    justLaunchedBubbleIds: new Set<number>(),
+    pendingBossBubbleHits: [],
     pipDiedThisTick: false,
     enteredPhaseThisTick: false,
   };
@@ -441,8 +509,9 @@ export function tryPushBubble(
   const bx = bubble.x + delta.x;
   const by = bubble.y + delta.y;
 
-  if (isWalkableCell(ctx.walls, ctx.resting, bx, by)) {
+  if (isWalkableCell(ctx.walls, ctx.resting, bx, by, ctx.boss)) {
     clearRestingBubble(ctx, bubble.x, bubble.y);
+    ctx.justLaunchedBubbleIds.add(bubble.entityId);
     ctx.sliding.push({
       entityId: bubble.entityId,
       kind: bubble.kind,
@@ -543,6 +612,161 @@ export function getOccupiedEnemyCoords(ctx: TickContext): Set<string> {
   return occupied;
 }
 
+/** Collect all tile coordinates for the Boss's currently active Tentacle Slam lanes. */
+export function getActiveSlamTiles(ctx: TickContext): GridCoord[] {
+  const { boss, bossConfig } = ctx;
+  if (boss === undefined || bossConfig === undefined) {
+    return [];
+  }
+  const tiles: GridCoord[] = [];
+  for (const laneId of boss.slamState.activeLanes) {
+    tiles.push(...bossConfig.slamLanes[laneId]);
+  }
+  return tiles;
+}
+
+/** Apply 1 damage to the Abyssal Kraken, clearing active blasts/traps and advancing phase or victory. */
+export function damageBoss(
+  ctx: TickContext,
+  source: "ricochet_bubble" | "dynamite_blast",
+  hitX: number,
+  hitY: number,
+): void {
+  const boss = ctx.boss;
+  if (boss === undefined || boss.hp <= 0 || boss.shieldTicks > 0) {
+    return;
+  }
+
+  boss.hp -= 1;
+  addScore(ctx, BOSS_HIT_POINTS);
+  ctx.events.push({
+    type: "bossDamaged",
+    tick: ctx.tick,
+    hpRemaining: boss.hp,
+    source,
+    x: hitX,
+    y: hitY,
+  });
+
+  ctx.explosions = [];
+  ctx.inkTraps = [];
+  ctx.inkTrapSweeps.length = 0;
+
+  if (boss.hp <= 0) {
+    boss.hp = 0;
+    boss.shieldTicks = 0;
+    boss.slamState = {
+      status: "idle",
+      activeLanes: [],
+      ticksRemaining: 0,
+    };
+    for (const enemy of ctx.enemies) {
+      if (enemy.state !== "eliminated") {
+        enemy.state = "eliminated";
+        enemy.telegraphKind = undefined;
+        enemy.telegraphTicksRemaining = undefined;
+        enemy.pushTarget = undefined;
+      }
+    }
+    addScore(ctx, BOSS_DEFEAT_POINTS);
+    ctx.events.push({
+      type: "bossDefeated",
+      tick: ctx.tick,
+      score: ctx.score,
+    });
+    return;
+  }
+
+  const nextPhase = Math.max(1, Math.min(3, boss.maxHp - boss.hp + 1)) as
+    1 | 2 | 3;
+  const bossCfg = ctx.bossConfig;
+  const nextPhaseCfg = bossCfg?.phases[nextPhase - 1];
+
+  boss.phase = nextPhase;
+  boss.shieldTicks = bossCfg?.shieldTicks ?? 60;
+  boss.slamState = {
+    status: "idle",
+    activeLanes: [],
+    ticksRemaining:
+      bossCfg !== undefined && nextPhaseCfg !== undefined
+        ? computeBossIdleTicks(bossCfg, nextPhaseCfg)
+        : 120,
+  };
+  ctx.events.push({
+    type: "bossPhaseChanged",
+    tick: ctx.tick,
+    phase: nextPhase,
+  });
+
+  if (nextPhaseCfg === undefined) {
+    return;
+  }
+
+  ctx.currentGrid = parseCurrentGrid(nextPhaseCfg.currentGrid);
+  ctx.events.push({
+    type: "currentsShifted",
+    tick: ctx.tick,
+    phase: nextPhase,
+  });
+
+  for (const spawn of nextPhaseCfg.minionWave) {
+    const delay = spawn.spawnDelayTicks ?? 0;
+    let sx = spawn.x;
+    let sy = spawn.y;
+    if (
+      delay === 0 &&
+      !isWalkableCell(ctx.walls, ctx.resting, sx, sy, ctx.boss)
+    ) {
+      const safe = findSafeRespawnBfs(
+        ctx.walls,
+        ctx.resting,
+        { x: sx, y: sy },
+        getOccupiedEnemyCoords(ctx),
+        ctx.boss,
+      );
+      sx = safe.x;
+      sy = safe.y;
+    }
+
+    const openDirs: CardinalDir[] = [];
+    for (const dir of CARDINAL_DIRS) {
+      const delta = DIR_DELTA[dir];
+      if (
+        isWalkableCell(
+          ctx.walls,
+          ctx.resting,
+          sx + delta.x,
+          sy + delta.y,
+          ctx.boss,
+        )
+      ) {
+        openDirs.push(dir);
+      }
+    }
+    const picked = pickOne(
+      ctx.rngState,
+      openDirs.length > 0 ? openDirs : CARDINAL_DIRS,
+    );
+    ctx.rngState = picked.nextState;
+
+    const entityId = ctx.nextEntityId;
+    ctx.nextEntityId += 1;
+    ctx.enemies.push({
+      entityId,
+      archetype: spawn.archetype,
+      state: delay > 0 ? "incubating" : "active",
+      x: sx,
+      y: sy,
+      dir: picked.value,
+      stateTicks: delay,
+      cooldownTicks: 0,
+      telegraphKind: undefined,
+      telegraphTicksRemaining: undefined,
+      pushTarget: undefined,
+    });
+  }
+}
+
 /** Materialize an immutable RunState snapshot from TickContext. */
 export function finalizeRunState(ctx: TickContext): RunState {
   const arena: ArenaState = {
@@ -610,6 +834,32 @@ export function finalizeRunState(ctx: TickContext): RunState {
     parTicks: ctx.parTicks,
     parTimeBonus: ctx.parTimeBonus,
     nextEntityId: ctx.nextEntityId,
+    ...(ctx.currentGrid !== undefined
+      ? { currentGrid: ctx.currentGrid.map((row) => [...row]) }
+      : {}),
+    ...(ctx.boss !== undefined
+      ? {
+          boss: {
+            kind: ctx.boss.kind,
+            anchorX: ctx.boss.anchorX,
+            anchorY: ctx.boss.anchorY,
+            width: ctx.boss.width,
+            height: ctx.boss.height,
+            hp: ctx.boss.hp,
+            maxHp: ctx.boss.maxHp,
+            phase: ctx.boss.phase,
+            shieldTicks: ctx.boss.shieldTicks,
+            slamState: {
+              status: ctx.boss.slamState.status,
+              activeLanes: [...ctx.boss.slamState.activeLanes],
+              ticksRemaining: ctx.boss.slamState.ticksRemaining,
+            },
+            ammoSpawnTimerTicks: ctx.boss.ammoSpawnTimerTicks,
+            nextAmmoSpawnerIndex: ctx.boss.nextAmmoSpawnerIndex,
+            nextAmmoPoolIndex: ctx.boss.nextAmmoPoolIndex,
+          } satisfies BossState,
+        }
+      : {}),
   };
 
   const base = {

@@ -32,9 +32,11 @@ import {
 } from "../render/index.js";
 import {
   ACT1_CLASSIC_LEVELS,
+  SHOWCASE_LEVELS,
   SIM_TICK_RATE_HZ,
   createInitialRunState,
   stepSimulation,
+  type GameMode,
   type InputController,
   type LevelDefinition,
   type RunState,
@@ -97,6 +99,9 @@ export type HostFetch = (
 export interface ClassicMacHostConfig {
   readonly container: HTMLElement;
   readonly levels?: readonly LevelDefinition[];
+  readonly classicLevels?: readonly LevelDefinition[];
+  readonly showcaseLevels?: readonly LevelDefinition[];
+  readonly initialMode?: GameMode;
   readonly seed?: number;
   readonly renderer?: Renderer;
   readonly audioSink?: AudioSink;
@@ -118,6 +123,8 @@ export interface ClassicMacHostHandle {
   togglePause(): void;
   toggleMute(): void;
   restartRun(seed?: number): void;
+  setMode(mode: GameMode, seed?: number): void;
+  getMode(): GameMode;
   getState(): Readonly<RunState>;
   isPaused(): boolean;
   isMuted(): boolean;
@@ -192,7 +199,20 @@ function defaultHostFetch(
 export function createClassicMacGameHost(
   config: ClassicMacHostConfig,
 ): ClassicMacHostHandle {
-  const levels = config.levels ?? ACT1_CLASSIC_LEVELS;
+  const inferredMode: GameMode =
+    config.initialMode ?? config.levels?.[0]?.mode ?? "classic";
+  const classicLevels =
+    config.classicLevels ??
+    (config.levels?.[0]?.mode === "classic"
+      ? config.levels
+      : ACT1_CLASSIC_LEVELS);
+  const showcaseLevels =
+    config.showcaseLevels ??
+    (config.levels?.[0]?.mode === "showcase" ? config.levels : SHOWCASE_LEVELS);
+  let currentMode: GameMode = inferredMode;
+  const getActiveLevels = (): readonly LevelDefinition[] =>
+    currentMode === "showcase" ? showcaseLevels : classicLevels;
+
   const baseSeed = config.seed ?? 1;
   const renderer = config.renderer ?? new RetroRenderer();
   const audioSink = config.audioSink ?? new WebAudioSink();
@@ -229,8 +249,8 @@ export function createClassicMacGameHost(
 
   let runCount = 0;
   let highScore = readHighScore(storage);
-  let prevState = createInitialRunState(levels, {
-    mode: "classic",
+  let prevState = createInitialRunState(getActiveLevels(), {
+    mode: currentMode,
     seed: baseSeed,
   });
   let currState = prevState;
@@ -444,8 +464,8 @@ export function createClassicMacGameHost(
     }
     runCount += 1;
     const seedToUse = nextSeed ?? (baseSeed + runCount) >>> 0;
-    prevState = createInitialRunState(levels, {
-      mode: "classic",
+    prevState = createInitialRunState(getActiveLevels(), {
+      mode: currentMode,
       seed: seedToUse,
     });
     currState = prevState;
@@ -506,6 +526,14 @@ export function createClassicMacGameHost(
     syncHudAndAudio([]);
   };
 
+  const setMode = (mode: GameMode, nextSeed?: number): void => {
+    if (disposed) {
+      return;
+    }
+    currentMode = mode;
+    restartRun(nextSeed);
+  };
+
   const applyUiSettingsPatch = (patch: Partial<ShellUiSettings>): void => {
     uiSettings = {
       ...uiSettings,
@@ -544,6 +572,10 @@ export function createClassicMacGameHost(
         } else if (paused) {
           togglePause();
         }
+      },
+      onSelectMode: (mode) => {
+        void audioSink.unlock();
+        setMode(mode);
       },
       onChangeSettings: (patch) => {
         void audioSink.unlock();
@@ -801,6 +833,10 @@ export function createClassicMacGameHost(
     togglePause,
     toggleMute,
     restartRun,
+    setMode,
+    getMode(): GameMode {
+      return currentMode;
+    },
     getState(): Readonly<RunState> {
       return currState;
     },

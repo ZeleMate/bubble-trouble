@@ -29,6 +29,7 @@ function performRespawnOrGameOver(ctx: TickContext): void {
     ctx.resting,
     ctx.pipSpawn,
     getOccupiedEnemyCoords(ctx),
+    ctx.boss,
   );
   ctx.pip.x = respawn.x;
   ctx.pip.y = respawn.y;
@@ -115,6 +116,22 @@ function advanceToNextLevelOrWin(ctx: TickContext): void {
   ctx.parTicks = built.arena.parTicks;
   ctx.parTimeBonus = built.arena.parTimeBonus;
   ctx.nextEntityId = built.arena.nextEntityId;
+  ctx.currentGrid =
+    built.arena.currentGrid !== undefined
+      ? built.arena.currentGrid.map((row) => [...row])
+      : undefined;
+  ctx.boss =
+    built.arena.boss !== undefined
+      ? {
+          ...built.arena.boss,
+          slamState: {
+            status: built.arena.boss.slamState.status,
+            activeLanes: [...built.arena.boss.slamState.activeLanes],
+            ticksRemaining: built.arena.boss.slamState.ticksRemaining,
+          },
+        }
+      : undefined;
+  ctx.bossConfig = nextLevel.mode === "showcase" ? nextLevel.boss : undefined;
 }
 
 /** Pass 8: Evaluate level clear, Pip death, campaign completion, and game over transitions. */
@@ -143,7 +160,9 @@ export function evaluateOutcome(ctx: TickContext): void {
     return;
   }
 
-  if (ctx.enemies.length === 0) {
+  const levelWon =
+    ctx.boss !== undefined ? ctx.boss.hp <= 0 : ctx.enemies.length === 0;
+  if (levelWon) {
     const ratio =
       ctx.parTicks > 0
         ? Math.max(0, ctx.levelTicksRemaining) / ctx.parTicks

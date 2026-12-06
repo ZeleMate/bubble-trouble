@@ -9,12 +9,15 @@ import type { StorageLike } from "../../src/app/hudState.js";
 import { NullAudioSink } from "../../src/audio/index.js";
 import {
   KeyboardController,
+  MockAgentTransport,
   type KeyInputEvent,
 } from "../../src/controllers/index.js";
 import type { RenderFrame, Renderer } from "../../src/render/index.js";
 import {
   ACT1_CLASSIC_LEVELS,
   CLASSIC_01,
+  SHOWCASE_LEVELS,
+  createInitialRunState,
   type ClassicLevelDefinition,
   type PollIntentResult,
   type RunState,
@@ -580,6 +583,137 @@ describe("createClassicMacGameHost", () => {
     }
     fakeWin.emitKey("keyup", { code: "ArrowRight" });
     expect(host.getState().arena.pip.x).toBeGreaterThan(startX);
+
+    host.dispose();
+  });
+
+  it("supports opt-in Showcase mode at boot and via setMode / shell mode selector without breaking controls", async () => {
+    const container = document.createElement("div");
+    const fakeRenderer = createFakeRenderer();
+    const audioSink = new NullAudioSink();
+    const fakeWin = createFakeWindowTarget();
+
+    const host = createClassicMacGameHost({
+      container,
+      seed: 11,
+      initialMode: "showcase",
+      showcaseLevels: SHOWCASE_LEVELS,
+      renderer: fakeRenderer.renderer,
+      audioSink,
+      requestFrame: () => 1,
+      cancelFrame: vi.fn(),
+      windowTarget: fakeWin.target,
+    });
+
+    await host.start();
+    expect(host.getMode()).toBe("showcase");
+    expect(host.getState().mode).toBe("showcase");
+    expect(host.getState().levelId).toBe("showcase-01");
+
+    const modeSelect = mustSelect(container, '[data-testid="setting-mode"]');
+    expect(modeSelect.value).toBe("showcase");
+
+    // Toggle back to classic via selector and then back to showcase via host.setMode
+    modeSelect.value = "classic";
+    modeSelect.dispatchEvent(new Event("change"));
+    expect(host.getMode()).toBe("classic");
+    expect(host.getState().mode).toBe("classic");
+    expect(host.getState().levelId).toBe("classic-01");
+
+    host.setMode("showcase", 77);
+    expect(host.getMode()).toBe("showcase");
+    expect(host.getState().mode).toBe("showcase");
+    expect(host.getState().rngState).toBe(
+      createInitialRunState(SHOWCASE_LEVELS, { mode: "showcase", seed: 77 })
+        .rngState,
+    );
+    expect(modeSelect.value).toBe("showcase");
+
+    host.dispose();
+  });
+
+  it("supports running Agent Run in Showcase mode including Boss HUD panel and Human Takeover", async () => {
+    const container = document.createElement("div");
+    const fakeRenderer = createFakeRenderer();
+    const audioSink = new NullAudioSink();
+    const fakeWin = createFakeWindowTarget();
+    const krakenLevel = SHOWCASE_LEVELS[2];
+    if (krakenLevel === undefined) {
+      throw new Error("Expected showcase-03 level");
+    }
+
+    const transport = new MockAgentTransport({
+      responses: [
+        {
+          thought: "Sidestep Kraken slam lane",
+          actions: [{ action: "move", dir: "right", amount: 2 }],
+        },
+        {
+          thought: "Hold and assess boss phase",
+          actions: [{ action: "wait", dir: "none", amount: 1 }],
+        },
+      ],
+    });
+
+    const host = createClassicMacGameHost({
+      container,
+      seed: 31,
+      initialMode: "showcase",
+      showcaseLevels: [
+        {
+          ...krakenLevel,
+          rulesOverrides: {
+            ...krakenLevel.rulesOverrides,
+            readyTicks: 0,
+          },
+        },
+      ],
+      renderer: fakeRenderer.renderer,
+      audioSink,
+      agentTransport: transport,
+      requestFrame: () => 1,
+      cancelFrame: vi.fn(),
+      windowTarget: fakeWin.target,
+    });
+
+    await host.start();
+    expect(host.getMode()).toBe("showcase");
+    expect(host.getState().levelId).toBe("showcase-03");
+    const bossPanel = mustEl(container, '[data-testid="hud-boss-panel"]');
+    expect(bossPanel.hidden).toBe(false);
+    expect(mustEl(container, '[data-testid="hud-boss-hp"]').textContent).toBe(
+      "3/3",
+    );
+
+    const startX = host.getState().arena.pip.x;
+    host.startAgentRun();
+    expect(host.getControlMode()).toBe("agent");
+
+    let ts = 0;
+    host.stepFrame(ts);
+    ts += FIXED_TICK_MS;
+    host.stepFrame(ts);
+    await vi.waitFor(() => {
+      expect(host.getAgentTelemetry().status).toBe("executing");
+    });
+
+    for (let i = 0; i < 16; i += 1) {
+      ts += FIXED_TICK_MS;
+      host.stepFrame(ts);
+    }
+    expect(host.getState().arena.pip.x).toBeGreaterThan(startX);
+
+    // Toggling Mode selector while in Agent mode restarts cleanly into Classic under Agent control
+    const modeSelect = mustSelect(container, '[data-testid="setting-mode"]');
+    modeSelect.value = "classic";
+    modeSelect.dispatchEvent(new Event("change"));
+    expect(host.getMode()).toBe("classic");
+    expect(host.getState().levelId).toBe("classic-01");
+    expect(bossPanel.hidden).toBe(true);
+    expect(host.getControlMode()).toBe("agent");
+
+    host.takeOverHuman();
+    expect(host.getControlMode()).toBe("human");
 
     host.dispose();
   });

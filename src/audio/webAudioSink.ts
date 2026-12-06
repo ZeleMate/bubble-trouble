@@ -267,7 +267,7 @@ export class WebAudioSink implements AudioSink {
     }
 
     const horizonSec = ctx.currentTime + MUSIC_LOOKAHEAD_SEC;
-    const stepCount = bank.getStepCount();
+    const stepCount = bank.getStepCount(this.musicState.track);
     while (this.nextMusicNoteTimeSec < horizonSec) {
       bank.scheduleMusicStep(
         this.musicStepIndex,

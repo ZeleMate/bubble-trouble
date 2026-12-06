@@ -1,4 +1,10 @@
-import { CARDINAL_DIRS, DIR_DELTA, isWalkableCell } from "./grid.js";
+import {
+  CARDINAL_DIRS,
+  DIR_DELTA,
+  computeBossIdleTicks,
+  isWalkableCell,
+  parseCurrentGrid,
+} from "./grid.js";
 import { normalizeSeed, pickOne } from "./prng.js";
 import {
   ARENA_HEIGHT,
@@ -12,9 +18,11 @@ import {
 } from "./rules.js";
 import type {
   ArenaState,
+  BossState,
   BubbleKind,
   CardinalDir,
   CreateInitialRunStateOptions,
+  CurrentDir,
   EnemyState,
   GridCoord,
   LevelDefinition,
@@ -105,13 +113,53 @@ export function buildArenaFromLevel(
     );
   }
 
+  const bossConfig = level.mode === "showcase" ? level.boss : undefined;
+  let boss: BossState | undefined;
+  if (bossConfig !== undefined) {
+    const phase1Cfg = bossConfig.phases[0];
+    boss = {
+      kind: bossConfig.kind,
+      anchorX: bossConfig.anchorX,
+      anchorY: bossConfig.anchorY,
+      width: bossConfig.width,
+      height: bossConfig.height,
+      hp: bossConfig.maxHp,
+      maxHp: bossConfig.maxHp,
+      phase: 1,
+      shieldTicks: 0,
+      slamState: {
+        status: "idle",
+        activeLanes: [],
+        ticksRemaining: computeBossIdleTicks(bossConfig, phase1Cfg),
+      },
+      ammoSpawnTimerTicks: bossConfig.refillIntervalTicks,
+      nextAmmoSpawnerIndex: 0,
+      nextAmmoPoolIndex: 0,
+    };
+  }
+
+  let currentGrid: CurrentDir[][] | undefined;
+  if (level.mode === "showcase") {
+    const rawCurrentGrid =
+      bossConfig?.phases[0].currentGrid ?? level.currentGrid;
+    if (rawCurrentGrid !== undefined) {
+      currentGrid = parseCurrentGrid(rawCurrentGrid);
+    }
+  }
+
   const enemies: EnemyState[] = [];
   for (const spawn of level.enemies) {
     const openDirs: CardinalDir[] = [];
     for (const dir of CARDINAL_DIRS) {
       const delta = DIR_DELTA[dir];
       if (
-        isWalkableCell(walls, resting, spawn.x + delta.x, spawn.y + delta.y)
+        isWalkableCell(
+          walls,
+          resting,
+          spawn.x + delta.x,
+          spawn.y + delta.y,
+          boss,
+        )
       ) {
         openDirs.push(dir);
       }
@@ -170,6 +218,8 @@ export function buildArenaFromLevel(
     parTicks,
     parTimeBonus: level.parTimeBonus,
     nextEntityId,
+    ...(currentGrid !== undefined ? { currentGrid } : {}),
+    ...(boss !== undefined ? { boss } : {}),
   };
 
   return { arena, rngState };

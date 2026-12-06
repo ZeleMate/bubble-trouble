@@ -581,4 +581,100 @@ describe("WebAudioSink and RetroSoundBank", () => {
 
     sink.dispose();
   });
+
+  it("schedules act2, act3, act4, and escalating kraken music motifs plus Kraken Showcase SFX cues", async () => {
+    const fake = createFakeAudioContext("running");
+    let nowMs = 0;
+    const timerRef: { cb: (() => void) | null } = { cb: null };
+
+    const sink = new WebAudioSink({
+      createAudioContext: () => fake.ctx,
+      nowMs: () => nowMs,
+      setIntervalFn: (cb) => {
+        timerRef.cb = cb;
+        return 7;
+      },
+      clearIntervalFn: vi.fn(),
+      visibilityTarget: null,
+    });
+    await sink.unlock();
+
+    const tracks = ["act2", "act3", "act4", "kraken"] as const;
+    for (const track of tracks) {
+      nowMs += 400;
+      fake.advanceTime(0.4);
+      const before = fake.getStats().oscillatorCount;
+      sink.sync(
+        {
+          phase: "playing",
+          musicTrack: track,
+          bossPhase: track === "kraken" ? 2 : 0,
+          freezeActive: false,
+          lowTime: track === "kraken",
+          paused: false,
+          simSpeedMultiplier: 1,
+        },
+        [],
+      );
+      timerRef.cb?.();
+      fake.advanceTime(0.2);
+      timerRef.cb?.();
+      expect(fake.getStats().oscillatorCount).toBeGreaterThan(before);
+    }
+
+    // Exercise Kraken Showcase events directly against WebAudioSink
+    const bossEventsBefore = fake.getStats().oscillatorCount;
+    sink.sync(
+      {
+        phase: "playing",
+        musicTrack: "kraken",
+        bossPhase: 3,
+        freezeActive: false,
+        lowTime: false,
+        paused: false,
+        simSpeedMultiplier: 1,
+      },
+      [
+        {
+          type: "currentDeflect",
+          tick: 1,
+          entityId: 1,
+          x: 2,
+          y: 2,
+          fromDir: "right",
+          toDir: "down",
+          deflections: 1,
+        },
+        { type: "currentsShifted", tick: 2, phase: 2 },
+        {
+          type: "bossTelegraph",
+          tick: 3,
+          lanes: ["N", "S"],
+          ticksRemaining: 60,
+        },
+        { type: "bossSlam", tick: 4, lanes: ["N"], tiles: [{ x: 7, y: 2 }] },
+        {
+          type: "bossDamaged",
+          tick: 5,
+          hpRemaining: 2,
+          source: "ricochet_bubble",
+          x: 7,
+          y: 5,
+        },
+        { type: "bossPhaseChanged", tick: 5, phase: 2 },
+        {
+          type: "ammoRespawned",
+          tick: 6,
+          entityId: 2,
+          kind: "bounce2",
+          x: 4,
+          y: 2,
+        },
+        { type: "bossDefeated", tick: 7, score: 15000 },
+      ],
+    );
+    expect(fake.getStats().oscillatorCount).toBeGreaterThan(bossEventsBefore);
+
+    sink.dispose();
+  });
 });

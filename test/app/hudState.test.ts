@@ -9,6 +9,7 @@ import {
 } from "../../src/app/hudState.js";
 import {
   ACT1_CLASSIC_LEVELS,
+  SHOWCASE_LEVELS,
   createInitialRunState,
   type RunState,
   type ShowcaseRunState,
@@ -152,5 +153,42 @@ describe("HUD state helpers and high-score persistence", () => {
     expect(showcaseEdgeHud.levelName).toBe(playingLow.levelId);
     expect(showcaseEdgeHud.timePercent).toBe(0);
     expect(showcaseEdgeHud.highScore).toBe(1250);
+    expect(showcaseEdgeHud.mode).toBe("showcase");
+    expect(showcaseEdgeHud.boss).toBeNull();
+
+    // Showcase Kraken boss HUD snapshot + SHOWCASE COMPLETE! win banner
+    const bossRun = createInitialRunState(SHOWCASE_LEVELS, {
+      mode: "showcase",
+      seed: 1,
+      startLevelIndex: 2,
+    });
+    if (bossRun.mode !== "showcase" || bossRun.arena.boss === undefined) {
+      throw new Error("Expected boss on showcase-03");
+    }
+    const activeBossHud = deriveHudSnapshot(
+      {
+        ...bossRun,
+        phase: "playing",
+        arena: {
+          ...bossRun.arena,
+          boss: { ...bossRun.arena.boss, hp: 2, phase: 2, shieldTicks: 30 },
+        },
+      },
+      5000,
+      { paused: false, muted: false },
+    );
+    expect(activeBossHud.boss).toEqual({
+      hp: 2,
+      maxHp: 3,
+      phase: 2,
+      shielded: true,
+    });
+
+    const showcaseWinHud = deriveHudSnapshot(
+      { ...bossRun, phase: "run_won" },
+      5000,
+      { paused: false, muted: false },
+    );
+    expect(showcaseWinHud.banner.title).toBe("SHOWCASE COMPLETE!");
   });
 });

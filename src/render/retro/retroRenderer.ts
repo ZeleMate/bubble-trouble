@@ -12,6 +12,7 @@ import {
   advanceVfxState,
   planRetroScene,
   type BouncePipOverlay,
+  type PlannedBossDraw,
   type PlannedFloorHighlight,
   type PlannedSpriteDraw,
   type RetroVfxState,
@@ -24,6 +25,7 @@ import {
 import { RETRO_FOREGROUND_PALETTE } from "./palette.js";
 import { ProceduralSpriteAtlas } from "./proceduralAtlas.js";
 import {
+  KRAKEN_SPRITE_SIZE,
   RETRO_TILE_SIZE,
   isPixelBuffer,
   type PixelBuffer,
@@ -226,6 +228,14 @@ export class RetroRenderer implements Renderer {
       this.drawPlannedSprite(ctx, tile);
     }
 
+    for (const current of scene.currents) {
+      this.drawPlannedSprite(ctx, current);
+    }
+
+    for (const spawner of scene.ammoSpawners) {
+      this.drawPlannedSprite(ctx, spawner);
+    }
+
     for (const hl of scene.floorHighlights) {
       this.drawFloorHighlight(ctx, hl);
     }
@@ -235,6 +245,10 @@ export class RetroRenderer implements Renderer {
       if (bubble.bouncePips !== null) {
         this.drawBouncePips(ctx, bubble.x, bubble.y, bubble.bouncePips);
       }
+    }
+
+    if (scene.boss !== null) {
+      this.drawBoss(ctx, scene.boss);
     }
 
     for (const enemy of scene.enemies) {
@@ -268,6 +282,10 @@ export class RetroRenderer implements Renderer {
 
     for (const drifter of scene.drifters) {
       this.drawPlannedSprite(ctx, drifter);
+    }
+
+    for (const tentacle of scene.tentacles) {
+      this.drawPlannedSprite(ctx, tentacle);
     }
 
     for (const blast of scene.explosions) {
@@ -413,6 +431,44 @@ export class RetroRenderer implements Renderer {
     }
     ctx.fillRect(rx, ry, rw, rh);
     ctx.strokeRect(rx, ry, rw, rh);
+    ctx.restore();
+  }
+
+  private drawBoss(ctx: CanvasRenderingContext2D, boss: PlannedBossDraw): void {
+    this.drawPlannedSprite(ctx, boss);
+    if (boss.hurtFlash) {
+      ctx.save();
+      ctx.fillStyle = "rgba(255, 240, 102, 0.35)";
+      ctx.fillRect(
+        boss.x + 8,
+        boss.y + 8,
+        KRAKEN_SPRITE_SIZE - 16,
+        KRAKEN_SPRITE_SIZE - 16,
+      );
+      ctx.restore();
+    }
+    if (boss.shield !== null) {
+      this.drawPlannedSprite(ctx, boss.shield);
+    }
+
+    ctx.save();
+    const pipW = 12;
+    const gap = 4;
+    const totalW = boss.maxHp * pipW + (boss.maxHp - 1) * gap;
+    const startX = boss.x + Math.floor((KRAKEN_SPRITE_SIZE - totalW) / 2);
+    const barY = boss.y + 4;
+    for (let i = 0; i < boss.maxHp; i += 1) {
+      const px = startX + i * (pipW + gap);
+      ctx.fillStyle = RETRO_FOREGROUND_PALETTE.outline;
+      ctx.fillRect(px - 1, barY - 1, pipW + 2, 7);
+      ctx.fillStyle =
+        i < boss.hp
+          ? boss.vulnerable
+            ? RETRO_FOREGROUND_PALETTE.krakenGlow
+            : RETRO_FOREGROUND_PALETTE.freezeCyan
+          : "#1A1B33";
+      ctx.fillRect(px, barY, pipW, 5);
+    }
     ctx.restore();
   }
 

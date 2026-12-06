@@ -12,6 +12,7 @@ import {
 } from "../controllers/index.js";
 import {
   PEARL_LETTERS,
+  type GameMode,
   type PearlLetter,
   type RunState,
 } from "../sim/index.js";
@@ -90,7 +91,15 @@ export interface HudBannerView {
   readonly actionLabel: string;
 }
 
+export interface HudBossView {
+  readonly hp: number;
+  readonly maxHp: number;
+  readonly phase: 1 | 2 | 3;
+  readonly shielded: boolean;
+}
+
 export interface HudSnapshot {
+  readonly mode: GameMode;
   readonly score: number;
   readonly scoreText: string;
   readonly highScore: number;
@@ -109,6 +118,7 @@ export interface HudSnapshot {
   readonly lowTime: boolean;
   readonly paused: boolean;
   readonly muted: boolean;
+  readonly boss: HudBossView | null;
   readonly banner: HudBannerView;
 }
 
@@ -211,7 +221,8 @@ function deriveBanner(
     return {
       kind: "run_won",
       position: "center_modal",
-      title: "ACT 1 COMPLETE!",
+      title:
+        state.mode === "showcase" ? "SHOWCASE COMPLETE!" : "ACT 1 COMPLETE!",
       subtitle: `FINAL SCORE ${formatScore(state.score)}`,
       showAction: true,
       actionLabel: "PLAY AGAIN",
@@ -315,8 +326,10 @@ export function deriveHudSnapshot(
     state.arena.levelTicksRemaining < LOW_TIME_SECONDS * tickRate;
 
   const actNumber = state.mode === "classic" ? state.act : 1;
+  const boss = state.arena.boss;
 
   return {
+    mode: state.mode,
     score: state.score,
     scoreText: formatScore(state.score),
     highScore,
@@ -338,6 +351,15 @@ export function deriveHudSnapshot(
     lowTime,
     paused: options.paused,
     muted: options.muted,
+    boss:
+      boss !== undefined
+        ? {
+            hp: boss.hp,
+            maxHp: boss.maxHp,
+            phase: boss.phase,
+            shielded: boss.shieldTicks > 0,
+          }
+        : null,
     banner: deriveBanner(state, levelName, options),
   };
 }

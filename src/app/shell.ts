@@ -6,7 +6,7 @@ import {
   type PinnedAgentModel,
   type ReasoningEffort,
 } from "../controllers/index.js";
-import { getSimBootstrapInfo } from "../sim/index.js";
+import { getSimBootstrapInfo, type GameMode } from "../sim/index.js";
 import {
   AGENT_STRATEGY_PRESETS,
   createDefaultAgentHudSnapshot,
@@ -30,6 +30,7 @@ export interface ClassicMacShellCallbacks {
   readonly onToggleMute?: () => void;
   readonly onRestartRun?: () => void;
   readonly onBannerAction?: () => void;
+  readonly onSelectMode?: (mode: GameMode) => void;
   readonly onChangeSettings?: (patch: Partial<ShellUiSettings>) => void;
   readonly onToggleAgentDrawer?: (open: boolean) => void;
   readonly onAgentStart?: () => void;
@@ -226,6 +227,28 @@ export function mountClassicMacShell(
   timeTrack.append(timeFill);
   timePanel.append(timeHead, timeTrack);
 
+  // Mode Selector (Classic / Showcase)
+  const modePanel = createEl(doc, "label", "mac-hud-panel mac-mode-row");
+  const modeLabel = createEl(doc, "span", "mac-hud-label", "MODE");
+  const modeSelect = createEl(doc, "select", "mac-select mac-mode-select");
+  modeSelect.setAttribute("data-testid", "setting-mode");
+  modeSelect.setAttribute("aria-label", "Game Mode");
+  const optClassic = createEl(doc, "option", "", "Classic");
+  optClassic.value = "classic";
+  const optShowcase = createEl(doc, "option", "", "Showcase");
+  optShowcase.value = "showcase";
+  modeSelect.append(optClassic, optShowcase);
+  modePanel.append(modeLabel, modeSelect);
+
+  // Kraken HP Panel (shown only on Showcase boss Arena)
+  const bossPanel = createEl(doc, "div", "mac-hud-panel mac-boss-panel");
+  bossPanel.setAttribute("data-testid", "hud-boss-panel");
+  bossPanel.hidden = true;
+  const bossLabel = createEl(doc, "div", "mac-hud-label", "KRAKEN HP");
+  const bossValueEl = createEl(doc, "div", "mac-hud-value", "3/3");
+  bossValueEl.setAttribute("data-testid", "hud-boss-hp");
+  bossPanel.append(bossLabel, bossValueEl);
+
   // Sidebar Action Buttons
   const actionsBox = createEl(doc, "div", "mac-hud-actions");
   const pauseBtn = createEl(doc, "button", "mac-button", "Pause");
@@ -329,12 +352,14 @@ export function mountClassicMacShell(
   );
 
   sidebar.append(
+    modePanel,
     scorePanel.panel,
     highScorePanel.panel,
     livesPanel.panel,
     pearlPanel,
     bonusPanel.panel,
     stagePanel,
+    bossPanel,
     timePanel,
     actionsBox,
     agentToggleBtn,
@@ -738,6 +763,11 @@ export function mountClassicMacShell(
   arcadeBtn.addEventListener("click", onArcadeClick);
   strategyTextarea.addEventListener("input", onStrategyInput);
 
+  bindPointerBlurOnChange(modeSelect, modeSelect, () => {
+    const mode: GameMode =
+      modeSelect.value === "showcase" ? "showcase" : "classic";
+    callbacks.onSelectMode?.(mode);
+  });
   bindPointerBlurOnChange(scalingSelect, scalingSelect, () => {
     const val = scalingSelect.value === "fit" ? "fit" : "integer";
     callbacks.onChangeSettings?.({ scaling: val });
@@ -873,6 +903,7 @@ export function mountClassicMacShell(
     root: desktop,
     arenaMount: arenaStage,
     updateHud(snapshot: HudSnapshot): void {
+      modeSelect.value = snapshot.mode;
       scorePanel.valueEl.textContent = snapshot.scoreText;
       highScorePanel.valueEl.textContent = snapshot.highScoreText;
       livesPanel.valueEl.textContent = snapshot.livesText;
@@ -880,6 +911,14 @@ export function mountClassicMacShell(
       actEl.textContent = snapshot.actLabel;
       levelEl.textContent = snapshot.levelLabel;
       levelNameEl.textContent = snapshot.levelName;
+      if (snapshot.boss === null) {
+        bossPanel.hidden = true;
+      } else {
+        bossPanel.hidden = false;
+        bossValueEl.textContent = snapshot.boss.shielded
+          ? `${String(snapshot.boss.hp)}/${String(snapshot.boss.maxHp)} SHIELD`
+          : `${String(snapshot.boss.hp)}/${String(snapshot.boss.maxHp)}`;
+      }
       timeValueEl.textContent = snapshot.timeText;
       timeFill.style.width = `${String(snapshot.timePercent)}%`;
       timePanel.classList.toggle("mac-hud-panel--urgent", snapshot.lowTime);

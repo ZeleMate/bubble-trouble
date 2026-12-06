@@ -61,7 +61,7 @@ function findSquidSpitDir(
   let cx = ex + dx;
   let cy = ey + dy;
   while (cx !== px || cy !== py) {
-    if (!isWalkableCell(ctx.walls, ctx.resting, cx, cy)) {
+    if (!isWalkableCell(ctx.walls, ctx.resting, cx, cy, ctx.boss)) {
       return null;
     }
     cx += dx;
@@ -92,7 +92,7 @@ function findPushCandidateDir(
     }
     const behindX = bx + delta.x;
     const behindY = by + delta.y;
-    if (isWalkableCell(ctx.walls, ctx.resting, behindX, behindY)) {
+    if (isWalkableCell(ctx.walls, ctx.resting, behindX, behindY, ctx.boss)) {
       return dir;
     }
     // Crab strictly avoids blocked Dynamite; only open-backed pushes are eligible.
@@ -151,7 +151,15 @@ function chooseEnemyDirection(
   const openDirs: CardinalDir[] = [];
   for (const dir of CARDINAL_DIRS) {
     const delta = DIR_DELTA[dir];
-    if (isWalkableCell(ctx.walls, ctx.resting, ex + delta.x, ey + delta.y)) {
+    if (
+      isWalkableCell(
+        ctx.walls,
+        ctx.resting,
+        ex + delta.x,
+        ey + delta.y,
+        ctx.boss,
+      )
+    ) {
       openDirs.push(dir);
     }
   }
@@ -210,12 +218,13 @@ export function tickEnemyAI(ctx: TickContext): void {
         enemy.stateTicks = 0;
         const ex = Math.round(enemy.x);
         const ey = Math.round(enemy.y);
-        if (!isWalkableCell(ctx.walls, ctx.resting, ex, ey)) {
+        if (!isWalkableCell(ctx.walls, ctx.resting, ex, ey, ctx.boss)) {
           const safe = findSafeRespawnBfs(
             ctx.walls,
             ctx.resting,
             { x: ex, y: ey },
             getOccupiedEnemyCoords(ctx),
+            ctx.boss,
           );
           enemy.x = safe.x;
           enemy.y = safe.y;
@@ -270,7 +279,7 @@ export function tickEnemyAI(ctx: TickContext): void {
         const behindY = pushTarget.y + delta.y;
         if (
           bubble !== null &&
-          isWalkableCell(ctx.walls, ctx.resting, behindX, behindY)
+          isWalkableCell(ctx.walls, ctx.resting, behindX, behindY, ctx.boss)
         ) {
           tryPushBubble(ctx, bubble, enemy.dir, false);
         }

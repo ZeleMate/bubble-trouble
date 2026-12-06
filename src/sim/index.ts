@@ -23,6 +23,7 @@ export * from "./grid.js";
 export * from "./levels/schema.js";
 export * from "./levels/validateLevel.js";
 export * from "./levels/act1.js";
+export * from "./levels/showcase.js";
 export * from "./createRunState.js";
 export * from "./stepSimulation.js";
 export * from "./hash.js";

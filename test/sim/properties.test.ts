@@ -7,6 +7,7 @@ import {
   ARENA_WIDTH,
   AgentPlanSchema,
   NEUTRAL_WAIT_PLAN,
+  SHOWCASE_LEVELS,
   createInitialRunState,
   deserializeReplay,
   hashRunState,
@@ -681,4 +682,97 @@ describe("fast-check property-based simulation and schema invariants", () => {
       { numRuns: NUM_RUNS },
     );
   });
+
+  it("Family 6: Showcase blueprints (currents & Abyssal Kraken) maintain spatial integrity, uniqueness, deflection cap, and determinism", () => {
+    fc.assert(
+      fc.property(
+        fc.integer({ min: 0, max: SHOWCASE_LEVELS.length - 1 }),
+        fc.integer({ min: 1, max: 1_000_000 }),
+        fc.array(intentArb, { minLength: 40, maxLength: 90 }),
+        (levelIdx, seed, intents) => {
+          const level = SHOWCASE_LEVELS[levelIdx];
+          if (level === undefined) {
+            throw new Error(
+              `Missing showcase level at index ${String(levelIdx)}`,
+            );
+          }
+          expect(validateLevel(level)).toEqual({ ok: true });
+          expect(parseAndValidateLevel(level)).toEqual({ ok: true });
+
+          let stateA = createInitialRunState(SHOWCASE_LEVELS, {
+            mode: "showcase",
+            seed,
+            startLevelIndex: levelIdx,
+            rulesOverrides: { readyTicks: 0 },
+          });
+          let stateB = createInitialRunState(SHOWCASE_LEVELS, {
+            mode: "showcase",
+            seed,
+            startLevelIndex: levelIdx,
+            rulesOverrides: { readyTicks: 0 },
+          });
+
+          const checkShowcaseInvariants = (state: RunState): void => {
+            assertSpatialAndGridIntegrity(state);
+            const ids = collectEntityIds(state);
+            expect(new Set(ids).size).toBe(ids.length);
+
+            for (const bubble of state.arena.bubbles.sliding) {
+              expect(bubble.currentDeflections).toBeGreaterThanOrEqual(0);
+              expect(bubble.currentDeflections).toBeLessThanOrEqual(
+                state.rules.maxCurrentDeflections,
+              );
+            }
+
+            const boss = state.arena.boss;
+            if (boss !== undefined && boss.hp > 0) {
+              const inFootprint = (x: number, y: number): boolean =>
+                x >= boss.anchorX &&
+                x < boss.anchorX + boss.width &&
+                y >= boss.anchorY &&
+                y < boss.anchorY + boss.height;
+
+              if (state.arena.pip.alive) {
+                expect(
+                  inFootprint(
+                    Math.round(state.arena.pip.x),
+                    Math.round(state.arena.pip.y),
+                  ),
+                ).toBe(false);
+              }
+              for (const enemy of state.arena.enemies) {
+                if (enemy.state !== "eliminated") {
+                  expect(
+                    inFootprint(Math.round(enemy.x), Math.round(enemy.y)),
+                  ).toBe(false);
+                }
+              }
+              for (
+                let y = boss.anchorY;
+                y < boss.anchorY + boss.height;
+                y += 1
+              ) {
+                for (
+                  let x = boss.anchorX;
+                  x < boss.anchorX + boss.width;
+                  x += 1
+                ) {
+                  expect(state.arena.bubbles.resting[y]?.[x]).toBeNull();
+                }
+              }
+            }
+          };
+
+          checkShowcaseInvariants(stateA);
+          for (const intent of intents) {
+            stateA = stepSimulation(stateA, intent).state;
+            stateB = stepSimulation(stateB, intent).state;
+            expect(hashRunState(stateA)).toBe(hashRunState(stateB));
+            checkShowcaseInvariants(stateA);
+          }
+        },
+      ),
+      { numRuns: NUM_RUNS },
+    );
+  }, 30_000);
 });
