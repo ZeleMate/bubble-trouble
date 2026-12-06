@@ -54,11 +54,14 @@ class MockIncomingRequest extends IncomingMessage {
     method?: string;
     url?: string;
     headers?: Record<string, string>;
-    remoteAddress?: string;
+    remoteAddress?: string | undefined;
+    omitRemoteAddress?: boolean;
   }) {
     const socket = new Socket();
     Object.defineProperty(socket, "remoteAddress", {
-      value: options.remoteAddress ?? "127.0.0.1",
+      value: options.omitRemoteAddress
+        ? options.remoteAddress
+        : (options.remoteAddress ?? "127.0.0.1"),
       configurable: true,
     });
     super(socket);
@@ -129,7 +132,8 @@ async function invokeProxy(
     headers?: Record<string, string>;
     body?: unknown;
     rawBody?: string;
-    remoteAddress?: string;
+    remoteAddress?: string | undefined;
+    omitRemoteAddress?: boolean;
   },
 ): Promise<{
   handled: boolean;
@@ -140,6 +144,7 @@ async function invokeProxy(
     ...(options.method !== undefined ? { method: options.method } : {}),
     ...(options.url !== undefined ? { url: options.url } : {}),
     ...(options.headers !== undefined ? { headers: options.headers } : {}),
+    ...(options.omitRemoteAddress ? { omitRemoteAddress: true } : {}),
     ...(options.remoteAddress !== undefined
       ? { remoteAddress: options.remoteAddress }
       : {}),
@@ -252,7 +257,7 @@ describe("Localhost OpenRouter BFF Proxy (src/server/agentProxy.ts)", () => {
     });
     expect(unknownBadHost.res.statusCode).toBe(403);
 
-    // Non-loopback remote address is rejected (403)
+    // Non-loopback, empty, and missing remote addresses are rejected (403)
     const remoteReject = await invokeProxy(proxy, {
       method: "GET",
       url: "/api/agent/health",
@@ -260,6 +265,22 @@ describe("Localhost OpenRouter BFF Proxy (src/server/agentProxy.ts)", () => {
       remoteAddress: "192.168.1.44",
     });
     expect(remoteReject.res.statusCode).toBe(403);
+
+    const emptyRemoteReject = await invokeProxy(proxy, {
+      method: "GET",
+      url: "/api/agent/health",
+      headers: { host: "127.0.0.1:5173" },
+      remoteAddress: "",
+    });
+    expect(emptyRemoteReject.res.statusCode).toBe(403);
+
+    const missingRemoteReject = await invokeProxy(proxy, {
+      method: "GET",
+      url: "/api/agent/health",
+      headers: { host: "127.0.0.1:5173" },
+      omitRemoteAddress: true,
+    });
+    expect(missingRemoteReject.res.statusCode).toBe(403);
 
     // Invalid Host headers rejected
     for (const badHost of [
@@ -842,6 +863,120 @@ describe("Localhost OpenRouter BFF Proxy (src/server/agentProxy.ts)", () => {
     expect(badCostRes.res.statusCode).toBe(502);
     expect(badCostRes.res.json().retryable).toBe(false);
 
+    // Missing / null OpenRouter usage or usage.cost fails closed (502, retryable: false, LLM06)
+    const missingCostPayloads: unknown[] = [
+      {
+        choices: [
+          {
+            message: {
+              content: JSON.stringify({
+                thought: "Free?",
+                actions: [{ action: "wait", dir: "none", amount: 1 }],
+              }),
+            },
+          },
+        ],
+      },
+      {
+        choices: [
+          {
+            message: {
+              content: JSON.stringify({
+                thought: "Null usage",
+                actions: [{ action: "wait", dir: "none", amount: 1 }],
+              }),
+            },
+          },
+        ],
+        usage: null,
+      },
+      {
+        choices: [
+          {
+            message: {
+              content: JSON.stringify({
+                thought: "Empty usage",
+                actions: [{ action: "wait", dir: "none", amount: 1 }],
+              }),
+            },
+          },
+        ],
+        usage: {},
+      },
+      {
+        choices: [
+          {
+            message: {
+              content: JSON.stringify({
+                thought: "Null cost",
+                actions: [{ action: "wait", dir: "none", amount: 1 }],
+              }),
+            },
+          },
+        ],
+        usage: { cost: null },
+      },
+    ];
+    for (const payload of missingCostPayloads) {
+      const missingCostProxy = createAgentProxy({
+        apiKey: FAKE_TEST_API_KEY,
+        onLog: () => undefined,
+        fetchImpl: () =>
+          Promise.resolve({
+            ok: true,
+            status: 200,
+            json: () => Promise.resolve(payload),
+          }),
+      });
+      const res = await invokeProxy(missingCostProxy, {
+        method: "POST",
+        url: "/api/agent/act",
+        headers: defaultLocalhostHeaders(),
+        body: makeActRequest(),
+      });
+      expect(res.res.statusCode).toBe(502);
+      expect(res.res.json().retryable).toBe(false);
+      expect(res.res.json().reason).toBe(
+        "Missing or invalid OpenRouter cost metadata.",
+      );
+    }
+
+    // Normal completions with tool_calls: null / function_call: null succeed cleanly
+    const nullToolFieldsProxy = createAgentProxy({
+      apiKey: FAKE_TEST_API_KEY,
+      onLog: () => undefined,
+      fetchImpl: () =>
+        Promise.resolve({
+          ok: true,
+          status: 200,
+          json: () =>
+            Promise.resolve({
+              choices: [
+                {
+                  message: {
+                    role: "assistant",
+                    content: JSON.stringify({
+                      thought: "Proceed normally",
+                      actions: [{ action: "wait", dir: "none", amount: 1 }],
+                    }),
+                    tool_calls: null,
+                    function_call: null,
+                  },
+                },
+              ],
+              usage: { cost: 0 },
+            }),
+        }),
+    });
+    const nullToolsRes = await invokeProxy(nullToolFieldsProxy, {
+      method: "POST",
+      url: "/api/agent/act",
+      headers: defaultLocalhostHeaders(),
+      body: makeActRequest(),
+    });
+    expect(nullToolsRes.res.statusCode).toBe(200);
+    expect(nullToolsRes.res.json().ok).toBe(true);
+
     const toolCallProxy = createAgentProxy({
       apiKey: FAKE_TEST_API_KEY,
       onLog: () => undefined,
@@ -1229,7 +1364,34 @@ describe("Localhost OpenRouter BFF Proxy (src/server/agentProxy.ts)", () => {
             status: 200,
             json: () =>
               Promise.resolve({
+                error: { code: 1000, message: "Upstream provider error" },
+              }),
+          }),
+        expectedStatus: 502,
+        expectedRetryable: true,
+      },
+      {
+        fetchImpl: () =>
+          Promise.resolve({
+            ok: true,
+            status: 200,
+            json: () =>
+              Promise.resolve({
+                error: { status: 999, message: "Out of range status" },
+              }),
+          }),
+        expectedStatus: 502,
+        expectedRetryable: true,
+      },
+      {
+        fetchImpl: () =>
+          Promise.resolve({
+            ok: true,
+            status: 200,
+            json: () =>
+              Promise.resolve({
                 choices: [{ message: { function_call: { name: "shell" } } }],
+                usage: { cost: 0 },
               }),
           }),
         expectedStatus: 502,
@@ -1243,6 +1405,7 @@ describe("Localhost OpenRouter BFF Proxy (src/server/agentProxy.ts)", () => {
             json: () =>
               Promise.resolve({
                 choices: [{ message: { content: null } }],
+                usage: { cost: 0 },
               }),
           }),
         expectedStatus: 502,

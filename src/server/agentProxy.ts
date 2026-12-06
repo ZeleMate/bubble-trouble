@@ -61,9 +61,9 @@ const OpenRouterErrorBodySchema = z.object({
   reason: z.string().optional(),
 });
 
-const OpenRouterUsageSchema = z
+const OpenRouterStrictUsageSchema = z
   .object({
-    cost: z.number().min(0).nullable().optional(),
+    cost: z.number().min(0),
   })
   .loose();
 
@@ -91,8 +91,8 @@ const OpenRouterSuccessBodySchema = z
                   .union([z.string(), z.array(OpenRouterContentPartSchema)])
                   .nullable()
                   .optional(),
-                tool_calls: z.array(z.unknown()).optional(),
-                function_call: z.unknown().optional(),
+                tool_calls: z.array(z.unknown()).nullable().optional(),
+                function_call: z.unknown().nullable().optional(),
               })
               .loose()
               .optional(),
@@ -100,7 +100,7 @@ const OpenRouterSuccessBodySchema = z
           .loose(),
       )
       .optional(),
-    usage: OpenRouterUsageSchema.nullable().optional(),
+    usage: z.unknown().optional(),
   })
   .loose();
 
@@ -342,14 +342,13 @@ function validateLocalhostSecurity(
   const socket = req.socket as { readonly remoteAddress?: unknown } | undefined;
   const remoteAddress = socket?.remoteAddress;
   if (
-    typeof remoteAddress === "string" &&
-    remoteAddress.length > 0 &&
-    !ALLOWED_REMOTE_ADDRESSES.has(remoteAddress)
+    typeof remoteAddress !== "string" ||
+    !ALLOWED_REMOTE_ADDRESSES.has(remoteAddress.toLowerCase())
   ) {
     return {
       ok: false,
       code: "forbidden_remote_addr",
-      reason: "Rejected non-loopback client address.",
+      reason: "Rejected missing or non-loopback client address.",
     };
   }
 
@@ -565,10 +564,20 @@ function extractErrorCodeNumber(
     | undefined,
   fallbackStatus: number,
 ): number {
-  if (typeof errObj?.status === "number" && errObj.status >= 400) {
+  if (
+    typeof errObj?.status === "number" &&
+    Number.isInteger(errObj.status) &&
+    errObj.status >= 400 &&
+    errObj.status <= 599
+  ) {
     return errObj.status;
   }
-  if (typeof errObj?.code === "number" && errObj.code >= 400) {
+  if (
+    typeof errObj?.code === "number" &&
+    Number.isInteger(errObj.code) &&
+    errObj.code >= 400 &&
+    errObj.code <= 599
+  ) {
     return errObj.code;
   }
   if (typeof errObj?.code === "string") {
@@ -1179,30 +1188,6 @@ export function createAgentProxy(
       return;
     }
 
-    const rawUsage =
-      typeof upstreamJson === "object" &&
-      upstreamJson !== null &&
-      "usage" in upstreamJson
-        ? (upstreamJson as { readonly usage?: unknown }).usage
-        : undefined;
-    if (rawUsage !== undefined && rawUsage !== null) {
-      const parsedUsage = OpenRouterUsageSchema.safeParse(rawUsage);
-      if (!parsedUsage.success) {
-        sendJson(res, 502, {
-          ok: false,
-          retryable: false,
-          status: 502,
-          reason: "Invalid OpenRouter cost metadata.",
-        });
-        logAct(502, false, {
-          model: agentReq.model,
-          reasoningEffort: agentReq.reasoningEffort,
-          errorCode: "invalid_cost_metadata",
-        });
-        return;
-      }
-    }
-
     const parsedBody = OpenRouterSuccessBodySchema.safeParse(upstreamJson);
     if (!parsedBody.success) {
       recordUpstreamFailure();
@@ -1210,7 +1195,7 @@ export function createAgentProxy(
         ok: false,
         retryable: true,
         status: 502,
-        reason: "Upstream response failed schema or cost validation.",
+        reason: "Upstream response failed schema validation.",
       });
       logAct(502, false, {
         model: agentReq.model,
@@ -1250,14 +1235,32 @@ export function createAgentProxy(
       return;
     }
 
-    const costUsd = roundUsd(parsedBody.data.usage?.cost ?? 0);
+    const parsedUsage = OpenRouterStrictUsageSchema.safeParse(
+      parsedBody.data.usage,
+    );
+    if (!parsedUsage.success) {
+      sendJson(res, 502, {
+        ok: false,
+        retryable: false,
+        status: 502,
+        reason: "Missing or invalid OpenRouter cost metadata.",
+      });
+      logAct(502, false, {
+        model: agentReq.model,
+        reasoningEffort: agentReq.reasoningEffort,
+        errorCode: "invalid_cost_metadata",
+      });
+      return;
+    }
+
+    const costUsd = roundUsd(parsedUsage.data.cost);
     accrueCost(costUsd);
 
     const firstChoice = parsedBody.data.choices?.[0];
     const message = firstChoice?.message;
     if (
-      (message?.tool_calls !== undefined && message.tool_calls.length > 0) ||
-      message?.function_call !== undefined
+      (Array.isArray(message?.tool_calls) && message.tool_calls.length > 0) ||
+      (message?.function_call !== undefined && message.function_call !== null)
     ) {
       recordUpstreamFailure();
       sendJson(res, 502, {

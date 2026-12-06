@@ -620,6 +620,7 @@ export function mountClassicMacShell(
   };
   const onAgentTakeOverClick = (ev: MouseEvent): void => {
     blurOnPointerClick(ev, takeOverBtn);
+    blurFocusedElement(doc);
     callbacks.onAgentTakeOver?.();
   };
   const onTacticalClick = (ev: MouseEvent): void => {

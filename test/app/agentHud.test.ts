@@ -288,12 +288,28 @@ describe("Agent Run HUD state, Classic Mac drawer, and live Human Takeover", () 
     expect(fatalAuthHalt.canTakeOver).toBe(true);
     expect(fatalAuthHalt.healthText).toBe("BFF: Offline");
 
+    const fatalAfterRetries = deriveAgentHudSnapshot({
+      controlMode: "agent",
+      telemetry: makeBaseTelemetry({
+        status: "halted",
+        consecutiveFailures: 2,
+        haltReason: "Invalid OpenRouter API key",
+        requiresHumanTakeover: true,
+      }),
+      strategyPrompt: DEFAULT_STRATEGY_PROMPT,
+      health: null,
+      healthState: "unknown",
+      runPhase: "playing",
+    });
+    expect(fatalAfterRetries.canPauseResume).toBe(false);
+    expect(fatalAfterRetries.canStep).toBe(false);
+
     const recoverableBreaker = deriveAgentHudSnapshot({
       controlMode: "agent",
       telemetry: makeBaseTelemetry({
         status: "halted",
         consecutiveFailures: 5,
-        haltReason: "Paused after 5 consecutive failures",
+        haltReason: "Paused after 5 consecutive agent failures: timeout",
         requiresHumanTakeover: true,
       }),
       strategyPrompt: DEFAULT_STRATEGY_PROMPT,
@@ -303,6 +319,28 @@ describe("Agent Run HUD state, Classic Mac drawer, and live Human Takeover", () 
     });
     expect(recoverableBreaker.canPauseResume).toBe(true);
     expect(recoverableBreaker.canStep).toBe(true);
+
+    const terminalAgentWon = deriveAgentHudSnapshot({
+      controlMode: "agent",
+      telemetry: makeBaseTelemetry({ status: "idle" }),
+      strategyPrompt: DEFAULT_STRATEGY_PROMPT,
+      health: null,
+      healthState: "unknown",
+      runPhase: "run_won",
+    });
+    expect(terminalAgentWon.canStart).toBe(true);
+    expect(terminalAgentWon.canPauseResume).toBe(false);
+    expect(terminalAgentWon.canStep).toBe(false);
+
+    const terminalAgentLost = deriveAgentHudSnapshot({
+      controlMode: "agent",
+      telemetry: makeBaseTelemetry({ status: "idle" }),
+      strategyPrompt: DEFAULT_STRATEGY_PROMPT,
+      health: null,
+      healthState: "unknown",
+      runPhase: "game_over",
+    });
+    expect(terminalAgentLost.canStart).toBe(true);
 
     const stopped = deriveAgentHudSnapshot({
       controlMode: "agent",
@@ -628,8 +666,18 @@ describe("Agent Run HUD state, Classic Mac drawer, and live Human Takeover", () 
     const preTakeoverPearl = [...host.getState().pearlProgress];
     const preTakeoverMultiplier = host.getState().bonusMultiplier;
 
-    // Live Take Over (Human) swaps immediately back to KeyboardController without resetting Arena!
-    mustButton(container, '[data-testid="agent-takeover"]').click();
+    // Focus inside strategyTextarea is cleared immediately on Take Over (Human)
+    document.body.append(container);
+    try {
+      promptTextarea.focus();
+      expect(document.activeElement).toBe(promptTextarea);
+
+      // Live Take Over (Human) swaps immediately back to KeyboardController without resetting Arena!
+      mustButton(container, '[data-testid="agent-takeover"]').click();
+      expect(document.activeElement).not.toBe(promptTextarea);
+    } finally {
+      container.remove();
+    }
     expect(abortedInFlight).toBe(true);
     expect(host.getControlMode()).toBe("human");
     expect(host.getState().score).toBe(100);
@@ -870,6 +918,56 @@ describe("Agent Run HUD state, Classic Mac drawer, and live Human Takeover", () 
       expect(termHost.getState().phase).toBe("playing");
       expect(termHost.getState().tick).toBe(0);
       termHost.dispose();
+
+      // Active Agent Run reaching run_won keeps [data-testid="agent-start"] enabled and restarts via click!
+      const agentWinContainer = document.createElement("div");
+      const agentWinHost = createClassicMacGameHost({
+        container: agentWinContainer,
+        levels: [oneEnemyLevel],
+        seed: 1,
+        renderer: createFakeRenderer(),
+        audioSink: new NullAudioSink(),
+        agentTransport: new MockAgentTransport({
+          responses: [
+            {
+              thought: "Push right and wait for level clear",
+              actions: [
+                { action: "push", dir: "right", amount: 1 },
+                { action: "wait", dir: "none", amount: 25 },
+              ],
+            },
+          ],
+        }),
+        requestFrame: () => 1,
+        cancelFrame: vi.fn(),
+        windowTarget: createFakeWindowTarget().target,
+      });
+      await agentWinHost.start();
+      mustButton(agentWinContainer, '[data-testid="agent-start"]').click();
+      let agentTs = 0;
+      agentWinHost.stepFrame(agentTs);
+      agentTs += FIXED_TICK_MS;
+      agentWinHost.stepFrame(agentTs);
+      await vi.waitFor(() => {
+        expect(agentWinHost.getAgentTelemetry().status).toBe("executing");
+      });
+      for (let i = 0; i < 30; i += 1) {
+        agentTs += FIXED_TICK_MS;
+        agentWinHost.stepFrame(agentTs);
+      }
+      expect(agentWinHost.getState().phase).toBe("run_won");
+      expect(agentWinHost.getControlMode()).toBe("agent");
+
+      const agentStartBtn = mustButton(
+        agentWinContainer,
+        '[data-testid="agent-start"]',
+      );
+      expect(agentStartBtn.disabled).toBe(false);
+      agentStartBtn.click();
+      expect(agentWinHost.getControlMode()).toBe("agent");
+      expect(agentWinHost.getState().phase).toBe("playing");
+      expect(agentWinHost.getState().tick).toBe(0);
+      agentWinHost.dispose();
     } finally {
       vi.unstubAllGlobals();
     }

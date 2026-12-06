@@ -3,6 +3,7 @@ import {
   DEFAULT_MAX_RUN_USD,
   DEFAULT_REASONING_EFFORT,
   DEFAULT_STRATEGY_PROMPT,
+  MAX_CONSECUTIVE_AGENT_FAILURES,
   type AgentPacingMode,
   type AgentRunStatus,
   type AgentTelemetrySnapshot,
@@ -368,8 +369,11 @@ function isRecoverableAgentHalt(telemetry: AgentTelemetrySnapshot): boolean {
   if (telemetry.status !== "halted") {
     return true;
   }
+  const isCircuitBreakerHalt =
+    telemetry.consecutiveFailures >= MAX_CONSECUTIVE_AGENT_FAILURES &&
+    (telemetry.haltReason?.startsWith("Paused after ") ?? false);
   if (
-    telemetry.consecutiveFailures > 0 &&
+    isCircuitBreakerHalt &&
     telemetry.spentUsd < telemetry.maxRunUsd - USD_EPSILON
   ) {
     return true;
@@ -491,6 +495,7 @@ export function deriveAgentHudSnapshot(
     requiresHumanTakeover: agentActive && telemetry.requiresHumanTakeover,
     canStart:
       !agentActive ||
+      isTerminalPhase ||
       telemetry.status === "stopped" ||
       telemetry.status === "halted",
     canPauseResume:
