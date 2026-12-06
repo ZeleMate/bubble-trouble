@@ -17,6 +17,7 @@ import {
 
 export const REPLAY_SCHEMA_VERSION = 1 as const;
 export const REPLAY_CHECKPOINT_INTERVAL_TICKS = 60;
+export const MAX_REPLAY_TICKS = 216_000;
 
 const TERMINAL_CHECKPOINT_PHASES: ReadonlySet<RunPhase> = new Set([
   "level_clear",
@@ -64,7 +65,7 @@ const RunPhaseSchema = z.enum([
 ]);
 
 const ReplayInputRunSchema = z.tuple([
-  z.number().int().min(1),
+  z.number().int().min(1).max(MAX_REPLAY_TICKS),
   CardinalDirSchema.nullable(),
   z.boolean(),
 ]);
@@ -83,7 +84,7 @@ export const ReplayArtifactSchema = z
     levelId: z.string().min(1),
     mode: z.enum(["classic", "showcase"]),
     seed: z.number().int(),
-    totalTicks: z.number().int().min(0),
+    totalTicks: z.number().int().min(0).max(MAX_REPLAY_TICKS),
     inputs: z.array(ReplayInputRunSchema),
     checkpoints: z.array(ReplayCheckpointSchema),
     expectedOutcome: z

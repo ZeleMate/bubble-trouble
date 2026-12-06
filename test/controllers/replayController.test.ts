@@ -7,6 +7,7 @@ import { describe, expect, it } from "vitest";
 import {
   ACT1_CLASSIC_LEVELS,
   CLASSIC_01,
+  MAX_REPLAY_TICKS,
   REPLAY_CHECKPOINT_INTERVAL_TICKS,
   ReplayController,
   SIM_RULES_VERSION,
@@ -342,6 +343,13 @@ describe("ReplayController, serialization, verification, and rehash CLI", () => 
     expect(
       parseReplayArtifact({
         ...replay,
+        totalTicks: MAX_REPLAY_TICKS + 1,
+        inputs: [[MAX_REPLAY_TICKS + 1, null, false]],
+      }).ok,
+    ).toBe(false);
+    expect(
+      parseReplayArtifact({
+        ...replay,
         checkpoints: [
           { tick: 10, stateHash: "0123456789abcdef" },
           { tick: 10, stateHash: "0123456789abcdef" },
@@ -349,6 +357,33 @@ describe("ReplayController, serialization, verification, and rehash CLI", () => 
         ],
       }).ok,
     ).toBe(false);
+  });
+
+  it("validates the entire rehash batch before writing any files", () => {
+    const { replay } = recordReplay(ACT1_CLASSIC_LEVELS, {
+      levelId: "classic-01",
+      mode: "classic",
+      seed: 12,
+      intents: Array.from({ length: 10 }, () => IDLE),
+    });
+    const stale: ReplayArtifact = {
+      ...replay,
+      rulesVersion: "0.0.1-old",
+    };
+    const staleJson = serializeReplay(stale);
+
+    const tempRoot = mkdtempSync(join(tmpdir(), "bt-rehash-atomic-"));
+    try {
+      const firstPath = join(tempRoot, "01-valid.replay.json");
+      const secondPath = join(tempRoot, "02-invalid.replay.json");
+      writeFileSync(firstPath, staleJson, "utf8");
+      writeFileSync(secondPath, "{not valid json", "utf8");
+
+      expect(() => rehashReplayFiles([tempRoot])).toThrow();
+      expect(readFileSync(firstPath, "utf8")).toBe(staleJson);
+    } finally {
+      rmSync(tempRoot, { recursive: true, force: true });
+    }
   });
 
   it("rehashes stale replays cleanly in-memory and via the replays:rehash CLI script", () => {

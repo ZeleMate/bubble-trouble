@@ -73,6 +73,10 @@ export function rehashReplayFiles(
   const checkOnly = options?.check === true;
   const filePaths = discoverReplayFiles(targets);
 
+  const pendingWrites: {
+    readonly filePath: string;
+    readonly nextJson: string;
+  }[] = [];
   const files: RehashFileResult[] = [];
   let changedCount = 0;
 
@@ -93,7 +97,7 @@ export function rehashReplayFiles(
     if (changed) {
       changedCount += 1;
       if (!checkOnly) {
-        writeFileSync(filePath, nextJson, "utf8");
+        pendingWrites.push({ filePath, nextJson });
       }
     }
 
@@ -103,6 +107,10 @@ export function rehashReplayFiles(
       rulesVersion: updated.rulesVersion,
       checkpoints: updated.checkpoints.length,
     });
+  }
+
+  for (const write of pendingWrites) {
+    writeFileSync(write.filePath, write.nextJson, "utf8");
   }
 
   return { files, changedCount };
