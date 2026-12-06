@@ -483,6 +483,10 @@ describe("AgentRunAdapter", () => {
     });
     expect(flakyTransport.requests).toHaveLength(5);
 
+    // Calling pause() after 5-strike circuit breaker preserves "halted" status
+    flakyAdapter.pause();
+    expect(flakyAdapter.getTelemetry().status).toBe("halted");
+
     // Resume resets strike counter
     flakyAdapter.resume();
     expect(flakyAdapter.getTelemetry().consecutiveFailures).toBe(0);
@@ -570,7 +574,17 @@ describe("AgentRunAdapter", () => {
     adapter.resume();
     expect(adapter.getTelemetry().status).toBe("executing");
 
-    // Event buffer caps cleanly and invalidates on runWon / gameOver
+    // Event buffer caps at latest 24 events and invalidates cleanly on runWon
+    const capTransport = new MockAgentTransport({
+      responses: [
+        {
+          thought: "Inspect capped events",
+          actions: [{ action: "wait", dir: "none", amount: 1 }],
+        },
+      ],
+    });
+    const capAdapter = new AgentRunAdapter({ transport: capTransport });
+    capAdapter.start(state);
     const manyEvents: SimEvent[] = Array.from({ length: 30 }, (_, idx) => ({
       type: "bubblePushBlocked",
       tick: idx,
@@ -580,14 +594,22 @@ describe("AgentRunAdapter", () => {
       y: 1,
       dir: "up",
     }));
-    adapter.recordSimEvents(manyEvents);
+    capAdapter.recordSimEvents(manyEvents);
+    expect(capAdapter.pollIntent(state, state.tick)).toEqual({
+      kind: "waiting",
+    });
+    const sentEvents = capTransport.requests[0]?.snapshot.recentEvents ?? [];
+    expect(sentEvents).toHaveLength(24);
+    expect(sentEvents[0]?.tick).toBe(6);
+    expect(sentEvents[23]?.tick).toBe(29);
+    await capAdapter.waitForPendingDecision();
 
     const wonState: RunState = { ...state, phase: "run_won" };
-    expect(adapter.pollIntent(wonState, wonState.tick)).toEqual({
+    expect(capAdapter.pollIntent(wonState, wonState.tick)).toEqual({
       kind: "intent",
       intent: { move: null, push: false },
     });
-    expect(adapter.getTelemetry().status).toBe("idle");
+    expect(capAdapter.getTelemetry().status).toBe("idle");
 
     adapter.stop();
     adapter.stop(); // idempotent stop
@@ -627,10 +649,12 @@ describe("AgentRunAdapter", () => {
         },
       ],
     });
+    const promoTelemetry: AgentTelemetrySnapshot[] = [];
     const promoAdapter = new AgentRunAdapter({
       transport: promoTransport,
       pacing: "arcade_live",
       prefetchThresholdTicks: 2,
+      onTelemetry: (t) => promoTelemetry.push(t),
     });
     promoAdapter.start(state);
 
@@ -652,12 +676,21 @@ describe("AgentRunAdapter", () => {
       kind: "intent",
       intent: { move: null, push: false },
     });
-    // Next tick promotes queuedNextPlan (Plan B)!
+    const telemetryCountBeforePromotion = promoTelemetry.length;
+    // Next tick promotes queuedNextPlan (Plan B) and emits telemetry immediately!
     expect(promoAdapter.pollIntent(state, state.tick)).toEqual({
       kind: "intent",
       intent: { move: "right", push: false },
     });
     expect(promoAdapter.getTelemetry().thought).toBe("Plan B");
+    expect(promoTelemetry.length).toBeGreaterThan(
+      telemetryCountBeforePromotion,
+    );
+    expect(promoTelemetry[promoTelemetry.length - 1]).toMatchObject({
+      status: "executing",
+      thought: "Plan B",
+      activeActionIndex: 0,
+    });
 
     // stepDecision in Arcade Live completes Plan B and pauses cleanly
     promoAdapter.stepDecision();
@@ -781,5 +814,309 @@ describe("AgentRunAdapter", () => {
     };
     arcadeFlaky.pollIntent(nextLevelPlaying, nextLevelPlaying.tick);
     expect(arcadeFlaky.getTelemetry().queuedIntentsRemaining).toBe(0);
+  });
+
+  it("handles levelCleared->ready->playing buffer reset, budget precision/overrun, stale cost accrual, maxSession clamping, and status transitions", async () => {
+    const level1 = makeOpenTestLevel({ readyTicks: 2 });
+    const level2: ClassicLevelDefinition = {
+      ...makeOpenTestLevel({ readyTicks: 2 }),
+      id: "agent-test-level-2",
+      order: 2,
+    };
+    const state = createInitialRunState([level1, level2], {
+      mode: "classic",
+      seed: 11,
+      rulesOverrides: { readyTicks: 2 },
+    });
+
+    // 1) maxRunUsd is clamped to MAX_SESSION_USD (1.0)
+    const clampedAdapter = new AgentRunAdapter({
+      transport: new MockAgentTransport(),
+      maxRunUsd: 5.0,
+    });
+    expect(clampedAdapter.getTelemetry().maxRunUsd).toBe(1.0);
+    clampedAdapter.setMaxRunUsd(3.5);
+    expect(clampedAdapter.getTelemetry().maxRunUsd).toBe(1.0);
+
+    // 2) levelCleared -> ready (readyTicks > 0) -> playing clears prior level events and resets status to idle
+    const levelClearTransport = new MockAgentTransport({
+      responses: [
+        {
+          thought: "Level 1 plan",
+          actions: [{ action: "wait", dir: "none", amount: 5 }],
+        },
+        {
+          thought: "Level 2 plan",
+          actions: [{ action: "wait", dir: "none", amount: 1 }],
+        },
+      ],
+    });
+    const telemetryLog: AgentTelemetrySnapshot[] = [];
+    const levelAdapter = new AgentRunAdapter({
+      transport: levelClearTransport,
+      onTelemetry: (t) => telemetryLog.push(t),
+    });
+    levelAdapter.start(state);
+
+    const playingL1: RunState = { ...state, phase: "playing" };
+    levelAdapter.pollIntent(playingL1, playingL1.tick);
+    await levelAdapter.waitForPendingDecision();
+    expect(levelAdapter.getTelemetry().status).toBe("executing");
+
+    // Transition to level_clear resets status to "idle" and clears active execution
+    const beforeInvalidateCount = telemetryLog.length;
+    levelAdapter.recordSimEvents([
+      {
+        type: "levelCleared",
+        tick: 10,
+        levelId: "agent-test-level",
+        timeBonus: 500,
+        score: 500,
+      },
+    ]);
+    expect(levelAdapter.getTelemetry().status).toBe("idle");
+    expect(telemetryLog.length).toBeGreaterThan(beforeInvalidateCount);
+    expect(telemetryLog[telemetryLog.length - 1]?.status).toBe("idle");
+
+    // Advance to levelIndex 1 in "ready" phase (readyTicks > 0), then transition to "playing"
+    const readyL2: RunState = {
+      ...state,
+      levelIndex: 1,
+      levelId: "agent-test-level-2",
+      phase: "ready",
+    };
+    expect(levelAdapter.pollIntent(readyL2, readyL2.tick)).toEqual({
+      kind: "intent",
+      intent: { move: null, push: false },
+    });
+
+    const playingL2: RunState = { ...readyL2, phase: "playing" };
+    expect(levelAdapter.pollIntent(playingL2, playingL2.tick)).toEqual({
+      kind: "waiting",
+    });
+    await levelAdapter.waitForPendingDecision();
+    // Stale levelCleared event from level 1 did NOT leak into level 2's first snapshot!
+    expect(levelClearTransport.requests[1]?.snapshot.recentEvents).toEqual([]);
+
+    // 3) Arcade Live with spentUsd >= maxRunUsd preserves activePlan until exhausted, and IEEE-754 0.05*3 does not false-trigger overrun
+    const ieeeTransport = new MockAgentTransport({
+      responses: [
+        {
+          ok: true,
+          plan: {
+            thought: "Step 1",
+            actions: [{ action: "wait", dir: "none", amount: 2 }],
+          },
+          costUsd: 0.05,
+          latencyMs: 5,
+        },
+        {
+          ok: true,
+          plan: {
+            thought: "Step 2",
+            actions: [{ action: "wait", dir: "none", amount: 2 }],
+          },
+          costUsd: 0.05,
+          latencyMs: 5,
+        },
+        {
+          ok: true,
+          plan: {
+            thought: "Step 3 (hits 0.15 exactly)",
+            actions: [{ action: "wait", dir: "none", amount: 4 }],
+          },
+          costUsd: 0.05,
+          latencyMs: 5,
+        },
+      ],
+    });
+    const ieeeAdapter = new AgentRunAdapter({
+      transport: ieeeTransport,
+      pacing: "arcade_live",
+      prefetchThresholdTicks: 2,
+      maxRunUsd: 0.15,
+    });
+    ieeeAdapter.start(playingL1);
+    // Call 1 ($0.05)
+    ieeeAdapter.pollIntent(playingL1, 0);
+    await ieeeAdapter.waitForPendingDecision();
+    expect(ieeeAdapter.pollIntent(playingL1, 1).kind).toBe("intent");
+    await ieeeAdapter.waitForPendingDecision(); // Call 2 prefetched ($0.10)
+    expect(ieeeAdapter.pollIntent(playingL1, 2).kind).toBe("intent");
+    expect(ieeeAdapter.pollIntent(playingL1, 3).kind).toBe("intent"); // Promotes Step 2 (tick 1 of 2)
+    expect(ieeeAdapter.pollIntent(playingL1, 4).kind).toBe("intent"); // Dispatches Call 3 prefetch + consumes tick 2 of Step 2
+    await ieeeAdapter.waitForPendingDecision(); // Call 3 settled ($0.15000000000000002)
+    // IEEE-754 sum 0.05+0.05+0.05 did NOT trigger overrun; Step 3 promotes & runs all 4 ticks!
+    expect(ieeeAdapter.getTelemetry().status).toBe("executing");
+    expect(ieeeAdapter.pollIntent(playingL1, 5).kind).toBe("intent");
+    expect(ieeeAdapter.getTelemetry().thought).toBe(
+      "Step 3 (hits 0.15 exactly)",
+    );
+    // Remaining 3 ticks of Step 3 run cleanly without halting or dispatching a 4th call!
+    expect(ieeeAdapter.pollIntent(playingL1, 6).kind).toBe("intent");
+    expect(ieeeAdapter.pollIntent(playingL1, 7).kind).toBe("intent");
+    expect(ieeeAdapter.pollIntent(playingL1, 8).kind).toBe("intent");
+    // Now Step 3 is exhausted -> halts cleanly without calling transport a 4th time
+    expect(ieeeAdapter.pollIntent(playingL1, 9)).toEqual({ kind: "waiting" });
+    expect(ieeeAdapter.getTelemetry().status).toBe("halted");
+    expect(ieeeTransport.requests).toHaveLength(3);
+
+    // 4) Stale ok: true response within active Run still accrues costUsd; invalid costUsd fails closed; overrun preserves eventBuffer
+    let resolveStalePaid!: (res: {
+      ok: true;
+      plan: AgentPlan;
+      costUsd: number;
+      latencyMs: number;
+    }) => void;
+    const staleCostAdapter = new AgentRunAdapter({
+      transport: {
+        requestPlan: () =>
+          new Promise((resolve) => {
+            resolveStalePaid = resolve;
+          }),
+      },
+      pacing: "arcade_live",
+      maxRunUsd: 0.2,
+    });
+    staleCostAdapter.start(playingL1);
+    staleCostAdapter.pollIntent(playingL1, 0);
+    // Pause while request is in flight -> makes response stale (same Run)
+    staleCostAdapter.pause();
+    resolveStalePaid({
+      ok: true,
+      plan: {
+        thought: "Stale paid plan",
+        actions: [{ action: "wait", dir: "none", amount: 1 }],
+      },
+      costUsd: 0.04,
+      latencyMs: 10,
+    });
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(staleCostAdapter.getTelemetry().spentUsd).toBeCloseTo(0.04, 6);
+    expect(staleCostAdapter.getTelemetry().thought).toBe("");
+
+    // Invalid negative costUsd fails closed (non-retryable)
+    const negativeCostAdapter = new AgentRunAdapter({
+      transport: {
+        requestPlan: () =>
+          Promise.resolve({
+            ok: true,
+            plan: {
+              thought: "Free?",
+              actions: [{ action: "wait", dir: "none", amount: 1 }],
+            },
+            costUsd: -0.01,
+            latencyMs: 5,
+          }),
+      },
+    });
+    negativeCostAdapter.start(playingL1);
+    negativeCostAdapter.pollIntent(playingL1, 0);
+    await negativeCostAdapter.waitForPendingDecision();
+    expect(negativeCostAdapter.getTelemetry().status).toBe("halted");
+    expect(negativeCostAdapter.getTelemetry().haltReason).toContain("cost");
+
+    // Budget overrun preserves recentEvents instead of discarding them
+    const overrunPreserveTransport = new MockAgentTransport({
+      responses: [
+        {
+          ok: true,
+          plan: {
+            thought: "Over budget",
+            actions: [{ action: "wait", dir: "none", amount: 1 }],
+          },
+          costUsd: 0.05,
+          latencyMs: 5,
+        },
+        {
+          ok: true,
+          plan: {
+            thought: "After budget raise",
+            actions: [{ action: "wait", dir: "none", amount: 1 }],
+          },
+          costUsd: 0.01,
+          latencyMs: 5,
+        },
+      ],
+    });
+    const overrunPreserveAdapter = new AgentRunAdapter({
+      transport: overrunPreserveTransport,
+      maxRunUsd: 0.01,
+    });
+    overrunPreserveAdapter.start(playingL1);
+    overrunPreserveAdapter.recordSimEvents([
+      {
+        type: "bubblePushBlocked",
+        tick: 1,
+        entityId: 1,
+        kind: "bounce1",
+        x: 1,
+        y: 1,
+        dir: "up",
+      },
+    ]);
+    overrunPreserveAdapter.pollIntent(playingL1, 0);
+    await overrunPreserveAdapter.waitForPendingDecision();
+    expect(overrunPreserveAdapter.getTelemetry().status).toBe("halted");
+    overrunPreserveAdapter.setMaxRunUsd(0.2);
+    overrunPreserveAdapter.resume();
+    overrunPreserveAdapter.pollIntent(playingL1, 1);
+    await overrunPreserveAdapter.waitForPendingDecision();
+    expect(
+      overrunPreserveTransport.requests[1]?.snapshot.recentEvents,
+    ).toHaveLength(1);
+
+    // 5) stepDecision cancels Arcade Live prefetch when activePlan has remaining intents and preserves "thinking" when already in-flight
+    let resolveInFlight!: (res: AgentPlan) => void;
+    const stepThinkingTransport = new MockAgentTransport({
+      handler: (_req, idx) => {
+        if (idx === 0) {
+          return {
+            thought: "First",
+            actions: [{ action: "wait", dir: "none", amount: 3 }],
+          };
+        }
+        return new Promise((resolve) => {
+          resolveInFlight = resolve;
+        });
+      },
+    });
+    const stepThinkingAdapter = new AgentRunAdapter({
+      transport: stepThinkingTransport,
+      pacing: "arcade_live",
+      prefetchThresholdTicks: 2,
+    });
+    stepThinkingAdapter.start(playingL1);
+    stepThinkingAdapter.pollIntent(playingL1, 0);
+    await stepThinkingAdapter.waitForPendingDecision();
+    stepThinkingAdapter.pollIntent(playingL1, 1); // 3 -> 2
+    stepThinkingAdapter.pollIntent(playingL1, 2); // triggers prefetch while 1 tick left
+    // Calling stepDecision() while 1 tick left cancels the unneeded prefetch cleanly
+    stepThinkingAdapter.stepDecision();
+    expect(stepThinkingAdapter.getTelemetry().status).toBe("executing");
+    // Finish last tick -> pauses cleanly without executing discarded prefetch
+    expect(stepThinkingAdapter.pollIntent(playingL1, 3).kind).toBe("intent");
+    expect(stepThinkingAdapter.pollIntent(playingL1, 4)).toEqual({
+      kind: "waiting",
+    });
+    expect(stepThinkingAdapter.getTelemetry().status).toBe("paused");
+
+    // Now test stepDecision() when activePlan is empty and inFlight is already running
+    stepThinkingAdapter.resume();
+    stepThinkingAdapter.pollIntent(playingL1, 4); // dispatches idx=2, status="thinking"
+    expect(stepThinkingAdapter.getTelemetry().status).toBe("thinking");
+    stepThinkingAdapter.stepDecision();
+    expect(stepThinkingAdapter.getTelemetry().status).toBe("thinking");
+    resolveInFlight({
+      thought: "Completed single step",
+      actions: [{ action: "wait", dir: "none", amount: 1 }],
+    });
+    await stepThinkingAdapter.waitForPendingDecision();
+    expect(stepThinkingAdapter.pollIntent(playingL1, 4).kind).toBe("intent");
+    expect(stepThinkingAdapter.pollIntent(playingL1, 5)).toEqual({
+      kind: "waiting",
+    });
+    expect(stepThinkingAdapter.getTelemetry().status).toBe("paused");
   });
 });

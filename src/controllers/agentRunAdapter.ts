@@ -4,6 +4,7 @@ import {
   DEFAULT_REASONING_EFFORT,
   DEFAULT_REQUEST_TIMEOUT_MS,
   MAX_CONSECUTIVE_AGENT_FAILURES,
+  MAX_SESSION_USD,
   NEUTRAL_WAIT_PLAN,
   compileAgentPlanWithSteps,
   parseAgentPlan,
@@ -79,6 +80,7 @@ interface BufferedSimEvent {
 }
 
 interface MutableInFlightRequest {
+  readonly runEpoch: number;
   readonly epoch: number;
   readonly levelIndexAtDispatch: number;
   readonly phaseAtDispatch: RunPhase;
@@ -90,6 +92,7 @@ interface MutableInFlightRequest {
 
 const NEUTRAL_INTENT: Intent = Object.freeze({ move: null, push: false });
 const MAX_BUFFERED_EVENTS = 24;
+const USD_EPSILON = 1e-9;
 
 function normalizePositiveUsd(
   value: number | undefined,
@@ -98,7 +101,7 @@ function normalizePositiveUsd(
   if (value === undefined || !Number.isFinite(value) || value < 0) {
     return fallback;
   }
-  return value;
+  return Math.min(MAX_SESSION_USD, value);
 }
 
 function normalizePositiveInt(
@@ -166,6 +169,7 @@ export class AgentRunAdapter implements InputController {
   private queuedNextPlan: ActiveCompiledPlan | null = null;
   private inFlight: MutableInFlightRequest | null = null;
 
+  private runEpoch = 0;
   private epoch = 0;
   private lastObservedPhase: RunPhase | null = null;
   private lastObservedLevelIndex: number | null = null;
@@ -199,6 +203,7 @@ export class AgentRunAdapter implements InputController {
   }
 
   start(state: Readonly<RunState>): void {
+    this.runEpoch += 1;
     this.epoch += 1;
     this.cancelInFlight();
     this.clearPlans();
@@ -268,7 +273,7 @@ export class AgentRunAdapter implements InputController {
     this.awaitingSingleStepPlan = false;
     this.epoch += 1;
     this.cancelInFlight();
-    if (!this.fatalHalt) {
+    if (!this.fatalHalt && this.status !== "halted") {
       this.status = "paused";
     }
     this.emitTelemetry();
@@ -279,7 +284,7 @@ export class AgentRunAdapter implements InputController {
       return;
     }
     if (this.fatalHalt) {
-      if (!this.budgetExceeded || this.spentUsd >= this.maxRunUsd) {
+      if (!this.budgetExceeded || this.isBudgetReached()) {
         return;
       }
       this.fatalHalt = false;
@@ -292,7 +297,11 @@ export class AgentRunAdapter implements InputController {
     this.consecutiveFailures = 0;
     this.requiresHumanTakeover = false;
     this.haltReason = null;
-    this.status = hasRemainingIntents(this.activePlan) ? "executing" : "idle";
+    this.status = hasRemainingIntents(this.activePlan)
+      ? "executing"
+      : this.inFlight !== null
+        ? "thinking"
+        : "idle";
     this.emitTelemetry();
   }
 
@@ -305,7 +314,7 @@ export class AgentRunAdapter implements InputController {
       return;
     }
     if (this.fatalHalt) {
-      if (!this.budgetExceeded || this.spentUsd >= this.maxRunUsd) {
+      if (!this.budgetExceeded || this.isBudgetReached()) {
         return;
       }
       this.fatalHalt = false;
@@ -313,13 +322,21 @@ export class AgentRunAdapter implements InputController {
     }
 
     const hasQueued = hasRemainingIntents(this.activePlan);
+    if (hasQueued && this.inFlight !== null) {
+      this.epoch += 1;
+      this.cancelInFlight();
+    }
     this.paused = false;
     this.pauseAfterCurrentPlan = true;
     this.awaitingSingleStepPlan = !hasQueued;
     this.consecutiveFailures = 0;
     this.requiresHumanTakeover = false;
     this.haltReason = null;
-    this.status = hasQueued ? "executing" : "idle";
+    this.status = hasQueued
+      ? "executing"
+      : this.inFlight !== null
+        ? "thinking"
+        : "idle";
     this.emitTelemetry();
   }
 
@@ -327,6 +344,7 @@ export class AgentRunAdapter implements InputController {
     if (this.stopped && this.inFlight === null && this.activePlan === null) {
       return;
     }
+    this.runEpoch += 1;
     this.epoch += 1;
     this.stopped = true;
     this.paused = false;
@@ -408,20 +426,14 @@ export class AgentRunAdapter implements InputController {
     this.lastObservedPhase = state.phase;
     this.lastObservedLevelIndex = state.levelIndex;
 
-    if (phaseChangedAwayFromPlay) {
-      this.invalidateActiveExecution();
-      if (state.phase === "run_won" || state.phase === "game_over") {
-        if (this.status !== "idle") {
-          this.status = "idle";
-          this.emitTelemetry();
-        }
-      }
-      return { kind: "intent", intent: NEUTRAL_INTENT };
-    }
-
     if (levelChanged) {
       this.invalidateActiveExecution();
       this.eventBuffer.length = 0;
+    }
+
+    if (phaseChangedAwayFromPlay) {
+      this.invalidateActiveExecution();
+      return { kind: "intent", intent: NEUTRAL_INTENT };
     }
 
     if (
@@ -474,12 +486,10 @@ export class AgentRunAdapter implements InputController {
       totalRemaining <= this.prefetchThresholdTicks &&
       this.inFlight === null &&
       this.queuedNextPlan === null &&
-      !this.pauseAfterCurrentPlan
+      !this.pauseAfterCurrentPlan &&
+      !this.isBudgetReached()
     ) {
       this.dispatchPlanRequest(state);
-      if (this.fatalHalt || this.paused) {
-        return { kind: "waiting" };
-      }
     }
 
     const nextStep = this.consumeNextQueuedIntent();
@@ -508,6 +518,7 @@ export class AgentRunAdapter implements InputController {
   }
 
   private consumeNextQueuedIntent(): Intent | null {
+    let promotedPlan = false;
     if (!hasRemainingIntents(this.activePlan)) {
       if (this.pauseAfterCurrentPlan && !this.awaitingSingleStepPlan) {
         this.activePlan = null;
@@ -520,6 +531,7 @@ export class AgentRunAdapter implements InputController {
         this.lastThought = this.activePlan.thought;
         this.lastPlannedActions = this.activePlan.actions;
         this.activeActionIndex = 0;
+        promotedPlan = true;
       } else {
         this.activePlan = null;
         return null;
@@ -539,6 +551,7 @@ export class AgentRunAdapter implements InputController {
     this.status = "executing";
 
     if (
+      promotedPlan ||
       prevStatus !== "executing" ||
       prevActionIdx !== this.activeActionIndex
     ) {
@@ -549,7 +562,7 @@ export class AgentRunAdapter implements InputController {
   }
 
   private dispatchPlanRequest(state: Readonly<RunState>): void {
-    if (this.spentUsd >= this.maxRunUsd) {
+    if (this.isBudgetReached()) {
       this.haltForBudgetCap();
       return;
     }
@@ -581,6 +594,7 @@ export class AgentRunAdapter implements InputController {
     }, this.requestTimeoutMs);
 
     const entry: MutableInFlightRequest = {
+      runEpoch: this.runEpoch,
       epoch: requestEpoch,
       levelIndexAtDispatch,
       phaseAtDispatch,
@@ -635,15 +649,37 @@ export class AgentRunAdapter implements InputController {
     result: AgentPlanResult,
     rulesSnapshot: { readonly tickRateHz: number; readonly pipSpeed: number },
   ): void {
+    if (entry.runEpoch !== this.runEpoch || this.stopped) {
+      return;
+    }
+
     const isStale =
       entry.epoch !== this.epoch ||
-      this.stopped ||
       this.paused ||
       this.fatalHalt ||
       this.lastObservedPhase !== entry.phaseAtDispatch ||
       this.lastObservedLevelIndex !== entry.levelIndexAtDispatch;
 
+    let costAccrued = false;
+    if (result.ok) {
+      if (!Number.isFinite(result.costUsd) || result.costUsd < 0) {
+        if (!isStale) {
+          this.haltNonRetryable("Invalid agent cost metadata.");
+        }
+        return;
+      }
+      if (result.costUsd > 0) {
+        this.spentUsd += result.costUsd;
+        costAccrued = true;
+      }
+    }
+
     if (isStale) {
+      if (this.isBudgetOverrun()) {
+        this.haltForBudgetCap();
+      } else if (costAccrued) {
+        this.emitTelemetry();
+      }
       return;
     }
 
@@ -679,16 +715,12 @@ export class AgentRunAdapter implements InputController {
       ? Math.max(0, result.latencyMs)
       : null;
 
-    if (Number.isFinite(result.costUsd) && result.costUsd > 0) {
-      this.spentUsd += result.costUsd;
-    }
-
-    this.discardEventsUpTo(entry.eventSeqAtDispatch);
-
-    if (this.spentUsd > this.maxRunUsd) {
+    if (this.isBudgetOverrun()) {
       this.haltForBudgetCap();
       return;
     }
+
+    this.discardEventsUpTo(entry.eventSeqAtDispatch);
 
     const compiledPlan = this.buildCompiledPlan(
       entry.levelIndexAtDispatch,
@@ -789,6 +821,14 @@ export class AgentRunAdapter implements InputController {
     this.emitTelemetry();
   }
 
+  private isBudgetReached(): boolean {
+    return this.spentUsd >= this.maxRunUsd - USD_EPSILON;
+  }
+
+  private isBudgetOverrun(): boolean {
+    return this.spentUsd > this.maxRunUsd + USD_EPSILON;
+  }
+
   private invalidateActiveExecution(): void {
     if (
       this.inFlight !== null ||
@@ -798,6 +838,15 @@ export class AgentRunAdapter implements InputController {
       this.epoch += 1;
       this.cancelInFlight();
       this.clearPlans();
+    }
+    if (
+      !this.paused &&
+      !this.stopped &&
+      !this.fatalHalt &&
+      (this.status === "thinking" || this.status === "executing")
+    ) {
+      this.status = "idle";
+      this.emitTelemetry();
     }
   }
 

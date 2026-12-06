@@ -167,11 +167,22 @@ describe("serializeArenaSnapshot and ArenaSnapshotSchema", () => {
             y: 9,
             spawnTick: 0,
           },
+          {
+            // Overlaps resting Jewel at (9, 2) -> Jewel remains visible in asciiGrid
+            entityId: 97,
+            kind: "invis",
+            x: 9,
+            y: 2,
+            spawnTick: 0,
+          },
         ],
         explosions: [
           { x: 2, y: 10, ticksRemaining: 8, isCore: false },
           { x: 1, y: 10, ticksRemaining: 8, isCore: true },
           { x: 1, y: 9, ticksRemaining: 7, isCore: false },
+          // Overlaps Jewel at (9, 2) and wall at (1, 1) -> neither is overwritten in asciiGrid
+          { x: 9, y: 2, ticksRemaining: 6, isCore: false },
+          { x: 1, y: 1, ticksRemaining: 6, isCore: false },
         ],
       },
     };
@@ -192,6 +203,10 @@ describe("serializeArenaSnapshot and ArenaSnapshotSchema", () => {
     expect(snapshot.asciiGrid[2]?.[5]).toBe("d");
     expect(snapshot.asciiGrid[2]?.[7]).toBe("D");
     expect(snapshot.asciiGrid[2]?.[9]).toBe("J");
+    expect(snapshot.drifters.some((d) => d.x === 9 && d.y === 2)).toBe(true);
+    expect(snapshot.explosions.some((ex) => ex.x === 9 && ex.y === 2)).toBe(
+      true,
+    );
     expect(snapshot.asciiGrid[3]?.[7]).toBe("c");
     expect(snapshot.asciiGrid[2]?.[1]).toBe("U");
     expect(snapshot.asciiGrid[2]?.[2]).toBe("C");

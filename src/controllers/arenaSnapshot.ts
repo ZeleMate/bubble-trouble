@@ -568,12 +568,46 @@ function activeEnemyArchetypeToChar(archetype: EnemyArchetype): string {
   }
 }
 
+function getGridChar(
+  grid: readonly (readonly string[])[],
+  x: number,
+  y: number,
+): string {
+  return (
+    grid[clampGridCoord(y, ARENA_HEIGHT - 1)]?.[
+      clampGridCoord(x, ARENA_WIDTH - 1)
+    ] ?? AGENT_SNAPSHOT_ASCII_LEGEND.floor
+  );
+}
+
 function setGridChar(grid: string[][], x: number, y: number, ch: string): void {
   const row = grid[clampGridCoord(y, ARENA_HEIGHT - 1)];
   if (row !== undefined) {
     row[clampGridCoord(x, ARENA_WIDTH - 1)] = ch;
   }
 }
+
+function isFloorOrCurrentChar(ch: string): boolean {
+  return (
+    ch === AGENT_SNAPSHOT_ASCII_LEGEND.floor ||
+    ch === AGENT_SNAPSHOT_ASCII_LEGEND.currentUp ||
+    ch === AGENT_SNAPSHOT_ASCII_LEGEND.currentDown ||
+    ch === AGENT_SNAPSHOT_ASCII_LEGEND.currentLeft ||
+    ch === AGENT_SNAPSHOT_ASCII_LEGEND.currentRight
+  );
+}
+
+const PRESERVED_EXPLOSION_UNDERLAY_CHARS = new Set<string>([
+  AGENT_SNAPSHOT_ASCII_LEGEND.wall,
+  AGENT_SNAPSHOT_ASCII_LEGEND.bossKraken,
+  AGENT_SNAPSHOT_ASCII_LEGEND.clearBubble,
+  AGENT_SNAPSHOT_ASCII_LEGEND.bounce1Bubble,
+  AGENT_SNAPSHOT_ASCII_LEGEND.bounce2Bubble,
+  AGENT_SNAPSHOT_ASCII_LEGEND.bounce3Bubble,
+  AGENT_SNAPSHOT_ASCII_LEGEND.dynamiteStd,
+  AGENT_SNAPSHOT_ASCII_LEGEND.dynamiteSuper,
+  AGENT_SNAPSHOT_ASCII_LEGEND.jewel,
+]);
 
 function serializeSimEvent(event: SimEvent): AgentTelemetryEvent | null {
   switch (event.type) {
@@ -927,12 +961,14 @@ export function serializeArenaSnapshot(
     (a, b) => a.entityId - b.entityId,
   );
   for (const drifter of sortedDrifters) {
-    setGridChar(
-      grid,
-      drifter.x,
-      drifter.y,
-      AGENT_SNAPSHOT_ASCII_LEGEND.drifter,
-    );
+    if (isFloorOrCurrentChar(getGridChar(grid, drifter.x, drifter.y))) {
+      setGridChar(
+        grid,
+        drifter.x,
+        drifter.y,
+        AGENT_SNAPSHOT_ASCII_LEGEND.drifter,
+      );
+    }
   }
 
   const activeEnemies = arena.enemies
@@ -973,12 +1009,15 @@ export function serializeArenaSnapshot(
     (a, b) => a.y - b.y || a.x - b.x,
   );
   for (const explosion of sortedExplosions) {
-    setGridChar(
-      grid,
-      explosion.x,
-      explosion.y,
-      AGENT_SNAPSHOT_ASCII_LEGEND.explosion,
-    );
+    const current = getGridChar(grid, explosion.x, explosion.y);
+    if (!PRESERVED_EXPLOSION_UNDERLAY_CHARS.has(current)) {
+      setGridChar(
+        grid,
+        explosion.x,
+        explosion.y,
+        AGENT_SNAPSHOT_ASCII_LEGEND.explosion,
+      );
+    }
   }
 
   if (arena.pip.alive) {
