@@ -30,19 +30,22 @@ export const AgentPlanRequestSchema = z
   })
   .strict();
 
-export type AgentPlanResult =
-  | {
-      readonly ok: true;
-      readonly plan: AgentPlan;
-      readonly costUsd: number;
-      readonly latencyMs: number;
-    }
-  | {
-      readonly ok: false;
-      readonly retryable: boolean;
-      readonly status?: number;
-      readonly reason: string;
-    };
+export interface AgentPlanSuccess {
+  readonly ok: true;
+  readonly plan: AgentPlan;
+  readonly costUsd: number;
+  readonly latencyMs: number;
+}
+
+export interface AgentPlanFailure {
+  readonly ok: false;
+  readonly retryable: boolean;
+  readonly status?: number;
+  readonly reason: string;
+  readonly costUsd?: number;
+}
+
+export type AgentPlanResult = AgentPlanSuccess | AgentPlanFailure;
 
 export interface AgentTransport {
   requestPlan(
@@ -80,6 +83,7 @@ const HttpErrorEnvelopeSchema = z.object({
   error: z.string().optional(),
   retryable: z.boolean().optional(),
   status: z.number().int().optional(),
+  costUsd: z.unknown().optional(),
 });
 
 const HttpSuccessEnvelopeSchema = z.object({
@@ -134,6 +138,7 @@ function isAgentPlanResultFailure(value: unknown): value is {
   readonly retryable?: boolean;
   readonly status?: number;
   readonly reason?: string;
+  readonly costUsd?: unknown;
 } {
   return (
     typeof value === "object" &&
@@ -141,6 +146,13 @@ function isAgentPlanResultFailure(value: unknown): value is {
     "ok" in value &&
     value.ok === false
   );
+}
+
+function extractOptionalCostUsd(value: unknown): number | undefined {
+  if (typeof value === "number" && Number.isFinite(value) && value >= 0) {
+    return value;
+  }
+  return undefined;
 }
 
 /**
@@ -232,6 +244,7 @@ export class HttpAgentTransport implements AgentTransport {
         errData.reason ??
         errData.error ??
         `Agent endpoint returned HTTP ${String(response.status)}.`;
+      const costUsd = extractOptionalCostUsd(errData.costUsd);
 
       let retryable: boolean;
       if (isNonRetryableHttpStatus(response.status)) {
@@ -247,6 +260,7 @@ export class HttpAgentTransport implements AgentTransport {
         retryable,
         status: response.status,
         reason: sanitizeErrorReason(rawReason),
+        ...(costUsd !== undefined ? { costUsd } : {}),
       };
     }
 
@@ -258,11 +272,13 @@ export class HttpAgentTransport implements AgentTransport {
         : (body.retryable ?? true);
       const reason =
         typeof body.reason === "string" ? body.reason : "Agent request failed.";
+      const costUsd = extractOptionalCostUsd(body.costUsd);
       return {
         ok: false,
         retryable,
         status,
         reason: sanitizeErrorReason(reason),
+        ...(costUsd !== undefined ? { costUsd } : {}),
       };
     }
 
@@ -283,6 +299,7 @@ export class HttpAgentTransport implements AgentTransport {
         retryable: true,
         status: response.status,
         reason: sanitizeErrorReason(`Invalid agent plan: ${parsedPlan.reason}`),
+        costUsd: parsedEnvelope.data.costUsd,
       };
     }
 

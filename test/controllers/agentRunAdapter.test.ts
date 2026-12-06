@@ -4,11 +4,14 @@ import {
   ACT1_CLASSIC_LEVELS,
   ARENA_HEIGHT,
   ARENA_WIDTH,
+  AgentPlanRequestSchema,
   AgentRunAdapter,
+  DEFAULT_MAX_RUN_USD,
   MockAgentTransport,
   createInitialRunState,
   stepSimulation,
   type AgentPlan,
+  type AgentPlanResult,
   type AgentTelemetrySnapshot,
   type ClassicLevelDefinition,
   type RunState,
@@ -732,17 +735,59 @@ describe("AgentRunAdapter", () => {
     overrunAdapter.stepDecision();
     expect(overrunAdapter.getTelemetry().status).toBe("idle");
 
-    // 3) Zero budget in Arcade Live halts immediately on initial dispatch
-    const zeroBudgetAdapter = new AgentRunAdapter({
+    // 3) Non-positive maxRunUsd falls back to DEFAULT_MAX_RUN_USD, while Arcade Live halts once small positive budget is reached
+    const nonPositiveAdapter = new AgentRunAdapter({
       transport: promoTransport,
-      pacing: "arcade_live",
       maxRunUsd: 0,
     });
-    zeroBudgetAdapter.start(state);
-    expect(zeroBudgetAdapter.pollIntent(state, state.tick)).toEqual({
+    expect(nonPositiveAdapter.getTelemetry().maxRunUsd).toBe(
+      DEFAULT_MAX_RUN_USD,
+    );
+    nonPositiveAdapter.setMaxRunUsd(-0.5);
+    expect(nonPositiveAdapter.getTelemetry().maxRunUsd).toBe(
+      DEFAULT_MAX_RUN_USD,
+    );
+    nonPositiveAdapter.setMaxRunUsd(Number.NaN);
+    expect(nonPositiveAdapter.getTelemetry().maxRunUsd).toBe(
+      DEFAULT_MAX_RUN_USD,
+    );
+
+    const exactCapTransport = new MockAgentTransport({
+      responses: [
+        {
+          ok: true,
+          plan: {
+            thought: "Uses entire $0.01 cap",
+            actions: [{ action: "wait", dir: "none", amount: 1 }],
+          },
+          costUsd: 0.01,
+          latencyMs: 5,
+        },
+      ],
+    });
+    const smallCapAdapter = new AgentRunAdapter({
+      transport: exactCapTransport,
+      pacing: "arcade_live",
+      maxRunUsd: 0.01,
+    });
+    smallCapAdapter.start(state);
+    expect(smallCapAdapter.pollIntent(state, state.tick)).toEqual({
+      kind: "intent",
+      intent: { move: null, push: false },
+    });
+    await smallCapAdapter.waitForPendingDecision();
+    // Execute the 1 tick paid for by $0.01
+    expect(smallCapAdapter.pollIntent(state, state.tick)).toEqual({
+      kind: "intent",
+      intent: { move: null, push: false },
+    });
+    // Next poll sees spentUsd === maxRunUsd and halts without a 2nd transport call
+    expect(smallCapAdapter.pollIntent(state, state.tick)).toEqual({
       kind: "waiting",
     });
-    expect(zeroBudgetAdapter.getTelemetry().status).toBe("halted");
+    expect(smallCapAdapter.getTelemetry().status).toBe("halted");
+    expect(smallCapAdapter.getTelemetry().requiresHumanTakeover).toBe(true);
+    expect(exactCapTransport.requests).toHaveLength(1);
 
     // 4) Custom transport throwing synchronously & returning unvalidated plan object
     const throwingAdapter = new AgentRunAdapter({
@@ -960,6 +1005,13 @@ describe("AgentRunAdapter", () => {
     expect(ieeeAdapter.pollIntent(playingL1, 9)).toEqual({ kind: "waiting" });
     expect(ieeeAdapter.getTelemetry().status).toBe("halted");
     expect(ieeeTransport.requests).toHaveLength(3);
+    // Outbound request.maxRunUsd shrinks with remaining budget on every call
+    expect(ieeeTransport.requests.map((r) => r.maxRunUsd)).toEqual([
+      0.15, 0.1, 0.05,
+    ]);
+    for (const req of ieeeTransport.requests) {
+      expect(AgentPlanRequestSchema.safeParse(req).success).toBe(true);
+    }
 
     // 4) Stale ok: true response within active Run still accrues costUsd; invalid costUsd fails closed; overrun preserves eventBuffer
     let resolveStalePaid!: (res: {
@@ -1118,5 +1170,101 @@ describe("AgentRunAdapter", () => {
       kind: "waiting",
     });
     expect(stepThinkingAdapter.getTelemetry().status).toBe("paused");
+
+    // 6) Failed requests with costUsd accrue spentUsd, shrink remaining maxRunUsd, fail closed on invalid costUsd, and halt on overrun
+    const failedCostTransport = new MockAgentTransport({
+      responses: [
+        {
+          ok: false,
+          retryable: true,
+          status: 500,
+          reason: "Upstream error with cost",
+          costUsd: 0.005,
+        },
+        {
+          ok: true,
+          plan: {
+            thought: "After billed failure",
+            actions: [{ action: "wait", dir: "none", amount: 1 }],
+          },
+          costUsd: 0.005,
+          latencyMs: 5,
+        },
+        {
+          ok: false,
+          retryable: true,
+          status: 502,
+          reason: "Expensive failure overrun",
+          costUsd: 0.05,
+        },
+      ],
+    });
+    const failedCostAdapter = new AgentRunAdapter({
+      transport: failedCostTransport,
+      maxRunUsd: 0.05,
+    });
+    failedCostAdapter.start(playingL1);
+    failedCostAdapter.pollIntent(playingL1, 0);
+    await failedCostAdapter.waitForPendingDecision();
+    expect(failedCostAdapter.getTelemetry().consecutiveFailures).toBe(1);
+    expect(failedCostAdapter.getTelemetry().spentUsd).toBeCloseTo(0.005, 9);
+    // Execute 1 fallback neutral tick, then next request carries remaining budget 0.045
+    expect(failedCostAdapter.pollIntent(playingL1, 1).kind).toBe("intent");
+    failedCostAdapter.pollIntent(playingL1, 2);
+    expect(failedCostTransport.requests[1]?.maxRunUsd).toBe(0.045);
+    await failedCostAdapter.waitForPendingDecision();
+    expect(failedCostAdapter.pollIntent(playingL1, 3).kind).toBe("intent");
+    // Dispatch 3rd call (remaining budget 0.04) -> failure reports $0.05 cost -> budget overrun halts immediately
+    failedCostAdapter.pollIntent(playingL1, 4);
+    expect(failedCostTransport.requests[2]?.maxRunUsd).toBe(0.04);
+    await failedCostAdapter.waitForPendingDecision();
+    expect(failedCostAdapter.getTelemetry().status).toBe("halted");
+    expect(failedCostAdapter.getTelemetry().requiresHumanTakeover).toBe(true);
+    expect(failedCostAdapter.getTelemetry().spentUsd).toBeCloseTo(0.06, 9);
+    expect(failedCostAdapter.getTelemetry().haltReason).toContain("budget cap");
+
+    // Failed result with invalid negative costUsd fails closed
+    const badFailureCostAdapter = new AgentRunAdapter({
+      transport: {
+        requestPlan: (): Promise<AgentPlanResult> =>
+          Promise.resolve({
+            ok: false,
+            retryable: true,
+            reason: "Bogus negative failure cost",
+            costUsd: -0.01,
+          }),
+      },
+    });
+    badFailureCostAdapter.start(playingL1);
+    badFailureCostAdapter.pollIntent(playingL1, 0);
+    await badFailureCostAdapter.waitForPendingDecision();
+    expect(badFailureCostAdapter.getTelemetry().status).toBe("halted");
+    expect(badFailureCostAdapter.getTelemetry().haltReason).toContain("cost");
+
+    // Stale failure with costUsd after pause still accrues spentUsd
+    let resolveStaleFail!: (res: AgentPlanResult) => void;
+    const staleFailAdapter = new AgentRunAdapter({
+      transport: {
+        requestPlan: () =>
+          new Promise((resolve) => {
+            resolveStaleFail = resolve;
+          }),
+      },
+      pacing: "arcade_live",
+      maxRunUsd: 0.1,
+    });
+    staleFailAdapter.start(playingL1);
+    staleFailAdapter.pollIntent(playingL1, 0);
+    staleFailAdapter.pause();
+    resolveStaleFail({
+      ok: false,
+      retryable: true,
+      status: 500,
+      reason: "Slow billed failure",
+      costUsd: 0.02,
+    });
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(staleFailAdapter.getTelemetry().spentUsd).toBeCloseTo(0.02, 9);
   });
 });

@@ -232,7 +232,7 @@ describe("HttpAgentTransport, MockAgentTransport, and AgentPlanRequestSchema", (
       reason: "Agent endpoint returned HTTP 401.",
     });
 
-    // 200 with invalid plan payload (LLM10)
+    // 200 with invalid plan payload (LLM10) still preserves billed costUsd
     const invalid200 = new HttpAgentTransport({
       fetchImpl: makeJsonFetch(200, {
         plan: { thought: "bad", actions: [], extra: true },
@@ -244,6 +244,54 @@ describe("HttpAgentTransport, MockAgentTransport, and AgentPlanRequestSchema", (
     if (!invalidRes.ok) {
       expect(invalidRes.retryable).toBe(true);
       expect(invalidRes.reason).toContain("Invalid agent plan");
+      expect(invalidRes.costUsd).toBe(0.00001);
+    }
+
+    // 5xx and ok:false error envelopes preserve finite non-negative costUsd and ignore invalid costUsd
+    const err500WithCost = new HttpAgentTransport({
+      fetchImpl: makeJsonFetch(500, {
+        error: "Upstream provider error",
+        retryable: true,
+        costUsd: 0.015,
+      }),
+    });
+    expect(await err500WithCost.requestPlan(req, signal)).toEqual({
+      ok: false,
+      retryable: true,
+      status: 500,
+      reason: "Upstream provider error",
+      costUsd: 0.015,
+    });
+
+    const err200WithCost = new HttpAgentTransport({
+      fetchImpl: makeJsonFetch(200, {
+        ok: false,
+        retryable: true,
+        reason: "Model refused",
+        costUsd: 0.004,
+      }),
+    });
+    expect(await err200WithCost.requestPlan(req, signal)).toEqual({
+      ok: false,
+      retryable: true,
+      status: 200,
+      reason: "Model refused",
+      costUsd: 0.004,
+    });
+
+    for (const badErrCost of [-0.02, "0.02"]) {
+      const errBadCost = new HttpAgentTransport({
+        fetchImpl: makeJsonFetch(500, {
+          error: "Malformed error cost",
+          costUsd: badErrCost,
+        }),
+      });
+      expect(await errBadCost.requestPlan(req, signal)).toEqual({
+        ok: false,
+        retryable: true,
+        status: 500,
+        reason: "Malformed error cost",
+      });
     }
 
     // 200 with malformed JSON

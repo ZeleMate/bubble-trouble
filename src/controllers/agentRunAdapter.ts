@@ -98,7 +98,7 @@ function normalizePositiveUsd(
   value: number | undefined,
   fallback: number,
 ): number {
-  if (value === undefined || !Number.isFinite(value) || value < 0) {
+  if (value === undefined || !Number.isFinite(value) || value <= 0) {
     return fallback;
   }
   return Math.min(MAX_SESSION_USD, value);
@@ -414,6 +414,7 @@ export class AgentRunAdapter implements InputController {
     state: Readonly<RunState>,
     tick: number = state.tick,
   ): PollIntentResult {
+    // Defensively guard synthetic or malformed negative ticks alongside halted states.
     if (this.paused || this.stopped || this.fatalHalt || tick < 0) {
       return { kind: "waiting" };
     }
@@ -572,12 +573,16 @@ export class AgentRunAdapter implements InputController {
       this.eventBuffer[this.eventBuffer.length - 1]?.seq ?? 0;
     const snapshot = serializeArenaSnapshot(state, recentEvents);
 
+    const remainingBudgetUsd = Number(
+      Math.max(0, this.maxRunUsd - this.spentUsd).toFixed(9),
+    );
+
     const request: AgentPlanRequest = {
       model: this.model,
       reasoningEffort: this.reasoningEffort,
       strategyPrompt: this.strategyPrompt,
       snapshot,
-      maxRunUsd: this.maxRunUsd,
+      maxRunUsd: remainingBudgetUsd,
     };
 
     const controller = new AbortController();
@@ -661,15 +666,20 @@ export class AgentRunAdapter implements InputController {
       this.lastObservedLevelIndex !== entry.levelIndexAtDispatch;
 
     let costAccrued = false;
-    if (result.ok) {
-      if (!Number.isFinite(result.costUsd) || result.costUsd < 0) {
+    if (result.ok || result.costUsd !== undefined) {
+      const reportedCost = result.costUsd;
+      if (
+        reportedCost === undefined ||
+        !Number.isFinite(reportedCost) ||
+        reportedCost < 0
+      ) {
         if (!isStale) {
           this.haltNonRetryable("Invalid agent cost metadata.");
         }
         return;
       }
-      if (result.costUsd > 0) {
-        this.spentUsd += result.costUsd;
+      if (reportedCost > 0) {
+        this.spentUsd += reportedCost;
         costAccrued = true;
       }
     }
@@ -680,6 +690,11 @@ export class AgentRunAdapter implements InputController {
       } else if (costAccrued) {
         this.emitTelemetry();
       }
+      return;
+    }
+
+    if (this.isBudgetOverrun()) {
+      this.haltForBudgetCap();
       return;
     }
 
@@ -714,11 +729,6 @@ export class AgentRunAdapter implements InputController {
     this.lastLatencyMs = Number.isFinite(result.latencyMs)
       ? Math.max(0, result.latencyMs)
       : null;
-
-    if (this.isBudgetOverrun()) {
-      this.haltForBudgetCap();
-      return;
-    }
 
     this.discardEventsUpTo(entry.eventSeqAtDispatch);
 
