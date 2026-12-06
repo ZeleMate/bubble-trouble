@@ -28,7 +28,8 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "test": "vitest run",
-    "test:coverage": "vitest run --coverage"
+    "test:coverage": "vitest run --coverage",
+    "replays:rehash": "node --import ./scripts/ts-loader.js scripts/rehash-replays.ts"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
