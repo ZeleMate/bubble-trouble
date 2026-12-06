@@ -110,21 +110,58 @@ describe("HttpAgentTransport, MockAgentTransport, and AgentPlanRequestSchema", (
     expect(call?.[0]).toBe("/api/agent/act");
     expect(call?.[1].method).toBe("POST");
 
-    // Unwrapped bare plan with omitted metadata falls back to cost 0 and measured latency
-    const bareTransport = new HttpAgentTransport({
-      fetchImpl: makeJsonFetch(200, validPlan),
+    // Unwrapped envelope with explicit costUsd=0 and omitted latencyMs falls back to measured latency
+    const noLatencyTransport = new HttpAgentTransport({
+      fetchImpl: makeJsonFetch(200, { plan: validPlan, costUsd: 0 }),
       now: () => {
         tickNow += 20;
         return tickNow;
       },
     });
-    const bareRes = await bareTransport.requestPlan(req, controller.signal);
-    expect(bareRes).toEqual({
+    const noLatencyRes = await noLatencyTransport.requestPlan(
+      req,
+      controller.signal,
+    );
+    expect(noLatencyRes).toEqual({
       ok: true,
       plan: validPlan,
       costUsd: 0,
       latencyMs: 20,
     });
+  });
+
+  it("fails closed (non-retryable) when 200 response omits or corrupts costUsd / metadata (LLM06)", async () => {
+    const req = makeRequest();
+    const signal = new AbortController().signal;
+    const validPlan: AgentPlan = {
+      thought: "Wait safely",
+      actions: [{ action: "wait", dir: "none", amount: 1 }],
+    };
+
+    const invalidBodies: unknown[] = [
+      validPlan,
+      null,
+      "bare string",
+      { ok: true, plan: validPlan },
+      { ok: "true", plan: validPlan, costUsd: 0.01 },
+      { plan: validPlan, costUsd: -0.01 },
+      { plan: validPlan, costUsd: "0.01" },
+      { plan: validPlan, costUsd: null },
+      { plan: validPlan, costUsd: 0.01, latencyMs: -5 },
+      { plan: validPlan, costUsd: 0.01, latencyMs: "fast" },
+    ];
+
+    for (const body of invalidBodies) {
+      const t = new HttpAgentTransport({
+        fetchImpl: makeJsonFetch(200, body),
+      });
+      const res = await t.requestPlan(req, signal);
+      expect(res.ok).toBe(false);
+      if (!res.ok) {
+        expect(res.retryable).toBe(false);
+        expect(res.status).toBe(200);
+      }
+    }
   });
 
   it("enforces LLM10 schema validation and non-retryable auth/billing/spend status codes", async () => {
@@ -199,6 +236,7 @@ describe("HttpAgentTransport, MockAgentTransport, and AgentPlanRequestSchema", (
     const invalid200 = new HttpAgentTransport({
       fetchImpl: makeJsonFetch(200, {
         plan: { thought: "bad", actions: [], extra: true },
+        costUsd: 0.00001,
       }),
     });
     const invalidRes = await invalid200.requestPlan(req, signal);

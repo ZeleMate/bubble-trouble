@@ -68,12 +68,25 @@ function stripUnsafeControlChars(raw: string): string {
   return out;
 }
 
+const DELIMITER_TAG_REGEX =
+  /<[/\s]*(?:strategy_prompt|arena_telemetry)\b[^>]*>?/gi;
+
+function stripPromptDelimiters(raw: string): string {
+  let current = raw;
+  let previous: string;
+  do {
+    previous = current;
+    current = current.replace(DELIMITER_TAG_REGEX, "");
+  } while (current !== previous);
+  return current;
+}
+
 /** Normalize and bound an untrusted user Strategy Prompt for safe inclusion in the user message. */
 export function sanitizeStrategyPrompt(raw?: string): string {
   if (raw === undefined) {
     return DEFAULT_STRATEGY_PROMPT;
   }
-  const cleaned = stripUnsafeControlChars(raw)
+  const cleaned = stripPromptDelimiters(stripUnsafeControlChars(raw))
     .trim()
     .slice(0, MAX_STRATEGY_PROMPT_LENGTH);
   return cleaned.length > 0 ? cleaned : DEFAULT_STRATEGY_PROMPT;

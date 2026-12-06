@@ -82,8 +82,10 @@ const HttpErrorEnvelopeSchema = z.object({
   status: z.number().int().optional(),
 });
 
-const HttpSuccessMetadataSchema = z.object({
-  costUsd: z.number().min(0).optional(),
+const HttpSuccessEnvelopeSchema = z.object({
+  ok: z.literal(true).optional(),
+  plan: z.unknown(),
+  costUsd: z.number().min(0),
   latencyMs: z.number().min(0).optional(),
 });
 
@@ -264,12 +266,17 @@ export class HttpAgentTransport implements AgentTransport {
       };
     }
 
-    const rawPlan =
-      typeof body === "object" && body !== null && "plan" in body
-        ? body.plan
-        : body;
+    const parsedEnvelope = HttpSuccessEnvelopeSchema.safeParse(body);
+    if (!parsedEnvelope.success) {
+      return {
+        ok: false,
+        retryable: false,
+        status: response.status,
+        reason: "Invalid or missing agent response cost metadata.",
+      };
+    }
 
-    const parsedPlan = parseAgentPlan(rawPlan);
+    const parsedPlan = parseAgentPlan(parsedEnvelope.data.plan);
     if (!parsedPlan.ok) {
       return {
         ok: false,
@@ -279,17 +286,11 @@ export class HttpAgentTransport implements AgentTransport {
       };
     }
 
-    const parsedMeta = HttpSuccessMetadataSchema.safeParse(body);
-    const costUsd = parsedMeta.success ? (parsedMeta.data.costUsd ?? 0) : 0;
-    const latencyMs = parsedMeta.success
-      ? (parsedMeta.data.latencyMs ?? elapsedMs)
-      : elapsedMs;
-
     return {
       ok: true,
       plan: parsedPlan.plan,
-      costUsd,
-      latencyMs,
+      costUsd: parsedEnvelope.data.costUsd,
+      latencyMs: parsedEnvelope.data.latencyMs ?? elapsedMs,
     };
   }
 }
