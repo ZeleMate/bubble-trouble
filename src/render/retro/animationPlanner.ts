@@ -1,0 +1,923 @@
+import {
+  CARDINAL_DIRS,
+  DIR_DELTA,
+  EPS,
+  computeBlastTiles,
+  inBounds,
+  initialBouncesForKind,
+  isDynamiteKind,
+  isWalkableCell,
+  type BubbleKind,
+  type CardinalDir,
+  type EnemyState,
+  type RestingBubble,
+  type RunState,
+  type SlidingBubble,
+} from "../../sim/index.js";
+import { ARENA_HEIGHT, ARENA_WIDTH } from "../../sim/index.js";
+import type { RenderFrame, ResolvedRendererOptions } from "../renderer.js";
+import {
+  LOGICAL_GRID_COLS,
+  LOGICAL_GRID_ROWS,
+  canInterpolateStates,
+  dirOffsetPixels,
+  interiorCellToLogicalPixels,
+  snapTilePositionToLogicalPixels,
+} from "./layoutPlanner.js";
+import { RETRO_FOREGROUND_PALETTE, getBounceTierColor } from "./palette.js";
+import {
+  RETRO_TILE_SIZE,
+  SPRITE_DEFINITIONS,
+  getThemeTileSpriteId,
+  type SpriteId,
+} from "./spriteManifest.js";
+
+const DYNAMITE_TELEGRAPH_TICKS = 30;
+const PUSH_NUDGE_FRAMES = 8;
+const POP_VFX_FRAMES = 12;
+const FUSION_VFX_FRAMES = 18;
+const SQUID_SPIT_LOS_MAX = 8;
+
+/** Active transient cosmetic VFX sprite produced by SimEvents. */
+export interface ActiveVfxEffect {
+  readonly spriteId: "vfx_pop" | "vfx_push_glint" | "vfx_jewel_fusion";
+  readonly x: number;
+  readonly y: number;
+  readonly ageFrames: number;
+  readonly durationFrames: number;
+}
+
+/** Active cosmetic blocked-push nudge offset on a resting Bubble. */
+export interface ActiveBubbleNudge {
+  readonly entityId: number;
+  readonly dir: CardinalDir;
+  readonly ageFrames: number;
+  readonly durationFrames: number;
+}
+
+/** Renderer-owned transient cosmetic VFX state across frames. */
+export interface RetroVfxState {
+  readonly levelId: string;
+  readonly lastTick: number;
+  readonly effects: readonly ActiveVfxEffect[];
+  readonly nudges: readonly ActiveBubbleNudge[];
+}
+
+export const INITIAL_RETRO_VFX_STATE: RetroVfxState = Object.freeze({
+  levelId: "",
+  lastTick: -1,
+  effects: [],
+  nudges: [],
+});
+
+/** Geometric Bounce Tier pip overlay rendered atop Bounce Bubbles. */
+export interface BouncePipOverlay {
+  readonly mode: "solid" | "hollow_ring";
+  readonly count: number;
+  readonly color: string;
+}
+
+/** Planned sprite draw call with whole-pixel coordinates on the 544x480 canvas. */
+export interface PlannedSpriteDraw {
+  readonly spriteId: SpriteId;
+  readonly frameIndex: number;
+  readonly x: number;
+  readonly y: number;
+  readonly flipX: boolean;
+  readonly alpha: number;
+}
+
+/** Planned floor highlight rectangle (dynamite blast warning or enemy telegraph). */
+export interface PlannedFloorHighlight {
+  readonly kind: "blast_outline" | "push_target" | "spit_lane";
+  readonly x: number;
+  readonly y: number;
+  readonly color: string;
+  readonly dashed: boolean;
+}
+
+/** Planned Bubble draw with optional live decrementing Bounce Tier pips. */
+export interface PlannedBubbleDraw extends PlannedSpriteDraw {
+  readonly bouncePips: BouncePipOverlay | null;
+}
+
+/** Planned Enemy draw with optional diegetic telegraph direction badge. */
+export interface PlannedEnemyDraw extends PlannedSpriteDraw {
+  readonly telegraphDir: CardinalDir | null;
+  readonly trappedWarningRing: boolean;
+}
+
+/** Planned Pip draw with optional reduced-motion status ring color. */
+export interface PlannedPipDraw extends PlannedSpriteDraw {
+  readonly statusRingColor: string | null;
+}
+
+/** Pure, pixel-snapped scene plan derived from RenderFrame + RetroVfxState. */
+export interface RetroScenePlan {
+  readonly tiles: readonly PlannedSpriteDraw[];
+  readonly floorHighlights: readonly PlannedFloorHighlight[];
+  readonly bubbles: readonly PlannedBubbleDraw[];
+  readonly enemies: readonly PlannedEnemyDraw[];
+  readonly inkTraps: readonly PlannedSpriteDraw[];
+  readonly pip: PlannedPipDraw;
+  readonly drifters: readonly PlannedSpriteDraw[];
+  readonly explosions: readonly PlannedSpriteDraw[];
+  readonly vfx: readonly PlannedSpriteDraw[];
+}
+
+/** Advance pure cosmetic VFX and blocked-push nudges for one rendered frame. */
+export function advanceVfxState(
+  prevVfx: RetroVfxState,
+  frame: RenderFrame,
+): RetroVfxState {
+  const { currState, events } = frame;
+  const reset =
+    prevVfx.levelId !== currState.levelId || currState.tick < prevVfx.lastTick;
+
+  const agedEffects: ActiveVfxEffect[] = reset
+    ? []
+    : prevVfx.effects
+        .map((fx) => ({ ...fx, ageFrames: fx.ageFrames + 1 }))
+        .filter((fx) => fx.ageFrames < fx.durationFrames);
+
+  const agedNudges: ActiveBubbleNudge[] = reset
+    ? []
+    : prevVfx.nudges
+        .map((n) => ({ ...n, ageFrames: n.ageFrames + 1 }))
+        .filter((n) => n.ageFrames < n.durationFrames);
+
+  for (const event of events) {
+    switch (event.type) {
+      case "bubblePopped":
+      case "enemyCrushed": {
+        const pt = interiorCellToLogicalPixels(
+          Math.round(event.x),
+          Math.round(event.y),
+        );
+        agedEffects.push({
+          spriteId: "vfx_pop",
+          x: pt.x,
+          y: pt.y,
+          ageFrames: 0,
+          durationFrames: POP_VFX_FRAMES,
+        });
+        break;
+      }
+      case "bubblePushBlocked": {
+        const base = interiorCellToLogicalPixels(event.x, event.y);
+        const shift = dirOffsetPixels(event.dir, 6);
+        agedEffects.push({
+          spriteId: "vfx_push_glint",
+          x: base.x + shift.x,
+          y: base.y + shift.y,
+          ageFrames: 0,
+          durationFrames: PUSH_NUDGE_FRAMES,
+        });
+        agedNudges.push({
+          entityId: event.entityId,
+          dir: event.dir,
+          ageFrames: 0,
+          durationFrames: PUSH_NUDGE_FRAMES,
+        });
+        break;
+      }
+      case "jewelFused": {
+        for (const tile of event.tiles) {
+          const pt = interiorCellToLogicalPixels(tile.x, tile.y);
+          agedEffects.push({
+            spriteId: "vfx_jewel_fusion",
+            x: pt.x,
+            y: pt.y,
+            ageFrames: 0,
+            durationFrames: FUSION_VFX_FRAMES,
+          });
+        }
+        break;
+      }
+      default:
+        break;
+    }
+  }
+
+  return {
+    levelId: currState.levelId,
+    lastTick: currState.tick,
+    effects: agedEffects,
+    nudges: agedNudges,
+  };
+}
+
+function getBubbleSpriteAndFrame(
+  kind: BubbleKind,
+  fuseTicksRemaining: number | undefined,
+  tick: number,
+  reducedMotion: boolean,
+): { readonly spriteId: SpriteId; readonly frameIndex: number } {
+  switch (kind) {
+    case "clear":
+      return { spriteId: "bubble_clear", frameIndex: 0 };
+    case "bounce1":
+      return { spriteId: "bubble_bounce_1", frameIndex: 0 };
+    case "bounce2":
+      return { spriteId: "bubble_bounce_2", frameIndex: 0 };
+    case "bounce3":
+      return { spriteId: "bubble_bounce_3", frameIndex: 0 };
+    case "dynamite_std":
+      if (fuseTicksRemaining !== undefined) {
+        return {
+          spriteId: "dynamite_std_fuse",
+          frameIndex: reducedMotion ? 0 : Math.floor(tick / 4) % 4,
+        };
+      }
+      return { spriteId: "dynamite_std_idle", frameIndex: 0 };
+    case "dynamite_super":
+      if (fuseTicksRemaining !== undefined) {
+        return {
+          spriteId: "dynamite_super_fuse",
+          frameIndex: reducedMotion ? 0 : Math.floor(tick / 4) % 4,
+        };
+      }
+      return { spriteId: "dynamite_super_idle", frameIndex: 0 };
+    case "jewel":
+      return {
+        spriteId: "jewel",
+        frameIndex: reducedMotion ? 0 : Math.floor(tick / 10) % 4,
+      };
+  }
+}
+
+function getBouncePipOverlay(
+  kind: BubbleKind,
+  remainingBounces: number,
+): BouncePipOverlay | null {
+  if (kind !== "bounce1" && kind !== "bounce2" && kind !== "bounce3") {
+    return null;
+  }
+  if (remainingBounces <= 0) {
+    return {
+      mode: "hollow_ring",
+      count: 0,
+      color: RETRO_FOREGROUND_PALETTE.bubbleClear,
+    };
+  }
+  return {
+    mode: "solid",
+    count: Math.min(3, remainingBounces),
+    color: getBounceTierColor(remainingBounces),
+  };
+}
+
+function collectPrevBubblePositions(
+  state: Readonly<RunState>,
+): ReadonlyMap<number, { readonly x: number; readonly y: number }> {
+  const map = new Map<number, { readonly x: number; readonly y: number }>();
+  for (const row of state.arena.bubbles.resting) {
+    for (const b of row) {
+      if (b !== null) {
+        map.set(b.entityId, { x: b.x, y: b.y });
+      }
+    }
+  }
+  for (const s of state.arena.bubbles.sliding) {
+    map.set(s.entityId, { x: s.x, y: s.y });
+  }
+  return map;
+}
+
+function planTiles(state: Readonly<RunState>): PlannedSpriteDraw[] {
+  const { arena } = state;
+  const floorId = getThemeTileSpriteId(arena.theme, "floor");
+  const outerId = getThemeTileSpriteId(arena.theme, "wall_outer");
+  const innerId = getThemeTileSpriteId(arena.theme, "wall_inner");
+  const tiles: PlannedSpriteDraw[] = [];
+
+  for (let ry = 0; ry < LOGICAL_GRID_ROWS; ry += 1) {
+    for (let rx = 0; rx < LOGICAL_GRID_COLS; rx += 1) {
+      const px = rx * RETRO_TILE_SIZE;
+      const py = ry * RETRO_TILE_SIZE;
+      const isOuter =
+        rx === 0 ||
+        rx === LOGICAL_GRID_COLS - 1 ||
+        ry === 0 ||
+        ry === LOGICAL_GRID_ROWS - 1;
+      if (isOuter) {
+        tiles.push({
+          spriteId: outerId,
+          frameIndex: 0,
+          x: px,
+          y: py,
+          flipX: false,
+          alpha: 1,
+        });
+        continue;
+      }
+
+      const ix = rx - 1;
+      const iy = ry - 1;
+      const isInnerWall = arena.walls[iy]?.[ix] === true;
+      tiles.push({
+        spriteId: isInnerWall ? innerId : floorId,
+        frameIndex: isInnerWall ? 0 : (ix + iy) % 2,
+        x: px,
+        y: py,
+        flipX: false,
+        alpha: 1,
+      });
+    }
+  }
+
+  return tiles;
+}
+
+function planFloorHighlights(
+  state: Readonly<RunState>,
+  reducedMotion: boolean,
+): PlannedFloorHighlight[] {
+  const { arena, tick } = state;
+  const highlights: PlannedFloorHighlight[] = [];
+
+  const addDynamiteBlast = (bubble: RestingBubble | SlidingBubble): void => {
+    if (
+      !isDynamiteKind(bubble.kind) ||
+      bubble.fuseTicksRemaining === undefined ||
+      bubble.fuseTicksRemaining > DYNAMITE_TELEGRAPH_TICKS
+    ) {
+      return;
+    }
+    const urgent = bubble.fuseTicksRemaining <= 10;
+    const pulseOn = reducedMotion
+      ? true
+      : Math.floor(tick / (urgent ? 3 : 5)) % 2 === 0;
+    const color =
+      urgent || pulseOn
+        ? RETRO_FOREGROUND_PALETTE.telegraphDanger
+        : RETRO_FOREGROUND_PALETTE.telegraphWarn;
+
+    const tiles = computeBlastTiles(
+      arena.walls,
+      Math.round(bubble.x),
+      Math.round(bubble.y),
+      bubble.kind,
+    );
+    for (const tile of tiles) {
+      const pt = interiorCellToLogicalPixels(tile.x, tile.y);
+      highlights.push({
+        kind: "blast_outline",
+        x: pt.x,
+        y: pt.y,
+        color,
+        dashed: !pulseOn && !reducedMotion,
+      });
+    }
+  };
+
+  for (let y = 0; y < ARENA_HEIGHT; y += 1) {
+    for (let x = 0; x < ARENA_WIDTH; x += 1) {
+      const bubble = arena.bubbles.resting[y]?.[x] ?? null;
+      if (bubble !== null) {
+        addDynamiteBlast(bubble);
+      }
+    }
+  }
+  for (const sliding of arena.bubbles.sliding) {
+    addDynamiteBlast(sliding);
+  }
+
+  for (const enemy of arena.enemies) {
+    if (enemy.state !== "active" || enemy.telegraphKind === undefined) {
+      continue;
+    }
+    if (enemy.telegraphKind === "push" && enemy.pushTarget !== undefined) {
+      const pt = interiorCellToLogicalPixels(
+        enemy.pushTarget.x,
+        enemy.pushTarget.y,
+      );
+      highlights.push({
+        kind: "push_target",
+        x: pt.x,
+        y: pt.y,
+        color: RETRO_FOREGROUND_PALETTE.telegraphWarn,
+        dashed: false,
+      });
+    } else if (enemy.telegraphKind === "spit") {
+      const delta = DIR_DELTA[enemy.dir];
+      const startX = Math.round(enemy.x);
+      const startY = Math.round(enemy.y);
+      for (let step = 1; step <= SQUID_SPIT_LOS_MAX; step += 1) {
+        const tx = startX + delta.x * step;
+        const ty = startY + delta.y * step;
+        if (!inBounds(tx, ty)) {
+          break;
+        }
+        if (!isWalkableCell(arena.walls, arena.bubbles.resting, tx, ty)) {
+          break;
+        }
+        const pt = interiorCellToLogicalPixels(tx, ty);
+        highlights.push({
+          kind: "spit_lane",
+          x: pt.x,
+          y: pt.y,
+          color: RETRO_FOREGROUND_PALETTE.inkTrapPrimary,
+          dashed: true,
+        });
+      }
+    }
+  }
+
+  return highlights;
+}
+
+function planBubbles(
+  frame: RenderFrame,
+  vfxState: RetroVfxState,
+  options: ResolvedRendererOptions,
+  interpolate: boolean,
+): PlannedBubbleDraw[] {
+  const { prevState, currState, alpha } = frame;
+  const { arena, tick } = currState;
+  const prevPositions = collectPrevBubblePositions(prevState);
+  const nudgesById = new Map<number, ActiveBubbleNudge>();
+  for (const nudge of vfxState.nudges) {
+    nudgesById.set(nudge.entityId, nudge);
+  }
+
+  const planned: PlannedBubbleDraw[] = [];
+
+  for (let y = 0; y < ARENA_HEIGHT; y += 1) {
+    for (let x = 0; x < ARENA_WIDTH; x += 1) {
+      const bubble = arena.bubbles.resting[y]?.[x] ?? null;
+      if (bubble === null) {
+        continue;
+      }
+      const base = interiorCellToLogicalPixels(x, y);
+      const nudge = nudgesById.get(bubble.entityId);
+      const offset =
+        nudge !== undefined && !options.reducedMotion
+          ? dirOffsetPixels(nudge.dir, nudge.ageFrames < 4 ? 2 : 1)
+          : { x: 0, y: 0 };
+
+      const { spriteId, frameIndex } = getBubbleSpriteAndFrame(
+        bubble.kind,
+        bubble.fuseTicksRemaining,
+        tick,
+        options.reducedMotion,
+      );
+
+      planned.push({
+        spriteId,
+        frameIndex,
+        x: base.x + offset.x,
+        y: base.y + offset.y,
+        flipX: false,
+        alpha: 1,
+        bouncePips: getBouncePipOverlay(
+          bubble.kind,
+          initialBouncesForKind(bubble.kind),
+        ),
+      });
+    }
+  }
+
+  const sliding = [...arena.bubbles.sliding].sort(
+    (a, b) => a.entityId - b.entityId,
+  );
+  for (const bubble of sliding) {
+    const prev = prevPositions.get(bubble.entityId);
+    const pos = snapTilePositionToLogicalPixels(
+      prev?.x,
+      prev?.y,
+      bubble.x,
+      bubble.y,
+      alpha,
+      interpolate,
+    );
+    const { spriteId, frameIndex } = getBubbleSpriteAndFrame(
+      bubble.kind,
+      bubble.fuseTicksRemaining,
+      tick,
+      options.reducedMotion,
+    );
+
+    planned.push({
+      spriteId,
+      frameIndex,
+      x: pos.x,
+      y: pos.y,
+      flipX: false,
+      alpha: 1,
+      bouncePips: getBouncePipOverlay(bubble.kind, bubble.remainingBounces),
+    });
+  }
+
+  return planned;
+}
+
+function getEnemySpriteChoice(
+  enemy: EnemyState,
+  state: Readonly<RunState>,
+  reducedMotion: boolean,
+): {
+  readonly spriteId: SpriteId;
+  readonly frameIndex: number;
+  readonly flipX: boolean;
+  readonly telegraphDir: CardinalDir | null;
+} {
+  const { tick, rules } = state;
+
+  if (enemy.state === "incubating") {
+    const span = Math.max(1, Math.floor(rules.incubationTicks / 3));
+    const elapsed = Math.max(0, rules.incubationTicks - enemy.stateTicks);
+    return {
+      spriteId: "enemy_incubating",
+      frameIndex: Math.min(2, Math.floor(elapsed / span)),
+      flipX: false,
+      telegraphDir: null,
+    };
+  }
+
+  if (enemy.state === "trapped") {
+    const frameIndex = reducedMotion ? 0 : Math.floor(tick / 10) % 2;
+    return {
+      spriteId: `${enemy.archetype}_trapped`,
+      frameIndex,
+      flipX: false,
+      telegraphDir: null,
+    };
+  }
+
+  if (enemy.telegraphKind !== undefined) {
+    const frameIndex = reducedMotion ? 0 : Math.floor(tick / 4) % 2;
+    const flipX = enemy.dir === "left";
+    switch (enemy.archetype) {
+      case "crab":
+        return {
+          spriteId: "crab_telegraph",
+          frameIndex,
+          flipX,
+          telegraphDir: enemy.dir,
+        };
+      case "jelly":
+        return {
+          spriteId: "jelly_telegraph",
+          frameIndex,
+          flipX,
+          telegraphDir: enemy.dir,
+        };
+      case "squid":
+        return {
+          spriteId:
+            enemy.telegraphKind === "spit"
+              ? "squid_spit_telegraph"
+              : "squid_push_telegraph",
+          frameIndex,
+          flipX,
+          telegraphDir: enemy.dir,
+        };
+      case "urchin":
+        return {
+          spriteId: "urchin_move",
+          frameIndex,
+          flipX,
+          telegraphDir: enemy.dir,
+        };
+    }
+  }
+
+  const flipX = enemy.dir === "left";
+  const frameIndex = reducedMotion ? 0 : Math.floor(tick / 7) % 4;
+  switch (enemy.archetype) {
+    case "urchin":
+      return {
+        spriteId: "urchin_move",
+        frameIndex,
+        flipX,
+        telegraphDir: null,
+      };
+    case "crab":
+      return {
+        spriteId:
+          enemy.dir === "up" || enemy.dir === "down"
+            ? "crab_move_v"
+            : "crab_move_h",
+        frameIndex,
+        flipX,
+        telegraphDir: null,
+      };
+    case "squid":
+      return {
+        spriteId: "squid_move",
+        frameIndex,
+        flipX,
+        telegraphDir: null,
+      };
+    case "jelly":
+      return {
+        spriteId: "jelly_move",
+        frameIndex,
+        flipX,
+        telegraphDir: null,
+      };
+  }
+}
+
+function planEnemies(
+  frame: RenderFrame,
+  options: ResolvedRendererOptions,
+  interpolate: boolean,
+): PlannedEnemyDraw[] {
+  const { prevState, currState, alpha } = frame;
+  const prevById = new Map(
+    prevState.arena.enemies.map((e) => [e.entityId, e] as const),
+  );
+  const enemies = [...currState.arena.enemies]
+    .filter((e) => e.state !== "eliminated")
+    .sort((a, b) => a.entityId - b.entityId);
+
+  return enemies.map((enemy) => {
+    const prev = prevById.get(enemy.entityId);
+    const pos = snapTilePositionToLogicalPixels(
+      prev?.x,
+      prev?.y,
+      enemy.x,
+      enemy.y,
+      alpha,
+      interpolate && enemy.state === "active",
+    );
+    const choice = getEnemySpriteChoice(
+      enemy,
+      currState,
+      options.reducedMotion,
+    );
+    const trappedWarning =
+      enemy.state === "trapped" &&
+      enemy.stateTicks <= currState.rules.trappedWarningTicks;
+    const wobbleX =
+      trappedWarning && !options.reducedMotion
+        ? Math.floor(currState.tick / 3) % 2 === 0
+          ? -1
+          : 1
+        : 0;
+
+    return {
+      spriteId: choice.spriteId,
+      frameIndex: choice.frameIndex,
+      x: pos.x + wobbleX,
+      y: pos.y,
+      flipX: choice.flipX,
+      alpha: 1,
+      telegraphDir: choice.telegraphDir,
+      trappedWarningRing: trappedWarning && options.reducedMotion,
+    };
+  });
+}
+
+function planPip(
+  frame: RenderFrame,
+  options: ResolvedRendererOptions,
+  interpolate: boolean,
+): PlannedPipDraw {
+  const { prevState, currState, alpha, events } = frame;
+  const { pip } = currState.arena;
+  const prevPip = prevState.arena.pip;
+  const { rules, tick } = currState;
+
+  const pos = snapTilePositionToLogicalPixels(
+    prevPip.x,
+    prevPip.y,
+    pip.x,
+    pip.y,
+    alpha,
+    interpolate,
+  );
+  const flipX = pip.facing === "left";
+
+  if (currState.phase === "player_dying" || !pip.alive) {
+    const step = Math.max(1, Math.floor(rules.playerDyingTicks / 4));
+    const elapsed = Math.max(
+      0,
+      rules.playerDyingTicks - currState.phaseTicksRemaining,
+    );
+    return {
+      spriteId: "pip_dying",
+      frameIndex: Math.min(3, Math.floor(elapsed / step)),
+      x: pos.x,
+      y: pos.y,
+      flipX: false,
+      alpha: 1,
+      statusRingColor: null,
+    };
+  }
+
+  const pushedRecently =
+    pip.pushCooldownTicks > Math.max(0, rules.pushCooldownTicks - 5) ||
+    events.some(
+      (e) =>
+        e.type === "bubblePushed" ||
+        e.type === "bubblePushBlocked" ||
+        e.type === "dynamiteFuseLit",
+    );
+
+  const movedRecently =
+    events.some((e) => e.type === "pipMoved") ||
+    Math.abs(pip.x - prevPip.x) + Math.abs(pip.y - prevPip.y) > EPS;
+
+  let spriteId: SpriteId;
+  let frameIndex: number;
+
+  if (pushedRecently) {
+    spriteId =
+      pip.facing === "up"
+        ? "pip_push_up"
+        : pip.facing === "down"
+          ? "pip_push_down"
+          : "pip_push_h";
+    frameIndex = options.reducedMotion ? 0 : Math.floor(tick / 4) % 2;
+  } else if (movedRecently) {
+    spriteId =
+      pip.facing === "up"
+        ? "pip_swim_up"
+        : pip.facing === "down"
+          ? "pip_swim_down"
+          : "pip_swim_h";
+    frameIndex = options.reducedMotion ? 0 : Math.floor(tick / 5) % 4;
+  } else {
+    spriteId = "pip_idle";
+    frameIndex = options.reducedMotion ? 0 : Math.floor(tick / 16) % 2;
+  }
+
+  let drawAlpha = 1;
+  let statusRingColor: string | null = null;
+  if (pip.invisTicks > 0) {
+    const warning = pip.invisTicks <= rules.invisWarningTicks;
+    if (options.reducedMotion) {
+      drawAlpha = 0.55;
+      statusRingColor = RETRO_FOREGROUND_PALETTE.invisViolet;
+    } else if (warning) {
+      drawAlpha = Math.floor(tick / 6) % 2 === 0 ? 0.45 : 0.85;
+    } else {
+      drawAlpha = 0.45;
+    }
+  } else if (pip.invulnTicks > 0) {
+    if (options.reducedMotion) {
+      drawAlpha = 0.85;
+      statusRingColor = RETRO_FOREGROUND_PALETTE.pipPrimary;
+    } else {
+      drawAlpha = Math.floor(tick / 4) % 2 === 0 ? 0.5 : 1;
+    }
+  }
+
+  return {
+    spriteId,
+    frameIndex,
+    x: pos.x,
+    y: pos.y,
+    flipX,
+    alpha: drawAlpha,
+    statusRingColor,
+  };
+}
+
+function planInkTraps(
+  frame: RenderFrame,
+  options: ResolvedRendererOptions,
+  interpolate: boolean,
+): PlannedSpriteDraw[] {
+  const { prevState, currState, alpha } = frame;
+  const prevById = new Map(
+    prevState.arena.inkTraps.map((t) => [t.entityId, t] as const),
+  );
+  const traps = [...currState.arena.inkTraps].sort(
+    (a, b) => a.entityId - b.entityId,
+  );
+  const frameIndex = options.reducedMotion
+    ? 0
+    : Math.floor(currState.tick / 5) % 2;
+
+  return traps.map((trap) => {
+    const prev = prevById.get(trap.entityId);
+    const pos = snapTilePositionToLogicalPixels(
+      prev?.x,
+      prev?.y,
+      trap.x,
+      trap.y,
+      alpha,
+      interpolate,
+    );
+    return {
+      spriteId: "ink_trap",
+      frameIndex,
+      x: pos.x,
+      y: pos.y,
+      flipX: trap.dir === "left",
+      alpha: 1,
+    };
+  });
+}
+
+function planDrifters(
+  frame: RenderFrame,
+  options: ResolvedRendererOptions,
+  interpolate: boolean,
+): PlannedSpriteDraw[] {
+  const { prevState, currState, alpha } = frame;
+  const prevById = new Map(
+    prevState.arena.drifters.map((d) => [d.entityId, d] as const),
+  );
+  const drifters = [...currState.arena.drifters].sort(
+    (a, b) => a.entityId - b.entityId,
+  );
+  const frameIndex = options.reducedMotion
+    ? 0
+    : Math.floor(currState.tick / 10) % 2;
+
+  return drifters.map((drifter) => {
+    const prev = prevById.get(drifter.entityId);
+    const pos = snapTilePositionToLogicalPixels(
+      prev?.x,
+      prev?.y,
+      drifter.x,
+      drifter.y,
+      alpha,
+      interpolate,
+    );
+    let spriteId: SpriteId;
+    if (drifter.kind === "pearl") {
+      const lower = drifter.letter.toLowerCase() as "p" | "e" | "a" | "r" | "l";
+      spriteId = `drifter_pearl_${lower}`;
+    } else if (drifter.kind === "freeze") {
+      spriteId = "drifter_freeze";
+    } else {
+      spriteId = "drifter_invis";
+    }
+    return {
+      spriteId,
+      frameIndex,
+      x: pos.x,
+      y: pos.y,
+      flipX: false,
+      alpha: 1,
+    };
+  });
+}
+
+function planExplosions(state: Readonly<RunState>): PlannedSpriteDraw[] {
+  const total = Math.max(1, state.rules.blastLethalTicks);
+  return state.arena.explosions.map((tile) => {
+    const pt = interiorCellToLogicalPixels(tile.x, tile.y);
+    const elapsed = Math.max(0, total - tile.ticksRemaining);
+    const frameIndex = Math.min(3, Math.floor((elapsed / total) * 4));
+    return {
+      spriteId: tile.isCore ? "vfx_blast_core" : "vfx_blast_arm",
+      frameIndex,
+      x: pt.x,
+      y: pt.y,
+      flipX: false,
+      alpha: 1,
+    };
+  });
+}
+
+function planVfxDraws(vfxState: RetroVfxState): PlannedSpriteDraw[] {
+  return vfxState.effects.map((fx) => {
+    const frameCount = SPRITE_DEFINITIONS[fx.spriteId].frameCount;
+    const progress = fx.ageFrames / Math.max(1, fx.durationFrames);
+    const frameIndex = Math.min(
+      frameCount - 1,
+      Math.floor(progress * frameCount),
+    );
+    return {
+      spriteId: fx.spriteId,
+      frameIndex,
+      x: fx.x,
+      y: fx.y,
+      flipX: false,
+      alpha: 1,
+    };
+  });
+}
+
+/** Plan the complete pixel-snapped 2D Retro Arena draw list for a single RenderFrame. */
+export function planRetroScene(
+  frame: RenderFrame,
+  vfxState: RetroVfxState,
+  options: ResolvedRendererOptions,
+): RetroScenePlan {
+  const interpolate = canInterpolateStates(frame.prevState, frame.currState);
+
+  return {
+    tiles: planTiles(frame.currState),
+    floorHighlights: planFloorHighlights(
+      frame.currState,
+      options.reducedMotion,
+    ),
+    bubbles: planBubbles(frame, vfxState, options, interpolate),
+    enemies: planEnemies(frame, options, interpolate),
+    inkTraps: planInkTraps(frame, options, interpolate),
+    pip: planPip(frame, options, interpolate),
+    drifters: planDrifters(frame, options, interpolate),
+    explosions: planExplosions(frame.currState),
+    vfx: planVfxDraws(vfxState),
+  };
+}
+
+export const SUPPORTED_TELEGRAPH_DIRS = CARDINAL_DIRS;

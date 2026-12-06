@@ -1,0 +1,232 @@
+import { ProceduralSpriteAtlas } from "./proceduralAtlas.js";
+import {
+  RETRO_TILE_SIZE,
+  SPRITE_DEFINITIONS,
+  normalizeFrameIndex,
+  parseSpriteManifest,
+  type ParsedSpriteManifest,
+  type SpriteAtlas,
+  type SpriteFrame,
+  type SpriteId,
+  type SpriteOverrideEntry,
+  type SpriteSource,
+} from "./spriteManifest.js";
+
+export const DEFAULT_SPRITE_MANIFEST_URL = "/assets/sprites/manifest.json";
+
+/** Loader hooks allowing deterministic testing without network or DOM globals. */
+export interface LoadSheetAtlasOptions {
+  readonly manifestUrl?: string;
+  readonly fallback?: SpriteAtlas;
+  readonly fetchFn?: (input: string) => Promise<Response>;
+  readonly loadImageFn?: (src: string) => Promise<SpriteSource>;
+  readonly onWarning?: (message: string) => void;
+}
+
+/** Result returned by SheetSpriteAtlas.fromManifest(). */
+export interface SheetSpriteAtlasBuildResult {
+  readonly atlas: SheetSpriteAtlas;
+  readonly overriddenCount: number;
+  readonly warnings: readonly string[];
+}
+
+/** Result returned by loadSheetSpriteAtlas(), including diagnostics. */
+export interface SheetAtlasLoadResult {
+  readonly atlas: SpriteAtlas;
+  readonly overriddenCount: number;
+  readonly warnings: readonly string[];
+}
+
+function defaultLoadImage(src: string): Promise<SpriteSource> {
+  if (typeof Image === "undefined") {
+    return Promise.reject(new Error("Image constructor unavailable."));
+  }
+  return new Promise<SpriteSource>((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => {
+      resolve(img);
+    };
+    img.onerror = () => {
+      reject(new Error(`Failed to load sprite sheet "${src}".`));
+    };
+    img.src = src;
+  });
+}
+
+/**
+ * SpriteAtlas backed by Zod-validated sprite sheet overrides with graceful
+ * per-SpriteId fallback to a ProceduralSpriteAtlas.
+ */
+export class SheetSpriteAtlas implements SpriteAtlas {
+  readonly tileSize = RETRO_TILE_SIZE;
+  private readonly fallback: SpriteAtlas;
+  private readonly overrides: ReadonlyMap<
+    SpriteId,
+    { readonly source: SpriteSource; readonly entry: SpriteOverrideEntry }
+  >;
+
+  constructor(
+    overrides: ReadonlyMap<
+      SpriteId,
+      { readonly source: SpriteSource; readonly entry: SpriteOverrideEntry }
+    >,
+    fallback: SpriteAtlas = new ProceduralSpriteAtlas(),
+  ) {
+    this.overrides = overrides;
+    this.fallback = fallback;
+  }
+
+  /** Build a SheetSpriteAtlas synchronously from an untrusted manifest object and loaded sheets. */
+  static fromManifest(
+    rawManifest: unknown,
+    loadedSheets: Readonly<Record<string, SpriteSource>>,
+    fallback: SpriteAtlas = new ProceduralSpriteAtlas(),
+  ): SheetSpriteAtlasBuildResult {
+    return SheetSpriteAtlas.fromParsed(
+      parseSpriteManifest(rawManifest),
+      loadedSheets,
+      fallback,
+    );
+  }
+
+  /** Build a SheetSpriteAtlas from a pre-validated ParsedSpriteManifest. */
+  static fromParsed(
+    parsed: ParsedSpriteManifest,
+    loadedSheets: Readonly<Record<string, SpriteSource>>,
+    fallback: SpriteAtlas = new ProceduralSpriteAtlas(),
+  ): SheetSpriteAtlasBuildResult {
+    const warnings = [...parsed.warnings];
+    const resolved = new Map<
+      SpriteId,
+      { readonly source: SpriteSource; readonly entry: SpriteOverrideEntry }
+    >();
+
+    for (const [spriteId, entry] of Object.entries(parsed.validSprites) as [
+      SpriteId,
+      SpriteOverrideEntry | undefined,
+    ][]) {
+      if (entry === undefined) {
+        continue;
+      }
+      const source = Object.hasOwn(loadedSheets, entry.sheet)
+        ? loadedSheets[entry.sheet]
+        : undefined;
+      if (source === undefined) {
+        warnings.push(
+          `Sheet "${entry.sheet}" failed to load for "${spriteId}"; falling back.`,
+        );
+        continue;
+      }
+      resolved.set(spriteId, { source, entry });
+    }
+
+    return {
+      atlas: new SheetSpriteAtlas(resolved, fallback),
+      overriddenCount: resolved.size,
+      warnings,
+    };
+  }
+
+  hasOverride(spriteId: SpriteId): boolean {
+    return this.overrides.has(spriteId);
+  }
+
+  getFrameCount(spriteId: SpriteId): number {
+    return SPRITE_DEFINITIONS[spriteId].frameCount;
+  }
+
+  getFrame(spriteId: SpriteId, frameIndex: number): SpriteFrame {
+    const override = this.overrides.get(spriteId);
+    if (override === undefined) {
+      return this.fallback.getFrame(spriteId, frameIndex);
+    }
+
+    const idx = normalizeFrameIndex(frameIndex, override.entry.frames.length);
+    const rect = override.entry.frames[idx];
+    if (rect === undefined) {
+      return this.fallback.getFrame(spriteId, frameIndex);
+    }
+    return {
+      source: override.source,
+      sx: rect.sx,
+      sy: rect.sy,
+      sw: rect.sw,
+      sh: rect.sh,
+    };
+  }
+}
+
+/**
+ * Fetch and Zod-validate an optional /assets/sprites/manifest.json override.
+ * Never throws; missing/invalid manifests or failed sheet images fall back cleanly
+ * per-SpriteId to ProceduralSpriteAtlas.
+ */
+export async function loadSheetSpriteAtlas(
+  options?: LoadSheetAtlasOptions,
+): Promise<SheetAtlasLoadResult> {
+  const fallback = options?.fallback ?? new ProceduralSpriteAtlas();
+  const manifestUrl = options?.manifestUrl ?? DEFAULT_SPRITE_MANIFEST_URL;
+  const fetchFn =
+    options?.fetchFn ??
+    (typeof fetch === "function" ? (url: string) => fetch(url) : undefined);
+  const loadImageFn = options?.loadImageFn ?? defaultLoadImage;
+  const warn = (message: string): void => {
+    options?.onWarning?.(message);
+  };
+
+  if (fetchFn === undefined) {
+    const msg = "fetch unavailable; using ProceduralSpriteAtlas.";
+    warn(msg);
+    return { atlas: fallback, overriddenCount: 0, warnings: [msg] };
+  }
+
+  let rawJson: unknown;
+  try {
+    const response = await fetchFn(manifestUrl);
+    if (!response.ok) {
+      const msg = `Sprite manifest "${manifestUrl}" returned HTTP ${String(response.status)}; using ProceduralSpriteAtlas.`;
+      warn(msg);
+      return { atlas: fallback, overriddenCount: 0, warnings: [msg] };
+    }
+    rawJson = (await response.json()) as unknown;
+  } catch (err) {
+    const detail = err instanceof Error ? err.message : "unknown error";
+    const msg = `Failed to load sprite manifest "${manifestUrl}" (${detail}); using ProceduralSpriteAtlas.`;
+    warn(msg);
+    return { atlas: fallback, overriddenCount: 0, warnings: [msg] };
+  }
+
+  const parsed = parseSpriteManifest(rawJson);
+  const warnings = [...parsed.warnings];
+  const referencedSheets = new Set<string>();
+  for (const entry of Object.values(parsed.validSprites)) {
+    referencedSheets.add(entry.sheet);
+  }
+
+  const loadedSheets: Record<string, SpriteSource> = {};
+  for (const sheetId of referencedSheets) {
+    const sheetMeta = Object.hasOwn(parsed.sheets, sheetId)
+      ? parsed.sheets[sheetId]
+      : undefined;
+    if (sheetMeta === undefined) {
+      continue;
+    }
+    try {
+      loadedSheets[sheetId] = await loadImageFn(sheetMeta.src);
+    } catch (err) {
+      const detail = err instanceof Error ? err.message : "image load error";
+      warnings.push(`Failed to load sheet "${sheetId}": ${detail}`);
+    }
+  }
+
+  const result = SheetSpriteAtlas.fromParsed(parsed, loadedSheets, fallback);
+  const allWarnings = [...new Set([...warnings, ...result.warnings])];
+  for (const w of allWarnings) {
+    warn(w);
+  }
+  return {
+    atlas: result.atlas,
+    overriddenCount: result.overriddenCount,
+    warnings: allWarnings,
+  };
+}

@@ -1,0 +1,245 @@
+import { describe, expect, it, vi } from "vitest";
+
+import { ProceduralSpriteAtlas } from "../../src/render/retro/proceduralAtlas.js";
+import {
+  SheetSpriteAtlas,
+  loadSheetSpriteAtlas,
+} from "../../src/render/retro/sheetAtlas.js";
+import type {
+  PixelBuffer,
+  SpriteSource,
+} from "../../src/render/retro/spriteManifest.js";
+
+function makeFakeSheet(label: string): SpriteSource {
+  return {
+    kind: "pixel_buffer",
+    width: 128,
+    height: 64,
+    data: new Uint8ClampedArray(128 * 64 * 4).fill(label.charCodeAt(0)),
+  } satisfies PixelBuffer;
+}
+
+describe("SheetSpriteAtlas and loadSheetSpriteAtlas", () => {
+  it("overrides valid sprites and falls back per-SpriteId to ProceduralSpriteAtlas", () => {
+    const fallback = new ProceduralSpriteAtlas();
+    const sheetSource = makeFakeSheet("A");
+
+    const { atlas, overriddenCount, warnings } = SheetSpriteAtlas.fromManifest(
+      {
+        schemaVersion: 1,
+        tileSize: 32,
+        sheets: {
+          actors: { src: "/assets/sprites/actors.png", width: 128, height: 64 },
+          missing_img: {
+            src: "/assets/sprites/missing.png",
+            width: 128,
+            height: 64,
+          },
+        },
+        sprites: {
+          pip_idle: {
+            sheet: "actors",
+            frames: [
+              { sx: 0, sy: 0, sw: 32, sh: 32 },
+              { sx: 32, sy: 0, sw: 32, sh: 32 },
+            ],
+          },
+          bubble_clear: {
+            sheet: "missing_img",
+            frames: [{ sx: 0, sy: 0, sw: 32, sh: 32 }],
+          },
+          jewel: {
+            sheet: "actors",
+            frames: [{ sx: 0, sy: 0, sw: 32, sh: 32 }],
+          },
+        },
+      },
+      { actors: sheetSource },
+      fallback,
+    );
+
+    expect(overriddenCount).toBe(1);
+    expect(warnings.length).toBe(2);
+
+    expect(atlas).toBeInstanceOf(SheetSpriteAtlas);
+    expect(atlas.hasOverride("pip_idle")).toBe(true);
+    expect(atlas.hasOverride("bubble_clear")).toBe(false);
+    expect(atlas.getFrameCount("pip_idle")).toBe(2);
+
+    expect(atlas.getFrame("pip_idle", 1)).toEqual({
+      source: sheetSource,
+      sx: 32,
+      sy: 0,
+      sw: 32,
+      sh: 32,
+    });
+    expect(atlas.getFrame("bubble_clear", 0)).toEqual(
+      fallback.getFrame("bubble_clear", 0),
+    );
+    expect(atlas.getFrame("urchin_move", 2)).toEqual(
+      fallback.getFrame("urchin_move", 2),
+    );
+  });
+
+  it("loads overrides via fetchFn and loadImageFn and degrades gracefully on failures", async () => {
+    const fallback = new ProceduralSpriteAtlas();
+    const sheetA = makeFakeSheet("A");
+    const warnings: string[] = [];
+
+    const validManifest = {
+      schemaVersion: 1,
+      tileSize: 32,
+      sheets: {
+        a: { src: "/assets/sprites/a.png", width: 128, height: 64 },
+        b: { src: "/assets/sprites/b.png", width: 128, height: 64 },
+      },
+      sprites: {
+        bubble_clear: {
+          sheet: "a",
+          frames: [{ sx: 0, sy: 0, sw: 32, sh: 32 }],
+        },
+        bubble_bounce_1: {
+          sheet: "b",
+          frames: [{ sx: 0, sy: 0, sw: 32, sh: 32 }],
+        },
+      },
+    };
+
+    const resPartial = await loadSheetSpriteAtlas({
+      fallback,
+      fetchFn: () =>
+        Promise.resolve(
+          new Response(JSON.stringify(validManifest), { status: 200 }),
+        ),
+      loadImageFn: (src) => {
+        if (src.endsWith("a.png")) {
+          return Promise.resolve(sheetA);
+        }
+        return Promise.reject(new Error("404 b.png"));
+      },
+      onWarning: (msg) => {
+        warnings.push(msg);
+      },
+    });
+
+    expect(resPartial.overriddenCount).toBe(1);
+    expect(resPartial.warnings.some((w) => w.includes("b"))).toBe(true);
+    expect(warnings.length).toBeGreaterThan(0);
+    expect(resPartial.atlas.getFrame("bubble_clear", 0).source).toBe(sheetA);
+    expect(resPartial.atlas.getFrame("bubble_bounce_1", 0)).toEqual(
+      fallback.getFrame("bubble_bounce_1", 0),
+    );
+  });
+
+  it("falls back cleanly on 404 manifest, fetch error, or missing global fetch", async () => {
+    const fallback = new ProceduralSpriteAtlas();
+
+    const notFound = await loadSheetSpriteAtlas({
+      fallback,
+      fetchFn: () => Promise.resolve(new Response("nope", { status: 404 })),
+    });
+    expect(notFound.overriddenCount).toBe(0);
+    expect(notFound.atlas).toBe(fallback);
+
+    const networkErr = await loadSheetSpriteAtlas({
+      fallback,
+      fetchFn: () => Promise.reject(new Error("ECONNREFUSED")),
+    });
+    expect(networkErr.overriddenCount).toBe(0);
+    expect(networkErr.atlas).toBe(fallback);
+
+    vi.stubGlobal("fetch", undefined);
+    try {
+      const noFetch = await loadSheetSpriteAtlas({ fallback });
+      expect(noFetch.overriddenCount).toBe(0);
+      expect(noFetch.atlas).toBe(fallback);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+
+    // Exercise default Image loader failure path in Node where Image is undefined.
+    const noImage = await loadSheetSpriteAtlas({
+      fallback,
+      fetchFn: () =>
+        Promise.resolve(
+          new Response(
+            JSON.stringify({
+              schemaVersion: 1,
+              tileSize: 32,
+              sheets: { s: { src: "/assets/s.png", width: 64, height: 64 } },
+              sprites: {
+                bubble_clear: {
+                  sheet: "s",
+                  frames: [{ sx: 0, sy: 0, sw: 32, sh: 32 }],
+                },
+              },
+            }),
+            { status: 200 },
+          ),
+        ),
+    });
+    expect(noImage.overriddenCount).toBe(0);
+    expect(
+      noImage.warnings.some((w) => w.includes("Image constructor unavailable")),
+    ).toBe(true);
+
+    // Exercise default Image loader onload & onerror when Image constructor is available.
+    class FakeImage {
+      onload: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      private _src = "";
+      set src(value: string) {
+        this._src = value;
+        if (value.includes("ok")) {
+          this.onload?.();
+        } else {
+          this.onerror?.();
+        }
+      }
+      get src(): string {
+        return this._src;
+      }
+    }
+    vi.stubGlobal("Image", FakeImage);
+    try {
+      const okImg = await loadSheetSpriteAtlas({
+        fallback,
+        fetchFn: () =>
+          Promise.resolve(
+            new Response(
+              JSON.stringify({
+                schemaVersion: 1,
+                tileSize: 32,
+                sheets: {
+                  ok: { src: "/assets/ok.png", width: 64, height: 64 },
+                  bad: { src: "/assets/bad.png", width: 64, height: 64 },
+                },
+                sprites: {
+                  bubble_clear: {
+                    sheet: "ok",
+                    frames: [{ sx: 0, sy: 0, sw: 32, sh: 32 }],
+                  },
+                  bubble_bounce_1: {
+                    sheet: "bad",
+                    frames: [{ sx: 0, sy: 0, sw: 32, sh: 32 }],
+                  },
+                },
+              }),
+              { status: 200 },
+            ),
+          ),
+      });
+      expect(okImg.overriddenCount).toBe(1);
+      expect(okImg.warnings.some((w) => w.includes("bad"))).toBe(true);
+
+      // Exercise default global fetch path when fetchFn is omitted.
+      vi.stubGlobal("fetch", () =>
+        Promise.resolve(new Response("not found", { status: 404 })),
+      );
+      const viaGlobalFetch = await loadSheetSpriteAtlas({ fallback });
+      expect(viaGlobalFetch.overriddenCount).toBe(0);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});

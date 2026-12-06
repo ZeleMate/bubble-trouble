@@ -1,0 +1,460 @@
+import { Window } from "happy-dom";
+import { describe, expect, it, vi } from "vitest";
+
+import {
+  DEFAULT_RENDERER_OPTIONS,
+  createRenderer,
+  type RenderFrame,
+} from "../../src/render/index.js";
+import { RetroRenderer } from "../../src/render/retro/retroRenderer.js";
+import { SheetSpriteAtlas } from "../../src/render/retro/sheetAtlas.js";
+import {
+  ACT1_CLASSIC_LEVELS,
+  createInitialRunState,
+  type RunState,
+  type SimEvent,
+} from "../../src/sim/index.js";
+
+function createSpy2dContext(withImageData = true) {
+  const calls = {
+    drawImage: 0,
+    clearRect: 0,
+    fillRect: 0,
+    strokeRect: 0,
+    scale: 0,
+    setLineDash: 0,
+    putImageData: 0,
+  };
+
+  const ctx = {
+    imageSmoothingEnabled: true,
+    globalAlpha: 1,
+    fillStyle: "",
+    strokeStyle: "",
+    lineWidth: 1,
+    save: vi.fn(),
+    restore: vi.fn(),
+    translate: vi.fn(),
+    scale: vi.fn(() => {
+      calls.scale += 1;
+    }),
+    clearRect: vi.fn(() => {
+      calls.clearRect += 1;
+    }),
+    fillRect: vi.fn(() => {
+      calls.fillRect += 1;
+    }),
+    strokeRect: vi.fn(() => {
+      calls.strokeRect += 1;
+    }),
+    setLineDash: vi.fn(() => {
+      calls.setLineDash += 1;
+    }),
+    drawImage: vi.fn(() => {
+      calls.drawImage += 1;
+    }),
+    ...(withImageData
+      ? {
+          createImageData: vi.fn((w: number, h: number) => ({
+            width: w,
+            height: h,
+            data: new Uint8ClampedArray(w * h * 4),
+          })),
+          putImageData: vi.fn(() => {
+            calls.putImageData += 1;
+          }),
+        }
+      : {}),
+  } as unknown as CanvasRenderingContext2D;
+
+  return { ctx, calls };
+}
+
+describe("RetroRenderer and createRenderer seam", () => {
+  it("mounts into DOM, snaps logical canvas 544x480, scales integer/fit, draws sprites & scanlines, and disposes cleanly", async () => {
+    const win = new Window();
+    const doc = win.document;
+    const container = doc.createElement("div") as unknown as HTMLElement;
+    Object.defineProperty(container, "clientWidth", {
+      value: 1120,
+      configurable: true,
+    });
+    Object.defineProperty(container, "clientHeight", {
+      value: 1000,
+      configurable: true,
+    });
+
+    const spy = createSpy2dContext();
+    const resizeRef: { cb: (() => void) | null } = { cb: null };
+    const disconnectSpy = vi.fn();
+
+    const renderer = new RetroRenderer({
+      createCanvas: () => {
+        const canvas = doc.createElement(
+          "canvas",
+        ) as unknown as HTMLCanvasElement;
+        vi.spyOn(canvas, "getContext").mockImplementation((kind: string) =>
+          kind === "2d" ? spy.ctx : null,
+        );
+        return canvas;
+      },
+      observeResize: (_el, cb) => {
+        resizeRef.cb = cb;
+        return disconnectSpy;
+      },
+    });
+
+    await renderer.mount(container);
+
+    const mountedCanvas = container.querySelector("canvas");
+    expect(mountedCanvas).not.toBeNull();
+    expect(mountedCanvas?.width).toBe(544);
+    expect(mountedCanvas?.height).toBe(480);
+    expect(mountedCanvas?.style.imageRendering).toBe("pixelated");
+    expect(mountedCanvas?.style.width).toBe("1088px");
+    expect(mountedCanvas?.style.height).toBe("960px");
+
+    const base = createInitialRunState(ACT1_CLASSIC_LEVELS, {
+      mode: "classic",
+      seed: 1,
+    });
+    const state: RunState = {
+      ...base,
+      tick: 12,
+      phase: "playing",
+      arena: {
+        ...base.arena,
+        pip: { ...base.arena.pip, facing: "left" },
+        bubbles: {
+          resting: base.arena.bubbles.resting,
+          sliding: [
+            {
+              entityId: 901,
+              kind: "bounce2",
+              x: 5,
+              y: 5,
+              dir: "right",
+              remainingBounces: 0,
+              launchGraceTicks: 0,
+              startMultiplier: 1,
+              slideKills: 0,
+              currentDeflections: 0,
+            },
+            {
+              entityId: 902,
+              kind: "dynamite_std",
+              x: 6,
+              y: 5,
+              dir: "left",
+              remainingBounces: 0,
+              launchGraceTicks: 0,
+              startMultiplier: 1,
+              slideKills: 0,
+              currentDeflections: 0,
+              fuseTicksRemaining: 15,
+            },
+          ],
+        },
+        enemies: [
+          {
+            entityId: 950,
+            archetype: "crab",
+            state: "active",
+            x: 8,
+            y: 5,
+            dir: "left",
+            stateTicks: 0,
+            cooldownTicks: 0,
+            telegraphKind: "push",
+            telegraphTicksRemaining: 8,
+            pushTarget: { x: 7, y: 5 },
+          },
+        ],
+      },
+    };
+    const frame: RenderFrame = {
+      prevState: state,
+      currState: state,
+      alpha: 0.5,
+      events: [],
+    };
+
+    renderer.render(frame);
+    expect(spy.calls.clearRect).toBe(1);
+    expect(spy.calls.putImageData).toBe(1);
+    expect(spy.calls.drawImage).toBeGreaterThan(17 * 15);
+    expect(spy.calls.scale).toBeGreaterThan(0);
+    expect(spy.calls.strokeRect).toBeGreaterThan(0);
+
+    const fillBeforeScanlines = spy.calls.fillRect;
+    renderer.setOptions({
+      ...DEFAULT_RENDERER_OPTIONS,
+      scanlines: true,
+      retroScaling: "fit",
+    });
+    // 240 scanline rows added on re-render of lastFrame
+    expect(spy.calls.fillRect - fillBeforeScanlines).toBeGreaterThanOrEqual(
+      240,
+    );
+
+    Object.defineProperty(container, "clientWidth", {
+      value: 816,
+      configurable: true,
+    });
+    Object.defineProperty(container, "clientHeight", {
+      value: 720,
+      configurable: true,
+    });
+    resizeRef.cb?.();
+    expect(mountedCanvas?.style.width).toBe("816px");
+    expect(mountedCanvas?.style.height).toBe("720px");
+
+    renderer.dispose();
+    expect(disconnectSpy).toHaveBeenCalledTimes(1);
+    expect(container.querySelector("canvas")).toBeNull();
+
+    // Post-dispose render is a safe no-op
+    const drawsAfterDispose = spy.calls.drawImage;
+    renderer.render(frame);
+    expect(spy.calls.drawImage).toBe(drawsAfterDispose);
+
+    win.close();
+  });
+
+  it("throws when 2D context is unavailable and respects createRenderer seam", async () => {
+    const win = new Window();
+    const container = win.document.createElement(
+      "div",
+    ) as unknown as HTMLElement;
+
+    const renderer = new RetroRenderer({
+      createCanvas: () =>
+        win.document.createElement("canvas") as unknown as HTMLCanvasElement,
+    });
+
+    await expect(renderer.mount(container)).rejects.toThrow(
+      "2D canvas rendering context",
+    );
+
+    const seamRetro = await createRenderer("retro");
+    expect(seamRetro).toBeInstanceOf(RetroRenderer);
+
+    await expect(createRenderer("modern")).rejects.toThrow("M5b");
+
+    win.close();
+  });
+
+  it("covers remount, ResizeObserver, status rings, all telegraph dirs, VFX, and SheetSpriteAtlas sources", async () => {
+    const win = new Window();
+    const doc = win.document;
+    const container = doc.createElement("div") as unknown as HTMLElement;
+    Object.defineProperty(container, "clientWidth", {
+      value: 1700,
+      configurable: true,
+    });
+    Object.defineProperty(container, "clientHeight", {
+      value: 1500,
+      configurable: true,
+    });
+
+    const spy = createSpy2dContext(false);
+    const observerInstances: { cb: () => void; disconnected: boolean }[] = [];
+    class FakeResizeObserver {
+      private readonly cb: () => void;
+      constructor(cb: () => void) {
+        this.cb = cb;
+      }
+      observe(): void {
+        observerInstances.push({ cb: this.cb, disconnected: false });
+      }
+      disconnect(): void {
+        const last = observerInstances[observerInstances.length - 1];
+        if (last !== undefined) {
+          last.disconnected = true;
+        }
+      }
+    }
+
+    vi.stubGlobal("ResizeObserver", FakeResizeObserver);
+    vi.stubGlobal("document", doc);
+    try {
+      const sheetImg = {} as CanvasImageSource;
+      const { atlas } = SheetSpriteAtlas.fromManifest(
+        {
+          schemaVersion: 1,
+          tileSize: 32,
+          sheets: {
+            custom: { src: "/assets/custom.png", width: 64, height: 64 },
+          },
+          sprites: {
+            bubble_clear: {
+              sheet: "custom",
+              frames: [{ sx: 0, sy: 0, sw: 32, sh: 32 }],
+            },
+          },
+        },
+        { custom: sheetImg },
+      );
+
+      const renderer = new RetroRenderer({
+        atlas,
+        createCanvas: () => {
+          const c = doc.createElement("canvas") as unknown as HTMLCanvasElement;
+          vi.spyOn(c, "getContext").mockImplementation(() => spy.ctx);
+          return c;
+        },
+      });
+
+      // setOptions before mount is safe
+      renderer.setOptions({
+        ...DEFAULT_RENDERER_OPTIONS,
+        reducedMotion: true,
+      });
+
+      await renderer.mount(container);
+      // Remount cleans up the previous canvas & observer cleanly
+      await renderer.mount(container);
+      expect(observerInstances[0]?.disconnected).toBe(true);
+      observerInstances[1]?.cb();
+
+      const base = createInitialRunState(ACT1_CLASSIC_LEVELS, {
+        mode: "classic",
+        seed: 7,
+      });
+      const state: RunState = {
+        ...base,
+        tick: 10,
+        phase: "playing",
+        arena: {
+          ...base.arena,
+          pip: { ...base.arena.pip, invisTicks: 50 },
+          bubbles: {
+            resting: base.arena.bubbles.resting,
+            sliding: [
+              {
+                entityId: 801,
+                kind: "bounce1",
+                x: 2,
+                y: 5,
+                dir: "right",
+                remainingBounces: 1,
+                launchGraceTicks: 0,
+                startMultiplier: 1,
+                slideKills: 0,
+                currentDeflections: 0,
+              },
+              {
+                entityId: 802,
+                kind: "bounce2",
+                x: 3,
+                y: 5,
+                dir: "right",
+                remainingBounces: 2,
+                launchGraceTicks: 0,
+                startMultiplier: 1,
+                slideKills: 0,
+                currentDeflections: 0,
+              },
+              {
+                entityId: 803,
+                kind: "bounce3",
+                x: 4,
+                y: 5,
+                dir: "right",
+                remainingBounces: 3,
+                launchGraceTicks: 0,
+                startMultiplier: 1,
+                slideKills: 0,
+                currentDeflections: 0,
+              },
+            ],
+          },
+          enemies: [
+            {
+              entityId: 810,
+              archetype: "crab",
+              state: "trapped",
+              x: 6,
+              y: 5,
+              dir: "up",
+              stateTicks: 20,
+              cooldownTicks: 0,
+            },
+            {
+              entityId: 811,
+              archetype: "crab",
+              state: "active",
+              x: 7,
+              y: 5,
+              dir: "up",
+              stateTicks: 0,
+              cooldownTicks: 0,
+              telegraphKind: "push",
+              telegraphTicksRemaining: 5,
+              pushTarget: { x: 7, y: 4 },
+            },
+            {
+              entityId: 812,
+              archetype: "crab",
+              state: "active",
+              x: 8,
+              y: 5,
+              dir: "down",
+              stateTicks: 0,
+              cooldownTicks: 0,
+              telegraphKind: "push",
+              telegraphTicksRemaining: 5,
+              pushTarget: { x: 8, y: 6 },
+            },
+            {
+              entityId: 813,
+              archetype: "crab",
+              state: "active",
+              x: 9,
+              y: 5,
+              dir: "right",
+              stateTicks: 0,
+              cooldownTicks: 0,
+              telegraphKind: "push",
+              telegraphTicksRemaining: 5,
+              pushTarget: { x: 10, y: 5 },
+            },
+          ],
+          inkTraps: [
+            {
+              entityId: 820,
+              x: 5,
+              y: 7,
+              dir: "right",
+              hasBounced: false,
+              ownerId: 1,
+            },
+          ],
+          drifters: [
+            { entityId: 830, kind: "freeze", x: 6, y: 7, spawnTick: 1 },
+          ],
+          explosions: [{ x: 7, y: 7, ticksRemaining: 4, isCore: true }],
+        },
+      };
+      const events: SimEvent[] = [
+        {
+          type: "bubblePushBlocked",
+          tick: 10,
+          entityId: 999,
+          kind: "bounce1",
+          x: 5,
+          y: 5,
+          dir: "left",
+        },
+      ];
+
+      renderer.render({ prevState: state, currState: state, alpha: 0, events });
+      expect(spy.calls.drawImage).toBeGreaterThan(0);
+
+      renderer.dispose();
+    } finally {
+      vi.unstubAllGlobals();
+      win.close();
+    }
+  });
+});
