@@ -36,11 +36,13 @@ const DYNAMITE_TELEGRAPH_TICKS = 30;
 const PUSH_NUDGE_FRAMES = 8;
 const POP_VFX_FRAMES = 12;
 const FUSION_VFX_FRAMES = 18;
+const BOSS_HURT_FLASH_FRAMES = 12;
 const SQUID_SPIT_LOS_MAX = 8;
 
 /** Active transient cosmetic VFX sprite produced by SimEvents. */
 export interface ActiveVfxEffect {
-  readonly spriteId: "vfx_pop" | "vfx_push_glint" | "vfx_jewel_fusion";
+  readonly spriteId:
+    "vfx_pop" | "vfx_push_glint" | "vfx_jewel_fusion" | "vfx_blast_core";
   readonly x: number;
   readonly y: number;
   readonly ageFrames: number;
@@ -61,6 +63,7 @@ export interface RetroVfxState {
   readonly lastTick: number;
   readonly effects: readonly ActiveVfxEffect[];
   readonly nudges: readonly ActiveBubbleNudge[];
+  readonly bossHurtFlashFrames: number;
 }
 
 export const INITIAL_RETRO_VFX_STATE: RetroVfxState = Object.freeze({
@@ -68,6 +71,7 @@ export const INITIAL_RETRO_VFX_STATE: RetroVfxState = Object.freeze({
   lastTick: -1,
   effects: [],
   nudges: [],
+  bossHurtFlashFrames: 0,
 });
 
 /** Geometric Bounce Tier pip overlay rendered atop Bounce Bubbles. */
@@ -87,9 +91,14 @@ export interface PlannedSpriteDraw {
   readonly alpha: number;
 }
 
-/** Planned floor highlight rectangle (dynamite blast warning or enemy telegraph). */
+/** Planned floor highlight rectangle (dynamite blast warning, enemy telegraph, or tentacle lane). */
 export interface PlannedFloorHighlight {
-  readonly kind: "blast_outline" | "push_target" | "spit_lane";
+  readonly kind:
+    | "blast_outline"
+    | "push_target"
+    | "spit_lane"
+    | "tentacle_telegraph"
+    | "tentacle_slam";
   readonly x: number;
   readonly y: number;
   readonly color: string;
@@ -112,15 +121,28 @@ export interface PlannedPipDraw extends PlannedSpriteDraw {
   readonly statusRingColor: string | null;
 }
 
+/** Planned 96x96 Abyssal Kraken draw with optional shield and hurt flash overlays. */
+export interface PlannedBossDraw extends PlannedSpriteDraw {
+  readonly shield: PlannedSpriteDraw | null;
+  readonly hurtFlash: boolean;
+  readonly hp: number;
+  readonly maxHp: number;
+  readonly vulnerable: boolean;
+}
+
 /** Pure, pixel-snapped scene plan derived from RenderFrame + RetroVfxState. */
 export interface RetroScenePlan {
   readonly tiles: readonly PlannedSpriteDraw[];
+  readonly currents: readonly PlannedSpriteDraw[];
+  readonly ammoSpawners: readonly PlannedSpriteDraw[];
   readonly floorHighlights: readonly PlannedFloorHighlight[];
   readonly bubbles: readonly PlannedBubbleDraw[];
+  readonly boss: PlannedBossDraw | null;
   readonly enemies: readonly PlannedEnemyDraw[];
   readonly inkTraps: readonly PlannedSpriteDraw[];
   readonly pip: PlannedPipDraw;
   readonly drifters: readonly PlannedSpriteDraw[];
+  readonly tentacles: readonly PlannedSpriteDraw[];
   readonly explosions: readonly PlannedSpriteDraw[];
   readonly vfx: readonly PlannedSpriteDraw[];
 }
@@ -145,6 +167,10 @@ export function advanceVfxState(
     : prevVfx.nudges
         .map((n) => ({ ...n, ageFrames: n.ageFrames + 1 }))
         .filter((n) => n.ageFrames < n.durationFrames);
+
+  let bossHurtFlashFrames = reset
+    ? 0
+    : Math.max(0, prevVfx.bossHurtFlashFrames - 1);
 
   for (const event of events) {
     switch (event.type) {
@@ -194,6 +220,56 @@ export function advanceVfxState(
         }
         break;
       }
+      case "currentDeflect": {
+        const pt = interiorCellToLogicalPixels(
+          Math.round(event.x),
+          Math.round(event.y),
+        );
+        agedEffects.push({
+          spriteId: "vfx_push_glint",
+          x: pt.x,
+          y: pt.y,
+          ageFrames: 0,
+          durationFrames: PUSH_NUDGE_FRAMES,
+        });
+        break;
+      }
+      case "bossDamaged": {
+        bossHurtFlashFrames = BOSS_HURT_FLASH_FRAMES;
+        const pt = interiorCellToLogicalPixels(
+          Math.round(event.x),
+          Math.round(event.y),
+        );
+        agedEffects.push({
+          spriteId: "vfx_blast_core",
+          x: pt.x,
+          y: pt.y,
+          ageFrames: 0,
+          durationFrames: POP_VFX_FRAMES,
+        });
+        break;
+      }
+      case "bossDefeated": {
+        const boss = currState.arena.boss;
+        if (boss !== undefined) {
+          for (let dy = 0; dy < boss.height; dy += 1) {
+            for (let dx = 0; dx < boss.width; dx += 1) {
+              const pt = interiorCellToLogicalPixels(
+                boss.anchorX + dx,
+                boss.anchorY + dy,
+              );
+              agedEffects.push({
+                spriteId: "vfx_blast_core",
+                x: pt.x,
+                y: pt.y,
+                ageFrames: 0,
+                durationFrames: FUSION_VFX_FRAMES,
+              });
+            }
+          }
+        }
+        break;
+      }
       default:
         break;
     }
@@ -204,6 +280,7 @@ export function advanceVfxState(
     lastTick: currState.tick,
     effects: agedEffects,
     nudges: agedNudges,
+    bossHurtFlashFrames,
   };
 }
 
@@ -329,6 +406,77 @@ function planTiles(state: Readonly<RunState>): PlannedSpriteDraw[] {
   return tiles;
 }
 
+function currentDirToSpriteId(dir: CardinalDir): SpriteId {
+  switch (dir) {
+    case "up":
+      return "current_n";
+    case "right":
+      return "current_e";
+    case "down":
+      return "current_s";
+    case "left":
+      return "current_w";
+  }
+}
+
+function planCurrents(
+  state: Readonly<RunState>,
+  reducedMotion: boolean,
+): PlannedSpriteDraw[] {
+  const { currentGrid } = state.arena;
+  if (currentGrid === undefined) {
+    return [];
+  }
+
+  const draws: PlannedSpriteDraw[] = [];
+  const frameIndex = reducedMotion ? 0 : Math.floor(state.tick / 6) % 4;
+  for (let y = 0; y < ARENA_HEIGHT; y += 1) {
+    const row = currentGrid[y];
+    if (row === undefined) {
+      continue;
+    }
+    for (let x = 0; x < ARENA_WIDTH; x += 1) {
+      const dir = row[x];
+      if (dir === null || dir === undefined) {
+        continue;
+      }
+      const pt = interiorCellToLogicalPixels(x, y);
+      draws.push({
+        spriteId: currentDirToSpriteId(dir),
+        frameIndex,
+        x: pt.x,
+        y: pt.y,
+        flipX: false,
+        alpha: 0.85,
+      });
+    }
+  }
+  return draws;
+}
+
+function planAmmoSpawners(
+  state: Readonly<RunState>,
+  reducedMotion: boolean,
+): PlannedSpriteDraw[] {
+  const level = state.levels[state.levelIndex];
+  if (level?.mode !== "showcase" || level.boss === undefined) {
+    return [];
+  }
+
+  const frameIndex = reducedMotion ? 0 : Math.floor(state.tick / 12) % 2;
+  return level.boss.ammoSpawners.map((coord) => {
+    const pt = interiorCellToLogicalPixels(coord.x, coord.y);
+    return {
+      spriteId: "ammo_spawner",
+      frameIndex,
+      x: pt.x,
+      y: pt.y,
+      flipX: false,
+      alpha: 0.9,
+    };
+  });
+}
+
 function planFloorHighlights(
   state: Readonly<RunState>,
   reducedMotion: boolean,
@@ -403,13 +551,23 @@ function planFloorHighlights(
       const delta = DIR_DELTA[enemy.dir];
       const startX = Math.round(enemy.x);
       const startY = Math.round(enemy.y);
+      const activeBoss =
+        arena.boss !== undefined && arena.boss.hp > 0 ? arena.boss : undefined;
       for (let step = 1; step <= SQUID_SPIT_LOS_MAX; step += 1) {
         const tx = startX + delta.x * step;
         const ty = startY + delta.y * step;
         if (!inBounds(tx, ty)) {
           break;
         }
-        if (!isWalkableCell(arena.walls, arena.bubbles.resting, tx, ty)) {
+        if (
+          !isWalkableCell(
+            arena.walls,
+            arena.bubbles.resting,
+            tx,
+            ty,
+            activeBoss,
+          )
+        ) {
           break;
         }
         const pt = interiorCellToLogicalPixels(tx, ty);
@@ -420,6 +578,47 @@ function planFloorHighlights(
           color: RETRO_FOREGROUND_PALETTE.inkTrapPrimary,
           dashed: true,
         });
+      }
+    }
+  }
+
+  const boss = arena.boss;
+  const level = state.levels[state.levelIndex];
+  const bossCfg = level?.mode === "showcase" ? level.boss : undefined;
+  if (boss !== undefined && boss.hp > 0 && bossCfg !== undefined) {
+    if (boss.slamState.status === "telegraphing") {
+      const urgent = boss.slamState.ticksRemaining <= 15;
+      const pulseOn = reducedMotion
+        ? true
+        : Math.floor(tick / (urgent ? 3 : 5)) % 2 === 0;
+      const color =
+        urgent || pulseOn
+          ? RETRO_FOREGROUND_PALETTE.telegraphDanger
+          : RETRO_FOREGROUND_PALETTE.telegraphWarn;
+      for (const laneId of boss.slamState.activeLanes) {
+        for (const tile of bossCfg.slamLanes[laneId]) {
+          const pt = interiorCellToLogicalPixels(tile.x, tile.y);
+          highlights.push({
+            kind: "tentacle_telegraph",
+            x: pt.x,
+            y: pt.y,
+            color,
+            dashed: !pulseOn && !reducedMotion,
+          });
+        }
+      }
+    } else if (boss.slamState.status === "striking") {
+      for (const laneId of boss.slamState.activeLanes) {
+        for (const tile of bossCfg.slamLanes[laneId]) {
+          const pt = interiorCellToLogicalPixels(tile.x, tile.y);
+          highlights.push({
+            kind: "tentacle_slam",
+            x: pt.x,
+            y: pt.y,
+            color: RETRO_FOREGROUND_PALETTE.telegraphDanger,
+            dashed: false,
+          });
+        }
       }
     }
   }
@@ -890,6 +1089,110 @@ function planVfxDraws(vfxState: RetroVfxState): PlannedSpriteDraw[] {
   });
 }
 
+function planBoss(
+  state: Readonly<RunState>,
+  vfxState: RetroVfxState,
+  options: ResolvedRendererOptions,
+): PlannedBossDraw | null {
+  const { boss } = state.arena;
+  if (boss === undefined || boss.hp <= 0) {
+    return null;
+  }
+
+  const pt = interiorCellToLogicalPixels(boss.anchorX, boss.anchorY);
+  const spriteId: SpriteId =
+    boss.phase === 1
+      ? "kraken_phase1"
+      : boss.phase === 2
+        ? "kraken_phase2"
+        : "kraken_phase3";
+  const frameIndex = options.reducedMotion ? 0 : Math.floor(state.tick / 8) % 4;
+  const hurtFlash =
+    vfxState.bossHurtFlashFrames > 0 &&
+    (options.reducedMotion || vfxState.bossHurtFlashFrames % 4 < 2);
+
+  let shield: PlannedSpriteDraw | null = null;
+  if (boss.shieldTicks > 0) {
+    const shieldWarning = boss.shieldTicks <= 15;
+    const shieldAlpha = options.reducedMotion
+      ? 0.85
+      : shieldWarning && Math.floor(state.tick / 3) % 2 === 0
+        ? 0.35
+        : 0.85;
+    shield = {
+      spriteId: "kraken_shield",
+      frameIndex: options.reducedMotion ? 0 : Math.floor(state.tick / 5) % 2,
+      x: pt.x,
+      y: pt.y,
+      flipX: false,
+      alpha: shieldAlpha,
+    };
+  }
+
+  return {
+    spriteId,
+    frameIndex,
+    x: pt.x,
+    y: pt.y,
+    flipX: false,
+    alpha: hurtFlash && !options.reducedMotion ? 0.65 : 1,
+    shield,
+    hurtFlash,
+    hp: boss.hp,
+    maxHp: boss.maxHp,
+    vulnerable: boss.shieldTicks === 0,
+  };
+}
+
+function planTentacles(
+  state: Readonly<RunState>,
+  options: ResolvedRendererOptions,
+): PlannedSpriteDraw[] {
+  const { boss } = state.arena;
+  const level = state.levels[state.levelIndex];
+  const bossCfg = level?.mode === "showcase" ? level.boss : undefined;
+  if (
+    boss === undefined ||
+    boss.hp <= 0 ||
+    bossCfg === undefined ||
+    boss.slamState.status === "idle"
+  ) {
+    return [];
+  }
+
+  const isStriking = boss.slamState.status === "striking";
+  const spriteId: SpriteId = isStriking
+    ? "kraken_tentacle_slam"
+    : "kraken_tentacle_telegraph";
+  const frameIndex = options.reducedMotion
+    ? 0
+    : isStriking
+      ? Math.min(
+          2,
+          Math.max(
+            0,
+            Math.floor(((12 - boss.slamState.ticksRemaining) / 12) * 3),
+          ),
+        )
+      : Math.floor(state.tick / 4) % 2;
+
+  const draws: PlannedSpriteDraw[] = [];
+  for (const laneId of boss.slamState.activeLanes) {
+    for (const tile of bossCfg.slamLanes[laneId]) {
+      const pt = interiorCellToLogicalPixels(tile.x, tile.y);
+      draws.push({
+        spriteId,
+        frameIndex,
+        x: pt.x,
+        y: pt.y,
+        flipX: false,
+        alpha: 1,
+      });
+    }
+  }
+  return draws;
+}
+
 /** Plan the complete pixel-snapped 2D Retro Arena draw list for a single RenderFrame. */
 export function planRetroScene(
   frame: RenderFrame,
@@ -900,15 +1203,19 @@ export function planRetroScene(
 
   return {
     tiles: planTiles(frame.currState),
+    currents: planCurrents(frame.currState, options.reducedMotion),
+    ammoSpawners: planAmmoSpawners(frame.currState, options.reducedMotion),
     floorHighlights: planFloorHighlights(
       frame.currState,
       options.reducedMotion,
     ),
     bubbles: planBubbles(frame, vfxState, options, interpolate),
+    boss: planBoss(frame.currState, vfxState, options),
     enemies: planEnemies(frame, options, interpolate),
     inkTraps: planInkTraps(frame, options, interpolate),
     pip: planPip(frame, options, interpolate),
     drifters: planDrifters(frame, options, interpolate),
+    tentacles: planTentacles(frame.currState, options),
     explosions: planExplosions(frame.currState),
     vfx: planVfxDraws(vfxState),
   };

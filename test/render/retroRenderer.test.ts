@@ -10,6 +10,7 @@ import { RetroRenderer } from "../../src/render/retro/retroRenderer.js";
 import { SheetSpriteAtlas } from "../../src/render/retro/sheetAtlas.js";
 import {
   ACT1_CLASSIC_LEVELS,
+  SHOWCASE_LEVELS,
   createInitialRunState,
   type RunState,
   type SimEvent,
@@ -450,6 +451,91 @@ describe("RetroRenderer and createRenderer seam", () => {
 
       renderer.render({ prevState: state, currState: state, alpha: 0, events });
       expect(spy.calls.drawImage).toBeGreaterThan(0);
+
+      renderer.dispose();
+    } finally {
+      vi.unstubAllGlobals();
+      win.close();
+    }
+  });
+
+  it("renders Showcase themes, directional Currents, ammo spawners, Kraken boss, shield, hurt flash, and tentacles", async () => {
+    const win = new Window();
+    const doc = win.document;
+    const container = doc.createElement("div") as unknown as HTMLElement;
+    const spy = createSpy2dContext(false);
+
+    vi.stubGlobal("document", doc);
+    try {
+      const renderer = new RetroRenderer({
+        createCanvas: () => {
+          const c = doc.createElement("canvas") as unknown as HTMLCanvasElement;
+          vi.spyOn(c, "getContext").mockImplementation(() => spy.ctx);
+          return c;
+        },
+      });
+      await renderer.mount(container);
+
+      // Render showcase-02 (bioluminescent theme + currents)
+      const biolumState = createInitialRunState(SHOWCASE_LEVELS, {
+        mode: "showcase",
+        seed: 2,
+        startLevelIndex: 1,
+      });
+      renderer.render({
+        prevState: biolumState,
+        currState: { ...biolumState, tick: 4, phase: "playing" },
+        alpha: 0,
+        events: [],
+      });
+
+      // Render showcase-03 (volcanic theme + 96x96 Kraken + shield + hurt flash + slam)
+      const bossBase = createInitialRunState(SHOWCASE_LEVELS, {
+        mode: "showcase",
+        seed: 3,
+        startLevelIndex: 2,
+      });
+      if (bossBase.arena.boss === undefined) {
+        throw new Error("Expected boss on showcase-03");
+      }
+      const bossState: RunState = {
+        ...bossBase,
+        tick: 24,
+        phase: "playing",
+        arena: {
+          ...bossBase.arena,
+          boss: {
+            ...bossBase.arena.boss,
+            hp: 2,
+            phase: 2,
+            shieldTicks: 30,
+            slamState: {
+              status: "striking",
+              activeLanes: ["N", "S"],
+              ticksRemaining: 8,
+            },
+          },
+        },
+      };
+      const frame: RenderFrame = {
+        prevState: bossBase,
+        currState: bossState,
+        alpha: 0.5,
+        events: [
+          {
+            type: "bossDamaged",
+            tick: 24,
+            hpRemaining: 2,
+            source: "dynamite_blast",
+            x: 7,
+            y: 5,
+          },
+        ],
+      };
+      renderer.render(frame);
+      expect(spy.calls.drawImage).toBeGreaterThan(0);
+      expect(spy.calls.fillRect).toBeGreaterThan(0);
+      expect(spy.calls.strokeRect).toBeGreaterThan(0);
 
       renderer.dispose();
     } finally {

@@ -13,6 +13,8 @@ import {
 import { RETRO_FOREGROUND_PALETTE } from "../../src/render/retro/palette.js";
 import {
   ACT1_CLASSIC_LEVELS,
+  SHOWCASE_03,
+  SHOWCASE_LEVELS,
   createInitialRunState,
   type BubbleKind,
   type EnemyState,
@@ -686,5 +688,208 @@ describe("retro animation, bounce pip, telegraph, and VFX planner", () => {
     });
     expect(nextLevel.effects).toHaveLength(0);
     expect(nextLevel.nudges).toHaveLength(0);
+  });
+
+  it("plans Showcase currents, ammo spawners, 3-phase Kraken sprites, hurt flash, shield, and tentacles", () => {
+    const base = createInitialRunState(SHOWCASE_LEVELS, {
+      mode: "showcase",
+      seed: 1,
+      startLevelIndex: 2,
+    });
+    expect(base.mode).toBe("showcase");
+    if (base.mode !== "showcase" || base.arena.boss === undefined) {
+      throw new Error("Expected showcase-03 boss state");
+    }
+
+    const phase2State: RunState = {
+      ...base,
+      tick: 12,
+      phase: "playing",
+      arena: {
+        ...base.arena,
+        boss: {
+          ...base.arena.boss,
+          hp: 2,
+          phase: 2,
+          shieldTicks: 10,
+          slamState: {
+            status: "telegraphing",
+            activeLanes: ["N", "E"],
+            ticksRemaining: 30,
+          },
+        },
+      },
+    };
+
+    const hitEvents: SimEvent[] = [
+      {
+        type: "currentDeflect",
+        tick: 12,
+        entityId: 1,
+        x: 3,
+        y: 3,
+        fromDir: "right",
+        toDir: "down",
+        deflections: 1,
+      },
+      {
+        type: "bossDamaged",
+        tick: 12,
+        hpRemaining: 2,
+        source: "ricochet_bubble",
+        x: 7,
+        y: 5,
+      },
+    ];
+
+    const vfx = advanceVfxState(INITIAL_RETRO_VFX_STATE, {
+      prevState: base,
+      currState: phase2State,
+      alpha: 0,
+      events: hitEvents,
+    });
+    expect(vfx.bossHurtFlashFrames).toBeGreaterThan(0);
+
+    const telegraphScene = planRetroScene(
+      {
+        prevState: phase2State,
+        currState: phase2State,
+        alpha: 0,
+        events: hitEvents,
+      },
+      vfx,
+      DEFAULT_RENDERER_OPTIONS,
+    );
+
+    expect(telegraphScene.currents.length).toBeGreaterThan(0);
+    expect(telegraphScene.ammoSpawners).toHaveLength(
+      SHOWCASE_03.boss?.ammoSpawners.length ?? -1,
+    );
+    expect(telegraphScene.boss).toMatchObject({
+      spriteId: "kraken_phase2",
+      hp: 2,
+      maxHp: 3,
+      hurtFlash: true,
+    });
+    expect(telegraphScene.boss?.shield?.spriteId).toBe("kraken_shield");
+    expect(
+      telegraphScene.tentacles.some(
+        (t) => t.spriteId === "kraken_tentacle_telegraph",
+      ),
+    ).toBe(true);
+    expect(
+      telegraphScene.floorHighlights.some(
+        (h) => h.kind === "tentacle_telegraph",
+      ),
+    ).toBe(true);
+
+    // Phase 3 striking + defeated boss VFX
+    const strikeState: RunState = {
+      ...phase2State,
+      tick: 15,
+      arena: {
+        ...phase2State.arena,
+        boss: {
+          ...base.arena.boss,
+          hp: 1,
+          phase: 3,
+          shieldTicks: 40,
+          slamState: {
+            status: "striking",
+            activeLanes: ["S"],
+            ticksRemaining: 6,
+          },
+        },
+      },
+    };
+    const reducedOpts: ResolvedRendererOptions = {
+      ...DEFAULT_RENDERER_OPTIONS,
+      reducedMotion: true,
+    };
+    const strikeScene = planRetroScene(
+      { prevState: strikeState, currState: strikeState, alpha: 0, events: [] },
+      INITIAL_RETRO_VFX_STATE,
+      reducedOpts,
+    );
+    expect(strikeScene.boss?.spriteId).toBe("kraken_phase3");
+    expect(strikeScene.currents.every((c) => c.frameIndex === 0)).toBe(true);
+    expect(
+      strikeScene.tentacles.some((t) => t.spriteId === "kraken_tentacle_slam"),
+    ).toBe(true);
+    expect(
+      strikeScene.floorHighlights.some((h) => h.kind === "tentacle_slam"),
+    ).toBe(true);
+
+    const defeatedState: RunState = {
+      ...strikeState,
+      tick: 20,
+      arena: {
+        ...strikeState.arena,
+        boss: { ...base.arena.boss, hp: 0, phase: 3 },
+      },
+    };
+    const defeatEvents: SimEvent[] = [
+      { type: "bossDefeated", tick: 20, score: 10000 },
+    ];
+    const defeatVfx = advanceVfxState(vfx, {
+      prevState: strikeState,
+      currState: defeatedState,
+      alpha: 0,
+      events: defeatEvents,
+    });
+    const defeatScene = planRetroScene(
+      {
+        prevState: defeatedState,
+        currState: defeatedState,
+        alpha: 0,
+        events: defeatEvents,
+      },
+      defeatVfx,
+      DEFAULT_RENDERER_OPTIONS,
+    );
+    expect(defeatScene.boss).toBeNull();
+    expect(defeatScene.tentacles).toHaveLength(0);
+
+    // Ink Squid spit telegraph LOS stops cleanly at active 3x3 Kraken footprint rather than drawing through it
+    const squidPos = { x: 4, y: 6 };
+    const spitBeforeBoss: RunState = {
+      ...base,
+      tick: 10,
+      phase: "playing",
+      arena: {
+        ...base.arena,
+        enemies: [
+          {
+            entityId: 91,
+            archetype: "squid",
+            state: "active",
+            x: squidPos.x,
+            y: squidPos.y,
+            dir: "right",
+            stateTicks: 0,
+            cooldownTicks: 0,
+            telegraphKind: "spit",
+            telegraphTicksRemaining: 10,
+          },
+        ],
+      },
+    };
+    const spitScene = planRetroScene(
+      {
+        prevState: spitBeforeBoss,
+        currState: spitBeforeBoss,
+        alpha: 0,
+        events: [],
+      },
+      INITIAL_RETRO_VFX_STATE,
+      DEFAULT_RENDERER_OPTIONS,
+    );
+    const spitHighlights = spitScene.floorHighlights.filter(
+      (h) => h.kind === "spit_lane",
+    );
+    // Kraken sits at x=6..8, y=5..7 so only (5, 6) highlights before stopping at shell
+    expect(spitHighlights).toHaveLength(1);
+    expect(spitHighlights[0]?.x).toBe((5 + 1) * 32);
+    expect(spitHighlights[0]?.y).toBe((6 + 1) * 32);
   });
 });

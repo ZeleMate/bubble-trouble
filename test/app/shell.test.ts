@@ -7,6 +7,7 @@ import {
 } from "../../src/app/shell.js";
 import {
   ACT1_CLASSIC_LEVELS,
+  SHOWCASE_LEVELS,
   createInitialRunState,
   type RunState,
 } from "../../src/sim/index.js";
@@ -282,6 +283,71 @@ describe("Classic Mac OS 7 shell and right-hand HUD sidebar", () => {
     expect(onChangeSettings).toHaveBeenCalledWith({ masterVolume: 0.5 });
     expect(onChangeSettings).toHaveBeenCalledWith({ musicVolume: 0.4 });
     expect(onChangeSettings).toHaveBeenCalledWith({ sfxVolume: 0.7 });
+
+    shell.dispose();
+  });
+
+  it("renders Showcase mode selector, Kraken boss HUD panel, shield indicator, and setMode sync", () => {
+    const container = document.createElement("div");
+    const onSelectMode = vi.fn();
+    const shell = mountClassicMacShell(container, {
+      onTogglePause: vi.fn(),
+      onToggleMute: vi.fn(),
+      onRestartRun: vi.fn(),
+      onBannerAction: vi.fn(),
+      onChangeSettings: vi.fn(),
+      onSelectMode,
+    });
+
+    const modeSelect = mustSelect(container, '[data-testid="setting-mode"]');
+    const bossPanel = mustEl(container, '[data-testid="hud-boss-panel"]');
+    const bossHp = mustEl(container, '[data-testid="hud-boss-hp"]');
+    expect(bossPanel.hidden).toBe(true);
+
+    // Selecting Showcase emits onSelectMode("showcase") and classic emits "classic"
+    modeSelect.dispatchEvent(new Event("pointerdown"));
+    modeSelect.value = "showcase";
+    modeSelect.dispatchEvent(new Event("change"));
+    modeSelect.value = "classic";
+    modeSelect.dispatchEvent(new Event("change"));
+    expect(onSelectMode).toHaveBeenNthCalledWith(1, "showcase");
+    expect(onSelectMode).toHaveBeenNthCalledWith(2, "classic");
+
+    // Boss panel displays when Kraken boss is present and updates SHIELD tag
+    const bossRun = createInitialRunState(SHOWCASE_LEVELS, {
+      mode: "showcase",
+      seed: 1,
+      startLevelIndex: 2,
+    });
+    if (bossRun.mode !== "showcase" || bossRun.arena.boss === undefined) {
+      throw new Error("Expected boss on showcase-03");
+    }
+
+    shell.updateHud(
+      deriveHudSnapshot({ ...bossRun, phase: "playing" }, 0, {
+        paused: false,
+        muted: false,
+      }),
+    );
+    expect(bossPanel.hidden).toBe(false);
+    expect(bossHp.textContent).toBe("3/3");
+
+    shell.updateHud(
+      deriveHudSnapshot(
+        {
+          ...bossRun,
+          phase: "playing",
+          arena: {
+            ...bossRun.arena,
+            boss: { ...bossRun.arena.boss, hp: 2, phase: 2, shieldTicks: 40 },
+          },
+        },
+        0,
+        { paused: false, muted: false },
+      ),
+    );
+    expect(bossHp.textContent).toBe("2/3 SHIELD");
+    expect(modeSelect.value).toBe("showcase");
 
     shell.dispose();
   });

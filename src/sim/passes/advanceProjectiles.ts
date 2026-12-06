@@ -3,10 +3,13 @@ import {
   DIR_DELTA,
   EPS,
   inBounds,
+  initialBouncesForKind,
   isDynamiteKind,
+  isInsideBossFootprint,
   OPPOSITE_DIR,
   snapNearZero,
 } from "../grid.js";
+import type { CardinalDir } from "../types.js";
 import {
   clearRestingBubble,
   getRestingBubble,
@@ -21,6 +24,10 @@ function areOppositeDirs(a: string, b: string): boolean {
     (a === "up" && b === "down") ||
     (a === "down" && b === "up")
   );
+}
+
+function arePerpendicularDirs(a: CardinalDir, b: CardinalDir): boolean {
+  return (a === "left" || a === "right") !== (b === "left" || b === "right");
 }
 
 /**
@@ -81,11 +88,13 @@ function advanceSlidingBubbles(ctx: TickContext): void {
   );
   const headOnMap = findHeadOnPairs(ctx.sliding, tickDist);
   const claimedCells = new Set<string>();
+  const terminatedIds = new Set<number>();
   const remaining: MutableSlidingBubble[] = [];
 
   for (const bubble of ctx.sliding) {
     let remDist = tickDist;
     let active = true;
+    let deflectedThisTick = false;
     let safety = 0;
     const headOnPeers = headOnMap.get(bubble.entityId);
 
@@ -104,12 +113,43 @@ function advanceSlidingBubbles(ctx: TickContext): void {
         bubble.x = cx;
         bubble.y = cy;
 
+        if (ctx.justLaunchedBubbleIds.has(bubble.entityId)) {
+          ctx.justLaunchedBubbleIds.delete(bubble.entityId);
+        } else if (
+          ctx.currentGrid !== undefined &&
+          bubble.currentDeflections < ctx.rules.maxCurrentDeflections
+        ) {
+          const currentDir = ctx.currentGrid[cy]?.[cx] ?? null;
+          if (
+            currentDir !== null &&
+            arePerpendicularDirs(bubble.dir, currentDir)
+          ) {
+            const fromDir = bubble.dir;
+            bubble.dir = currentDir;
+            bubble.currentDeflections += 1;
+            deflectedThisTick = true;
+            ctx.events.push({
+              type: "currentDeflect",
+              tick: ctx.tick,
+              entityId: bubble.entityId,
+              x: cx,
+              y: cy,
+              fromDir,
+              toDir: currentDir,
+              deflections: bubble.currentDeflections,
+            });
+            continue;
+          }
+        }
+
         const nx = cx + delta.x;
         const ny = cy + delta.y;
         const nextKey = coordKey(nx, ny);
 
         const outOfBounds = !inBounds(nx, ny);
         const hitsWall = !outOfBounds && ctx.walls[ny]?.[nx] === true;
+        const hitsBoss =
+          !outOfBounds && isInsideBossFootprint(ctx.boss, nx, ny);
         const restingObstacle = getRestingBubble(ctx, nx, ny);
         const hitsClaimed = claimedCells.has(nextKey);
 
@@ -130,10 +170,59 @@ function advanceSlidingBubbles(ctx: TickContext): void {
             }
           }
         }
+        if (!hitsHeadOn && deflectedThisTick) {
+          for (const other of ctx.sliding) {
+            if (
+              other.entityId === bubble.entityId ||
+              terminatedIds.has(other.entityId) ||
+              !areOppositeDirs(bubble.dir, other.dir)
+            ) {
+              continue;
+            }
+            const otherPos = initialPos.get(other.entityId);
+            if (
+              otherPos !== undefined &&
+              Math.round(otherPos.x) === nx &&
+              Math.round(otherPos.y) === ny
+            ) {
+              hitsHeadOn = true;
+              break;
+            }
+          }
+        }
+
+        if (hitsBoss) {
+          if (isDynamiteKind(bubble.kind)) {
+            ctx.immediateDetonations.push({
+              entityId: bubble.entityId,
+              kind: bubble.kind,
+              x: cx,
+              y: cy,
+            });
+            active = false;
+            break;
+          }
+
+          if (bubble.kind !== "jewel") {
+            const bouncesTaken =
+              initialBouncesForKind(bubble.kind) - bubble.remainingBounces;
+            const isRicocheted =
+              bouncesTaken >= 1 || bubble.currentDeflections >= 1;
+            ctx.pendingBossBubbleHits.push({
+              bubble,
+              hitX: nx,
+              hitY: ny,
+              isRicocheted,
+            });
+            active = false;
+            break;
+          }
+        }
 
         if (
           outOfBounds ||
           hitsWall ||
+          hitsBoss ||
           restingObstacle !== null ||
           hitsClaimed ||
           hitsHeadOn
@@ -234,6 +323,8 @@ function advanceSlidingBubbles(ctx: TickContext): void {
 
     if (active) {
       remaining.push(bubble);
+    } else {
+      terminatedIds.add(bubble.entityId);
     }
   }
 
@@ -270,6 +361,7 @@ function advanceInkTraps(ctx: TickContext): void {
         const blocked =
           !inBounds(nx, ny) ||
           ctx.walls[ny]?.[nx] === true ||
+          isInsideBossFootprint(ctx.boss, nx, ny) ||
           getRestingBubble(ctx, nx, ny) !== null;
 
         if (blocked) {

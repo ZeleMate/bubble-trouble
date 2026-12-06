@@ -11,6 +11,8 @@ import {
   addScore,
   awardEnemyKill,
   clearRestingBubble,
+  damageBoss,
+  getActiveSlamTiles,
   getOccupiedEnemyCoords,
   getRestingBubble,
   killPip,
@@ -143,7 +145,7 @@ function resolveJewelFusionAt(ctx: TickContext, start: GridCoord): void {
 
     for (let y = 0; y < ARENA_HEIGHT; y += 1) {
       for (let x = 0; x < ARENA_WIDTH; x += 1) {
-        if (!isWalkableCell(ctx.walls, ctx.resting, x, y)) {
+        if (!isWalkableCell(ctx.walls, ctx.resting, x, y, ctx.boss)) {
           continue;
         }
         if (occupied.has(coordKey(x, y))) {
@@ -414,5 +416,46 @@ export function resolveCollisions(ctx: TickContext): void {
 
   for (const coord of ctx.stoppedJewels) {
     resolveJewelFusionAt(ctx, coord);
+  }
+
+  if (
+    ctx.boss !== undefined &&
+    ctx.boss.hp > 0 &&
+    ctx.boss.slamState.status === "striking" &&
+    ctx.boss.slamState.ticksRemaining > 0 &&
+    ctx.pip.alive &&
+    ctx.pip.invulnTicks === 0
+  ) {
+    const px = Math.round(ctx.pip.x);
+    const py = Math.round(ctx.pip.y);
+    const slamTiles = getActiveSlamTiles(ctx);
+    if (slamTiles.some((t) => t.x === px && t.y === py)) {
+      killPip(ctx, "tentacle_slam");
+    }
+  }
+
+  if (ctx.pendingBossBubbleHits.length > 0 && ctx.boss !== undefined) {
+    const orderedHits = [...ctx.pendingBossBubbleHits].sort(
+      (a, b) => a.bubble.entityId - b.bubble.entityId,
+    );
+    for (const hit of orderedHits) {
+      if (ctx.boss.hp <= 0) {
+        break;
+      }
+      if (hit.isRicocheted && ctx.boss.shieldTicks === 0) {
+        damageBoss(ctx, "ricochet_bubble", hit.hitX, hit.hitY);
+      } else {
+        ctx.events.push({
+          type: "bubblePopped",
+          tick: ctx.tick,
+          entityId: hit.bubble.entityId,
+          kind: hit.bubble.kind,
+          x: hit.bubble.x,
+          y: hit.bubble.y,
+          points: 0,
+          reason: "boss_armor",
+        });
+      }
+    }
   }
 }
