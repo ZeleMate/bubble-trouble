@@ -1,0 +1,690 @@
+import { describe, expect, it } from "vitest";
+
+import {
+  DEFAULT_RENDERER_OPTIONS,
+  type RenderFrame,
+  type ResolvedRendererOptions,
+} from "../../src/render/renderer.js";
+import {
+  INITIAL_RETRO_VFX_STATE,
+  advanceVfxState,
+  planRetroScene,
+} from "../../src/render/retro/animationPlanner.js";
+import { RETRO_FOREGROUND_PALETTE } from "../../src/render/retro/palette.js";
+import {
+  ACT1_CLASSIC_LEVELS,
+  createInitialRunState,
+  type BubbleKind,
+  type EnemyState,
+  type RestingBubble,
+  type RunState,
+  type SimEvent,
+  type SlidingBubble,
+} from "../../src/sim/index.js";
+
+function withModifiedArena(
+  base: RunState,
+  mutateArena: (arena: RunState["arena"]) => RunState["arena"],
+  topPatch?: Partial<Pick<RunState, "phase" | "tick" | "phaseTicksRemaining">>,
+): RunState {
+  return {
+    ...base,
+    ...topPatch,
+    arena: mutateArena(base.arena),
+  };
+}
+
+function emptyRestingGrid(): (RestingBubble | null)[][] {
+  return Array.from({ length: 13 }, () =>
+    Array.from({ length: 15 }, () => null),
+  );
+}
+
+describe("retro animation, bounce pip, telegraph, and VFX planner", () => {
+  it("plans full 17x15 tiles across outer reef walls, inner walls, and checkerboard floor", () => {
+    const state = createInitialRunState(ACT1_CLASSIC_LEVELS, {
+      mode: "classic",
+      seed: 1,
+    });
+    const frame: RenderFrame = {
+      prevState: state,
+      currState: state,
+      alpha: 0,
+      events: [],
+    };
+    const scene = planRetroScene(
+      frame,
+      INITIAL_RETRO_VFX_STATE,
+      DEFAULT_RENDERER_OPTIONS,
+    );
+
+    expect(scene.tiles).toHaveLength(17 * 15);
+    expect(scene.tiles[0]).toMatchObject({
+      spriteId: "tile_wall_outer_act1_shallows",
+      x: 0,
+      y: 0,
+    });
+
+    const innerWall = scene.tiles.find((t) => t.x === 64 && t.y === 64);
+    expect(innerWall?.spriteId).toBe("tile_wall_inner_act1_shallows");
+
+    const floorA = scene.tiles.find((t) => t.x === 32 && t.y === 32);
+    const floorB = scene.tiles.find((t) => t.x === 64 && t.y === 32);
+    expect(floorA?.spriteId).toBe("tile_floor_act1_shallows");
+    expect(floorA?.frameIndex).toBe(0);
+    expect(floorB?.frameIndex).toBe(1);
+  });
+
+  it("plans decrementing Bounce Tier pips (3 -> 2 -> 1 -> hollow ring) and all bubble kinds", () => {
+    const base = createInitialRunState(ACT1_CLASSIC_LEVELS, {
+      mode: "classic",
+      seed: 2,
+    });
+    const resting = emptyRestingGrid();
+    const kinds: readonly BubbleKind[] = [
+      "clear",
+      "bounce1",
+      "bounce2",
+      "bounce3",
+      "dynamite_std",
+      "dynamite_super",
+      "jewel",
+    ];
+    kinds.forEach((kind, idx) => {
+      const row = resting[2];
+      if (row !== undefined) {
+        row[idx + 1] = {
+          entityId: 100 + idx,
+          kind,
+          x: idx + 1,
+          y: 2,
+          ...(kind === "dynamite_std" ? { fuseTicksRemaining: 20 } : {}),
+          ...(kind === "dynamite_super" ? { fuseTicksRemaining: 8 } : {}),
+        };
+      }
+    });
+
+    const sliding: SlidingBubble[] = [3, 2, 1, 0].map((rem, idx) => ({
+      entityId: 200 + idx,
+      kind: "bounce3",
+      x: 3 + idx,
+      y: 5,
+      dir: "right",
+      remainingBounces: rem,
+      launchGraceTicks: 0,
+      startMultiplier: 1,
+      slideKills: 0,
+      currentDeflections: 0,
+    }));
+
+    const curr = withModifiedArena(
+      base,
+      (arena) => ({
+        ...arena,
+        bubbles: { resting, sliding },
+      }),
+      { tick: 40, phase: "playing" },
+    );
+
+    const scene = planRetroScene(
+      { prevState: curr, currState: curr, alpha: 0, events: [] },
+      INITIAL_RETRO_VFX_STATE,
+      DEFAULT_RENDERER_OPTIONS,
+    );
+
+    const slidingDraws = scene.bubbles.slice(-4);
+    expect(slidingDraws.map((b) => b.bouncePips)).toEqual([
+      {
+        mode: "solid",
+        count: 3,
+        color: RETRO_FOREGROUND_PALETTE.bubbleBounce3,
+      },
+      {
+        mode: "solid",
+        count: 2,
+        color: RETRO_FOREGROUND_PALETTE.bubbleBounce2,
+      },
+      {
+        mode: "solid",
+        count: 1,
+        color: RETRO_FOREGROUND_PALETTE.bubbleBounce1,
+      },
+      {
+        mode: "hollow_ring",
+        count: 0,
+        color: RETRO_FOREGROUND_PALETTE.bubbleClear,
+      },
+    ]);
+
+    // Lit dynamite in final 30 ticks generates floor blast outlines (3x3 + 13-tile star)
+    expect(scene.floorHighlights.length).toBeGreaterThanOrEqual(9 + 13);
+    expect(scene.floorHighlights.every((h) => h.kind === "blast_outline")).toBe(
+      true,
+    );
+  });
+
+  it("plans enemy lifecycles, telegraphs, target-tile highlights, ink traps, drifters, and blasts", () => {
+    const base = createInitialRunState(ACT1_CLASSIC_LEVELS, {
+      mode: "classic",
+      seed: 3,
+    });
+    const enemies: EnemyState[] = [
+      {
+        entityId: 10,
+        archetype: "urchin",
+        state: "incubating",
+        x: 3,
+        y: 3,
+        dir: "left",
+        stateTicks: 30,
+        cooldownTicks: 0,
+      },
+      {
+        entityId: 11,
+        archetype: "crab",
+        state: "active",
+        x: 5,
+        y: 5,
+        dir: "right",
+        stateTicks: 0,
+        cooldownTicks: 0,
+        telegraphKind: "push",
+        telegraphTicksRemaining: 10,
+        pushTarget: { x: 6, y: 5 },
+      },
+      {
+        entityId: 12,
+        archetype: "squid",
+        state: "active",
+        x: 7,
+        y: 6,
+        dir: "right",
+        stateTicks: 0,
+        cooldownTicks: 0,
+        telegraphKind: "spit",
+        telegraphTicksRemaining: 12,
+      },
+      {
+        entityId: 13,
+        archetype: "jelly",
+        state: "trapped",
+        x: 9,
+        y: 6,
+        dir: "up",
+        stateTicks: 30,
+        cooldownTicks: 0,
+      },
+      {
+        entityId: 14,
+        archetype: "crab",
+        state: "active",
+        x: 4,
+        y: 8,
+        dir: "up",
+        stateTicks: 0,
+        cooldownTicks: 0,
+      },
+      {
+        entityId: 15,
+        archetype: "jelly",
+        state: "active",
+        x: 10,
+        y: 8,
+        dir: "left",
+        stateTicks: 0,
+        cooldownTicks: 0,
+        telegraphKind: "push",
+        telegraphTicksRemaining: 5,
+        pushTarget: { x: 9, y: 8 },
+      },
+    ];
+
+    const curr = withModifiedArena(
+      base,
+      (arena) => ({
+        ...arena,
+        enemies,
+        inkTraps: [
+          {
+            entityId: 30,
+            x: 5,
+            y: 9,
+            dir: "left",
+            hasBounced: false,
+            ownerId: 12,
+          },
+        ],
+        drifters: [
+          {
+            entityId: 40,
+            kind: "pearl",
+            letter: "P",
+            x: 2,
+            y: 10,
+            spawnTick: 10,
+          },
+          { entityId: 41, kind: "freeze", x: 3, y: 10, spawnTick: 10 },
+          { entityId: 42, kind: "invis", x: 4, y: 10, spawnTick: 10 },
+        ],
+        explosions: [
+          { x: 6, y: 9, ticksRemaining: 10, isCore: true },
+          { x: 7, y: 9, ticksRemaining: 5, isCore: false },
+        ],
+      }),
+      { tick: 15, phase: "playing" },
+    );
+
+    const normalScene = planRetroScene(
+      { prevState: curr, currState: curr, alpha: 0.5, events: [] },
+      INITIAL_RETRO_VFX_STATE,
+      DEFAULT_RENDERER_OPTIONS,
+    );
+
+    expect(normalScene.enemies.map((e) => e.spriteId)).toEqual([
+      "enemy_incubating",
+      "crab_telegraph",
+      "squid_spit_telegraph",
+      "jelly_trapped",
+      "crab_move_v",
+      "jelly_telegraph",
+    ]);
+    expect(normalScene.enemies[3]?.x).toBe((9 + 1) * 32 + 1);
+    expect(
+      normalScene.floorHighlights.some((h) => h.kind === "push_target"),
+    ).toBe(true);
+    expect(
+      normalScene.floorHighlights.some((h) => h.kind === "spit_lane"),
+    ).toBe(true);
+    expect(normalScene.inkTraps[0]).toMatchObject({
+      spriteId: "ink_trap",
+      flipX: true,
+    });
+    expect(normalScene.drifters.map((d) => d.spriteId)).toEqual([
+      "drifter_pearl_p",
+      "drifter_freeze",
+      "drifter_invis",
+    ]);
+    expect(normalScene.explosions.map((e) => e.spriteId)).toEqual([
+      "vfx_blast_core",
+      "vfx_blast_arm",
+    ]);
+
+    const reducedOpts: ResolvedRendererOptions = {
+      ...DEFAULT_RENDERER_OPTIONS,
+      reducedMotion: true,
+    };
+    const reducedScene = planRetroScene(
+      { prevState: curr, currState: curr, alpha: 0.5, events: [] },
+      INITIAL_RETRO_VFX_STATE,
+      reducedOpts,
+    );
+    expect(reducedScene.enemies[3]?.trappedWarningRing).toBe(true);
+    expect(reducedScene.enemies[3]?.x).toBe((9 + 1) * 32);
+  });
+
+  it("plans Pip movement, pushing, dying, invis/invuln, and reduced-motion status rings", () => {
+    const base = createInitialRunState(ACT1_CLASSIC_LEVELS, {
+      mode: "classic",
+      seed: 4,
+    });
+
+    const movingPrev = withModifiedArena(base, (a) => ({
+      ...a,
+      pip: { ...a.pip, x: 7, y: 10, facing: "left" },
+    }));
+    const movingCurr = withModifiedArena(
+      movingPrev,
+      (a) => ({
+        ...a,
+        pip: { ...a.pip, x: 6.9, y: 10, facing: "left", invisTicks: 50 },
+      }),
+      { tick: 6, phase: "playing" },
+    );
+
+    const swimScene = planRetroScene(
+      {
+        prevState: movingPrev,
+        currState: movingCurr,
+        alpha: 0.5,
+        events: [{ type: "pipMoved", tick: 6, x: 6.9, y: 10, dir: "left" }],
+      },
+      INITIAL_RETRO_VFX_STATE,
+      DEFAULT_RENDERER_OPTIONS,
+    );
+    expect(swimScene.pip.spriteId).toBe("pip_swim_h");
+    expect(swimScene.pip.flipX).toBe(true);
+    expect(swimScene.pip.alpha).toBe(0.85);
+
+    const swimDown = planRetroScene(
+      {
+        prevState: movingPrev,
+        currState: withModifiedArena(
+          movingPrev,
+          (a) => ({
+            ...a,
+            pip: { ...a.pip, y: 10.1, facing: "down", invisTicks: 200 },
+          }),
+          { tick: 7, phase: "playing" },
+        ),
+        alpha: 0.5,
+        events: [],
+      },
+      INITIAL_RETRO_VFX_STATE,
+      DEFAULT_RENDERER_OPTIONS,
+    );
+    expect(swimDown.pip.spriteId).toBe("pip_swim_down");
+    expect(swimDown.pip.alpha).toBe(0.45);
+
+    const swimUp = planRetroScene(
+      {
+        prevState: movingPrev,
+        currState: withModifiedArena(
+          movingPrev,
+          (a) => ({
+            ...a,
+            pip: { ...a.pip, y: 9.9, facing: "up", invulnTicks: 15 },
+          }),
+          { tick: 8, phase: "playing" },
+        ),
+        alpha: 0.5,
+        events: [],
+      },
+      INITIAL_RETRO_VFX_STATE,
+      DEFAULT_RENDERER_OPTIONS,
+    );
+    expect(swimUp.pip.spriteId).toBe("pip_swim_up");
+    expect(swimUp.pip.alpha).toBe(0.5);
+
+    const pushCurr = withModifiedArena(
+      base,
+      (a) => ({
+        ...a,
+        pip: { ...a.pip, facing: "up", pushCooldownTicks: 8, invulnTicks: 20 },
+      }),
+      { tick: 8, phase: "playing" },
+    );
+    const pushReduced = planRetroScene(
+      { prevState: pushCurr, currState: pushCurr, alpha: 0, events: [] },
+      INITIAL_RETRO_VFX_STATE,
+      { ...DEFAULT_RENDERER_OPTIONS, reducedMotion: true },
+    );
+    expect(pushReduced.pip.spriteId).toBe("pip_push_up");
+    expect(pushReduced.pip.statusRingColor).toBe(
+      RETRO_FOREGROUND_PALETTE.pipPrimary,
+    );
+
+    const pushDown = planRetroScene(
+      {
+        prevState: base,
+        currState: withModifiedArena(base, (a) => ({
+          ...a,
+          pip: {
+            ...a.pip,
+            facing: "down",
+            pushCooldownTicks: 8,
+            invisTicks: 100,
+          },
+        })),
+        alpha: 0,
+        events: [],
+      },
+      INITIAL_RETRO_VFX_STATE,
+      { ...DEFAULT_RENDERER_OPTIONS, reducedMotion: true },
+    );
+    expect(pushDown.pip.spriteId).toBe("pip_push_down");
+    expect(pushDown.pip.statusRingColor).toBe(
+      RETRO_FOREGROUND_PALETTE.invisViolet,
+    );
+
+    const pushH = planRetroScene(
+      {
+        prevState: base,
+        currState: withModifiedArena(base, (a) => ({
+          ...a,
+          pip: { ...a.pip, facing: "right", pushCooldownTicks: 8 },
+        })),
+        alpha: 0,
+        events: [],
+      },
+      INITIAL_RETRO_VFX_STATE,
+      DEFAULT_RENDERER_OPTIONS,
+    );
+    expect(pushH.pip.spriteId).toBe("pip_push_h");
+
+    // Enemy bubble pushes or chain fuse lighting must not trigger Pip's push animation
+    const enemyPushEvents: SimEvent[] = [
+      {
+        type: "bubblePushed",
+        tick: 10,
+        entityId: 777,
+        kind: "clear",
+        x: 2,
+        y: 2,
+        dir: "right",
+      },
+      {
+        type: "dynamiteFuseLit",
+        tick: 10,
+        entityId: 778,
+        kind: "dynamite_std",
+        x: 3,
+        y: 2,
+        fuseTicks: 10,
+      },
+    ];
+    const idleDuringEnemyPush = planRetroScene(
+      {
+        prevState: base,
+        currState: { ...base, tick: 10, phase: "playing" },
+        alpha: 0,
+        events: enemyPushEvents,
+      },
+      INITIAL_RETRO_VFX_STATE,
+      DEFAULT_RENDERER_OPTIONS,
+    );
+    expect(idleDuringEnemyPush.pip.spriteId).toBe("pip_idle");
+
+    const dyingState = withModifiedArena(
+      base,
+      (a) => ({ ...a, pip: { ...a.pip, alive: false } }),
+      { phase: "player_dying", phaseTicksRemaining: 10 },
+    );
+    const dyingScene = planRetroScene(
+      { prevState: dyingState, currState: dyingState, alpha: 0, events: [] },
+      INITIAL_RETRO_VFX_STATE,
+      DEFAULT_RENDERER_OPTIONS,
+    );
+    expect(dyingScene.pip.spriteId).toBe("pip_dying");
+    expect(dyingScene.pip.frameIndex).toBe(3);
+  });
+
+  it("covers active urchin/crab_h/squid/jelly, squid push telegraph, and reducedMotion animations", () => {
+    const base = createInitialRunState(ACT1_CLASSIC_LEVELS, {
+      mode: "classic",
+      seed: 6,
+    });
+    const enemies: EnemyState[] = [
+      {
+        entityId: 1,
+        archetype: "urchin",
+        state: "active",
+        x: 2,
+        y: 2,
+        dir: "right",
+        stateTicks: 0,
+        cooldownTicks: 0,
+      },
+      {
+        entityId: 2,
+        archetype: "crab",
+        state: "active",
+        x: 4,
+        y: 2,
+        dir: "left",
+        stateTicks: 0,
+        cooldownTicks: 0,
+      },
+      {
+        entityId: 3,
+        archetype: "squid",
+        state: "active",
+        x: 6,
+        y: 2,
+        dir: "down",
+        stateTicks: 0,
+        cooldownTicks: 0,
+      },
+      {
+        entityId: 4,
+        archetype: "jelly",
+        state: "active",
+        x: 8,
+        y: 2,
+        dir: "up",
+        stateTicks: 0,
+        cooldownTicks: 0,
+      },
+      {
+        entityId: 5,
+        archetype: "squid",
+        state: "active",
+        x: 10,
+        y: 2,
+        dir: "left",
+        stateTicks: 0,
+        cooldownTicks: 0,
+        telegraphKind: "push",
+        telegraphTicksRemaining: 6,
+        pushTarget: { x: 9, y: 2 },
+      },
+    ];
+
+    const state = withModifiedArena(
+      base,
+      (a) => ({
+        ...a,
+        enemies,
+        inkTraps: [
+          {
+            entityId: 50,
+            x: 3,
+            y: 4,
+            dir: "right",
+            hasBounced: false,
+            ownerId: 3,
+          },
+        ],
+        drifters: [
+          {
+            entityId: 60,
+            kind: "pearl",
+            letter: "E",
+            x: 5,
+            y: 5,
+            spawnTick: 1,
+          },
+        ],
+      }),
+      { tick: 25, phase: "playing" },
+    );
+
+    const reduced = planRetroScene(
+      { prevState: state, currState: state, alpha: 0, events: [] },
+      INITIAL_RETRO_VFX_STATE,
+      { ...DEFAULT_RENDERER_OPTIONS, reducedMotion: true },
+    );
+
+    expect(reduced.enemies.map((e) => e.spriteId)).toEqual([
+      "urchin_move",
+      "crab_move_h",
+      "squid_move",
+      "jelly_move",
+      "squid_push_telegraph",
+    ]);
+    expect(reduced.enemies.every((e) => e.frameIndex === 0)).toBe(true);
+    expect(reduced.inkTraps[0]?.frameIndex).toBe(0);
+    expect(reduced.drifters[0]?.spriteId).toBe("drifter_pearl_e");
+  });
+
+  it("advances and expires transient VFX and resets on level transitions", () => {
+    const base = createInitialRunState(ACT1_CLASSIC_LEVELS, {
+      mode: "classic",
+      seed: 5,
+    });
+    const events: SimEvent[] = [
+      {
+        type: "bubblePopped",
+        tick: 1,
+        entityId: 3,
+        kind: "clear",
+        x: 4,
+        y: 4,
+        points: 1,
+        reason: "blocked_push",
+      },
+      {
+        type: "bubblePushBlocked",
+        tick: 1,
+        entityId: 4,
+        kind: "bounce1",
+        x: 5,
+        y: 5,
+        dir: "right",
+      },
+      {
+        type: "jewelFused",
+        tick: 1,
+        tiles: [
+          { x: 2, y: 2 },
+          { x: 3, y: 2 },
+          { x: 4, y: 2 },
+        ],
+        points: 10000,
+        pattern: "interior_line",
+      },
+    ];
+
+    let vfx = advanceVfxState(INITIAL_RETRO_VFX_STATE, {
+      prevState: base,
+      currState: { ...base, tick: 1 },
+      alpha: 0,
+      events,
+    });
+    expect(vfx.effects).toHaveLength(5);
+    expect(vfx.nudges).toHaveLength(1);
+
+    const scene = planRetroScene(
+      { prevState: base, currState: { ...base, tick: 1 }, alpha: 0, events },
+      vfx,
+      DEFAULT_RENDERER_OPTIONS,
+    );
+    expect(scene.vfx).toHaveLength(5);
+
+    for (let i = 0; i < 20; i += 1) {
+      vfx = advanceVfxState(vfx, {
+        prevState: base,
+        currState: { ...base, tick: 2 + i },
+        alpha: 0,
+        events: [],
+      });
+    }
+    expect(vfx.effects).toHaveLength(0);
+    expect(vfx.nudges).toHaveLength(0);
+
+    // Level transition clears active VFX immediately
+    vfx = advanceVfxState(vfx, {
+      prevState: base,
+      currState: { ...base, tick: 25 },
+      alpha: 0,
+      events,
+    });
+    const nextLevel = advanceVfxState(vfx, {
+      prevState: base,
+      currState: { ...base, levelId: "classic-02", tick: 0 },
+      alpha: 0,
+      events: [],
+    });
+    expect(nextLevel.effects).toHaveLength(0);
+    expect(nextLevel.nudges).toHaveLength(0);
+  });
+});
