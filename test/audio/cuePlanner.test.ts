@@ -622,4 +622,46 @@ describe("pure audio cue, stinger, voice-cap, tempo, and ducking planners", () =
     expect(active.music.ducked).toBe(true);
     expect(active.ducking.lowPassHz).toBe(1200);
   });
+
+  it("maps Act 1–4 tempos cleanly and keeps SFX audible at 2x while suppressing at > 2x", () => {
+    expect(computeMusicTempoBpm("act1", 0, false)).toBe(116);
+    expect(computeMusicTempoBpm("act2", 0, false)).toBe(122);
+    expect(computeMusicTempoBpm("act3", 0, false)).toBe(112);
+    expect(computeMusicTempoBpm("act4", 0, false)).toBe(128);
+
+    const events: SimEvent[] = [
+      {
+        type: "bubbleBounced",
+        tick: 1,
+        entityId: 1,
+        kind: "bounce1",
+        x: 7,
+        y: 5,
+        dir: "right",
+        remainingBounces: 0,
+      },
+    ];
+
+    const doubleSpeed = planAudioStep(
+      INITIAL_AUDIO_PLANNER_STATE,
+      { ...BASE_SYNC, musicTrack: "act2", simSpeedMultiplier: 2 },
+      events,
+      1000,
+      DEFAULT_AUDIO_SETTINGS,
+    );
+    expect(doubleSpeed.cues).toHaveLength(1);
+    expect(doubleSpeed.music.track).toBe("act2");
+    expect(doubleSpeed.music.tempoBpm).toBe(122);
+
+    const quadSpeed = planAudioStep(
+      doubleSpeed.nextState,
+      { ...BASE_SYNC, musicTrack: "act4", simSpeedMultiplier: 4 },
+      events,
+      2000,
+      DEFAULT_AUDIO_SETTINGS,
+    );
+    expect(quadSpeed.cues).toHaveLength(0);
+    expect(quadSpeed.music.track).toBe("act4");
+    expect(quadSpeed.music.tempoBpm).toBe(128);
+  });
 });

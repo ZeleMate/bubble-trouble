@@ -1,7 +1,9 @@
 import {
   AGENT_REASONING_EFFORTS,
+  MAX_REPLAY_JSON_BYTES,
   MAX_STRATEGY_PROMPT_LENGTH,
   PINNED_AGENT_MODELS,
+  isReplayJsonWithinByteLimit,
   type AgentPacingMode,
   type PinnedAgentModel,
   type ReasoningEffort,
@@ -15,6 +17,13 @@ import {
 } from "./hudState.js";
 
 export type ReducedMotionPreference = "auto" | "on" | "off";
+export type ReplaySpeed = 1 | 2 | 4;
+
+export interface ReplayUiState {
+  readonly active: boolean;
+  readonly speed: ReplaySpeed;
+  readonly statusText: string;
+}
 
 export interface ShellUiSettings {
   readonly scaling: "integer" | "fit";
@@ -43,6 +52,11 @@ export interface ClassicMacShellCallbacks {
   readonly onAgentChangePacing?: (pacing: AgentPacingMode) => void;
   readonly onAgentChangeStrategyPrompt?: (prompt: string) => void;
   readonly onAgentChangeMaxRunUsd?: (maxRunUsd: number) => void;
+  readonly onExportReplay?: () => void;
+  readonly onLoadReplayJson?: (json: string) => void;
+  readonly onLoadReplayError?: (message: string) => void;
+  readonly onChangeReplaySpeed?: (speed: ReplaySpeed) => void;
+  readonly onStopReplay?: () => void;
 }
 
 export interface ClassicMacShellHandle {
@@ -51,10 +65,13 @@ export interface ClassicMacShellHandle {
   updateHud(snapshot: HudSnapshot): void;
   updateAgentHud(snapshot: AgentHudSnapshot): void;
   updateSettings(settings: ShellUiSettings): void;
+  updateReplay(replay: ReplayUiState): void;
   setSettingsOpen(open: boolean): void;
   isSettingsOpen(): boolean;
   setAgentDrawerOpen(open: boolean): void;
   isAgentDrawerOpen(): boolean;
+  setReplayOpen(open: boolean): void;
+  isReplayOpen(): boolean;
   dispose(): void;
 }
 
@@ -270,7 +287,81 @@ export function mountClassicMacShell(
   restartBtn.type = "button";
   restartBtn.setAttribute("data-testid", "btn-restart");
 
-  actionsBox.append(pauseBtn, muteBtn, settingsBtn, restartBtn);
+  const replayBtn = createEl(
+    doc,
+    "button",
+    "mac-button mac-button--wide",
+    "Replay",
+  );
+  replayBtn.type = "button";
+  replayBtn.setAttribute("data-testid", "btn-replay");
+  replayBtn.setAttribute("aria-expanded", "false");
+
+  actionsBox.append(pauseBtn, muteBtn, settingsBtn, restartBtn, replayBtn);
+
+  // Collapsible Classic Mac Replay Utility Drawer
+  const replayDrawer = createEl(
+    doc,
+    "section",
+    "mac-replay-drawer mac-replay-drawer--hidden",
+  );
+  replayDrawer.setAttribute("data-testid", "replay-drawer");
+  replayDrawer.setAttribute("aria-label", "Replay Controls");
+
+  const replayActions = createEl(doc, "div", "mac-replay-actions");
+  const exportReplayBtn = createEl(doc, "button", "mac-button", "Export");
+  exportReplayBtn.type = "button";
+  exportReplayBtn.setAttribute("data-testid", "btn-export-replay");
+  exportReplayBtn.setAttribute("aria-label", "Export Replay");
+
+  const loadReplayBtn = createEl(doc, "button", "mac-button", "Load");
+  loadReplayBtn.type = "button";
+  loadReplayBtn.setAttribute("data-testid", "btn-load-replay");
+  loadReplayBtn.setAttribute("aria-label", "Load Replay");
+
+  const replayFileInput = createEl(doc, "input", "mac-replay-file-input");
+  replayFileInput.type = "file";
+  replayFileInput.accept = ".json,.replay.json,application/json";
+  replayFileInput.hidden = true;
+  replayFileInput.setAttribute("data-testid", "replay-file-input");
+
+  replayActions.append(exportReplayBtn, loadReplayBtn, replayFileInput);
+
+  const replaySpeedRow = createEl(doc, "div", "mac-setting-row");
+  const replaySpeedLabel = createEl(doc, "span", "mac-setting-label", "Speed");
+  const replaySpeedGroup = createEl(doc, "div", "mac-replay-speeds");
+  const replaySpeedButtons = new Map<ReplaySpeed, HTMLButtonElement>();
+  for (const speed of [1, 2, 4] as const) {
+    const btn = createEl(
+      doc,
+      "button",
+      "mac-button mac-replay-speed-btn",
+      `${String(speed)}×`,
+    );
+    btn.type = "button";
+    btn.setAttribute("data-testid", `replay-speed-${String(speed)}`);
+    btn.setAttribute("aria-pressed", speed === 1 ? "true" : "false");
+    replaySpeedButtons.set(speed, btn);
+    replaySpeedGroup.append(btn);
+  }
+  replaySpeedRow.append(replaySpeedLabel, replaySpeedGroup);
+
+  const stopReplayBtn = createEl(doc, "button", "mac-button", "Stop Replay");
+  stopReplayBtn.type = "button";
+  stopReplayBtn.hidden = true;
+  stopReplayBtn.setAttribute("data-testid", "btn-stop-replay");
+
+  const replayStatusEl = createEl(doc, "div", "mac-replay-status", "Live run");
+  replayStatusEl.setAttribute("data-testid", "replay-status");
+  replayStatusEl.setAttribute("role", "status");
+  replayStatusEl.setAttribute("aria-live", "polite");
+
+  replayDrawer.append(
+    replayActions,
+    replaySpeedRow,
+    stopReplayBtn,
+    replayStatusEl,
+  );
 
   const agentToggleBtn = createEl(
     doc,
@@ -363,6 +454,7 @@ export function mountClassicMacShell(
     timePanel,
     actionsBox,
     agentToggleBtn,
+    replayDrawer,
     settingsDrawer,
   );
 
@@ -593,6 +685,13 @@ export function mountClassicMacShell(
     agentToggleBtn.setAttribute("aria-pressed", open ? "true" : "false");
   };
 
+  let replayOpen = false;
+  const setReplayOpen = (open: boolean): void => {
+    replayOpen = open;
+    replayDrawer.classList.toggle("mac-replay-drawer--hidden", !open);
+    replayBtn.setAttribute("aria-expanded", open ? "true" : "false");
+  };
+
   const onPauseClick = (ev: MouseEvent): void => {
     blurOnPointerClick(ev, pauseBtn);
     callbacks.onTogglePause?.();
@@ -655,6 +754,50 @@ export function mountClassicMacShell(
   const onArcadeClick = (ev: MouseEvent): void => {
     blurOnPointerClick(ev, arcadeBtn);
     callbacks.onAgentChangePacing?.("arcade_live");
+  };
+  const onReplayToggleClick = (ev: MouseEvent): void => {
+    blurOnPointerClick(ev, replayBtn);
+    setReplayOpen(!replayOpen);
+  };
+  const onExportReplayClick = (ev: MouseEvent): void => {
+    blurOnPointerClick(ev, exportReplayBtn);
+    callbacks.onExportReplay?.();
+  };
+  const onLoadReplayClick = (ev: MouseEvent): void => {
+    blurOnPointerClick(ev, loadReplayBtn);
+    replayFileInput.click();
+  };
+  const onStopReplayClick = (ev: MouseEvent): void => {
+    blurOnPointerClick(ev, stopReplayBtn);
+    callbacks.onStopReplay?.();
+  };
+  const handleReplayFileChange = async (): Promise<void> => {
+    const file = replayFileInput.files?.[0];
+    replayFileInput.value = "";
+    if (file === undefined) {
+      return;
+    }
+    if (file.size > MAX_REPLAY_JSON_BYTES) {
+      callbacks.onLoadReplayError?.(
+        `Replay file exceeds ${String(MAX_REPLAY_JSON_BYTES)} bytes.`,
+      );
+      return;
+    }
+    try {
+      const text = await file.text();
+      if (!isReplayJsonWithinByteLimit(text)) {
+        callbacks.onLoadReplayError?.(
+          `Replay file exceeds ${String(MAX_REPLAY_JSON_BYTES)} bytes.`,
+        );
+        return;
+      }
+      callbacks.onLoadReplayJson?.(text);
+    } catch {
+      callbacks.onLoadReplayError?.("Failed to read replay file.");
+    }
+  };
+  const onReplayFileChange = (): void => {
+    void handleReplayFileChange();
   };
 
   let activePointerRange: HTMLInputElement | null = null;
@@ -762,6 +905,22 @@ export function mountClassicMacShell(
   tacticalBtn.addEventListener("click", onTacticalClick);
   arcadeBtn.addEventListener("click", onArcadeClick);
   strategyTextarea.addEventListener("input", onStrategyInput);
+  replayBtn.addEventListener("click", onReplayToggleClick);
+  exportReplayBtn.addEventListener("click", onExportReplayClick);
+  loadReplayBtn.addEventListener("click", onLoadReplayClick);
+  stopReplayBtn.addEventListener("click", onStopReplayClick);
+  replayFileInput.addEventListener("change", onReplayFileChange);
+
+  for (const [speed, btn] of replaySpeedButtons.entries()) {
+    const onSpeedClick = (ev: MouseEvent): void => {
+      blurOnPointerClick(ev, btn);
+      callbacks.onChangeReplaySpeed?.(speed);
+    };
+    btn.addEventListener("click", onSpeedClick);
+    cleanupSettingsListeners.push(() => {
+      btn.removeEventListener("click", onSpeedClick);
+    });
+  }
 
   bindPointerBlurOnChange(modeSelect, modeSelect, () => {
     const mode: GameMode =
@@ -955,6 +1114,16 @@ export function mountClassicMacShell(
       musicRange.input.value = String(Math.round(settings.musicVolume * 100));
       sfxRange.input.value = String(Math.round(settings.sfxVolume * 100));
     },
+    updateReplay(replay: ReplayUiState): void {
+      stopReplayBtn.hidden = !replay.active;
+      replayStatusEl.textContent = replay.statusText;
+      for (const [speed, btn] of replaySpeedButtons.entries()) {
+        btn.setAttribute(
+          "aria-pressed",
+          speed === replay.speed ? "true" : "false",
+        );
+      }
+    },
     setSettingsOpen,
     isSettingsOpen(): boolean {
       return settingsOpen;
@@ -962,6 +1131,10 @@ export function mountClassicMacShell(
     setAgentDrawerOpen,
     isAgentDrawerOpen(): boolean {
       return agentDrawerOpen;
+    },
+    setReplayOpen,
+    isReplayOpen(): boolean {
+      return replayOpen;
     },
     dispose(): void {
       arenaBevel.removeEventListener("pointerdown", onArenaPointerDown);
@@ -981,6 +1154,11 @@ export function mountClassicMacShell(
       tacticalBtn.removeEventListener("click", onTacticalClick);
       arcadeBtn.removeEventListener("click", onArcadeClick);
       strategyTextarea.removeEventListener("input", onStrategyInput);
+      replayBtn.removeEventListener("click", onReplayToggleClick);
+      exportReplayBtn.removeEventListener("click", onExportReplayClick);
+      loadReplayBtn.removeEventListener("click", onLoadReplayClick);
+      stopReplayBtn.removeEventListener("click", onStopReplayClick);
+      replayFileInput.removeEventListener("change", onReplayFileChange);
       scanlinesInput.removeEventListener("click", onScanlinesClick);
       for (const cleanup of cleanupSettingsListeners) {
         cleanup();

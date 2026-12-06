@@ -218,11 +218,16 @@ function deriveBanner(
   options: DeriveHudOptions,
 ): HudBannerView {
   if (state.phase === "run_won") {
+    const title =
+      state.mode === "showcase"
+        ? "SHOWCASE COMPLETE!"
+        : state.levels.length <= 3 && state.act === 1
+          ? "ACT 1 COMPLETE!"
+          : "CAMPAIGN COMPLETE!";
     return {
       kind: "run_won",
       position: "center_modal",
-      title:
-        state.mode === "showcase" ? "SHOWCASE COMPLETE!" : "ACT 1 COMPLETE!",
+      title,
       subtitle: `FINAL SCORE ${formatScore(state.score)}`,
       showAction: true,
       actionLabel: "PLAY AGAIN",

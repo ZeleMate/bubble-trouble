@@ -179,6 +179,7 @@ export class WebAudioSink implements AudioSink {
 
     this.paused = context.paused;
     const prevPhase = this.plannerState.lastPhase;
+    const prevTrack = this.musicState.track;
     const wasMusicActive = this.musicState.active;
     const plan = planAudioStep(
       this.plannerState,
@@ -189,6 +190,9 @@ export class WebAudioSink implements AudioSink {
     );
     this.plannerState = plan.nextState;
     this.musicState = plan.music;
+    if (plan.music.track !== prevTrack) {
+      this.musicStepIndex = 0;
+    }
 
     const graph = this.graph;
     if (graph !== null) {

@@ -1,9 +1,15 @@
 import { describe, expect, it, vi } from "vitest";
 
 import {
+  ACT1_C_MAJOR_MOTIF,
+  ACT2_D_DORIAN_MOTIF,
+  ACT3_A_MINOR_MOTIF,
+  ACT4_E_PHRYGIAN_MOTIF,
   DEFAULT_AUDIO_SETTINGS,
+  KRAKEN_G_MINOR_MOTIF,
   RetroSoundBank,
   WebAudioSink,
+  getMotifForTrack,
   type AudioSyncState,
   type VisibilityTarget,
 } from "../../src/audio/index.js";
@@ -674,7 +680,125 @@ describe("WebAudioSink and RetroSoundBank", () => {
       ],
     );
     expect(fake.getStats().oscillatorCount).toBeGreaterThan(bossEventsBefore);
+    sink.dispose();
+  });
 
+  it("provides distinct Act 1–4 procedural motifs and resets scheduler step on track changes", async () => {
+    expect(ACT1_C_MAJOR_MOTIF).toHaveLength(64);
+    expect(ACT2_D_DORIAN_MOTIF).toHaveLength(64);
+    expect(ACT3_A_MINOR_MOTIF).toHaveLength(64);
+    expect(ACT4_E_PHRYGIAN_MOTIF).toHaveLength(64);
+
+    expect(getMotifForTrack("act1")).toBe(ACT1_C_MAJOR_MOTIF);
+    expect(getMotifForTrack("act2")).toBe(ACT2_D_DORIAN_MOTIF);
+    expect(getMotifForTrack("act3")).toBe(ACT3_A_MINOR_MOTIF);
+    expect(getMotifForTrack("act4")).toBe(ACT4_E_PHRYGIAN_MOTIF);
+    expect(getMotifForTrack("kraken")).toBe(KRAKEN_G_MINOR_MOTIF);
+
+    expect(ACT2_D_DORIAN_MOTIF).not.toEqual(ACT1_C_MAJOR_MOTIF);
+    expect(ACT3_A_MINOR_MOTIF).not.toEqual(ACT2_D_DORIAN_MOTIF);
+    expect(ACT4_E_PHRYGIAN_MOTIF).not.toEqual(ACT3_A_MINOR_MOTIF);
+
+    const fake = createFakeAudioContext("running");
+    const sfxBus = fake.ctx.createGain();
+    const musicBus = fake.ctx.createGain();
+    const bank = new RetroSoundBank(fake.ctx, sfxBus, musicBus);
+    expect(bank.getStepCount("act1")).toBe(64);
+    expect(bank.getStepCount("act2")).toBe(64);
+    expect(bank.getStepCount("act3")).toBe(64);
+    expect(bank.getStepCount("act4")).toBe(64);
+    expect(bank.getStepCount("kraken")).toBe(64);
+
+    const step0At = (
+      track: "act1" | "act2" | "act3" | "act4" | "kraken",
+      tempoBpm: number,
+    ) => {
+      const before = fake.getStats().oscillatorCount;
+      bank.scheduleMusicStep(0, 1, 60 / tempoBpm / 4, {
+        active: true,
+        track,
+        tempoBpm,
+        ducked: false,
+        freezeTimbre: false,
+        lowTimePulse: false,
+      });
+      return fake.getStats().oscillatorCount - before;
+    };
+
+    expect(step0At("act2", 122)).toBeGreaterThanOrEqual(2);
+    expect(step0At("act3", 112)).toBeGreaterThanOrEqual(2);
+    expect(step0At("act4", 128)).toBeGreaterThanOrEqual(2);
+    expect(step0At("kraken", 126)).toBeGreaterThanOrEqual(2);
+
+    const sinkFake = createFakeAudioContext("running");
+    const sink = new WebAudioSink({
+      createAudioContext: () => sinkFake.ctx,
+      visibilityTarget: null,
+    });
+    await sink.unlock();
+
+    sink.sync(
+      {
+        phase: "playing",
+        musicTrack: "act1",
+        bossPhase: 0,
+        freezeActive: false,
+        lowTime: false,
+        paused: false,
+        simSpeedMultiplier: 1,
+      },
+      [],
+    );
+    sink.tickMusicScheduler();
+    const oscsAfterAct1 = sinkFake.getStats().oscillatorCount;
+    expect(oscsAfterAct1).toBeGreaterThan(0);
+
+    // Switching track from act1 -> act2 -> act3 -> act4 resets step index and schedules new motif notes
+    sinkFake.advanceTime(0.2);
+    sink.sync(
+      {
+        phase: "playing",
+        musicTrack: "act2",
+        bossPhase: 0,
+        freezeActive: false,
+        lowTime: false,
+        paused: false,
+        simSpeedMultiplier: 1,
+      },
+      [],
+    );
+    sink.tickMusicScheduler();
+    const oscsAfterAct2 = sinkFake.getStats().oscillatorCount;
+    expect(oscsAfterAct2).toBeGreaterThan(oscsAfterAct1);
+
+    sinkFake.advanceTime(0.2);
+    sink.sync(
+      {
+        phase: "playing",
+        musicTrack: "act3",
+        bossPhase: 0,
+        freezeActive: false,
+        lowTime: false,
+        paused: false,
+        simSpeedMultiplier: 1,
+      },
+      [],
+    );
+    sinkFake.advanceTime(0.2);
+    sink.sync(
+      {
+        phase: "playing",
+        musicTrack: "act4",
+        bossPhase: 0,
+        freezeActive: false,
+        lowTime: false,
+        paused: false,
+        simSpeedMultiplier: 1,
+      },
+      [],
+    );
+    sink.tickMusicScheduler();
+    expect(sinkFake.getStats().oscillatorCount).toBeGreaterThan(oscsAfterAct2);
     sink.dispose();
   });
 });

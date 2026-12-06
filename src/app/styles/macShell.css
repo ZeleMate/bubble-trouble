@@ -292,6 +292,10 @@
   cursor: not-allowed;
 }
 
+.mac-button--wide {
+  grid-column: span 2;
+}
+
 .mac-button[hidden] {
   display: none;
 }
@@ -300,7 +304,8 @@
   width: 100%;
 }
 
-.mac-settings-drawer {
+.mac-settings-drawer,
+.mac-replay-drawer {
   padding: 6px;
   background-color: #c2c8d2;
   border: 1px solid #0b1020;
@@ -309,8 +314,37 @@
   gap: 5px;
 }
 
-.mac-settings-drawer--hidden {
+.mac-settings-drawer--hidden,
+.mac-replay-drawer--hidden {
   display: none;
+}
+
+.mac-replay-actions {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 4px;
+}
+
+.mac-replay-speeds {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 3px;
+}
+
+.mac-replay-speed-btn {
+  padding: 2px 4px;
+  font-size: 9px;
+  line-height: 12px;
+}
+
+.mac-replay-status {
+  padding: 3px 4px;
+  background-color: #101730;
+  color: #e8f7ff;
+  border: 1px solid #0b1020;
+  font-size: 9px;
+  line-height: 12px;
+  word-break: break-word;
 }
 
 .mac-setting-row {

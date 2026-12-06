@@ -5,6 +5,7 @@ import {
   mountClassicMacShell,
   type ShellUiSettings,
 } from "../../src/app/shell.js";
+import { MAX_REPLAY_JSON_BYTES } from "../../src/controllers/index.js";
 import {
   ACT1_CLASSIC_LEVELS,
   SHOWCASE_LEVELS,
@@ -24,6 +25,14 @@ function mustSelect(root: ParentNode, selector: string): HTMLSelectElement {
   const el = root.querySelector(selector);
   if (!(el instanceof HTMLSelectElement)) {
     throw new Error(`Expected HTMLSelectElement matching "${selector}"`);
+  }
+  return el;
+}
+
+function mustButton(root: ParentNode, selector: string): HTMLButtonElement {
+  const el = root.querySelector(selector);
+  if (!(el instanceof HTMLButtonElement)) {
+    throw new Error(`Expected HTMLButtonElement matching "${selector}"`);
   }
   return el;
 }
@@ -348,6 +357,144 @@ describe("Classic Mac OS 7 shell and right-hand HUD sidebar", () => {
     );
     expect(bossHp.textContent).toBe("2/3 SHIELD");
     expect(modeSelect.value).toBe("showcase");
+
+    shell.dispose();
+  });
+
+  it("toggles Replay drawer, handles Export/Load/Speed/Stop callbacks, enforces byte limits, and coexists with Agent drawer", async () => {
+    const container = document.createElement("div");
+    const callbacks = {
+      onExportReplay: vi.fn(),
+      onLoadReplayJson: vi.fn(),
+      onLoadReplayError: vi.fn(),
+      onChangeReplaySpeed: vi.fn(),
+      onStopReplay: vi.fn(),
+    };
+
+    const shell = mountClassicMacShell(container, callbacks);
+    const replayDrawer = mustEl(container, '[data-testid="replay-drawer"]');
+    const replayBtn = mustButton(container, '[data-testid="btn-replay"]');
+    const agentBtn = mustButton(container, '[data-testid="btn-agent"]');
+    const settingsBtn = mustButton(container, '[data-testid="btn-settings"]');
+
+    expect(shell.isReplayOpen()).toBe(false);
+    expect(replayDrawer.className).toContain("mac-replay-drawer--hidden");
+    expect(replayBtn.getAttribute("aria-expanded")).toBe("false");
+
+    replayBtn.click();
+    expect(shell.isReplayOpen()).toBe(true);
+    expect(replayDrawer.className).not.toContain("mac-replay-drawer--hidden");
+    expect(replayBtn.getAttribute("aria-expanded")).toBe("true");
+
+    // Coexistence: Replay, Settings, and Agent drawers can all toggle independently
+    settingsBtn.click();
+    agentBtn.click();
+    expect(shell.isReplayOpen()).toBe(true);
+    expect(shell.isSettingsOpen()).toBe(true);
+    expect(shell.isAgentDrawerOpen()).toBe(true);
+
+    shell.setReplayOpen(false);
+    expect(shell.isReplayOpen()).toBe(false);
+    shell.setReplayOpen(true);
+
+    mustButton(container, '[data-testid="btn-export-replay"]').click();
+    expect(callbacks.onExportReplay).toHaveBeenCalledTimes(1);
+
+    // Speed buttons 1x / 2x / 4x
+    mustButton(container, '[data-testid="replay-speed-2"]').click();
+    mustButton(container, '[data-testid="replay-speed-4"]').click();
+    mustButton(container, '[data-testid="replay-speed-1"]').click();
+    expect(callbacks.onChangeReplaySpeed).toHaveBeenNthCalledWith(1, 2);
+    expect(callbacks.onChangeReplaySpeed).toHaveBeenNthCalledWith(2, 4);
+    expect(callbacks.onChangeReplaySpeed).toHaveBeenNthCalledWith(3, 1);
+
+    // XSS-safe textContent-only status updates and Stop Replay visibility
+    const xssStatus = '<img src=x onerror="alert(1)">Replay active';
+    shell.updateReplay({
+      active: true,
+      speed: 4,
+      statusText: xssStatus,
+    });
+    const statusEl = mustEl(container, '[data-testid="replay-status"]');
+    expect(statusEl.textContent).toBe(xssStatus);
+    expect(container.querySelectorAll("img")).toHaveLength(0);
+    expect(
+      mustButton(container, '[data-testid="replay-speed-4"]').getAttribute(
+        "aria-pressed",
+      ),
+    ).toBe("true");
+    expect(
+      mustButton(container, '[data-testid="replay-speed-1"]').getAttribute(
+        "aria-pressed",
+      ),
+    ).toBe("false");
+
+    const stopBtn = mustButton(container, '[data-testid="btn-stop-replay"]');
+    expect(stopBtn.hidden).toBe(false);
+    stopBtn.click();
+    expect(callbacks.onStopReplay).toHaveBeenCalledTimes(1);
+
+    // Load Replay file input click & file change paths
+    const fileInput = mustInput(container, '[data-testid="replay-file-input"]');
+    const fileClickSpy = vi.spyOn(fileInput, "click");
+    mustButton(container, '[data-testid="btn-load-replay"]').click();
+    expect(fileClickSpy).toHaveBeenCalledTimes(1);
+
+    const dispatchFiles = (files: readonly File[]): void => {
+      Object.defineProperty(fileInput, "files", {
+        configurable: true,
+        value: files,
+      });
+      fileInput.dispatchEvent(new Event("change"));
+    };
+
+    // Empty file selection is a clean no-op
+    dispatchFiles([]);
+    await Promise.resolve();
+
+    // Valid small file
+    const validFile = new File(['{"schemaVersion":1}'], "demo.replay.json", {
+      type: "application/json",
+    });
+    dispatchFiles([validFile]);
+    await vi.waitFor(() => {
+      expect(callbacks.onLoadReplayJson).toHaveBeenCalledWith(
+        '{"schemaVersion":1}',
+      );
+    });
+
+    // Oversized by file.size
+    const oversizedSizeFile = {
+      size: MAX_REPLAY_JSON_BYTES + 1,
+      text: () => Promise.resolve(""),
+    } as unknown as File;
+    dispatchFiles([oversizedSizeFile]);
+    await Promise.resolve();
+    expect(callbacks.onLoadReplayError).toHaveBeenCalledWith(
+      `Replay file exceeds ${String(MAX_REPLAY_JSON_BYTES)} bytes.`,
+    );
+
+    // Oversized by decoded UTF-8 byte length (multi-byte payload with .length < MAX_REPLAY_JSON_BYTES)
+    const oversizedTextFile = {
+      size: 100,
+      text: () => Promise.resolve("é".repeat(MAX_REPLAY_JSON_BYTES / 2 + 1)),
+    } as unknown as File;
+    dispatchFiles([oversizedTextFile]);
+    await vi.waitFor(() => {
+      expect(callbacks.onLoadReplayError).toHaveBeenCalledTimes(2);
+    });
+
+    // File read rejection
+    const brokenFile = {
+      size: 16,
+      text: () => Promise.reject(new Error("disk error")),
+    } as unknown as File;
+    dispatchFiles([brokenFile]);
+    await vi.waitFor(() => {
+      expect(callbacks.onLoadReplayError).toHaveBeenLastCalledWith(
+        "Failed to read replay file.",
+      );
+    });
 
     shell.dispose();
   });

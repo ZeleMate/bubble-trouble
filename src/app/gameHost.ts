@@ -12,7 +12,14 @@ import {
   DEFAULT_STRATEGY_PROMPT,
   HttpAgentTransport,
   KeyboardController,
+  MAX_REPLAY_JSON_BYTES,
+  MAX_REPLAY_TICKS,
   PinnedAgentModelSchema,
+  ReplayController,
+  deserializeReplay,
+  isReplayJsonWithinByteLimit,
+  recordReplay,
+  serializeReplay,
   type AgentPacingMode,
   type AgentTelemetrySnapshot,
   type AgentTransport,
@@ -21,6 +28,7 @@ import {
   type KeyboardListenerHost,
   type PinnedAgentModel,
   type ReasoningEffort,
+  type ReplayArtifact,
 } from "../controllers/index.js";
 import {
   DEFAULT_RENDERER_OPTIONS,
@@ -31,13 +39,16 @@ import {
   type RendererOptions,
 } from "../render/index.js";
 import {
-  ACT1_CLASSIC_LEVELS,
+  CLASSIC_CAMPAIGN_LEVELS,
   SHOWCASE_LEVELS,
+  SIM_RULES_VERSION,
   SIM_TICK_RATE_HZ,
   createInitialRunState,
+  hashRunState,
   stepSimulation,
   type GameMode,
   type InputController,
+  type Intent,
   type LevelDefinition,
   type RunState,
   type SimEvent,
@@ -55,6 +66,7 @@ import {
 import {
   mountClassicMacShell,
   type ClassicMacShellHandle,
+  type ReplaySpeed,
   type ShellUiSettings,
 } from "./shell.js";
 
@@ -62,6 +74,17 @@ export const FIXED_TICK_MS = 1000 / SIM_TICK_RATE_HZ;
 export const MAX_FRAME_DELTA_MS = 100;
 export const MAX_SUBSTEPS_PER_FRAME = 5;
 const TICK_EPSILON_MS = 1e-4;
+const MAX_STATUS_TEXT_LENGTH = 140;
+
+export interface ExportedReplayResult {
+  readonly filename: string;
+  readonly json: string;
+  readonly replay: ReplayArtifact;
+}
+
+export type ReplayLoadResult =
+  | { readonly ok: true; readonly replay: ReplayArtifact }
+  | { readonly ok: false; readonly error: string };
 
 const AgentHealthStatusSchema = z.object({
   configured: z.boolean(),
@@ -115,6 +138,7 @@ export interface ClassicMacHostConfig {
   readonly cancelFrame?: (handle: number) => void;
   readonly matchReducedMotion?: () => boolean;
   readonly windowTarget?: HostWindowTarget | null;
+  readonly downloadReplay?: (filename: string, json: string) => void;
 }
 
 export interface ClassicMacHostHandle {
@@ -125,6 +149,12 @@ export interface ClassicMacHostHandle {
   restartRun(seed?: number): void;
   setMode(mode: GameMode, seed?: number): void;
   getMode(): GameMode;
+  exportReplay(): ExportedReplayResult;
+  loadReplayJson(json: string): ReplayLoadResult;
+  setReplaySpeed(speed: ReplaySpeed): void;
+  getReplaySpeed(): ReplaySpeed;
+  isReplayActive(): boolean;
+  stopReplay(): void;
   getState(): Readonly<RunState>;
   isPaused(): boolean;
   isMuted(): boolean;
@@ -191,10 +221,45 @@ function defaultHostFetch(
   });
 }
 
+function defaultDownloadReplay(filename: string, json: string): void {
+  if (
+    typeof document === "undefined" ||
+    typeof Blob === "undefined" ||
+    typeof URL === "undefined" ||
+    typeof URL.createObjectURL !== "function"
+  ) {
+    return;
+  }
+  const blob = new Blob([json], { type: "application/json" });
+  const objectUrl = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = objectUrl;
+  link.download = filename;
+  link.style.display = "none";
+  document.body.append(link);
+  try {
+    link.click();
+  } finally {
+    link.remove();
+    if (typeof URL.revokeObjectURL === "function") {
+      URL.revokeObjectURL(objectUrl);
+    }
+  }
+}
+
+function sanitizeStatusText(text: string): string {
+  const cleaned = text.replace(/[\r\n\t]+/g, " ").trim();
+  if (cleaned.length <= MAX_STATUS_TEXT_LENGTH) {
+    return cleaned;
+  }
+  return `${cleaned.slice(0, MAX_STATUS_TEXT_LENGTH - 3)}...`;
+}
+
 /**
  * Create the Classic Mac OS 7 playable browser host connecting KeyboardController,
- * AgentRunAdapter (via HttpAgentTransport or injected AgentTransport), pure 60 Hz
- * stepSimulation, RetroRenderer, WebAudioSink, and 2-frame hit-stop.
+ * AgentRunAdapter (via HttpAgentTransport or injected AgentTransport), ReplayController
+ * playback/export, pure 60 Hz stepSimulation, RetroRenderer, WebAudioSink, and
+ * host-side hit-stop across Classic and Showcase levels.
  */
 export function createClassicMacGameHost(
   config: ClassicMacHostConfig,
@@ -205,14 +270,13 @@ export function createClassicMacGameHost(
     config.classicLevels ??
     (config.levels?.[0]?.mode === "classic"
       ? config.levels
-      : ACT1_CLASSIC_LEVELS);
+      : CLASSIC_CAMPAIGN_LEVELS);
   const showcaseLevels =
     config.showcaseLevels ??
     (config.levels?.[0]?.mode === "showcase" ? config.levels : SHOWCASE_LEVELS);
   let currentMode: GameMode = inferredMode;
   const getActiveLevels = (): readonly LevelDefinition[] =>
     currentMode === "showcase" ? showcaseLevels : classicLevels;
-
   const baseSeed = config.seed ?? 1;
   const renderer = config.renderer ?? new RetroRenderer();
   const audioSink = config.audioSink ?? new WebAudioSink();
@@ -246,14 +310,24 @@ export function createClassicMacGameHost(
     config.windowTarget !== undefined
       ? config.windowTarget
       : defaultWindowTarget();
+  const downloadReplay = config.downloadReplay ?? defaultDownloadReplay;
 
   let runCount = 0;
+  let activeSeed = baseSeed;
   let highScore = readHighScore(storage);
   let prevState = createInitialRunState(getActiveLevels(), {
     mode: currentMode,
-    seed: baseSeed,
+    seed: activeSeed,
   });
   let currState = prevState;
+  let recordedIntents: Intent[] = [];
+  let replayController: ReplayController | null = null;
+  let replaySpeed: ReplaySpeed = 1;
+  let replayCheckpointByTick = new Map<number, string>();
+  let replayVisitedCheckpoints = new Set<number>();
+  let replayStatusMessage = "Live run";
+  let replayLoadError: string | null = null;
+  let replayVerificationError: string | null = null;
   let paused = false;
   let disposed = false;
   let started = false;
@@ -317,7 +391,8 @@ export function createClassicMacGameHost(
   lastAgentTelemetry = agentAdapter.getTelemetry();
 
   const activeController = (): InputController =>
-    controlMode === "agent" ? agentAdapter : keyboardController;
+    replayController ??
+    (controlMode === "agent" ? agentAdapter : keyboardController);
 
   const isReducedMotion = (): boolean => {
     if (uiSettings.reducedMotion === "on") {
@@ -336,8 +411,39 @@ export function createClassicMacGameHost(
     retroScaling: uiSettings.scaling,
   });
 
+  const getActiveSpeedMultiplier = (): ReplaySpeed =>
+    replayController !== null ? replaySpeed : 1;
+
+  const computeReplayStatusText = (): string => {
+    if (replayLoadError !== null) {
+      return sanitizeStatusText(replayLoadError);
+    }
+    if (replayController === null) {
+      return replayStatusMessage;
+    }
+    if (replayVerificationError !== null) {
+      return sanitizeStatusText(replayVerificationError);
+    }
+    if (replayController.isFinished(currState.tick)) {
+      return sanitizeStatusText(
+        `Replay done (${String(currState.tick)}/${String(replayController.totalTicks)}) · ${String(replaySpeed)}×`,
+      );
+    }
+    return sanitizeStatusText(
+      `Replay ${String(currState.tick)}/${String(replayController.totalTicks)} · ${String(replaySpeed)}×`,
+    );
+  };
+
+  const syncReplayUi = (): void => {
+    mountedShell.updateReplay({
+      active: replayController !== null,
+      speed: replaySpeed,
+      statusText: computeReplayStatusText(),
+    });
+  };
+
   const syncHudAndAudio = (events: readonly SimEvent[]): void => {
-    if (currState.score > highScore) {
+    if (replayController === null && currState.score > highScore) {
       highScore = writeHighScore(currState.score, storage);
     }
     const agentThinking =
@@ -356,10 +462,53 @@ export function createClassicMacGameHost(
     audioSink.sync(
       deriveAudioSyncState(currState, {
         paused,
-        simSpeedMultiplier: 1,
+        simSpeedMultiplier: getActiveSpeedMultiplier(),
       }),
       events,
     );
+    syncReplayUi();
+  };
+
+  const clearReplayController = (): void => {
+    if (replayController !== null) {
+      replayController.dispose();
+      replayController = null;
+    }
+    replayCheckpointByTick = new Map<number, string>();
+    replayVisitedCheckpoints = new Set<number>();
+    replayLoadError = null;
+    replayVerificationError = null;
+  };
+
+  const verifyCurrentReplayTick = (state: Readonly<RunState>): void => {
+    if (replayController === null || replayVerificationError !== null) {
+      return;
+    }
+    const expectedHash = replayCheckpointByTick.get(state.tick);
+    if (expectedHash !== undefined) {
+      replayVisitedCheckpoints.add(state.tick);
+      if (hashRunState(state) !== expectedHash) {
+        replayVerificationError = `Hash mismatch at tick ${String(state.tick)}.`;
+        return;
+      }
+    }
+
+    if (replayController.isFinished(state.tick)) {
+      for (const cp of replayController.artifact.checkpoints) {
+        if (!replayVisitedCheckpoints.has(cp.tick)) {
+          replayVerificationError = `Missing checkpoint at tick ${String(cp.tick)}.`;
+          return;
+        }
+      }
+      const expected = replayController.artifact.expectedOutcome;
+      if (
+        state.phase !== expected.phase ||
+        state.score !== expected.score ||
+        state.lives !== expected.lives
+      ) {
+        replayVerificationError = "Replay outcome mismatch.";
+      }
+    }
   };
 
   const refreshAgentHealth = async (): Promise<AgentHealthStatus | null> => {
@@ -462,11 +611,14 @@ export function createClassicMacGameHost(
     if (disposed) {
       return;
     }
+    clearReplayController();
+    replayStatusMessage = "Live run";
     runCount += 1;
-    const seedToUse = nextSeed ?? (baseSeed + runCount) >>> 0;
+    activeSeed = nextSeed ?? (baseSeed + runCount) >>> 0;
+    recordedIntents = [];
     prevState = createInitialRunState(getActiveLevels(), {
       mode: currentMode,
-      seed: seedToUse,
+      seed: activeSeed,
     });
     currState = prevState;
     paused = false;
@@ -492,7 +644,11 @@ export function createClassicMacGameHost(
     if (disposed) {
       return;
     }
-    if (currState.phase === "run_won" || currState.phase === "game_over") {
+    if (
+      replayController !== null ||
+      currState.phase === "run_won" ||
+      currState.phase === "game_over"
+    ) {
       controlMode = "agent";
       restartRun();
       void refreshAgentHealth();
@@ -534,6 +690,160 @@ export function createClassicMacGameHost(
     restartRun(nextSeed);
   };
 
+  const exportReplay = (): ExportedReplayResult => {
+    replayLoadError = null;
+    let replay: ReplayArtifact;
+    if (replayController !== null) {
+      replay = replayController.artifact;
+      syncReplayUi();
+    } else {
+      const activeLevels = getActiveLevels();
+      const startLevel = activeLevels[0];
+      if (startLevel === undefined) {
+        throw new RangeError("Cannot export replay without loaded levels.");
+      }
+      replay = recordReplay(activeLevels, {
+        levelId: startLevel.id,
+        mode: currentMode,
+        seed: activeSeed,
+        intents: recordedIntents,
+      }).replay;
+      replayStatusMessage = sanitizeStatusText(
+        `Exported ${replay.levelId} (${String(replay.totalTicks)}t)`,
+      );
+      syncReplayUi();
+    }
+
+    const json = serializeReplay(replay);
+    const filename = `tide-poppers-${replay.levelId}-seed${String(replay.seed)}.replay.json`;
+    downloadReplay(filename, json);
+    return { filename, json, replay };
+  };
+
+  const loadReplayJson = (json: string): ReplayLoadResult => {
+    if (disposed) {
+      return { ok: false, error: "Game host is disposed." };
+    }
+    if (!isReplayJsonWithinByteLimit(json)) {
+      const error = `Replay JSON exceeds ${String(MAX_REPLAY_JSON_BYTES)} bytes.`;
+      replayStatusMessage = sanitizeStatusText(error);
+      replayLoadError = replayStatusMessage;
+      syncReplayUi();
+      return { ok: false, error };
+    }
+
+    const parsed = deserializeReplay(json);
+    if (!parsed.ok) {
+      const firstIssue = parsed.issues[0];
+      const error = sanitizeStatusText(
+        firstIssue !== undefined
+          ? `Invalid replay (${firstIssue.path}): ${firstIssue.message}`
+          : "Invalid replay JSON.",
+      );
+      replayStatusMessage = error;
+      replayLoadError = error;
+      syncReplayUi();
+      return { ok: false, error };
+    }
+
+    const replay = parsed.replay;
+    if (replay.rulesVersion !== SIM_RULES_VERSION) {
+      const error = sanitizeStatusText(
+        `Rules mismatch: ${replay.rulesVersion} != ${SIM_RULES_VERSION}`,
+      );
+      replayStatusMessage = error;
+      replayLoadError = error;
+      syncReplayUi();
+      return { ok: false, error };
+    }
+
+    const targetLevels =
+      replay.mode === "showcase" ? showcaseLevels : classicLevels;
+    const startLevelIndex = targetLevels.findIndex(
+      (level) => level.id === replay.levelId && level.mode === replay.mode,
+    );
+    if (startLevelIndex < 0) {
+      const error = sanitizeStatusText(
+        `Level "${replay.levelId}" (${replay.mode}) not found.`,
+      );
+      replayStatusMessage = error;
+      replayLoadError = error;
+      syncReplayUi();
+      return { ok: false, error };
+    }
+
+    const initialState = createInitialRunState(targetLevels, {
+      mode: replay.mode,
+      seed: replay.seed,
+      startLevelIndex,
+    });
+    const checkpointMap = new Map<number, string>();
+    for (const cp of replay.checkpoints) {
+      checkpointMap.set(cp.tick, cp.stateHash);
+    }
+
+    const tickZeroHash = checkpointMap.get(0);
+    if (
+      tickZeroHash !== undefined &&
+      hashRunState(initialState) !== tickZeroHash
+    ) {
+      const error = "Checkpoint hash mismatch at tick 0.";
+      replayStatusMessage = error;
+      replayLoadError = error;
+      syncReplayUi();
+      return { ok: false, error };
+    }
+
+    clearReplayController();
+    currentMode = replay.mode;
+    if (controlMode === "agent") {
+      agentAdapter.stop();
+      lastAgentTelemetry = agentAdapter.getTelemetry();
+      controlMode = "human";
+    }
+    replayController = new ReplayController(replay);
+    replayCheckpointByTick = checkpointMap;
+    replayVisitedCheckpoints = new Set<number>();
+    replayVerificationError = null;
+    replayController.start(initialState);
+    verifyCurrentReplayTick(initialState);
+
+    prevState = initialState;
+    currState = initialState;
+    paused = false;
+    accumulatorMs = 0;
+    lastTimestampMs = null;
+    hitStopRemainingFrames = 0;
+    keyboardController.clear();
+
+    renderer.render({
+      prevState,
+      currState,
+      alpha: 0,
+      events: [],
+    });
+    syncHudAndAudio([]);
+    return { ok: true, replay };
+  };
+
+  const setReplaySpeed = (speed: ReplaySpeed): void => {
+    if (disposed) {
+      return;
+    }
+    replayLoadError = null;
+    replaySpeed = speed;
+    if (replayController !== null && speed > 1) {
+      hitStopRemainingFrames = 0;
+    }
+    syncHudAndAudio([]);
+  };
+
+  const stopReplay = (): void => {
+    if (disposed || replayController === null) {
+      return;
+    }
+    restartRun();
+  };
   const applyUiSettingsPatch = (patch: Partial<ShellUiSettings>): void => {
     uiSettings = {
       ...uiSettings,
@@ -642,6 +952,27 @@ export function createClassicMacGameHost(
       onAgentChangeMaxRunUsd: (maxRunUsd: number) => {
         agentAdapter.setMaxRunUsd(maxRunUsd);
       },
+      onExportReplay: () => {
+        void audioSink.unlock();
+        exportReplay();
+      },
+      onLoadReplayJson: (json) => {
+        void audioSink.unlock();
+        loadReplayJson(json);
+      },
+      onLoadReplayError: (message) => {
+        replayStatusMessage = sanitizeStatusText(message);
+        replayLoadError = replayStatusMessage;
+        syncReplayUi();
+      },
+      onChangeReplaySpeed: (speed) => {
+        void audioSink.unlock();
+        setReplaySpeed(speed);
+      },
+      onStopReplay: () => {
+        void audioSink.unlock();
+        stopReplay();
+      },
     },
   );
 
@@ -722,10 +1053,11 @@ export function createClassicMacGameHost(
       return;
     }
 
+    const speedMultiplier = getActiveSpeedMultiplier();
     const hitStopCtx = {
       renderer: "retro" as const,
       reducedMotion: isReducedMotion(),
-      speedMultiplier: 1,
+      speedMultiplier,
     };
 
     const hitStopStep = advanceHitStop(hitStopRemainingFrames, [], hitStopCtx);
@@ -743,17 +1075,19 @@ export function createClassicMacGameHost(
       return;
     }
 
-    accumulatorMs += deltaMs;
+    accumulatorMs += deltaMs * speedMultiplier;
     const frameEvents: SimEvent[] = [];
     let substeps = 0;
+    const maxSubsteps = MAX_SUBSTEPS_PER_FRAME * speedMultiplier;
     const controller = activeController();
 
     while (
       accumulatorMs + TICK_EPSILON_MS >= FIXED_TICK_MS &&
-      substeps < MAX_SUBSTEPS_PER_FRAME
+      substeps < maxSubsteps
     ) {
       const polled = controller.pollIntent(currState, currState.tick);
       if (polled.kind === "waiting") {
+        prevState = currState;
         accumulatorMs = 0;
         break;
       }
@@ -762,11 +1096,17 @@ export function createClassicMacGameHost(
       prevState = currState;
       currState = stepped.state;
       frameEvents.push(...stepped.events);
-      if (controlMode === "agent") {
+      if (replayController === null && controlMode === "agent") {
         agentAdapter.recordSimEvents(stepped.events);
       }
       accumulatorMs = Math.max(0, accumulatorMs - FIXED_TICK_MS);
       substeps += 1;
+
+      if (replayController !== null) {
+        verifyCurrentReplayTick(currState);
+      } else if (recordedIntents.length < MAX_REPLAY_TICKS) {
+        recordedIntents.push(polled.intent);
+      }
 
       const triggered = planHitStopFrames(stepped.events, hitStopCtx);
       if (triggered > 0) {
@@ -837,6 +1177,16 @@ export function createClassicMacGameHost(
     getMode(): GameMode {
       return currentMode;
     },
+    exportReplay,
+    loadReplayJson,
+    setReplaySpeed,
+    getReplaySpeed(): ReplaySpeed {
+      return replaySpeed;
+    },
+    isReplayActive(): boolean {
+      return replayController !== null;
+    },
+    stopReplay,
     getState(): Readonly<RunState> {
       return currState;
     },
@@ -866,6 +1216,7 @@ export function createClassicMacGameHost(
       }
       healthAbortController?.abort();
       healthAbortController = null;
+      clearReplayController();
       detachListeners();
       agentAdapter.dispose();
       keyboardController.dispose();

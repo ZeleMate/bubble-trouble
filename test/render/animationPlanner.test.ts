@@ -13,6 +13,7 @@ import {
 import { RETRO_FOREGROUND_PALETTE } from "../../src/render/retro/palette.js";
 import {
   ACT1_CLASSIC_LEVELS,
+  CLASSIC_CAMPAIGN_LEVELS,
   SHOWCASE_03,
   SHOWCASE_LEVELS,
   createInitialRunState,
@@ -891,5 +892,71 @@ describe("retro animation, bounce pip, telegraph, and VFX planner", () => {
     expect(spitHighlights).toHaveLength(1);
     expect(spitHighlights[0]?.x).toBe((5 + 1) * 32);
     expect(spitHighlights[0]?.y).toBe((6 + 1) * 32);
+  });
+
+  it("plans Act 2–4 themes, crab_move_v orientation, and late-campaign enemies/bubbles cleanly", () => {
+    const scenarios = [
+      { levelId: "classic-05", floorSprite: "tile_floor_act2_coral" },
+      { levelId: "classic-08", floorSprite: "tile_floor_act3_kelp" },
+      { levelId: "classic-12", floorSprite: "tile_floor_act4_abyss" },
+    ] as const;
+
+    for (const scenario of scenarios) {
+      const idx = CLASSIC_CAMPAIGN_LEVELS.findIndex(
+        (l) => l.id === scenario.levelId,
+      );
+      const state = createInitialRunState(CLASSIC_CAMPAIGN_LEVELS, {
+        mode: "classic",
+        seed: 7,
+        startLevelIndex: idx,
+      });
+
+      const scene = planRetroScene(
+        {
+          prevState: state,
+          currState: { ...state, tick: 12 },
+          alpha: 0,
+          events: [],
+        },
+        INITIAL_RETRO_VFX_STATE,
+        DEFAULT_RENDERER_OPTIONS,
+      );
+
+      expect(scene.tiles.some((t) => t.spriteId === scenario.floorSprite)).toBe(
+        true,
+      );
+      expect(scene.bubbles.length).toBeGreaterThan(0);
+    }
+
+    // Verify vertical crab enemy selects crab_move_v on classic-08
+    const c08Idx = CLASSIC_CAMPAIGN_LEVELS.findIndex(
+      (l) => l.id === "classic-08",
+    );
+    const c08 = createInitialRunState(CLASSIC_CAMPAIGN_LEVELS, {
+      mode: "classic",
+      seed: 1,
+      startLevelIndex: c08Idx,
+    });
+    const vertCrabState = withModifiedArena(c08, (arena) => ({
+      ...arena,
+      enemies: arena.enemies.map((e) =>
+        e.archetype === "crab"
+          ? { ...e, dir: "down" as const, state: "active" as const }
+          : e,
+      ),
+    }));
+    const c08Scene = planRetroScene(
+      {
+        prevState: vertCrabState,
+        currState: { ...vertCrabState, tick: 10 },
+        alpha: 0,
+        events: [],
+      },
+      INITIAL_RETRO_VFX_STATE,
+      DEFAULT_RENDERER_OPTIONS,
+    );
+    expect(c08Scene.enemies.some((e) => e.spriteId === "crab_move_v")).toBe(
+      true,
+    );
   });
 });

@@ -9,6 +9,7 @@ import {
 } from "../../src/app/hudState.js";
 import {
   ACT1_CLASSIC_LEVELS,
+  CLASSIC_CAMPAIGN_LEVELS,
   SHOWCASE_LEVELS,
   createInitialRunState,
   type RunState,
@@ -127,8 +128,23 @@ describe("HUD state helpers and high-score persistence", () => {
       { paused: false, muted: false },
     );
     expect(wonHud.banner.kind).toBe("run_won");
+    expect(wonHud.banner.title).toBe("ACT 1 COMPLETE!");
     expect(wonHud.banner.position).toBe("center_modal");
     expect(wonHud.banner.actionLabel).toBe("PLAY AGAIN");
+
+    const fullCampaignState = createInitialRunState(CLASSIC_CAMPAIGN_LEVELS, {
+      mode: "classic",
+      seed: 1,
+      startLevelIndex: CLASSIC_CAMPAIGN_LEVELS.length - 1,
+    });
+    const fullCampaignWonHud = deriveHudSnapshot(
+      { ...fullCampaignState, phase: "run_won", score: 9000 },
+      1250,
+      { paused: false, muted: false },
+    );
+    expect(fullCampaignWonHud.banner.title).toBe("CAMPAIGN COMPLETE!");
+    expect(fullCampaignWonHud.actLabel).toBe("ACT 4");
+    expect(fullCampaignWonHud.levelLabel).toBe("LV 12/12");
 
     const overHud = deriveHudSnapshot(
       { ...playingLow, phase: "game_over" },

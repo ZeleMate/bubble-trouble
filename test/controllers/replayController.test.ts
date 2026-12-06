@@ -1,12 +1,20 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import {
   ACT1_CLASSIC_LEVELS,
   CLASSIC_01,
+  CLASSIC_CAMPAIGN_LEVELS,
+  MAX_REPLAY_JSON_BYTES,
   MAX_REPLAY_TICKS,
   REPLAY_CHECKPOINT_INTERVAL_TICKS,
   ReplayController,
@@ -16,14 +24,17 @@ import {
   deserializeReplay,
   encodeIntentRuns,
   hashRunState,
+  isReplayJsonWithinByteLimit,
   parseReplayArtifact,
   recordReplay,
   rehashReplay,
   serializeReplay,
+  stepSimulation,
   verifyReplay,
   type ClassicLevelDefinition,
   type Intent,
   type ReplayArtifact,
+  type SimEvent,
 } from "../../src/index.js";
 import {
   discoverReplayFiles,
@@ -142,12 +153,14 @@ describe("ReplayController, serialization, verification, and rehash CLI", () => 
       intent: { move: "up", push: false },
     });
 
-    // start() with non-zero tick seeks cleanly
+    // start() with non-zero tick seeks cleanly, including seeking past totalTicks
     controller.start({ ...initial, tick: 2 });
     expect(controller.pollIntent(initial, 2)).toEqual({
       kind: "intent",
       intent: { move: "right", push: true },
     });
+    controller.start({ ...initial, tick: 99 });
+    expect(controller.pollIntent(initial, 99)).toEqual({ kind: "waiting" });
 
     controller.dispose();
     expect(controller.isFinished(0)).toBe(false);
@@ -411,10 +424,29 @@ describe("ReplayController, serialization, verification, and rehash CLI", () => 
     expect(rehashed).toEqual(replay);
     expect(verifyReplay(rehashed, ACT1_CLASSIC_LEVELS).ok).toBe(true);
 
+    const { replay: campaignReplay } = recordReplay(CLASSIC_CAMPAIGN_LEVELS, {
+      levelId: "classic-01",
+      mode: "classic",
+      seed: 77,
+      intents: Array.from({ length: 65 }, () => ({
+        move: "left" as const,
+        push: false,
+      })),
+    });
+    const staleCampaign: ReplayArtifact = {
+      ...campaignReplay,
+      rulesVersion: "0.0.1-old",
+      checkpoints: campaignReplay.checkpoints.map((cp) => ({
+        ...cp,
+        stateHash: "0000000000000000",
+      })),
+      expectedOutcome: { phase: "game_over", score: 123, lives: 0 },
+    };
+
     const tempRoot = mkdtempSync(join(tmpdir(), "bt-rehash-"));
     try {
       const fixturePath = join(tempRoot, "sample.replay.json");
-      writeFileSync(fixturePath, serializeReplay(stale), "utf8");
+      writeFileSync(fixturePath, serializeReplay(staleCampaign), "utf8");
 
       const logs: string[] = [];
       const checkBefore = runRehashCli(["--check", tempRoot], {
@@ -440,7 +472,7 @@ describe("ReplayController, serialization, verification, and rehash CLI", () => 
       const reloaded = deserializeReplay(readFileSync(fixturePath, "utf8"));
       expect(reloaded.ok).toBe(true);
       if (reloaded.ok) {
-        expect(verifyReplay(reloaded.replay, ACT1_CLASSIC_LEVELS).ok).toBe(
+        expect(verifyReplay(reloaded.replay, CLASSIC_CAMPAIGN_LEVELS).ok).toBe(
           true,
         );
       }
@@ -450,6 +482,20 @@ describe("ReplayController, serialization, verification, and rehash CLI", () => 
         log: () => undefined,
       });
       expect(checkAfter).toBe(0);
+
+      // Prettier-formatted JSON with identical canonical replay data stays up-to-date
+      const compactFixturePath = join(tempRoot, "compact.replay.json");
+      writeFileSync(
+        compactFixturePath,
+        `${JSON.stringify(reloaded.ok ? reloaded.replay : campaignReplay)}\n`,
+        "utf8",
+      );
+      expect(
+        runRehashCli(["--check", compactFixturePath], {
+          cwd: tempRoot,
+          log: () => undefined,
+        }),
+      ).toBe(0);
 
       // Empty dir & missing default dir return 0 cleanly
       const emptyDir = join(tempRoot, "empty");
@@ -469,4 +515,265 @@ describe("ReplayController, serialization, verification, and rehash CLI", () => 
       rmSync(tempRoot, { recursive: true, force: true });
     }
   });
+
+  it("rejects oversized Replay JSON (UTF-16 and multi-byte UTF-8) before parsing and enforces identifier bounds", () => {
+    expect(isReplayJsonWithinByteLimit("é", 2)).toBe(true);
+    expect(isReplayJsonWithinByteLimit("é", 1)).toBe(false);
+
+    const oversized = " ".repeat(MAX_REPLAY_JSON_BYTES + 1);
+    const oversizedResult = deserializeReplay(oversized);
+    expect(oversizedResult.ok).toBe(false);
+    if (!oversizedResult.ok) {
+      expect(oversizedResult.issues[0]?.message).toContain(
+        "exceeds maximum allowed length",
+      );
+    }
+
+    const multibyteOversized = "é".repeat(MAX_REPLAY_JSON_BYTES / 2 + 1);
+    expect(multibyteOversized.length).toBeLessThan(MAX_REPLAY_JSON_BYTES);
+    const multibyteResult = deserializeReplay(multibyteOversized);
+    expect(multibyteResult.ok).toBe(false);
+    if (!multibyteResult.ok) {
+      expect(multibyteResult.issues[0]?.message).toContain(
+        "exceeds maximum allowed length",
+      );
+    }
+
+    const { replay } = recordReplay(CLASSIC_CAMPAIGN_LEVELS, {
+      levelId: "classic-01",
+      mode: "classic",
+      seed: 1,
+      intents: [IDLE],
+    });
+    expect(
+      parseReplayArtifact({ ...replay, rulesVersion: "r".repeat(65) }).ok,
+    ).toBe(false);
+    expect(parseReplayArtifact({ ...replay, levelId: "l".repeat(65) }).ok).toBe(
+      false,
+    );
+    expect(() =>
+      recordReplay([CLASSIC_01], {
+        levelId: "missing-level",
+        mode: "classic",
+        seed: 1,
+        intents: [IDLE],
+      }),
+    ).toThrow(RangeError);
+    expect(() =>
+      rehashReplay({ ...replay, levelId: "missing-level" }, [CLASSIC_01]),
+    ).toThrow(RangeError);
+
+    const overrideRec = recordReplay([CLASSIC_01], {
+      levelId: "classic-01",
+      mode: "classic",
+      seed: 2,
+      intents: [IDLE, IDLE],
+      rulesOverrides: { readyTicks: 1 },
+    });
+    const rehashedWithOverrides = rehashReplay(
+      { ...overrideRec.replay, rulesVersion: "0.0.0-old" },
+      [CLASSIC_01],
+      { rulesOverrides: { readyTicks: 1 } },
+    );
+    expect(rehashedWithOverrides).toEqual(overrideRec.replay);
+
+    // Defensive fallback when ReplayArtifact has mismatched totalTicks > decoded inputs
+    const truncatedInputsReplay: ReplayArtifact = {
+      ...overrideRec.replay,
+      totalTicks: 2,
+      inputs: [],
+    };
+    const truncatedController = new ReplayController(truncatedInputsReplay);
+    expect(
+      truncatedController.pollIntent(
+        createInitialRunState([CLASSIC_01], { mode: "classic", seed: 1 }),
+        0,
+      ),
+    ).toEqual({ kind: "waiting" });
+    expect(verifyReplay(truncatedInputsReplay, [CLASSIC_01]).ok).toBe(false);
+    expect(rehashReplay(truncatedInputsReplay, [CLASSIC_01]).totalTicks).toBe(
+      2,
+    );
+  });
+
+  it("verifies all 6 Classic golden regression fixtures and their regression invariants", () => {
+    const fixturesDir = resolve(process.cwd(), "test/fixtures/replays");
+    const files = readdirSync(fixturesDir)
+      .filter((name) => name.endsWith(".replay.json"))
+      .sort();
+
+    expect(files).toEqual([
+      "01-classic-02-bounce-chain.replay.json",
+      "02-classic-01-blocked-push.replay.json",
+      "03-classic-09-dynamite-cascade.replay.json",
+      "04-classic-07-jewel-fusion-jelly.replay.json",
+      "05-classic-03-pearl-freeze.replay.json",
+      "06-classic-08-ink-squid-trap.replay.json",
+    ]);
+
+    for (const filename of files) {
+      const parsed = deserializeReplay(
+        readFileSync(join(fixturesDir, filename), "utf8"),
+      );
+      expect(parsed.ok, `${filename} failed schema validation`).toBe(true);
+      if (!parsed.ok) continue;
+
+      const { replay } = parsed;
+      const verified = verifyReplay(replay, CLASSIC_CAMPAIGN_LEVELS);
+      expect(verified.ok, `${filename} failed checkpoint verification`).toBe(
+        true,
+      );
+      if (verified.ok) {
+        expect(verified.verifiedCheckpoints).toBe(replay.checkpoints.length);
+      }
+      expect(replay.expectedOutcome.phase).toBe("run_won");
+
+      const startLevelIndex = CLASSIC_CAMPAIGN_LEVELS.findIndex(
+        (l) => l.id === replay.levelId,
+      );
+      expect(startLevelIndex).toBeGreaterThanOrEqual(0);
+
+      let state = createInitialRunState(CLASSIC_CAMPAIGN_LEVELS, {
+        mode: replay.mode,
+        seed: replay.seed,
+        startLevelIndex,
+      });
+      const eventsByLevel = new Map<string, SimEvent[]>();
+      const allEvents: SimEvent[] = [];
+      let jewelOverlapDetonation = false;
+      let jewelsAtClassic09Clear = -1;
+      let inkTrappedOwnSquid = false;
+      let jellySpawnedOnClassic07 = false;
+
+      for (const intent of decodeIntentRuns(replay.inputs)) {
+        const currentLevelId = state.levelId;
+        const result = stepSimulation(state, intent);
+        state = result.state;
+        const levelList = eventsByLevel.get(currentLevelId) ?? [];
+        levelList.push(...result.events);
+        eventsByLevel.set(currentLevelId, levelList);
+        allEvents.push(...result.events);
+
+        if (currentLevelId === "classic-07") {
+          if (state.arena.enemies.some((e) => e.archetype === "jelly")) {
+            jellySpawnedOnClassic07 = true;
+          }
+        }
+        if (currentLevelId === "classic-08") {
+          for (const ev of result.events) {
+            if (ev.type === "enemyTrapped" && ev.source === "ink_trap") {
+              inkTrappedOwnSquid = true;
+            }
+          }
+        }
+        if (currentLevelId === "classic-09") {
+          for (const ev of result.events) {
+            if (ev.type === "dynamiteDetonated") {
+              for (const tile of ev.blastTiles) {
+                if (
+                  state.arena.bubbles.resting[tile.y]?.[tile.x]?.kind ===
+                  "jewel"
+                ) {
+                  jewelOverlapDetonation = true;
+                }
+              }
+            }
+            if (ev.type === "levelCleared" && ev.levelId === "classic-09") {
+              jewelsAtClassic09Clear = state.arena.bubbles.resting
+                .flat()
+                .filter((b) => b?.kind === "jewel").length;
+            }
+          }
+        }
+      }
+
+      expect(state.phase).toBe("run_won");
+      expect(allEvents.some((e) => e.type === "runWon")).toBe(true);
+
+      switch (filename) {
+        case "01-classic-02-bounce-chain.replay.json": {
+          expect(replay.levelId).toBe("classic-02");
+          const c02 = eventsByLevel.get("classic-02") ?? [];
+          const c02Bounces = c02.filter((e) => e.type === "bubbleBounced");
+          expect(c02Bounces.length).toBeGreaterThanOrEqual(2);
+          const allBounces = allEvents.filter(
+            (e) => e.type === "bubbleBounced",
+          );
+          expect(allBounces.length).toBeGreaterThanOrEqual(10);
+          expect(allBounces.some((e) => e.remainingBounces >= 1)).toBe(true);
+          break;
+        }
+        case "02-classic-01-blocked-push.replay.json": {
+          expect(replay.levelId).toBe("classic-01");
+          const c01 = eventsByLevel.get("classic-01") ?? [];
+          expect(
+            c01.some(
+              (e) => e.type === "bubblePopped" && e.reason === "blocked_push",
+            ),
+          ).toBe(true);
+          expect(allEvents.some((e) => e.type === "bubblePushBlocked")).toBe(
+            true,
+          );
+          const clearedIds = allEvents
+            .filter((e) => e.type === "levelCleared")
+            .map((e) => e.levelId);
+          expect(clearedIds).toEqual(CLASSIC_CAMPAIGN_LEVELS.map((l) => l.id));
+          break;
+        }
+        case "03-classic-09-dynamite-cascade.replay.json": {
+          expect(replay.levelId).toBe("classic-09");
+          const c09 = eventsByLevel.get("classic-09") ?? [];
+          expect(
+            c09.some((e) => e.type === "dynamiteFuseLit" && e.fuseTicks === 10),
+          ).toBe(true);
+          expect(
+            c09.filter((e) => e.type === "dynamiteDetonated").length,
+          ).toBeGreaterThanOrEqual(2);
+          expect(jewelOverlapDetonation).toBe(true);
+          expect(jewelsAtClassic09Clear).toBe(3);
+          break;
+        }
+        case "04-classic-07-jewel-fusion-jelly.replay.json": {
+          expect(replay.levelId).toBe("classic-07");
+          const c07 = eventsByLevel.get("classic-07") ?? [];
+          expect(c07.some((e) => e.type === "jewelFused")).toBe(true);
+          expect(
+            c07.some(
+              (e) => e.type === "enemyTrapped" && e.source === "jewel_fusion",
+            ),
+          ).toBe(true);
+          expect(jellySpawnedOnClassic07).toBe(true);
+          break;
+        }
+        case "05-classic-03-pearl-freeze.replay.json": {
+          expect(replay.levelId).toBe("classic-03");
+          const c03 = eventsByLevel.get("classic-03") ?? [];
+          expect(
+            c03.some(
+              (e) => e.type === "extraLife" && e.reason === "pearl_completed",
+            ),
+          ).toBe(true);
+          expect(
+            c03.some((e) => e.type === "enemyTrapped" && e.source === "pearl"),
+          ).toBe(true);
+          expect(
+            c03.some(
+              (e) => e.type === "drifterCollected" && e.kind === "freeze",
+            ),
+          ).toBe(true);
+          expect(
+            c03.some((e) => e.type === "enemyTrapped" && e.source === "freeze"),
+          ).toBe(true);
+          break;
+        }
+        case "06-classic-08-ink-squid-trap.replay.json": {
+          expect(replay.levelId).toBe("classic-08");
+          const c08 = eventsByLevel.get("classic-08") ?? [];
+          expect(c08.some((e) => e.type === "inkTrapFired")).toBe(true);
+          expect(inkTrappedOwnSquid).toBe(true);
+          break;
+        }
+      }
+    }
+  }, 30_000);
 });
