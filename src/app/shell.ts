@@ -1,5 +1,18 @@
+import {
+  AGENT_REASONING_EFFORTS,
+  MAX_STRATEGY_PROMPT_LENGTH,
+  PINNED_AGENT_MODELS,
+  type AgentPacingMode,
+  type PinnedAgentModel,
+  type ReasoningEffort,
+} from "../controllers/index.js";
 import { getSimBootstrapInfo } from "../sim/index.js";
-import type { HudSnapshot } from "./hudState.js";
+import {
+  AGENT_STRATEGY_PRESETS,
+  createDefaultAgentHudSnapshot,
+  type AgentHudSnapshot,
+  type HudSnapshot,
+} from "./hudState.js";
 
 export type ReducedMotionPreference = "auto" | "on" | "off";
 
@@ -18,15 +31,29 @@ export interface ClassicMacShellCallbacks {
   readonly onRestartRun?: () => void;
   readonly onBannerAction?: () => void;
   readonly onChangeSettings?: (patch: Partial<ShellUiSettings>) => void;
+  readonly onToggleAgentDrawer?: (open: boolean) => void;
+  readonly onAgentStart?: () => void;
+  readonly onAgentPauseToggle?: () => void;
+  readonly onAgentStep?: () => void;
+  readonly onAgentStop?: () => void;
+  readonly onAgentTakeOver?: () => void;
+  readonly onAgentChangeModel?: (model: PinnedAgentModel) => void;
+  readonly onAgentChangeReasoning?: (effort: ReasoningEffort) => void;
+  readonly onAgentChangePacing?: (pacing: AgentPacingMode) => void;
+  readonly onAgentChangeStrategyPrompt?: (prompt: string) => void;
+  readonly onAgentChangeMaxRunUsd?: (maxRunUsd: number) => void;
 }
 
 export interface ClassicMacShellHandle {
   readonly root: HTMLElement;
   readonly arenaMount: HTMLElement;
   updateHud(snapshot: HudSnapshot): void;
+  updateAgentHud(snapshot: AgentHudSnapshot): void;
   updateSettings(settings: ShellUiSettings): void;
   setSettingsOpen(open: boolean): void;
   isSettingsOpen(): boolean;
+  setAgentDrawerOpen(open: boolean): void;
+  isAgentDrawerOpen(): boolean;
   dispose(): void;
 }
 
@@ -57,9 +84,26 @@ function blurFocusedElement(doc: Document): void {
   }
 }
 
+function isPinnedModel(value: string): value is PinnedAgentModel {
+  return (PINNED_AGENT_MODELS as readonly string[]).includes(value);
+}
+
+function isReasoningEffort(value: string): value is ReasoningEffort {
+  return (AGENT_REASONING_EFFORTS as readonly string[]).includes(value);
+}
+
+function findPresetIdForPrompt(prompt: string): string {
+  const trimmed = prompt.trim();
+  const match = AGENT_STRATEGY_PRESETS.find(
+    (preset) => preset.prompt.trim() === trimmed,
+  );
+  return match?.id ?? "custom";
+}
+
 /**
- * Mount the 1996 Classic Mac OS 7 beveled window shell and 156 px right-hand HUD sidebar.
- * Uses textContent-only DOM mutations for XSS safety.
+ * Mount the 1996 Classic Mac OS 7 beveled window shell, 156 px right-hand HUD sidebar,
+ * and collapsible Agent Run utility palette.
+ * Uses textContent-only DOM mutations for XSS safety (LLM10).
  */
 export function mountClassicMacShell(
   container: HTMLElement,
@@ -88,7 +132,7 @@ export function mountClassicMacShell(
 
   titleBar.append(closeBox, titlePill, settingsBox);
 
-  // Window body: left Arena viewport + right 156 px HUD sidebar.
+  // Window body: left Arena viewport + right 156 px HUD sidebar + collapsible Agent Run palette.
   const body = createEl(doc, "div", "mac-window-body");
 
   const arenaColumn = createEl(doc, "div", "mac-arena-column");
@@ -205,6 +249,16 @@ export function mountClassicMacShell(
 
   actionsBox.append(pauseBtn, muteBtn, settingsBtn, restartBtn);
 
+  const agentToggleBtn = createEl(
+    doc,
+    "button",
+    "mac-button mac-agent-toggle-btn",
+    "Agent Run",
+  );
+  agentToggleBtn.type = "button";
+  agentToggleBtn.setAttribute("data-testid", "btn-agent");
+  agentToggleBtn.setAttribute("aria-expanded", "false");
+
   // Collapsible Classic Mac Utility / Settings Palette
   const settingsDrawer = createEl(
     doc,
@@ -283,10 +337,217 @@ export function mountClassicMacShell(
     stagePanel,
     timePanel,
     actionsBox,
+    agentToggleBtn,
     settingsDrawer,
   );
 
-  body.append(arenaColumn, sidebar);
+  // Collapsible Classic Mac Agent Run Utility Palette
+  const agentDrawer = createEl(
+    doc,
+    "section",
+    "mac-agent-drawer mac-agent-drawer--hidden",
+  );
+  agentDrawer.setAttribute("data-testid", "agent-drawer");
+  agentDrawer.setAttribute("aria-label", "Agent Run Controls");
+
+  const agentHeader = createEl(doc, "div", "mac-agent-header");
+  const agentTitle = createEl(doc, "span", "mac-agent-title", "AGENT RUN");
+  const agentStatusEl = createEl(
+    doc,
+    "span",
+    "mac-agent-status-badge",
+    "Human Control",
+  );
+  agentStatusEl.setAttribute("data-testid", "agent-status");
+  agentHeader.append(agentTitle, agentStatusEl);
+
+  const agentHealthEl = createEl(
+    doc,
+    "div",
+    "mac-agent-health",
+    "BFF: Local Proxy",
+  );
+  agentHealthEl.setAttribute("data-testid", "agent-health-status");
+
+  // Pinned Model Picker
+  const modelRow = createEl(doc, "label", "mac-agent-field");
+  const modelLabel = createEl(doc, "span", "mac-setting-label", "Model");
+  const modelSelect = createEl(doc, "select", "mac-select mac-agent-select");
+  modelSelect.setAttribute("data-testid", "agent-model");
+  for (const modelId of PINNED_AGENT_MODELS) {
+    const opt = createEl(doc, "option", "", modelId);
+    opt.value = modelId;
+    modelSelect.append(opt);
+  }
+  modelRow.append(modelLabel, modelSelect);
+
+  // Reasoning effort & USD cap row
+  const reasoningRow = createEl(doc, "label", "mac-agent-field");
+  const reasoningLabel = createEl(
+    doc,
+    "span",
+    "mac-setting-label",
+    "Reasoning",
+  );
+  const reasoningSelect = createEl(
+    doc,
+    "select",
+    "mac-select mac-agent-select",
+  );
+  reasoningSelect.setAttribute("data-testid", "agent-reasoning");
+  for (const effort of AGENT_REASONING_EFFORTS) {
+    const opt = createEl(doc, "option", "", effort);
+    opt.value = effort;
+    reasoningSelect.append(opt);
+  }
+  reasoningRow.append(reasoningLabel, reasoningSelect);
+
+  // Pacing Toggle
+  const pacingRow = createEl(doc, "div", "mac-agent-field");
+  const pacingLabel = createEl(doc, "span", "mac-setting-label", "Pacing");
+  const pacingGroup = createEl(doc, "div", "mac-agent-segmented");
+  const tacticalBtn = createEl(doc, "button", "mac-button", "Tactical");
+  tacticalBtn.type = "button";
+  tacticalBtn.setAttribute("data-testid", "agent-pacing-tactical");
+  tacticalBtn.setAttribute("aria-pressed", "true");
+  const arcadeBtn = createEl(doc, "button", "mac-button", "Arcade Live");
+  arcadeBtn.type = "button";
+  arcadeBtn.setAttribute("data-testid", "agent-pacing-arcade");
+  arcadeBtn.setAttribute("aria-pressed", "false");
+  pacingGroup.append(tacticalBtn, arcadeBtn);
+  pacingRow.append(pacingLabel, pacingGroup);
+
+  // Per-Run USD Cap
+  const capRow = createEl(doc, "label", "mac-agent-field");
+  const capHead = createEl(doc, "div", "mac-stage-row");
+  const capLabel = createEl(doc, "span", "mac-setting-label", "Run USD Cap");
+  const capValueEl = createEl(doc, "span", "mac-agent-cap-val", "$0.25");
+  capValueEl.setAttribute("data-testid", "agent-max-usd-value");
+  capHead.append(capLabel, capValueEl);
+  const capInput = createEl(doc, "input", "mac-range mac-agent-cap-range");
+  capInput.type = "range";
+  capInput.min = "0.05";
+  capInput.max = "1.00";
+  capInput.step = "0.05";
+  capInput.value = "0.25";
+  capInput.setAttribute("data-testid", "agent-max-usd");
+  capRow.append(capHead, capInput);
+
+  // Strategy Prompt + Presets
+  const promptField = createEl(doc, "div", "mac-agent-field");
+  const promptHead = createEl(doc, "div", "mac-stage-row");
+  const promptLabel = createEl(
+    doc,
+    "span",
+    "mac-setting-label",
+    "Strategy Prompt",
+  );
+  const presetSelect = createEl(doc, "select", "mac-select mac-agent-preset");
+  presetSelect.setAttribute("data-testid", "agent-preset");
+  presetSelect.setAttribute("aria-label", "Strategy Preset");
+  for (const preset of AGENT_STRATEGY_PRESETS) {
+    const opt = createEl(doc, "option", "", preset.label);
+    opt.value = preset.id;
+    presetSelect.append(opt);
+  }
+  const customOpt = createEl(doc, "option", "", "Custom");
+  customOpt.value = "custom";
+  presetSelect.append(customOpt);
+  promptHead.append(promptLabel, presetSelect);
+
+  const strategyTextarea = createEl(doc, "textarea", "mac-agent-textarea");
+  strategyTextarea.rows = 3;
+  strategyTextarea.maxLength = MAX_STRATEGY_PROMPT_LENGTH;
+  strategyTextarea.setAttribute("data-testid", "agent-strategy-prompt");
+  strategyTextarea.setAttribute("aria-label", "Strategy Prompt");
+  promptField.append(promptHead, strategyTextarea);
+
+  // Agent Execution Buttons
+  const agentControls = createEl(doc, "div", "mac-agent-controls");
+  const startAgentBtn = createEl(doc, "button", "mac-button", "Start Agent");
+  startAgentBtn.type = "button";
+  startAgentBtn.setAttribute("data-testid", "agent-start");
+
+  const pauseAgentBtn = createEl(doc, "button", "mac-button", "Pause");
+  pauseAgentBtn.type = "button";
+  pauseAgentBtn.setAttribute("data-testid", "agent-pause");
+  pauseAgentBtn.setAttribute("aria-pressed", "false");
+
+  const stepAgentBtn = createEl(doc, "button", "mac-button", "Step");
+  stepAgentBtn.type = "button";
+  stepAgentBtn.setAttribute("data-testid", "agent-step");
+
+  const stopAgentBtn = createEl(doc, "button", "mac-button", "Stop");
+  stopAgentBtn.type = "button";
+  stopAgentBtn.setAttribute("data-testid", "agent-stop");
+
+  agentControls.append(
+    startAgentBtn,
+    pauseAgentBtn,
+    stepAgentBtn,
+    stopAgentBtn,
+  );
+
+  const takeOverBtn = createEl(
+    doc,
+    "button",
+    "mac-button mac-agent-takeover",
+    "Take Over (Human)",
+  );
+  takeOverBtn.type = "button";
+  takeOverBtn.setAttribute("data-testid", "agent-takeover");
+
+  // Live Telemetry (textContent-only!)
+  const telemetryPanel = createEl(doc, "div", "mac-agent-telemetry");
+  const metricsRow = createEl(doc, "div", "mac-agent-metrics");
+  const spendEl = createEl(doc, "span", "mac-agent-metric", "$0.0000 / $0.25");
+  spendEl.setAttribute("data-testid", "agent-spend");
+  const latencyEl = createEl(doc, "span", "mac-agent-metric", "--");
+  latencyEl.setAttribute("data-testid", "agent-latency");
+  const decisionsEl = createEl(doc, "span", "mac-agent-metric", "0");
+  decisionsEl.setAttribute("data-testid", "agent-decisions");
+  metricsRow.append(spendEl, latencyEl, decisionsEl);
+
+  const haltReasonEl = createEl(doc, "div", "mac-agent-halt");
+  haltReasonEl.setAttribute("data-testid", "agent-halt-reason");
+  haltReasonEl.hidden = true;
+
+  const thoughtLabel = createEl(doc, "div", "mac-hud-label", "THOUGHT");
+  const thoughtEl = createEl(
+    doc,
+    "div",
+    "mac-agent-thought",
+    "No active plan yet.",
+  );
+  thoughtEl.setAttribute("data-testid", "agent-thought");
+
+  const planLabel = createEl(doc, "div", "mac-hud-label", "ACTIVE PLAN");
+  const planListEl = createEl(doc, "ol", "mac-agent-plan-list");
+  planListEl.setAttribute("data-testid", "agent-plan-list");
+
+  telemetryPanel.append(
+    metricsRow,
+    haltReasonEl,
+    thoughtLabel,
+    thoughtEl,
+    planLabel,
+    planListEl,
+  );
+
+  agentDrawer.append(
+    agentHeader,
+    agentHealthEl,
+    modelRow,
+    reasoningRow,
+    pacingRow,
+    capRow,
+    promptField,
+    agentControls,
+    takeOverBtn,
+    telemetryPanel,
+  );
+
+  body.append(arenaColumn, sidebar, agentDrawer);
   windowFrame.append(titleBar, body);
   desktop.append(windowFrame);
   container.replaceChildren(desktop);
@@ -296,6 +557,15 @@ export function mountClassicMacShell(
     settingsOpen = open;
     settingsDrawer.classList.toggle("mac-settings-drawer--hidden", !open);
     settingsBtn.setAttribute("aria-expanded", open ? "true" : "false");
+  };
+
+  let agentDrawerOpen = false;
+  const setAgentDrawerOpen = (open: boolean): void => {
+    agentDrawerOpen = open;
+    agentDrawer.classList.toggle("mac-agent-drawer--hidden", !open);
+    windowFrame.classList.toggle("mac-window--agent-open", open);
+    agentToggleBtn.setAttribute("aria-expanded", open ? "true" : "false");
+    agentToggleBtn.setAttribute("aria-pressed", open ? "true" : "false");
   };
 
   const onPauseClick = (ev: MouseEvent): void => {
@@ -325,6 +595,40 @@ export function mountClassicMacShell(
   const onBannerActionClick = (ev: MouseEvent): void => {
     blurOnPointerClick(ev, bannerAction);
     callbacks.onBannerAction?.();
+  };
+  const onAgentToggleClick = (ev: MouseEvent): void => {
+    blurOnPointerClick(ev, agentToggleBtn);
+    const next = !agentDrawerOpen;
+    setAgentDrawerOpen(next);
+    callbacks.onToggleAgentDrawer?.(next);
+  };
+  const onAgentStartClick = (ev: MouseEvent): void => {
+    blurOnPointerClick(ev, startAgentBtn);
+    callbacks.onAgentStart?.();
+  };
+  const onAgentPauseClick = (ev: MouseEvent): void => {
+    blurOnPointerClick(ev, pauseAgentBtn);
+    callbacks.onAgentPauseToggle?.();
+  };
+  const onAgentStepClick = (ev: MouseEvent): void => {
+    blurOnPointerClick(ev, stepAgentBtn);
+    callbacks.onAgentStep?.();
+  };
+  const onAgentStopClick = (ev: MouseEvent): void => {
+    blurOnPointerClick(ev, stopAgentBtn);
+    callbacks.onAgentStop?.();
+  };
+  const onAgentTakeOverClick = (ev: MouseEvent): void => {
+    blurOnPointerClick(ev, takeOverBtn);
+    callbacks.onAgentTakeOver?.();
+  };
+  const onTacticalClick = (ev: MouseEvent): void => {
+    blurOnPointerClick(ev, tacticalBtn);
+    callbacks.onAgentChangePacing?.("tactical");
+  };
+  const onArcadeClick = (ev: MouseEvent): void => {
+    blurOnPointerClick(ev, arcadeBtn);
+    callbacks.onAgentChangePacing?.("arcade_live");
   };
 
   let activePointerRange: HTMLInputElement | null = null;
@@ -376,7 +680,7 @@ export function mountClassicMacShell(
   const bindRangeControl = (
     row: HTMLLabelElement,
     input: HTMLInputElement,
-    onValue: (normalized: number) => void,
+    onRawValue: (value: number) => void,
   ): void => {
     const onPointerDown = (): void => {
       activePointerRange = input;
@@ -387,9 +691,10 @@ export function mountClassicMacShell(
       }
     };
     const onInput = (): void => {
-      onValue(Number(input.value) / 100);
+      onRawValue(Number(input.value));
     };
     const onChange = (): void => {
+      onRawValue(Number(input.value));
       if (activePointerRange === input) {
         activePointerRange = null;
         input.blur();
@@ -407,6 +712,12 @@ export function mountClassicMacShell(
     });
   };
 
+  const onStrategyInput = (): void => {
+    const val = strategyTextarea.value;
+    presetSelect.value = findPresetIdForPrompt(val);
+    callbacks.onAgentChangeStrategyPrompt?.(val);
+  };
+
   arenaBevel.addEventListener("pointerdown", onArenaPointerDown);
   pauseBtn.addEventListener("click", onPauseClick);
   muteBtn.addEventListener("click", onMuteClick);
@@ -415,6 +726,16 @@ export function mountClassicMacShell(
   restartBtn.addEventListener("click", onRestartClick);
   closeBox.addEventListener("click", onCloseBoxClick);
   bannerAction.addEventListener("click", onBannerActionClick);
+  agentToggleBtn.addEventListener("click", onAgentToggleClick);
+
+  startAgentBtn.addEventListener("click", onAgentStartClick);
+  pauseAgentBtn.addEventListener("click", onAgentPauseClick);
+  stepAgentBtn.addEventListener("click", onAgentStepClick);
+  stopAgentBtn.addEventListener("click", onAgentStopClick);
+  takeOverBtn.addEventListener("click", onAgentTakeOverClick);
+  tacticalBtn.addEventListener("click", onTacticalClick);
+  arcadeBtn.addEventListener("click", onArcadeClick);
+  strategyTextarea.addEventListener("input", onStrategyInput);
 
   bindPointerBlurOnChange(scalingSelect, scalingSelect, () => {
     const val = scalingSelect.value === "fit" ? "fit" : "integer";
@@ -430,17 +751,122 @@ export function mountClassicMacShell(
       raw === "on" || raw === "off" ? raw : "auto";
     callbacks.onChangeSettings?.({ reducedMotion });
   });
-  bindRangeControl(masterRange.row, masterRange.input, (masterVolume) => {
-    callbacks.onChangeSettings?.({ masterVolume });
+  bindRangeControl(masterRange.row, masterRange.input, (val) => {
+    callbacks.onChangeSettings?.({ masterVolume: val / 100 });
   });
-  bindRangeControl(musicRange.row, musicRange.input, (musicVolume) => {
-    callbacks.onChangeSettings?.({ musicVolume });
+  bindRangeControl(musicRange.row, musicRange.input, (val) => {
+    callbacks.onChangeSettings?.({ musicVolume: val / 100 });
   });
-  bindRangeControl(sfxRange.row, sfxRange.input, (sfxVolume) => {
-    callbacks.onChangeSettings?.({ sfxVolume });
+  bindRangeControl(sfxRange.row, sfxRange.input, (val) => {
+    callbacks.onChangeSettings?.({ sfxVolume: val / 100 });
   });
+
+  bindPointerBlurOnChange(modelSelect, modelSelect, () => {
+    if (isPinnedModel(modelSelect.value)) {
+      callbacks.onAgentChangeModel?.(modelSelect.value);
+    }
+  });
+  bindPointerBlurOnChange(reasoningSelect, reasoningSelect, () => {
+    if (isReasoningEffort(reasoningSelect.value)) {
+      callbacks.onAgentChangeReasoning?.(reasoningSelect.value);
+    }
+  });
+  bindPointerBlurOnChange(presetSelect, presetSelect, () => {
+    const matched = AGENT_STRATEGY_PRESETS.find(
+      (p) => p.id === presetSelect.value,
+    );
+    if (matched !== undefined) {
+      strategyTextarea.value = matched.prompt;
+      callbacks.onAgentChangeStrategyPrompt?.(matched.prompt);
+    }
+  });
+  bindRangeControl(capRow, capInput, (val) => {
+    callbacks.onAgentChangeMaxRunUsd?.(val);
+  });
+
   doc.addEventListener("pointerup", onDocumentPointerUp);
   doc.addEventListener("pointercancel", onDocumentPointerUp);
+
+  const updateAgentHud = (snapshot: AgentHudSnapshot): void => {
+    agentStatusEl.textContent = snapshot.statusLabel;
+    agentStatusEl.setAttribute("data-agent-status", snapshot.status);
+    agentHealthEl.textContent = snapshot.healthText;
+    agentHealthEl.classList.toggle(
+      "mac-agent-health--warn",
+      snapshot.healthConfigured === false,
+    );
+
+    modelSelect.value = snapshot.model;
+    reasoningSelect.value = snapshot.reasoningEffort;
+
+    tacticalBtn.setAttribute(
+      "aria-pressed",
+      snapshot.pacing === "tactical" ? "true" : "false",
+    );
+    arcadeBtn.setAttribute(
+      "aria-pressed",
+      snapshot.pacing === "arcade_live" ? "true" : "false",
+    );
+
+    capInput.value = snapshot.maxRunUsd.toFixed(2);
+    capValueEl.textContent = snapshot.maxRunUsdText;
+
+    if (
+      doc.activeElement !== strategyTextarea &&
+      strategyTextarea.value !== snapshot.strategyPrompt
+    ) {
+      strategyTextarea.value = snapshot.strategyPrompt;
+    }
+    presetSelect.value = findPresetIdForPrompt(strategyTextarea.value);
+
+    startAgentBtn.disabled = !snapshot.canStart;
+    pauseAgentBtn.disabled = !snapshot.canPauseResume;
+    pauseAgentBtn.textContent = snapshot.pauseResumeLabel;
+    pauseAgentBtn.setAttribute(
+      "aria-pressed",
+      snapshot.agentPaused ? "true" : "false",
+    );
+    stepAgentBtn.disabled = !snapshot.canStep;
+    stopAgentBtn.disabled = !snapshot.canStop;
+    takeOverBtn.disabled = !snapshot.canTakeOver;
+    takeOverBtn.classList.toggle(
+      "mac-agent-takeover--alert",
+      snapshot.requiresHumanTakeover,
+    );
+
+    spendEl.textContent = snapshot.spendText;
+    latencyEl.textContent = snapshot.latencyText;
+    decisionsEl.textContent = snapshot.decisionsText;
+
+    haltReasonEl.hidden = snapshot.haltReason === null;
+    haltReasonEl.textContent = snapshot.haltReason ?? "";
+
+    thoughtEl.textContent = snapshot.thoughtText;
+
+    if (snapshot.planSteps.length === 0) {
+      const emptyLi = createEl(
+        doc,
+        "li",
+        "mac-agent-plan-empty",
+        "No planned actions",
+      );
+      planListEl.replaceChildren(emptyLi);
+    } else {
+      const items = snapshot.planSteps.map((step) =>
+        createEl(
+          doc,
+          "li",
+          step.active
+            ? "mac-agent-plan-step mac-agent-plan-step--active"
+            : "mac-agent-plan-step",
+          step.label,
+        ),
+      );
+      planListEl.replaceChildren(...items);
+    }
+  };
+
+  updateAgentHud(createDefaultAgentHudSnapshot());
 
   return {
     root: desktop,
@@ -480,6 +906,7 @@ export function mountClassicMacShell(
       bannerAction.hidden = !snapshot.banner.showAction;
       bannerAction.textContent = snapshot.banner.actionLabel;
     },
+    updateAgentHud,
     updateSettings(settings: ShellUiSettings): void {
       scalingSelect.value = settings.scaling;
       scanlinesInput.checked = settings.scanlines;
@@ -492,6 +919,10 @@ export function mountClassicMacShell(
     isSettingsOpen(): boolean {
       return settingsOpen;
     },
+    setAgentDrawerOpen,
+    isAgentDrawerOpen(): boolean {
+      return agentDrawerOpen;
+    },
     dispose(): void {
       arenaBevel.removeEventListener("pointerdown", onArenaPointerDown);
       pauseBtn.removeEventListener("click", onPauseClick);
@@ -501,6 +932,15 @@ export function mountClassicMacShell(
       restartBtn.removeEventListener("click", onRestartClick);
       closeBox.removeEventListener("click", onCloseBoxClick);
       bannerAction.removeEventListener("click", onBannerActionClick);
+      agentToggleBtn.removeEventListener("click", onAgentToggleClick);
+      startAgentBtn.removeEventListener("click", onAgentStartClick);
+      pauseAgentBtn.removeEventListener("click", onAgentPauseClick);
+      stepAgentBtn.removeEventListener("click", onAgentStepClick);
+      stopAgentBtn.removeEventListener("click", onAgentStopClick);
+      takeOverBtn.removeEventListener("click", onAgentTakeOverClick);
+      tacticalBtn.removeEventListener("click", onTacticalClick);
+      arcadeBtn.removeEventListener("click", onArcadeClick);
+      strategyTextarea.removeEventListener("input", onStrategyInput);
       scanlinesInput.removeEventListener("click", onScanlinesClick);
       for (const cleanup of cleanupSettingsListeners) {
         cleanup();

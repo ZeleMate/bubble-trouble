@@ -1,3 +1,4 @@
+import { z } from "zod";
 import {
   DEFAULT_AUDIO_SETTINGS,
   WebAudioSink,
@@ -7,9 +8,19 @@ import {
   type AudioSink,
 } from "../audio/index.js";
 import {
+  AgentRunAdapter,
+  DEFAULT_STRATEGY_PROMPT,
+  HttpAgentTransport,
   KeyboardController,
+  PinnedAgentModelSchema,
+  type AgentPacingMode,
+  type AgentTelemetrySnapshot,
+  type AgentTransport,
+  type AgentTransportResponse,
   type KeyInputEvent,
   type KeyboardListenerHost,
+  type PinnedAgentModel,
+  type ReasoningEffort,
 } from "../controllers/index.js";
 import {
   DEFAULT_RENDERER_OPTIONS,
@@ -24,14 +35,19 @@ import {
   SIM_TICK_RATE_HZ,
   createInitialRunState,
   stepSimulation,
+  type InputController,
   type LevelDefinition,
   type RunState,
   type SimEvent,
 } from "../sim/index.js";
 import {
+  deriveAgentHudSnapshot,
   deriveHudSnapshot,
   readHighScore,
   writeHighScore,
+  type AgentHealthCheckState,
+  type AgentHealthStatus,
+  type ControlMode,
   type StorageLike,
 } from "./hudState.js";
 import {
@@ -44,6 +60,14 @@ export const FIXED_TICK_MS = 1000 / SIM_TICK_RATE_HZ;
 export const MAX_FRAME_DELTA_MS = 100;
 export const MAX_SUBSTEPS_PER_FRAME = 5;
 const TICK_EPSILON_MS = 1e-4;
+
+const AgentHealthStatusSchema = z.object({
+  configured: z.boolean(),
+  allowlistedModels: z.array(PinnedAgentModelSchema),
+  sessionSpendUsd: z.number().min(0),
+  sessionCapUsd: z.number().positive(),
+  keyRemainingUsd: z.number().min(0).optional(),
+});
 
 export interface HostWindowTarget extends KeyboardListenerHost {
   addEventListener(
@@ -58,6 +82,18 @@ export interface HostWindowTarget extends KeyboardListenerHost {
   removeEventListener(type: "blur" | "pointerdown", listener: () => void): void;
 }
 
+export interface HostFetchRequestInit {
+  readonly method: string;
+  readonly headers: Readonly<Record<string, string>>;
+  readonly body?: string;
+  readonly signal: AbortSignal;
+}
+
+export type HostFetch = (
+  input: string,
+  init: HostFetchRequestInit,
+) => Promise<AgentTransportResponse>;
+
 export interface ClassicMacHostConfig {
   readonly container: HTMLElement;
   readonly levels?: readonly LevelDefinition[];
@@ -65,6 +101,10 @@ export interface ClassicMacHostConfig {
   readonly renderer?: Renderer;
   readonly audioSink?: AudioSink;
   readonly inputController?: KeyboardController;
+  readonly agentTransport?: AgentTransport;
+  readonly agentActEndpoint?: string;
+  readonly agentHealthEndpoint?: string;
+  readonly fetchImpl?: HostFetch;
   readonly storage?: StorageLike | null;
   readonly requestFrame?: (cb: (timestampMs: number) => void) => number;
   readonly cancelFrame?: (handle: number) => void;
@@ -81,6 +121,11 @@ export interface ClassicMacHostHandle {
   getState(): Readonly<RunState>;
   isPaused(): boolean;
   isMuted(): boolean;
+  getControlMode(): ControlMode;
+  getAgentTelemetry(): AgentTelemetrySnapshot;
+  startAgentRun(): void;
+  takeOverHuman(): void;
+  refreshAgentHealth(): Promise<AgentHealthStatus | null>;
   dispose(): void;
 }
 
@@ -127,9 +172,22 @@ function defaultWindowTarget(): HostWindowTarget | null {
   return window;
 }
 
+function defaultHostFetch(
+  input: string,
+  init: HostFetchRequestInit,
+): Promise<AgentTransportResponse> {
+  return globalThis.fetch(input, {
+    method: init.method,
+    headers: { ...init.headers },
+    ...(init.body !== undefined ? { body: init.body } : {}),
+    signal: init.signal,
+  });
+}
+
 /**
- * Create the M2b Classic Mac OS 7 playable browser host connecting KeyboardController,
- * pure 60 Hz stepSimulation, RetroRenderer, WebAudioSink, and 2-frame hit-stop.
+ * Create the Classic Mac OS 7 playable browser host connecting KeyboardController,
+ * AgentRunAdapter (via HttpAgentTransport or injected AgentTransport), pure 60 Hz
+ * stepSimulation, RetroRenderer, WebAudioSink, and 2-frame hit-stop.
  */
 export function createClassicMacGameHost(
   config: ClassicMacHostConfig,
@@ -138,7 +196,21 @@ export function createClassicMacGameHost(
   const baseSeed = config.seed ?? 1;
   const renderer = config.renderer ?? new RetroRenderer();
   const audioSink = config.audioSink ?? new WebAudioSink();
-  const inputController = config.inputController ?? new KeyboardController();
+  const keyboardController = config.inputController ?? new KeyboardController();
+  const hostFetch = config.fetchImpl ?? defaultHostFetch;
+  const agentActEndpoint = config.agentActEndpoint ?? "/api/agent/act";
+  const agentHealthEndpoint = config.agentHealthEndpoint ?? "/api/agent/health";
+  const agentTransport: AgentTransport =
+    config.agentTransport ??
+    new HttpAgentTransport({
+      endpoint: agentActEndpoint,
+      fetchImpl: (input, init) => hostFetch(input, init),
+    });
+  const canProbeDefaultHealth =
+    config.agentTransport === undefined ||
+    config.fetchImpl !== undefined ||
+    config.agentHealthEndpoint !== undefined;
+
   const storage =
     config.storage !== undefined ? config.storage : defaultStorage();
   const requestFrame =
@@ -170,6 +242,12 @@ export function createClassicMacGameHost(
   let accumulatorMs = 0;
   let hitStopRemainingFrames = 0;
 
+  let controlMode: ControlMode = "human";
+  let strategyPromptText = DEFAULT_STRATEGY_PROMPT;
+  let agentHealth: AgentHealthStatus | null = null;
+  let agentHealthState: AgentHealthCheckState = "unknown";
+  let healthAbortController: AbortController | null = null;
+
   let uiSettings: ShellUiSettings = {
     scaling: "integer",
     scanlines: false,
@@ -179,6 +257,47 @@ export function createClassicMacGameHost(
     sfxVolume: DEFAULT_AUDIO_SETTINGS.sfxVolume,
   };
   let audioSettings: AudioSettings = DEFAULT_AUDIO_SETTINGS;
+
+  let lastAgentTelemetry: AgentTelemetrySnapshot;
+
+  const syncAgentHudOnly = (): void => {
+    mountedShell.updateAgentHud(
+      deriveAgentHudSnapshot({
+        controlMode,
+        telemetry: lastAgentTelemetry,
+        strategyPrompt: strategyPromptText,
+        health: agentHealth,
+        healthState: agentHealthState,
+        runPhase: currState.phase,
+      }),
+    );
+  };
+
+  const agentAdapter = new AgentRunAdapter({
+    transport: agentTransport,
+    strategyPrompt: strategyPromptText,
+    onTelemetry: (telemetry) => {
+      lastAgentTelemetry = telemetry;
+      if (!disposed && started) {
+        syncAgentHudOnly();
+        mountedShell.updateHud(
+          deriveHudSnapshot(currState, highScore, {
+            paused,
+            muted: audioSettings.muted,
+            agentThinking:
+              controlMode === "agent" &&
+              telemetry.pacing === "tactical" &&
+              telemetry.status === "thinking",
+            agentModel: telemetry.model,
+          }),
+        );
+      }
+    },
+  });
+  lastAgentTelemetry = agentAdapter.getTelemetry();
+
+  const activeController = (): InputController =>
+    controlMode === "agent" ? agentAdapter : keyboardController;
 
   const isReducedMotion = (): boolean => {
     if (uiSettings.reducedMotion === "on") {
@@ -201,12 +320,19 @@ export function createClassicMacGameHost(
     if (currState.score > highScore) {
       highScore = writeHighScore(currState.score, storage);
     }
+    const agentThinking =
+      controlMode === "agent" &&
+      lastAgentTelemetry.pacing === "tactical" &&
+      lastAgentTelemetry.status === "thinking";
     mountedShell.updateHud(
       deriveHudSnapshot(currState, highScore, {
         paused,
         muted: audioSettings.muted,
+        agentThinking,
+        agentModel: lastAgentTelemetry.model,
       }),
     );
+    syncAgentHudOnly();
     audioSink.sync(
       deriveAudioSyncState(currState, {
         paused,
@@ -214,6 +340,73 @@ export function createClassicMacGameHost(
       }),
       events,
     );
+  };
+
+  const refreshAgentHealth = async (): Promise<AgentHealthStatus | null> => {
+    if (disposed || !canProbeDefaultHealth) {
+      return agentHealth;
+    }
+    healthAbortController?.abort();
+    const controller = new AbortController();
+    healthAbortController = controller;
+    agentHealthState = "checking";
+    if (started) {
+      syncAgentHudOnly();
+    }
+
+    try {
+      const response = await hostFetch(agentHealthEndpoint, {
+        method: "GET",
+        headers: { Accept: "application/json" },
+        signal: controller.signal,
+      });
+      if (isDisposed() || controller.signal.aborted) {
+        return agentHealth;
+      }
+      if (!response.ok) {
+        agentHealthState = "error";
+        if (started) {
+          syncAgentHudOnly();
+        }
+        return agentHealth;
+      }
+      const body = await response.json();
+      const parsed = AgentHealthStatusSchema.safeParse(body);
+      if (!parsed.success) {
+        agentHealthState = "error";
+        if (started) {
+          syncAgentHudOnly();
+        }
+        return agentHealth;
+      }
+      const data = parsed.data;
+      agentHealth = {
+        configured: data.configured,
+        allowlistedModels: data.allowlistedModels,
+        sessionSpendUsd: data.sessionSpendUsd,
+        sessionCapUsd: data.sessionCapUsd,
+        ...(data.keyRemainingUsd !== undefined
+          ? { keyRemainingUsd: data.keyRemainingUsd }
+          : {}),
+      };
+      agentHealthState = "ready";
+      if (started) {
+        syncAgentHudOnly();
+      }
+      return agentHealth;
+    } catch {
+      if (!isDisposed() && !controller.signal.aborted) {
+        agentHealthState = "error";
+        if (started) {
+          syncAgentHudOnly();
+        }
+      }
+      return agentHealth;
+    } finally {
+      if (healthAbortController === controller) {
+        healthAbortController = null;
+      }
+    }
   };
 
   const togglePause = (): void => {
@@ -228,7 +421,7 @@ export function createClassicMacGameHost(
     accumulatorMs = 0;
     lastTimestampMs = null;
     if (paused) {
-      inputController.clear();
+      keyboardController.clear();
     }
     syncHudAndAudio([]);
   };
@@ -260,14 +453,56 @@ export function createClassicMacGameHost(
     accumulatorMs = 0;
     lastTimestampMs = null;
     hitStopRemainingFrames = 0;
-    inputController.clear();
-    inputController.start(currState);
+    keyboardController.clear();
+    keyboardController.start(currState);
+    if (controlMode === "agent") {
+      agentAdapter.start(currState);
+      lastAgentTelemetry = agentAdapter.getTelemetry();
+    }
     renderer.render({
       prevState,
       currState,
       alpha: 0,
       events: [],
     });
+    syncHudAndAudio([]);
+  };
+
+  const startAgentRun = (): void => {
+    if (disposed) {
+      return;
+    }
+    if (currState.phase === "run_won" || currState.phase === "game_over") {
+      controlMode = "agent";
+      restartRun();
+      void refreshAgentHealth();
+      return;
+    }
+    paused = false;
+    accumulatorMs = 0;
+    lastTimestampMs = null;
+    keyboardController.clear();
+    controlMode = "agent";
+    agentAdapter.start(currState);
+    lastAgentTelemetry = agentAdapter.getTelemetry();
+    syncHudAndAudio([]);
+    void refreshAgentHealth();
+  };
+
+  const takeOverHuman = (): void => {
+    if (disposed) {
+      return;
+    }
+    if (controlMode === "agent") {
+      agentAdapter.stop();
+      lastAgentTelemetry = agentAdapter.getTelemetry();
+      controlMode = "human";
+    }
+    paused = false;
+    accumulatorMs = 0;
+    lastTimestampMs = null;
+    keyboardController.clear();
+    keyboardController.start(currState);
     syncHudAndAudio([]);
   };
 
@@ -314,6 +549,67 @@ export function createClassicMacGameHost(
         void audioSink.unlock();
         applyUiSettingsPatch(patch);
       },
+      onToggleAgentDrawer: (open) => {
+        void audioSink.unlock();
+        if (open) {
+          void refreshAgentHealth();
+        }
+      },
+      onAgentStart: () => {
+        void audioSink.unlock();
+        startAgentRun();
+      },
+      onAgentPauseToggle: () => {
+        void audioSink.unlock();
+        if (controlMode !== "agent") {
+          return;
+        }
+        const status = agentAdapter.getTelemetry().status;
+        if (status === "paused" || status === "halted") {
+          paused = false;
+          agentAdapter.resume();
+        } else {
+          agentAdapter.pause();
+        }
+        syncHudAndAudio([]);
+      },
+      onAgentStep: () => {
+        void audioSink.unlock();
+        if (controlMode !== "agent") {
+          return;
+        }
+        paused = false;
+        agentAdapter.stepDecision();
+        syncHudAndAudio([]);
+      },
+      onAgentStop: () => {
+        void audioSink.unlock();
+        if (controlMode !== "agent") {
+          return;
+        }
+        agentAdapter.stop();
+        syncHudAndAudio([]);
+      },
+      onAgentTakeOver: () => {
+        void audioSink.unlock();
+        takeOverHuman();
+      },
+      onAgentChangeModel: (model: PinnedAgentModel) => {
+        agentAdapter.setModel(model);
+      },
+      onAgentChangeReasoning: (effort: ReasoningEffort) => {
+        agentAdapter.setReasoningEffort(effort);
+      },
+      onAgentChangePacing: (pacing: AgentPacingMode) => {
+        agentAdapter.setPacing(pacing);
+      },
+      onAgentChangeStrategyPrompt: (prompt: string) => {
+        strategyPromptText = prompt;
+        agentAdapter.setStrategyPrompt(prompt);
+      },
+      onAgentChangeMaxRunUsd: (maxRunUsd: number) => {
+        agentAdapter.setMaxRunUsd(maxRunUsd);
+      },
     },
   );
 
@@ -358,7 +654,7 @@ export function createClassicMacGameHost(
       return;
     }
     listenersAttached = true;
-    detachKeyboard = inputController.attach(windowTarget);
+    detachKeyboard = keyboardController.attach(windowTarget);
     windowTarget.addEventListener("keydown", onHostKeyDown);
     windowTarget.addEventListener("pointerdown", onHostPointerDown);
   };
@@ -418,12 +714,13 @@ export function createClassicMacGameHost(
     accumulatorMs += deltaMs;
     const frameEvents: SimEvent[] = [];
     let substeps = 0;
+    const controller = activeController();
 
     while (
       accumulatorMs + TICK_EPSILON_MS >= FIXED_TICK_MS &&
       substeps < MAX_SUBSTEPS_PER_FRAME
     ) {
-      const polled = inputController.pollIntent(currState, currState.tick);
+      const polled = controller.pollIntent(currState, currState.tick);
       if (polled.kind === "waiting") {
         accumulatorMs = 0;
         break;
@@ -433,6 +730,9 @@ export function createClassicMacGameHost(
       prevState = currState;
       currState = stepped.state;
       frameEvents.push(...stepped.events);
+      if (controlMode === "agent") {
+        agentAdapter.recordSimEvents(stepped.events);
+      }
       accumulatorMs = Math.max(0, accumulatorMs - FIXED_TICK_MS);
       substeps += 1;
 
@@ -484,7 +784,7 @@ export function createClassicMacGameHost(
       }
 
       renderer.setOptions(buildRendererOptions());
-      inputController.start(currState);
+      keyboardController.start(currState);
       mountedShell.updateSettings(uiSettings);
       audioSink.setSettings(audioSettings);
       renderer.render({
@@ -510,6 +810,15 @@ export function createClassicMacGameHost(
     isMuted(): boolean {
       return audioSettings.muted;
     },
+    getControlMode(): ControlMode {
+      return controlMode;
+    },
+    getAgentTelemetry(): AgentTelemetrySnapshot {
+      return lastAgentTelemetry;
+    },
+    startAgentRun,
+    takeOverHuman,
+    refreshAgentHealth,
     dispose(): void {
       if (disposed) {
         return;
@@ -519,8 +828,11 @@ export function createClassicMacGameHost(
         cancelFrame(rafId);
         rafId = null;
       }
+      healthAbortController?.abort();
+      healthAbortController = null;
       detachListeners();
-      inputController.dispose();
+      agentAdapter.dispose();
+      keyboardController.dispose();
       renderer.dispose();
       audioSink.dispose();
       mountedShell.dispose();
