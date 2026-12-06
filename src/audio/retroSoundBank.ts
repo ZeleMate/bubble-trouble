@@ -381,12 +381,18 @@ const STINGER_PATTERNS: Readonly<Record<StingerId, readonly StingerNote[]>> =
     ],
   });
 
+interface StingerNodeEntry {
+  readonly osc: OscillatorNode;
+  readonly gain: GainNode;
+}
+
 /** Clean-room procedural mono chiptune/FM synthesizer for Retro audio playback. */
 export class RetroSoundBank {
   private readonly context: AudioContext;
   private readonly sfxBus: AudioNode;
   private readonly musicBus: AudioNode;
   private readonly noiseBuffer: AudioBuffer;
+  private readonly activeStingerNodes = new Set<StingerNodeEntry>();
 
   constructor(context: AudioContext, sfxBus: AudioNode, musicBus: AudioNode) {
     this.context = context;
@@ -560,16 +566,38 @@ export class RetroSoundBank {
   }
 
   playStinger(stinger: StingerId, startTime: number): void {
+    this.stopStinger();
     const notes = STINGER_PATTERNS[stinger];
     for (const note of notes) {
-      this.playMusicTone(
+      const entry = this.playMusicTone(
         startTime + note.offsetSec,
         note.durationSec,
         note.wave,
         note.freqHz,
         note.gain,
       );
+      this.activeStingerNodes.add(entry);
+      entry.osc.onended = () => {
+        this.activeStingerNodes.delete(entry);
+        entry.osc.disconnect();
+        entry.gain.disconnect();
+      };
     }
+  }
+
+  /** Immediately stop and disconnect any in-flight stinger oscillators. */
+  stopStinger(): void {
+    for (const entry of this.activeStingerNodes) {
+      entry.osc.onended = null;
+      try {
+        entry.osc.stop();
+      } catch {
+        // Ignore oscillators that have already ended or failed to start.
+      }
+      entry.osc.disconnect();
+      entry.gain.disconnect();
+    }
+    this.activeStingerNodes.clear();
   }
 
   scheduleMusicStep(
@@ -692,7 +720,7 @@ export class RetroSoundBank {
     wave: OscillatorType,
     freqHz: number,
     gainLevel: number,
-  ): void {
+  ): StingerNodeEntry {
     const osc = this.context.createOscillator();
     const gain = this.context.createGain();
     osc.type = wave;
@@ -708,6 +736,7 @@ export class RetroSoundBank {
 
     osc.start(startTime);
     osc.stop(startTime + durationSec + 0.01);
+    return { osc, gain };
   }
 
   private playMusicNoiseTick(

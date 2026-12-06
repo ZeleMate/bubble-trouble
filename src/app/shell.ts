@@ -327,56 +327,83 @@ export function mountClassicMacShell(
     callbacks.onBannerAction?.();
   };
 
-  let selectPointerOrigin = false;
-  const markSelectPointer = (): void => {
-    selectPointerOrigin = true;
-  };
+  let activePointerRange: HTMLInputElement | null = null;
+  const cleanupSettingsListeners: (() => void)[] = [];
+
   const onArenaPointerDown = (): void => {
     blurFocusedElement(doc);
   };
   const onScanlinesClick = (ev: MouseEvent): void => {
     blurOnPointerClick(ev, scanlinesInput);
   };
-  const onRangePointerUp = (ev: Event): void => {
-    if (ev.currentTarget instanceof HTMLElement) {
-      ev.currentTarget.blur();
+  const onDocumentPointerUp = (): void => {
+    if (activePointerRange !== null) {
+      const target = activePointerRange;
+      activePointerRange = null;
+      target.blur();
     }
   };
 
-  const onScalingChange = (): void => {
-    const val = scalingSelect.value === "fit" ? "fit" : "integer";
-    callbacks.onChangeSettings?.({ scaling: val });
-    if (selectPointerOrigin) {
-      selectPointerOrigin = false;
-      scalingSelect.blur();
-    }
-  };
-  const onScanlinesChange = (): void => {
-    callbacks.onChangeSettings?.({ scanlines: scanlinesInput.checked });
-  };
-  const onMotionChange = (): void => {
-    const raw = motionSelect.value;
-    const reducedMotion: ReducedMotionPreference =
-      raw === "on" || raw === "off" ? raw : "auto";
-    callbacks.onChangeSettings?.({ reducedMotion });
-    if (selectPointerOrigin) {
-      selectPointerOrigin = false;
-      motionSelect.blur();
-    }
-  };
-  const onMasterChange = (): void => {
-    callbacks.onChangeSettings?.({
-      masterVolume: Number(masterRange.input.value) / 100,
+  const bindPointerBlurOnChange = (
+    pointerTarget: HTMLElement,
+    control: HTMLElement,
+    onChangeValue: () => void,
+  ): void => {
+    let pointerOrigin = false;
+    const onPointerDown = (): void => {
+      pointerOrigin = true;
+    };
+    const onKeyDown = (): void => {
+      pointerOrigin = false;
+    };
+    const onChange = (): void => {
+      onChangeValue();
+      if (pointerOrigin) {
+        pointerOrigin = false;
+        control.blur();
+      }
+    };
+    pointerTarget.addEventListener("pointerdown", onPointerDown);
+    control.addEventListener("keydown", onKeyDown);
+    control.addEventListener("change", onChange);
+    cleanupSettingsListeners.push(() => {
+      pointerTarget.removeEventListener("pointerdown", onPointerDown);
+      control.removeEventListener("keydown", onKeyDown);
+      control.removeEventListener("change", onChange);
     });
   };
-  const onMusicChange = (): void => {
-    callbacks.onChangeSettings?.({
-      musicVolume: Number(musicRange.input.value) / 100,
-    });
-  };
-  const onSfxChange = (): void => {
-    callbacks.onChangeSettings?.({
-      sfxVolume: Number(sfxRange.input.value) / 100,
+
+  const bindRangeControl = (
+    row: HTMLLabelElement,
+    input: HTMLInputElement,
+    onValue: (normalized: number) => void,
+  ): void => {
+    const onPointerDown = (): void => {
+      activePointerRange = input;
+    };
+    const onKeyDown = (): void => {
+      if (activePointerRange === input) {
+        activePointerRange = null;
+      }
+    };
+    const onInput = (): void => {
+      onValue(Number(input.value) / 100);
+    };
+    const onChange = (): void => {
+      if (activePointerRange === input) {
+        activePointerRange = null;
+        input.blur();
+      }
+    };
+    row.addEventListener("pointerdown", onPointerDown);
+    input.addEventListener("keydown", onKeyDown);
+    input.addEventListener("input", onInput);
+    input.addEventListener("change", onChange);
+    cleanupSettingsListeners.push(() => {
+      row.removeEventListener("pointerdown", onPointerDown);
+      input.removeEventListener("keydown", onKeyDown);
+      input.removeEventListener("input", onInput);
+      input.removeEventListener("change", onChange);
     });
   };
 
@@ -388,18 +415,32 @@ export function mountClassicMacShell(
   restartBtn.addEventListener("click", onRestartClick);
   closeBox.addEventListener("click", onCloseBoxClick);
   bannerAction.addEventListener("click", onBannerActionClick);
-  scalingSelect.addEventListener("pointerdown", markSelectPointer);
-  scalingSelect.addEventListener("change", onScalingChange);
+
+  bindPointerBlurOnChange(scalingSelect, scalingSelect, () => {
+    const val = scalingSelect.value === "fit" ? "fit" : "integer";
+    callbacks.onChangeSettings?.({ scaling: val });
+  });
   scanlinesInput.addEventListener("click", onScanlinesClick);
-  scanlinesInput.addEventListener("change", onScanlinesChange);
-  motionSelect.addEventListener("pointerdown", markSelectPointer);
-  motionSelect.addEventListener("change", onMotionChange);
-  masterRange.input.addEventListener("pointerup", onRangePointerUp);
-  masterRange.input.addEventListener("input", onMasterChange);
-  musicRange.input.addEventListener("pointerup", onRangePointerUp);
-  musicRange.input.addEventListener("input", onMusicChange);
-  sfxRange.input.addEventListener("pointerup", onRangePointerUp);
-  sfxRange.input.addEventListener("input", onSfxChange);
+  bindPointerBlurOnChange(scanlinesRow, scanlinesInput, () => {
+    callbacks.onChangeSettings?.({ scanlines: scanlinesInput.checked });
+  });
+  bindPointerBlurOnChange(motionSelect, motionSelect, () => {
+    const raw = motionSelect.value;
+    const reducedMotion: ReducedMotionPreference =
+      raw === "on" || raw === "off" ? raw : "auto";
+    callbacks.onChangeSettings?.({ reducedMotion });
+  });
+  bindRangeControl(masterRange.row, masterRange.input, (masterVolume) => {
+    callbacks.onChangeSettings?.({ masterVolume });
+  });
+  bindRangeControl(musicRange.row, musicRange.input, (musicVolume) => {
+    callbacks.onChangeSettings?.({ musicVolume });
+  });
+  bindRangeControl(sfxRange.row, sfxRange.input, (sfxVolume) => {
+    callbacks.onChangeSettings?.({ sfxVolume });
+  });
+  doc.addEventListener("pointerup", onDocumentPointerUp);
+  doc.addEventListener("pointercancel", onDocumentPointerUp);
 
   return {
     root: desktop,
@@ -460,18 +501,12 @@ export function mountClassicMacShell(
       restartBtn.removeEventListener("click", onRestartClick);
       closeBox.removeEventListener("click", onCloseBoxClick);
       bannerAction.removeEventListener("click", onBannerActionClick);
-      scalingSelect.removeEventListener("pointerdown", markSelectPointer);
-      scalingSelect.removeEventListener("change", onScalingChange);
       scanlinesInput.removeEventListener("click", onScanlinesClick);
-      scanlinesInput.removeEventListener("change", onScanlinesChange);
-      motionSelect.removeEventListener("pointerdown", markSelectPointer);
-      motionSelect.removeEventListener("change", onMotionChange);
-      masterRange.input.removeEventListener("pointerup", onRangePointerUp);
-      masterRange.input.removeEventListener("input", onMasterChange);
-      musicRange.input.removeEventListener("pointerup", onRangePointerUp);
-      musicRange.input.removeEventListener("input", onMusicChange);
-      sfxRange.input.removeEventListener("pointerup", onRangePointerUp);
-      sfxRange.input.removeEventListener("input", onSfxChange);
+      for (const cleanup of cleanupSettingsListeners) {
+        cleanup();
+      }
+      doc.removeEventListener("pointerup", onDocumentPointerUp);
+      doc.removeEventListener("pointercancel", onDocumentPointerUp);
       container.replaceChildren();
     },
   };

@@ -381,6 +381,70 @@ describe("pure audio cue, stinger, voice-cap, tempo, and ducking planners", () =
         (v) => v.kind === "ammo_respawned",
       ),
     ).toBe(false);
+
+    // Lowest priority is evicted even when higher-priority (normal) voices appear earlier in activeVoices,
+    // breaking ties by earliest endsAtMs.
+    const mixedOrderState = {
+      ...INITIAL_AUDIO_PLANNER_STATE,
+      lastPhase: "playing" as const,
+      activeVoices: [
+        ...Array.from({ length: MAX_SFX_VOICES - 2 }, (_, idx) => ({
+          id: idx + 1,
+          kind: "bubble_push" as const,
+          priority: "normal" as const,
+          endsAtMs: 5000 + idx,
+        })),
+        {
+          id: 98,
+          kind: "current_deflect" as const,
+          priority: "low" as const,
+          endsAtMs: 6500,
+        },
+        {
+          id: 99,
+          kind: "ammo_respawned" as const,
+          priority: "low" as const,
+          endsAtMs: 4200,
+        },
+      ],
+      nextVoiceId: 100,
+    };
+
+    const highStealsLowestEarliest = planAudioStep(
+      mixedOrderState,
+      BASE_SYNC,
+      [
+        {
+          type: "enemyCrushed",
+          tick: 22,
+          entityId: 5,
+          archetype: "crab",
+          x: 6,
+          y: 5,
+          points: 200,
+          comboCount: 2,
+          multiplier: 2,
+        },
+      ],
+      2000,
+      DEFAULT_AUDIO_SETTINGS,
+    );
+    expect(highStealsLowestEarliest.cues).toHaveLength(1);
+    expect(highStealsLowestEarliest.nextState.activeVoices).toHaveLength(
+      MAX_SFX_VOICES,
+    );
+    // All normal voices survive, newer low voice (id 98) survives, earliest low voice (id 99) evicted.
+    expect(
+      highStealsLowestEarliest.nextState.activeVoices.filter(
+        (v) => v.priority === "normal",
+      ),
+    ).toHaveLength(MAX_SFX_VOICES - 2);
+    expect(
+      highStealsLowestEarliest.nextState.activeVoices.some((v) => v.id === 98),
+    ).toBe(true);
+    expect(
+      highStealsLowestEarliest.nextState.activeVoices.some((v) => v.id === 99),
+    ).toBe(false);
   });
 
   it("suppresses SFX above 2x speed, suppresses all audio on pause/mute, and maps every SimEvent", () => {

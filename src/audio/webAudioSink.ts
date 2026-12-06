@@ -132,7 +132,6 @@ export class WebAudioSink implements AudioSink {
     if (this.disposed) {
       return;
     }
-    this.unlocked = true;
     const graph = this.ensureGraph();
     if (graph === null) {
       return;
@@ -148,6 +147,7 @@ export class WebAudioSink implements AudioSink {
         await graph.ctx.resume();
       } catch {
         // Autoplay policy blocked resume before valid gesture; next gesture will retry.
+        return;
       }
     }
 
@@ -155,6 +155,7 @@ export class WebAudioSink implements AudioSink {
       return;
     }
 
+    this.unlocked = true;
     this.applySettingsToGraph(graph);
     this.syncContextTransportState();
     this.startScheduler();
@@ -177,6 +178,8 @@ export class WebAudioSink implements AudioSink {
     }
 
     this.paused = context.paused;
+    const prevPhase = this.plannerState.lastPhase;
+    const wasMusicActive = this.musicState.active;
     const plan = planAudioStep(
       this.plannerState,
       context,
@@ -189,6 +192,13 @@ export class WebAudioSink implements AudioSink {
 
     const graph = this.graph;
     if (graph !== null) {
+      if (
+        (context.phase === "ready" && prevPhase !== "ready") ||
+        (!wasMusicActive && plan.music.active)
+      ) {
+        graph.bank.stopStinger();
+      }
+
       this.applyFreezeFilter(graph, plan.music.freezeTimbre);
       this.syncContextTransportState();
 
@@ -217,9 +227,17 @@ export class WebAudioSink implements AudioSink {
       this.onVisibilityChange,
     );
     if (this.graph !== null) {
-      const { ctx, masterGain, compressor, sfxGain, musicGain, musicFilter } =
-        this.graph;
+      const {
+        ctx,
+        masterGain,
+        compressor,
+        sfxGain,
+        musicGain,
+        musicFilter,
+        bank,
+      } = this.graph;
       this.graph = null;
+      bank.stopStinger();
       sfxGain.disconnect();
       musicFilter.disconnect();
       musicGain.disconnect();

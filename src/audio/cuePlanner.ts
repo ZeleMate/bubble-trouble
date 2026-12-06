@@ -593,11 +593,23 @@ function tryAllocateVoice(
 
   const cueRank = PRIORITY_RANK[cue.priority];
   let victimIndex = -1;
+  let victimRank = cueRank;
+  let victimEndsAtMs = Infinity;
   for (let i = 0; i < voices.length; i += 1) {
     const active = voices[i];
-    if (active !== undefined && PRIORITY_RANK[active.priority] < cueRank) {
+    if (active === undefined) {
+      continue;
+    }
+    const activeRank = PRIORITY_RANK[active.priority];
+    if (
+      activeRank < victimRank ||
+      (activeRank === victimRank &&
+        activeRank < cueRank &&
+        active.endsAtMs < victimEndsAtMs)
+    ) {
       victimIndex = i;
-      break;
+      victimRank = activeRank;
+      victimEndsAtMs = active.endsAtMs;
     }
   }
 

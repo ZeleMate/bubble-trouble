@@ -225,6 +225,52 @@ describe("Classic Mac OS 7 shell and right-hand HUD sidebar", () => {
       new Event("pointerdown"),
     );
     expect(document.activeElement).not.toBe(musicVol);
+
+    // Clicking the <label> row of Scanlines fires synthetic click with detail === 0; pointerdown + change still blurs it.
+    const scanlinesRow = scanlines.closest("label");
+    if (!(scanlinesRow instanceof HTMLLabelElement)) {
+      throw new Error("Expected scanlines label row");
+    }
+    scanlines.focus();
+    expect(document.activeElement).toBe(scanlines);
+    scanlinesRow.dispatchEvent(new Event("pointerdown"));
+    scanlines.dispatchEvent(new MouseEvent("click", { detail: 0 }));
+    scanlines.dispatchEvent(new Event("change"));
+    expect(document.activeElement).not.toBe(scanlines);
+
+    // Dragging a range input past its track edge (pointerup on document) blurs the range input.
+    masterVol.focus();
+    expect(document.activeElement).toBe(masterVol);
+    masterVol.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+    document.dispatchEvent(new Event("pointerup"));
+    expect(document.activeElement).not.toBe(masterVol);
+
+    // Pointer-initiated change on range input also blurs it, while keyboard-initiated change preserves focus.
+    sfxVol.focus();
+    sfxVol.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+    sfxVol.dispatchEvent(new Event("change"));
+    expect(document.activeElement).not.toBe(sfxVol);
+
+    // Also test Music slider pointerdown -> pointercancel & pointerup when no range active.
+    musicVol.focus();
+    musicVol.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+    document.dispatchEvent(new Event("pointercancel"));
+    expect(document.activeElement).not.toBe(musicVol);
+    document.dispatchEvent(new Event("pointerup"));
+
+    sfxVol.focus();
+    sfxVol.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+    sfxVol.dispatchEvent(new Event("keydown"));
+    sfxVol.dispatchEvent(new Event("keydown"));
+    sfxVol.dispatchEvent(new Event("change"));
+    expect(document.activeElement).toBe(sfxVol);
+
+    // Clicking label text for range blurs on change too; keyboard on scanlines preserves focus.
+    scanlines.focus();
+    scanlines.dispatchEvent(new Event("keydown"));
+    scanlines.dispatchEvent(new Event("change"));
+    expect(document.activeElement).toBe(scanlines);
+
     container.remove();
 
     expect(onChangeSettings).toHaveBeenCalledWith({ scaling: "fit" });

@@ -16,6 +16,9 @@ function createFakeAudioContext(initialState: AudioContextState = "suspended") {
     type: OscillatorType;
     startedAt: number[];
     stoppedAt: number[];
+    stopCalls: number;
+    disconnected: boolean;
+    onended: (() => void) | null;
   }[] = [];
   const bufferSources: { startedAt: number[]; stoppedAt: number[] }[] = [];
   const gains: { values: number[]; disconnected: boolean }[] = [];
@@ -104,6 +107,9 @@ function createFakeAudioContext(initialState: AudioContextState = "suspended") {
         type: "sine" as OscillatorType,
         startedAt: [] as number[],
         stoppedAt: [] as number[],
+        stopCalls: 0,
+        disconnected: false,
+        onended: null as (() => void) | null,
       };
       oscillators.push(record);
       return {
@@ -113,13 +119,22 @@ function createFakeAudioContext(initialState: AudioContextState = "suspended") {
         set type(next: OscillatorType) {
           record.type = next;
         },
+        get onended() {
+          return record.onended;
+        },
+        set onended(fn: (() => void) | null) {
+          record.onended = fn;
+        },
         frequency: makeParam(),
         connect: vi.fn(),
-        disconnect: vi.fn(),
+        disconnect: vi.fn(() => {
+          record.disconnected = true;
+        }),
         start: vi.fn((when?: number) => {
           record.startedAt.push(when ?? 0);
         }),
         stop: vi.fn((when?: number) => {
+          record.stopCalls += 1;
           record.stoppedAt.push(when ?? 0);
         }),
       };
@@ -161,6 +176,7 @@ function createFakeAudioContext(initialState: AudioContextState = "suspended") {
       resumeCalls,
       suspendCalls,
       oscillatorCount: oscillators.length,
+      oscillators,
       bufferSourceCount: bufferSources.length,
       gains,
       filters,
@@ -405,8 +421,28 @@ describe("WebAudioSink and RetroSoundBank", () => {
     blockedSink.tickMusicScheduler();
 
     await expect(blockedSink.unlock()).resolves.toBeUndefined();
-    // Second unlock reuses existing graph & scheduler timer safely.
+    // Rejected resume leaves sink locked/suspended and never spams resume() on subsequent sync().
+    expect(fake.getStats().state).toBe("suspended");
+    expect(fake.getStats().resumeCalls).toBe(0);
+    blockedSink.sync(
+      {
+        phase: "playing",
+        musicTrack: "act1",
+        bossPhase: 0,
+        freezeActive: false,
+        lowTime: false,
+        paused: false,
+        simSpeedMultiplier: 1,
+      },
+      [],
+    );
+    expect(fake.getStats().resumeCalls).toBe(0);
+    expect(fake.getStats().state).toBe("suspended");
+
+    // Second unlock succeeds, transitions to running, and resumes cleanly.
     await expect(blockedSink.unlock()).resolves.toBeUndefined();
+    expect(fake.getStats().state).toBe("running");
+    expect(fake.getStats().resumeCalls).toBe(1);
     const events: SimEvent[] = [
       {
         type: "bubblePushed",
@@ -485,5 +521,64 @@ describe("WebAudioSink and RetroSoundBank", () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+
+  it("stops and disconnects in-flight stinger oscillators on quick restart and natural completion", async () => {
+    const fake = createFakeAudioContext("running");
+    let nowMs = 0;
+    const sink = new WebAudioSink({
+      createAudioContext: () => fake.ctx,
+      nowMs: () => nowMs,
+      visibilityTarget: null,
+    });
+    await sink.unlock();
+
+    const baseCtx: AudioSyncState = {
+      phase: "playing",
+      musicTrack: "act1",
+      bossPhase: 0,
+      freezeActive: false,
+      lowTime: false,
+      paused: false,
+      simSpeedMultiplier: 1,
+    };
+
+    // Start long run_won stinger (12 oscillators)
+    sink.sync({ ...baseCtx, phase: "run_won" }, []);
+    const wonOscCount = fake.getStats().oscillatorCount;
+    expect(wonOscCount).toBe(12);
+
+    // Trigger natural onended cleanup on the first stinger node
+    fake.getStats().oscillators[0]?.onended?.();
+    expect(fake.getStats().oscillators[0]?.disconnected).toBe(true);
+
+    // Quick restart transitions to ready before run_won finishes: stops & disconnects remaining run_won oscillators
+    nowMs = 150;
+    sink.sync({ ...baseCtx, phase: "ready" }, []);
+    const allOscs = fake.getStats().oscillators;
+    for (let i = 1; i < wonOscCount; i += 1) {
+      expect(allOscs[i]?.disconnected).toBe(true);
+      expect(allOscs[i]?.stopCalls).toBe(2);
+    }
+
+    // Also test RetroSoundBank.stopStinger handles throwing stop() cleanly
+    const throwingFake = createFakeAudioContext("running");
+    const sfxBus = throwingFake.ctx.createGain();
+    const musicBus = throwingFake.ctx.createGain();
+    const bank = new RetroSoundBank(throwingFake.ctx, sfxBus, musicBus);
+    bank.playStinger("game_over", 1);
+    for (const res of (
+      throwingFake.ctx.createOscillator as ReturnType<typeof vi.fn>
+    ).mock.results) {
+      const oscObj = res.value as { stop: () => void };
+      vi.spyOn(oscObj, "stop").mockImplementation(() => {
+        throw new Error("already stopped");
+      });
+    }
+    expect(() => {
+      bank.stopStinger();
+    }).not.toThrow();
+
+    sink.dispose();
   });
 });
