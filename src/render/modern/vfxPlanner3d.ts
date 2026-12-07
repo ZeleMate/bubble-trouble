@@ -636,6 +636,10 @@ function planSpawners3d(
   if (level?.mode !== "showcase" || level.boss === undefined) {
     return [];
   }
+  // Spawners stop refilling once the Abyssal Kraken is defeated.
+  if ((state.arena.boss?.hp ?? 0) <= 0) {
+    return [];
+  }
   const pulse = reducedMotion
     ? 0.5
     : 0.5 + 0.5 * Math.sin(vfx.elapsedSec * 3.5);

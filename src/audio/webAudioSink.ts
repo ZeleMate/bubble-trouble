@@ -19,6 +19,7 @@ import {
 } from "./cuePlanner.js";
 import { ModernSoundBank } from "./modernSoundBank.js";
 import { RetroSoundBank } from "./retroSoundBank.js";
+import { SmoothedParam } from "./smoothedParam.js";
 
 export const MUSIC_POLL_INTERVAL_MS = 25;
 export const MUSIC_LOOKAHEAD_SEC = 0.1;
@@ -49,6 +50,10 @@ interface AudioGraph {
   readonly duckGain: GainNode;
   readonly musicLaneA: GainNode;
   readonly musicLaneB: GainNode;
+  readonly laneARamp: SmoothedParam;
+  readonly laneBRamp: SmoothedParam;
+  readonly duckGainRamp: SmoothedParam;
+  readonly duckFreqRamp: SmoothedParam;
   retroBank: RetroSoundBank | null;
   modernBank: ModernSoundBank | null;
   activeBank: SoundBank;
@@ -78,27 +83,6 @@ function defaultVisibilityTarget(): VisibilityTarget | null {
   return typeof document !== "undefined" ? document : null;
 }
 
-function rampParamLinear(
-  param: AudioParam,
-  fromValue: number,
-  toValue: number,
-  nowSec: number,
-  durationSec: number,
-): void {
-  const maybeCancel = (
-    param as { readonly cancelScheduledValues?: (t: number) => void }
-  ).cancelScheduledValues;
-  if (typeof maybeCancel === "function") {
-    maybeCancel.call(param, nowSec);
-  }
-  if (durationSec > 0) {
-    param.setValueAtTime(fromValue, nowSec);
-    param.linearRampToValueAtTime(toValue, nowSec + durationSec);
-  } else {
-    param.setValueAtTime(toValue, nowSec);
-  }
-}
-
 /**
  * Browser Web Audio implementation of AudioSink with master DynamicsCompressorNode,
  * lookahead music scheduler (25 ms poll / 100 ms lookahead), dual-lane ~300 ms
@@ -121,10 +105,6 @@ export class WebAudioSink implements AudioSink {
   private paused = false;
   private hidden = false;
   private lastDucked = false;
-  private currentDuckGain = 1;
-  private currentDuckFreqHz = 20_000;
-  private currentLaneAGain = 1;
-  private currentLaneBGain = 0;
   private musicState: PlannedMusicState = {
     active: false,
     track: "act1",
@@ -234,7 +214,8 @@ export class WebAudioSink implements AudioSink {
     }
 
     this.paused = context.paused;
-    const prevPhase = this.plannerState.lastPhase;
+    const prevPlannerState = this.plannerState;
+    const prevPhase = prevPlannerState.lastPhase;
     const wasMusicActive = this.musicState.active;
     const plan = planAudioStep(
       this.plannerState,
@@ -265,7 +246,7 @@ export class WebAudioSink implements AudioSink {
       this.applyDucking(graph, plan.music.ducked, plan.ducking);
       this.syncContextTransportState();
 
-      if (this.unlocked && !this.hidden && graph.ctx.state === "running") {
+      if (this.isAudible(graph)) {
         const nowSec = graph.ctx.currentTime;
         if (plan.stinger !== null) {
           graph.activeBank.playStinger(plan.stinger, nowSec + 0.01);
@@ -281,6 +262,22 @@ export class WebAudioSink implements AudioSink {
       this.crossfadeState = {
         ...this.crossfadeState,
         track: plan.music.track,
+      };
+    }
+
+    // The context is still locked before the first gesture, and resumes asynchronously
+    // after a pause. Keep the last phase the player could hear, so the stinger of the
+    // current phase plays as soon as audio runs. Muting drops it on purpose.
+    if (
+      !this.settings.muted &&
+      (context.paused || graph === null || !this.isAudible(graph))
+    ) {
+      this.plannerState = {
+        ...plan.nextState,
+        lastPhase: prevPhase,
+        ...(plan.stinger !== null
+          ? { stingerUntilMs: prevPlannerState.stingerUntilMs }
+          : {}),
       };
     }
   }
@@ -366,6 +363,10 @@ export class WebAudioSink implements AudioSink {
     return this.disposed;
   }
 
+  private isAudible(graph: AudioGraph): boolean {
+    return this.unlocked && !this.hidden && graph.ctx.state === "running";
+  }
+
   private ensureBankForProfile(
     graph: AudioGraph,
     profile: SoundBankProfile,
@@ -410,22 +411,8 @@ export class WebAudioSink implements AudioSink {
     }
 
     const now = graph.ctx.currentTime;
-    rampParamLinear(
-      graph.musicLaneA.gain,
-      this.currentLaneAGain,
-      cf.laneATargetGain,
-      now,
-      cf.fadeDurationSec,
-    );
-    rampParamLinear(
-      graph.musicLaneB.gain,
-      this.currentLaneBGain,
-      cf.laneBTargetGain,
-      now,
-      cf.fadeDurationSec,
-    );
-    this.currentLaneAGain = cf.laneATargetGain;
-    this.currentLaneBGain = cf.laneBTargetGain;
+    graph.laneARamp.rampTo(cf.laneATargetGain, now, cf.fadeDurationSec);
+    graph.laneBRamp.rampTo(cf.laneBTargetGain, now, cf.fadeDurationSec);
 
     if (graph.modernBank !== null) {
       graph.modernBank.setMusicReverbLevel(
@@ -461,15 +448,11 @@ export class WebAudioSink implements AudioSink {
 
     const duckFilter = ctx.createBiquadFilter();
     duckFilter.type = "lowpass";
-    duckFilter.frequency.setValueAtTime(20_000, ctx.currentTime);
 
     const duckGain = ctx.createGain();
-    duckGain.gain.setValueAtTime(1, ctx.currentTime);
 
     const musicLaneA = ctx.createGain();
     const musicLaneB = ctx.createGain();
-    musicLaneA.gain.setValueAtTime(1, ctx.currentTime);
-    musicLaneB.gain.setValueAtTime(0, ctx.currentTime);
 
     musicLaneA.connect(musicFilter);
     musicLaneB.connect(musicFilter);
@@ -497,6 +480,14 @@ export class WebAudioSink implements AudioSink {
       duckGain,
       musicLaneA,
       musicLaneB,
+      laneARamp: new SmoothedParam(musicLaneA.gain, 1, ctx.currentTime),
+      laneBRamp: new SmoothedParam(musicLaneB.gain, 0, ctx.currentTime),
+      duckGainRamp: new SmoothedParam(duckGain.gain, 1, ctx.currentTime),
+      duckFreqRamp: new SmoothedParam(
+        duckFilter.frequency,
+        20_000,
+        ctx.currentTime,
+      ),
       retroBank: initialBank instanceof RetroSoundBank ? initialBank : null,
       modernBank: initialBank instanceof ModernSoundBank ? initialBank : null,
       activeBank: initialBank,
@@ -508,8 +499,6 @@ export class WebAudioSink implements AudioSink {
       this.settings.profile,
       false,
     ).nextState;
-    this.currentLaneAGain = 1;
-    this.currentLaneBGain = 0;
     this.nextMusicNoteTimeSec = ctx.currentTime;
     this.applySettingsToGraph(graph);
     return graph;
@@ -548,22 +537,8 @@ export class WebAudioSink implements AudioSink {
     }
     this.lastDucked = ducked;
     const now = graph.ctx.currentTime;
-    rampParamLinear(
-      graph.duckGain.gain,
-      this.currentDuckGain,
-      profile.gainLinear,
-      now,
-      profile.sweepSeconds,
-    );
-    rampParamLinear(
-      graph.duckFilter.frequency,
-      this.currentDuckFreqHz,
-      profile.lowPassHz,
-      now,
-      profile.sweepSeconds,
-    );
-    this.currentDuckGain = profile.gainLinear;
-    this.currentDuckFreqHz = profile.lowPassHz;
+    graph.duckGainRamp.rampTo(profile.gainLinear, now, profile.sweepSeconds);
+    graph.duckFreqRamp.rampTo(profile.lowPassHz, now, profile.sweepSeconds);
   }
 
   private syncContextTransportState(): void {

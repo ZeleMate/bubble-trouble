@@ -10,7 +10,6 @@ import {
   type Intent,
   type LevelDefinition,
   type PollIntentResult,
-  type RulesOverrides,
   type RunPhase,
   type RunState,
 } from "../sim/index.js";
@@ -332,7 +331,6 @@ export interface RecordReplayOptions {
   readonly mode: GameMode;
   readonly seed: number;
   readonly intents: readonly Intent[];
-  readonly rulesOverrides?: RulesOverrides;
 }
 
 export interface RecordReplayResult {
@@ -390,7 +388,11 @@ function collectReplayCheckpoints(
   return { checkpoints, finalState: state };
 }
 
-/** Record a deterministic RLE ReplayArtifact from an initial level, seed, and Intent stream. */
+/**
+ * Record a deterministic RLE ReplayArtifact from an initial level, seed, and Intent stream.
+ * Takes no run-level rules overrides: the artifact has no field for them, so verify and
+ * rehash could not reproduce the Run. Use the Level's own `rulesOverrides` instead.
+ */
 export function recordReplay(
   levels: readonly LevelDefinition[],
   options: RecordReplayOptions,
@@ -410,9 +412,6 @@ export function recordReplay(
     mode: options.mode,
     seed: options.seed,
     startLevelIndex,
-    ...(options.rulesOverrides !== undefined
-      ? { rulesOverrides: options.rulesOverrides }
-      : {}),
   });
 
   const totalTicks = options.intents.length;
@@ -446,7 +445,6 @@ export function recordReplay(
 
 export interface VerifyReplayOptions {
   readonly ignoreRulesVersion?: boolean;
-  readonly rulesOverrides?: RulesOverrides;
 }
 
 export type ReplayVerificationResult =
@@ -522,9 +520,6 @@ export function verifyReplay(
     mode: replay.mode,
     seed: replay.seed,
     startLevelIndex,
-    ...(options?.rulesOverrides !== undefined
-      ? { rulesOverrides: options.rulesOverrides }
-      : {}),
   });
 
   const controller = new ReplayController(replay);
@@ -615,7 +610,6 @@ export function verifyReplay(
 export function rehashReplay(
   replay: ReplayArtifact,
   levels: readonly LevelDefinition[],
-  options?: { readonly rulesOverrides?: RulesOverrides },
 ): ReplayArtifact {
   const startLevelIndex = findStartLevelIndex(
     levels,
@@ -632,9 +626,6 @@ export function rehashReplay(
     mode: replay.mode,
     seed: replay.seed,
     startLevelIndex,
-    ...(options?.rulesOverrides !== undefined
-      ? { rulesOverrides: options.rulesOverrides }
-      : {}),
   });
 
   const controller = new ReplayController(replay);

@@ -244,6 +244,7 @@ describe("Drifters, PEARL progression, Invisibility/Freeze, BFS respawn, and err
   });
 
   it("shields Pip from Enemy contact during Invisibility while blasts remain lethal", () => {
+    // Drifters can only spawn at (7,12), directly below Pip
     const invisLevel = makeLevel(
       [
         "...............",
@@ -255,47 +256,66 @@ describe("Drifters, PEARL progression, Invisibility/Freeze, BFS respawn, and err
         "...............",
         "...............",
         "...............",
-        ".......d#......",
-        ".......P.......",
-        "#######.#######",
         "...............",
+        "...............",
+        ".......Pd#.....",
+        "#######.#######",
       ],
-      [{ archetype: "urchin", x: 6, y: 10 }],
+      [{ archetype: "urchin", x: 5, y: 11 }],
     );
-    const init = createInitialRunState([invisLevel], {
-      mode: "classic",
-      seed: 4,
-      rulesOverrides: {
-        readyTicks: 0,
-        drifterSpawnTicks: 1,
-        enemySpeedScale: 0.001,
-      },
-    });
-    // Check that when Pip collects an invis drifter (if spawned) or via drifter collection, invisTicks > 0
-    // Test Invisibility directly by running until invis drifter spawns & is collected or testing dynamite blast
-    let state = init;
-    let sawInvis = false;
-    for (let t = 0; t < 200; t += 1) {
+    const start = (seed: number, maxActiveDrifters: number): RunState =>
+      createInitialRunState([invisLevel], {
+        mode: "classic",
+        seed,
+        rulesOverrides: {
+          readyTicks: 0,
+          drifterSpawnTicks: 1,
+          maxActiveDrifters,
+          enemySpeedScale: 0.001,
+        },
+      });
+    const collectInvis = (seed: number): RunState | null => {
+      let state = start(seed, 1);
+      for (let t = 0; t < 60; t += 1) {
+        const res = stepSimulation(state, IDLE);
+        state = res.state;
+        const pickup = res.events.find((e) => e.type === "drifterCollected");
+        if (pickup !== undefined) {
+          return pickup.kind === "invis" ? state : null;
+        }
+      }
+      return null;
+    };
+    const invisible = Array.from({ length: 50 }, (_, i) => i + 1)
+      .map(collectInvis)
+      .find((state) => state !== null);
+    if (invisible === undefined) {
+      throw new Error("No seed up to 50 collects an invis Drifter first.");
+    }
+    expect(invisible.arena.pip.invisTicks).toBeGreaterThan(0);
+
+    // Walking onto the Urchin at (5,11) is harmless while invisible and lethal otherwise
+    const walkLeft = (): Intent => ({ move: "left", push: false });
+    const shielded = runTicks(invisible, 24, walkLeft);
+    expect(shielded.state.arena.pip.x).toBeCloseTo(5, 1);
+    expect(shielded.state.arena.pip.alive).toBe(true);
+    expect(shielded.events.some((e) => e.type === "pipDied")).toBe(false);
+    expect(runTicks(start(1, 0), 24, walkLeft).events).toContainEqual(
+      expect.objectContaining({ type: "pipDied", cause: "enemy" }),
+    );
+
+    // Lighting the blocked Dynamite next to Pip and staying put kills him all the same
+    let state = stepSimulation(invisible, { move: "right", push: true }).state;
+    let invisTicksBeforeBlast = 0;
+    let deathCause: string | null = null;
+    for (let t = 0; t < 120 && deathCause === null; t += 1) {
+      invisTicksBeforeBlast = state.arena.pip.invisTicks;
       const res = stepSimulation(state, IDLE);
       state = res.state;
-      if (
-        res.events.some(
-          (e) => e.type === "drifterCollected" && e.kind === "invis",
-        )
-      ) {
-        sawInvis = true;
-        break;
-      }
+      deathCause = res.events.find((e) => e.type === "pipDied")?.cause ?? null;
     }
-    if (sawInvis) {
-      expect(state.arena.pip.invisTicks).toBeGreaterThan(0);
-      // Walking onto urchin at (6,10) does NOT kill Pip while invisible
-      const walkOnUrchin = runTicks(state, 12, () => ({
-        move: "left",
-        push: false,
-      }));
-      expect(walkOnUrchin.state.arena.pip.alive).toBe(true);
-    }
+    expect(deathCause).toBe("blast");
+    expect(invisTicksBeforeBlast).toBeGreaterThan(1);
   });
 
   it("uses deterministic N/E/S/W BFS when P spawn is blocked by a resting Bubble or Enemy", () => {

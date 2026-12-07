@@ -801,4 +801,102 @@ describe("WebAudioSink and RetroSoundBank", () => {
     expect(sinkFake.getStats().oscillatorCount).toBeGreaterThan(oscsAfterAct2);
     sink.dispose();
   });
+
+  describe("phase stingers while audio cannot play yet", () => {
+    const READY: AudioSyncState = {
+      phase: "ready",
+      musicTrack: "act1",
+      bossPhase: 0,
+      freezeActive: false,
+      lowTime: false,
+      paused: false,
+      simSpeedMultiplier: 1,
+    };
+
+    function setup() {
+      const fake = createFakeAudioContext("suspended");
+      const clock = { nowMs: 0 };
+      const sink = new WebAudioSink({
+        createAudioContext: () => fake.ctx,
+        nowMs: () => clock.nowMs,
+        setIntervalFn: () => 1,
+        clearIntervalFn: vi.fn(),
+        visibilityTarget: null,
+      });
+      const oscillators = () => fake.getStats().oscillatorCount;
+      return { fake, clock, sink, oscillators };
+    }
+
+    it("plays the opening ready stinger once the first gesture unlocks audio, and music waits for it", async () => {
+      const { fake, clock, sink, oscillators } = setup();
+      sink.sync(READY, []);
+      clock.nowMs = 1000;
+      sink.sync(READY, []);
+      expect(oscillators()).toBe(0);
+
+      await sink.unlock();
+      sink.sync(READY, []);
+      const afterStinger = oscillators();
+      expect(afterStinger).toBeGreaterThan(0);
+
+      // It plays once, and is not cut off by the music when play starts 0.5 s later.
+      clock.nowMs = 1500;
+      fake.advanceTime(0.5);
+      sink.sync({ ...READY, phase: "playing" }, []);
+      sink.tickMusicScheduler();
+      expect(oscillators()).toBe(afterStinger);
+      expect(fake.getStats().oscillators.every((o) => !o.disconnected)).toBe(
+        true,
+      );
+
+      clock.nowMs = 2300;
+      fake.advanceTime(0.8);
+      sink.sync({ ...READY, phase: "playing" }, []);
+      sink.tickMusicScheduler();
+      expect(oscillators()).toBeGreaterThan(afterStinger);
+      sink.dispose();
+    });
+
+    it("skips the ready stinger when play has already started before the first gesture", async () => {
+      const { clock, sink, oscillators } = setup();
+      sink.sync(READY, []);
+      clock.nowMs = 5000;
+      sink.sync({ ...READY, phase: "playing" }, []);
+      await sink.unlock();
+      sink.sync({ ...READY, phase: "playing" }, []);
+      expect(oscillators()).toBe(0);
+      sink.dispose();
+    });
+
+    it("keeps the stinger through a pause and plays it when a restart resumes the context", async () => {
+      const { clock, fake, sink, oscillators } = setup();
+      await sink.unlock();
+      sink.sync({ ...READY, phase: "playing" }, []);
+      sink.sync({ ...READY, phase: "playing", paused: true }, []);
+      expect(fake.getStats().state).toBe("suspended");
+
+      // Browsers report "suspended" until the resume() promise settles.
+      vi.spyOn(fake.ctx, "resume").mockResolvedValueOnce(undefined);
+      sink.sync(READY, []);
+      expect(oscillators()).toBe(0);
+
+      clock.nowMs = 16;
+      sink.sync(READY, []);
+      expect(fake.getStats().state).toBe("running");
+      expect(oscillators()).toBeGreaterThan(0);
+      sink.dispose();
+    });
+
+    it("does not play a stinger late when the phase began while muted", async () => {
+      const { sink, oscillators } = setup();
+      await sink.unlock();
+      sink.setSettings({ ...DEFAULT_AUDIO_SETTINGS, muted: true });
+      sink.sync(READY, []);
+      sink.setSettings(DEFAULT_AUDIO_SETTINGS);
+      sink.sync(READY, []);
+      sink.sync(READY, []);
+      expect(oscillators()).toBe(0);
+      sink.dispose();
+    });
+  });
 });

@@ -45,6 +45,7 @@ export interface ReplayArtifact {
 }
 ```
 
+- **Self-Contained Replays**: The artifact stores no run-level rules overrides, so recording, verifying and rehashing accept none. Rules come from the `rulesVersion` defaults and the **Level**'s own `rulesOverrides`.
 - **Canonical State Hashing (`hashRunState`)**: Pure-TS synchronous 64-bit FNV-1a (`BigInt`) over a deterministic ordered walk of `RunState`, normalizing `-0` → `+0` and reading exact IEEE-754 float bits via `DataView` (zero `node:crypto` or Web Crypto imports inside `src/sim/`).
 - **Checkpoints & Drift Policy**: Checkpointed every `60` **Ticks** (`1 s`) and on terminal transitions (`level_clear`, `run_won`, `game_over`). `pnpm test` fails on any `rulesVersion` or checkpoint hash mismatch; hashes update only via an explicit `pnpm run replays:rehash` script when intentionally bumping `rulesVersion`.
 - **Shared `ReplayController` Adapter**: Implements `InputController` for both Vitest golden regression fixtures (`test/fixtures/replays/*.replay.json`) and in-browser replay playback / bug-report JSON export.
@@ -91,7 +92,7 @@ Executed on every PR (`numRuns: 100`, overridable via `FC_NUM_RUNS` for deeper l
 
 - **Node Stdio Bridge (`src/eval/bridge.ts` → `dist/eval/bridge.js`)**: Zero-network JSON-lines stdio process importing `src/sim/` and `src/controllers/` directly via `src/index.ts`, exposing 4 commands:
   - `start`: Initializes a `RunState` for a `levelId` + `seed` and returns the initial `ArenaSnapshot`.
-  - `step`: Advances one `Intent` or compiled **Plan** step and returns `{ stateSummary, events, done }`.
+  - `step`: Advances one `Intent` or compiled **Plan** step and returns `{ stateSummary, events, done }`. A **Plan** stops when its **Level** ends. In a `singleLevel: false` session, the step then settles through `level_clear` into the next **Level** (unless `settleNonPlaying: false`), and `done` stays `false`.
   - `compile_snapshot`: Serializes an arbitrary `RunState` + recent **Sim Events** via `serializeArenaSnapshot`.
   - `evaluate_plan`: Validates raw LLM text through `AgentPlanSchema.safeParse()`, simulates it against the current `RunState`, and reports schema validity, survival, kills, and outcome metrics.
 - **Inspect AI Tasks (`evals/tasks.py`, `evals/run.py`)**:
