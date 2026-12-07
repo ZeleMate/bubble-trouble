@@ -6,6 +6,7 @@ import {
   isReplayJsonWithinByteLimit,
   type AgentPacingMode,
   type PinnedAgentModel,
+  isReasoningEffortSupported,
   type ReasoningEffort,
 } from "../controllers/index.js";
 import type { RendererKind } from "../render/index.js";
@@ -604,7 +605,7 @@ function createSharedControls(
   );
   reasoningSelect.setAttribute("data-testid", "agent-reasoning");
   for (const effort of AGENT_REASONING_EFFORTS) {
-    const opt = createEl(doc, "option", "", effort);
+    const opt = createEl(doc, "option", "", effort === "none" ? "off" : effort);
     opt.value = effort;
     reasoningSelect.append(opt);
   }
@@ -1344,6 +1345,11 @@ function bindShellController(
     );
 
     refs.modelSelect.value = snapshot.model;
+    for (const opt of refs.reasoningSelect.options) {
+      opt.disabled =
+        isReasoningEffort(opt.value) &&
+        !isReasoningEffortSupported(snapshot.model, opt.value);
+    }
     refs.reasoningSelect.value = snapshot.reasoningEffort;
 
     refs.tacticalBtn.setAttribute(

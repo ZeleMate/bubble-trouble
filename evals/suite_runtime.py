@@ -12,7 +12,7 @@ import asyncio
 import copy
 import json
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from inspect_ai.log import transcript
 from inspect_ai.model import (
@@ -32,9 +32,13 @@ MAX_RUN_USD = 0.25
 MAX_SUITE_USD = 0.50
 USD_EPSILON = 1e-9
 MAX_CONSECUTIVE_INVALID_PLANS = 5
-# Covers reasoning plus the Plan. Some providers ignore the low-effort budget and reason past 2,048
-# tokens, which left no room for a Plan. The USD caps above, not this limit, bound the spend.
+# Covers the Plan, plus reasoning on models that cannot turn it off. The USD caps above, not this
+# limit, bound the spend.
 MAX_OUTPUT_TOKENS = 8192
+# Same defaults as the game (src/controllers/agentPlanSchema.ts); a test keeps them in step.
+DEFAULT_REASONING_EFFORT: Literal["none"] = "none"
+MANDATORY_REASONING_MODELS = ("z-ai/glm-5.3-flash",)
+MANDATORY_REASONING_FALLBACK: Literal["low"] = "low"
 MAX_RAW_PLAN_BYTES = 32 * 1024
 MAX_SAFE_BRIDGE_RAW_BYTES = 256 * 1024
 DEFAULT_BRIDGE_TIMEOUT_S = 15.0
@@ -310,6 +314,13 @@ def to_inspect_messages(
         else:
             messages.append(ChatMessageUser(content=content))
     return messages
+
+
+def reasoning_effort_for(model: object) -> Literal["none", "low"]:
+    """Return the effort the game would send for this model by default."""
+    if str(model).endswith(MANDATORY_REASONING_MODELS):
+        return MANDATORY_REASONING_FALLBACK
+    return DEFAULT_REASONING_EFFORT
 
 
 def invalid_plan_reason(state: TaskState, eval_res: dict[str, Any]) -> str:

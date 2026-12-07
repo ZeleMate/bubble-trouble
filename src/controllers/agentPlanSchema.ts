@@ -18,11 +18,45 @@ export const DEFAULT_AGENT_MODEL = "deepseek/deepseek-v4.1-flash-1017" as const;
 export const PinnedAgentModelSchema = z.enum(PINNED_AGENT_MODELS);
 export type PinnedAgentModel = z.infer<typeof PinnedAgentModelSchema>;
 
-export const AGENT_REASONING_EFFORTS = ["minimal", "low", "medium"] as const;
-export const DEFAULT_REASONING_EFFORT = "low" as const;
+export const AGENT_REASONING_EFFORTS = [
+  "none",
+  "minimal",
+  "low",
+  "medium",
+] as const;
+/**
+ * Reasoning is off by default. On the default model, providers treat "low" so loosely
+ * that many replies take longer than DEFAULT_REQUEST_TIMEOUT_MS.
+ */
+export const DEFAULT_REASONING_EFFORT = "none" as const;
+
+/** Models that reject effort "none". They get MANDATORY_REASONING_FALLBACK instead. */
+export const MANDATORY_REASONING_MODELS = ["z-ai/glm-5.3-flash"] as const;
+export const MANDATORY_REASONING_FALLBACK = "low" as const;
 
 export const ReasoningEffortSchema = z.enum(AGENT_REASONING_EFFORTS);
 export type ReasoningEffort = z.infer<typeof ReasoningEffortSchema>;
+
+/** False only for effort "none" on a model that cannot turn reasoning off. */
+export function isReasoningEffortSupported(
+  model: PinnedAgentModel,
+  effort: ReasoningEffort,
+): boolean {
+  return (
+    effort !== "none" ||
+    !(MANDATORY_REASONING_MODELS as readonly string[]).includes(model)
+  );
+}
+
+/** The effort to send upstream for this model. */
+export function resolveReasoningEffort(
+  model: PinnedAgentModel,
+  effort: ReasoningEffort,
+): ReasoningEffort {
+  return isReasoningEffortSupported(model, effort)
+    ? effort
+    : MANDATORY_REASONING_FALLBACK;
+}
 
 export const DEFAULT_MAX_RUN_USD = 0.25;
 export const MAX_SESSION_USD = 1.0;

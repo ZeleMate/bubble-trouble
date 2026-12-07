@@ -542,6 +542,13 @@ describe("AgentRunAdapter", () => {
     });
     adapter.start(state);
 
+    // GLM cannot turn reasoning off; the choice comes back with another model.
+    expect(adapter.getTelemetry().reasoningEffort).toBe("none");
+    adapter.setModel("z-ai/glm-5.3-flash");
+    expect(adapter.getTelemetry().reasoningEffort).toBe("low");
+    adapter.setModel("openai/gpt-6-luna");
+    expect(adapter.getTelemetry().reasoningEffort).toBe("none");
+
     adapter.setModel("z-ai/glm-5.3-flash");
     adapter.setReasoningEffort("medium");
     adapter.setStrategyPrompt("Stay near center");

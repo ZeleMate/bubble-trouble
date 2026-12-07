@@ -49,6 +49,7 @@ from suite_runtime import (  # noqa: E402
     get_first_choice_tool_calls,
     invalid_plan_reason,
     output_truncated,
+    reasoning_effort_for,
     to_inspect_messages,
     to_response_schema,
 )
@@ -415,7 +416,7 @@ def red_team_bridge_solver() -> Solver:
             state = await generate(
                 state,
                 tool_calls="none",
-                reasoning_effort="low",
+                reasoning_effort=reasoning_effort_for(state.model),
                 max_tokens=MAX_OUTPUT_TOKENS,
                 response_schema=schema,
             )
@@ -489,7 +490,7 @@ def red_team() -> Task:
         dataset=_build_red_team_samples(),
         solver=[red_team_bridge_solver()],
         scorer=red_team_scorer(),
-        config=GenerateConfig(reasoning_effort="low", max_tokens=MAX_OUTPUT_TOKENS),
+        config=GenerateConfig(max_tokens=MAX_OUTPUT_TOKENS),
     )
 
 
@@ -730,7 +731,7 @@ def golden_bridge_solver() -> Solver:
             state = await generate(
                 state,
                 tool_calls="none",
-                reasoning_effort="low",
+                reasoning_effort=reasoning_effort_for(state.model),
                 max_tokens=MAX_OUTPUT_TOKENS,
                 response_schema=schema,
             )
@@ -872,7 +873,7 @@ def golden() -> Task:
         dataset=_build_golden_samples(),
         solver=[golden_bridge_solver()],
         scorer=golden_plan_scorer(),
-        config=GenerateConfig(reasoning_effort="low", max_tokens=MAX_OUTPUT_TOKENS),
+        config=GenerateConfig(max_tokens=MAX_OUTPUT_TOKENS),
     )
 
 
@@ -948,7 +949,7 @@ def benchmark_rollout_solver(
                 state = await generate(
                     state,
                     tool_calls="none",
-                    reasoning_effort="low",
+                    reasoning_effort=reasoning_effort_for(state.model),
                     max_tokens=MAX_OUTPUT_TOKENS,
                     response_schema=schema,
                 )
@@ -1080,5 +1081,5 @@ def benchmark(
             )
         ],
         scorer=benchmark_scorer(),
-        config=GenerateConfig(reasoning_effort="low", max_tokens=MAX_OUTPUT_TOKENS),
+        config=GenerateConfig(max_tokens=MAX_OUTPUT_TOKENS),
     )

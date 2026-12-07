@@ -18,6 +18,7 @@ import {
   PINNED_AGENT_MODELS,
   PinnedAgentModelSchema,
   ReasoningEffortSchema,
+  resolveReasoningEffort,
   compileAgentPlan,
   compileAgentPlanStep,
   compileAgentPlanWithSteps,
@@ -54,8 +55,19 @@ describe("AgentPlanSchema, policy constants, and plan compilation", () => {
     expect(PinnedAgentModelSchema.safeParse("openai/gpt-4o").success).toBe(
       false,
     );
-    expect(AGENT_REASONING_EFFORTS).toEqual(["minimal", "low", "medium"]);
-    expect(DEFAULT_REASONING_EFFORT).toBe("low");
+    expect(AGENT_REASONING_EFFORTS).toEqual([
+      "none",
+      "minimal",
+      "low",
+      "medium",
+    ]);
+    expect(DEFAULT_REASONING_EFFORT).toBe("none");
+    expect(
+      PINNED_AGENT_MODELS.map((model) => resolveReasoningEffort(model, "none")),
+    ).toEqual(["none", "low", "none", "none"]);
+    expect(resolveReasoningEffort("z-ai/glm-5.3-flash", "medium")).toBe(
+      "medium",
+    );
     expect(ReasoningEffortSchema.safeParse("high").success).toBe(false);
     expect(DEFAULT_MAX_RUN_USD).toBe(0.25);
     expect(MAX_SESSION_USD).toBe(1.0);

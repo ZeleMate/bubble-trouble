@@ -8,6 +8,7 @@ import {
   NEUTRAL_WAIT_PLAN,
   compileAgentPlanWithSteps,
   parseAgentPlan,
+  resolveReasoningEffort,
   type AgentPlan,
   type AgentPlanStep,
   type CompiledAgentIntent,
@@ -386,7 +387,7 @@ export class AgentRunAdapter implements InputController {
       status: this.status,
       pacing: this.pacing,
       model: this.model,
-      reasoningEffort: this.reasoningEffort,
+      reasoningEffort: resolveReasoningEffort(this.model, this.reasoningEffort),
       thought: this.lastThought,
       plannedActions: this.lastPlannedActions,
       activeActionIndex: this.activeActionIndex,
@@ -579,7 +580,7 @@ export class AgentRunAdapter implements InputController {
 
     const request: AgentPlanRequest = {
       model: this.model,
-      reasoningEffort: this.reasoningEffort,
+      reasoningEffort: resolveReasoningEffort(this.model, this.reasoningEffort),
       strategyPrompt: this.strategyPrompt,
       snapshot,
       maxRunUsd: remainingBudgetUsd,

@@ -13,6 +13,7 @@ import {
   type AgentPlan,
   type AgentPlanRequest,
   type PinnedAgentModel,
+  resolveReasoningEffort,
   type ReasoningEffort,
 } from "../controllers/index.js";
 
@@ -967,7 +968,10 @@ export function createAgentProxy(
 
     const agentReq: AgentPlanRequest = {
       model: validatedReq.data.model,
-      reasoningEffort: validatedReq.data.reasoningEffort,
+      reasoningEffort: resolveReasoningEffort(
+        validatedReq.data.model,
+        validatedReq.data.reasoningEffort,
+      ),
       strategyPrompt: validatedReq.data.strategyPrompt ?? "",
       snapshot: validatedReq.data.snapshot,
       maxRunUsd: validatedReq.data.maxRunUsd ?? sessionCapUsd,

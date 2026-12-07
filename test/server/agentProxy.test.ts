@@ -552,6 +552,24 @@ describe("Localhost OpenRouter BFF Proxy (src/server/agentProxy.ts)", () => {
       expect(messages[1]?.content).toContain("Focus on combo bounces.");
     }
 
+    // "none" turns reasoning off, except on a model that rejects it
+    capturedCalls.length = 0;
+    for (const model of PINNED_AGENT_MODELS) {
+      const offRes = await invokeProxy(proxy, {
+        method: "POST",
+        url: "/api/agent/act",
+        headers: defaultLocalhostHeaders(),
+        body: makeActRequest({ model, reasoningEffort: "none" }),
+      });
+      expect(offRes.res.statusCode).toBe(200);
+    }
+    expect(capturedCalls.map((call) => call.body.reasoning)).toEqual([
+      { effort: "none" },
+      { effort: "low" },
+      { effort: "none" },
+      { effort: "none" },
+    ]);
+
     // Omitted strategyPrompt falls back safely to server-side DEFAULT_STRATEGY_PROMPT
     const reqWithoutStrategy = { ...makeActRequest() };
     delete (reqWithoutStrategy as { strategyPrompt?: string }).strategyPrompt;
