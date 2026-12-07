@@ -12,12 +12,15 @@ import { describe, expect, expectTypeOf, it } from "vitest";
 
 import {
   ACT1_CLASSIC_LEVELS,
+  AgentRunAdapter,
   CLASSIC_01,
   CLASSIC_CAMPAIGN_LEVELS,
   MAX_REPLAY_JSON_BYTES,
   MAX_REPLAY_TICKS,
+  MockAgentTransport,
   REPLAY_CHECKPOINT_INTERVAL_TICKS,
   ReplayController,
+  SHOWCASE_LEVELS,
   SIM_RULES_VERSION,
   createInitialRunState,
   decodeIntentRuns,
@@ -31,6 +34,7 @@ import {
   serializeReplay,
   stepSimulation,
   verifyReplay,
+  type AgentPlan,
   type ClassicLevelDefinition,
   type Intent,
   type LevelDefinition,
@@ -666,7 +670,7 @@ describe("ReplayController, serialization, verification, and rehash CLI", () => 
     );
   });
 
-  it("verifies all 6 Classic golden regression fixtures and their regression invariants", () => {
+  it("verifies all 8 golden regression fixtures (Classic, Showcase, and Tactical Agent Run) and their invariants", async () => {
     const fixturesDir = resolve(process.cwd(), "test/fixtures/replays");
     const files = readdirSync(fixturesDir)
       .filter((name) => name.endsWith(".replay.json"))
@@ -679,6 +683,8 @@ describe("ReplayController, serialization, verification, and rehash CLI", () => 
       "04-classic-07-jewel-fusion-jelly.replay.json",
       "05-classic-03-pearl-freeze.replay.json",
       "06-classic-08-ink-squid-trap.replay.json",
+      "07-showcase-01-currents-kraken.replay.json",
+      "08-classic-01-tactical-agent-run.replay.json",
     ]);
 
     for (const filename of files) {
@@ -689,21 +695,28 @@ describe("ReplayController, serialization, verification, and rehash CLI", () => 
       if (!parsed.ok) continue;
 
       const { replay } = parsed;
-      const verified = verifyReplay(replay, CLASSIC_CAMPAIGN_LEVELS);
+      const levelsForReplay =
+        replay.mode === "showcase" ? SHOWCASE_LEVELS : CLASSIC_CAMPAIGN_LEVELS;
+      const verified = verifyReplay(replay, levelsForReplay);
       expect(verified.ok, `${filename} failed checkpoint verification`).toBe(
         true,
       );
       if (verified.ok) {
         expect(verified.verifiedCheckpoints).toBe(replay.checkpoints.length);
       }
-      expect(replay.expectedOutcome.phase).toBe("run_won");
 
-      const startLevelIndex = CLASSIC_CAMPAIGN_LEVELS.findIndex(
-        (l) => l.id === replay.levelId,
+      const expectedPhase =
+        filename === "08-classic-01-tactical-agent-run.replay.json"
+          ? "level_clear"
+          : "run_won";
+      expect(replay.expectedOutcome.phase).toBe(expectedPhase);
+
+      const startLevelIndex = levelsForReplay.findIndex(
+        (l) => l.id === replay.levelId && l.mode === replay.mode,
       );
       expect(startLevelIndex).toBeGreaterThanOrEqual(0);
 
-      let state = createInitialRunState(CLASSIC_CAMPAIGN_LEVELS, {
+      let state = createInitialRunState(levelsForReplay, {
         mode: replay.mode,
         seed: replay.seed,
         startLevelIndex,
@@ -757,8 +770,10 @@ describe("ReplayController, serialization, verification, and rehash CLI", () => 
         }
       }
 
-      expect(state.phase).toBe("run_won");
-      expect(allEvents.some((e) => e.type === "runWon")).toBe(true);
+      expect(state.phase).toBe(expectedPhase);
+      if (expectedPhase === "run_won") {
+        expect(allEvents.some((e) => e.type === "runWon")).toBe(true);
+      }
 
       switch (filename) {
         case "01-classic-02-bounce-chain.replay.json": {
@@ -841,6 +856,116 @@ describe("ReplayController, serialization, verification, and rehash CLI", () => 
           const c08 = eventsByLevel.get("classic-08") ?? [];
           expect(c08.some((e) => e.type === "inkTrapFired")).toBe(true);
           expect(inkTrappedOwnSquid).toBe(true);
+          break;
+        }
+        case "07-showcase-01-currents-kraken.replay.json": {
+          expect(replay.mode).toBe("showcase");
+          expect(replay.levelId).toBe("showcase-01");
+          const s01 = eventsByLevel.get("showcase-01") ?? [];
+          const s03 = eventsByLevel.get("showcase-03") ?? [];
+          expect(s01.some((e) => e.type === "currentDeflect")).toBe(true);
+          expect(
+            s03.filter((e) => e.type === "bossDamaged").length,
+          ).toBeGreaterThanOrEqual(3);
+          const bossPhases = s03
+            .filter(
+              (e): e is Extract<SimEvent, { type: "bossPhaseChanged" }> =>
+                e.type === "bossPhaseChanged",
+            )
+            .map((e) => e.phase);
+          expect(bossPhases).toEqual([2, 3]);
+          expect(s03.some((e) => e.type === "currentsShifted")).toBe(true);
+          expect(s03.some((e) => e.type === "bossDefeated")).toBe(true);
+          const clearedShowcaseIds = allEvents
+            .filter((e) => e.type === "levelCleared")
+            .map((e) => e.levelId);
+          expect(clearedShowcaseIds).toEqual(SHOWCASE_LEVELS.map((l) => l.id));
+          break;
+        }
+        case "08-classic-01-tactical-agent-run.replay.json": {
+          expect(replay.mode).toBe("classic");
+          expect(replay.levelId).toBe("classic-01");
+          expect(state.lives).toBe(3);
+          const c01 = eventsByLevel.get("classic-01") ?? [];
+          expect(
+            c01.some(
+              (e) => e.type === "levelCleared" && e.levelId === "classic-01",
+            ),
+          ).toBe(true);
+
+          // Confirm exact Tactical AgentRunAdapter parity against the recorded Replay
+          const tacticalPlans: AgentPlan[] = [
+            {
+              thought: "Navigate to (7, 7) and push left.",
+              actions: [
+                { action: "move", dir: "up", amount: 3 },
+                { action: "push", dir: "left", amount: 9 },
+              ],
+            },
+            {
+              thought: "Navigate to (7, 5) and push right.",
+              actions: [
+                { action: "move", dir: "up", amount: 2 },
+                { action: "push", dir: "right", amount: 9 },
+              ],
+            },
+            {
+              thought: "Navigate to (6, 3) and push left.",
+              actions: [
+                { action: "move", dir: "up", amount: 2 },
+                { action: "move", dir: "left", amount: 1 },
+                { action: "push", dir: "left", amount: 9 },
+              ],
+            },
+            {
+              thought: "Navigate to (6, 2) and push up.",
+              actions: [
+                { action: "move", dir: "up", amount: 1 },
+                { action: "push", dir: "up", amount: 9 },
+              ],
+            },
+          ];
+          const transport = new MockAgentTransport({
+            responses: tacticalPlans,
+            repeatLast: false,
+          });
+          const adapter = new AgentRunAdapter({
+            transport,
+            pacing: "tactical",
+          });
+          let simState = createInitialRunState(CLASSIC_CAMPAIGN_LEVELS, {
+            mode: "classic",
+            seed: replay.seed,
+          });
+          adapter.start(simState);
+          const recordedIntents: Intent[] = [];
+          for (
+            let i = 0;
+            i < 1000 && simState.phase !== "level_clear";
+            i += 1
+          ) {
+            let polled = adapter.pollIntent(simState, simState.tick);
+            if (polled.kind === "waiting") {
+              await adapter.waitForPendingDecision();
+              polled = adapter.pollIntent(simState, simState.tick);
+            }
+            expect(polled.kind).toBe("intent");
+            if (polled.kind !== "intent") break;
+            recordedIntents.push(polled.intent);
+            const stepped = stepSimulation(simState, polled.intent);
+            simState = stepped.state;
+            adapter.recordSimEvents(stepped.events);
+          }
+          adapter.dispose();
+
+          const agentRecorded = recordReplay(CLASSIC_CAMPAIGN_LEVELS, {
+            levelId: "classic-01",
+            mode: "classic",
+            seed: replay.seed,
+            intents: recordedIntents,
+          });
+          expect(agentRecorded.replay).toEqual(replay);
+          expect(transport.requests).toHaveLength(4);
           break;
         }
       }
