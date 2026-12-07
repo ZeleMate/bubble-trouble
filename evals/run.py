@@ -34,7 +34,7 @@ REPO_ROOT = EVALS_DIR.parent
 if str(EVALS_DIR) not in sys.path:
     sys.path.insert(0, str(EVALS_DIR))
 
-from tasks import MAX_SUITE_USD, SUITE_BUDGET  # noqa: E402
+from suite_runtime import MAX_SUITE_USD, SUITE_BUDGET, extract_log_cost_usd  # noqa: E402
 
 DEFAULT_EVAL_MODEL = "openrouter/deepseek/deepseek-v4.1-flash-1017"
 
@@ -78,20 +78,6 @@ def resolve_models(raw_model: str, mock: bool) -> list[str]:
     return [normalized]
 
 
-def extract_log_cost_usd(log: object) -> float:
-    """Sum total USD cost recorded in an Inspect AI EvalLog."""
-    stats = getattr(log, "stats", None)
-    model_usage = getattr(stats, "model_usage", None) if stats is not None else None
-    if not isinstance(model_usage, dict):
-        return 0.0
-    total = 0.0
-    for usage in model_usage.values():
-        cost = getattr(usage, "total_cost", None)
-        if isinstance(cost, (int, float)) and cost > 0:
-            total += float(cost)
-    return total
-
-
 def run_for_model(
     model: str,
     task_names: list[str],
@@ -123,6 +109,8 @@ def run_for_model(
             model=model,
             model_args=model_args,
             log_dir=log_dir,
+            log_model_api=True,
+            max_samples=(1 if name == "benchmark" else None),
             display="plain",
         )
         for log in logs:
@@ -133,9 +121,11 @@ def run_for_model(
                 continue
 
             log_cost = extract_log_cost_usd(log)
-            if log_cost > 0 and SUITE_BUDGET.spent_usd == prev_suite_usd:
-                # Fallback if provider cost was only populated in Inspect's ModelUsage summary.
-                SUITE_BUDGET.spent_usd += log_cost
+            if log_cost > 0:
+                # Reconcile per-turn tracking with EvalLog summary/sample event costs without double counting.
+                SUITE_BUDGET.spent_usd = max(
+                    SUITE_BUDGET.spent_usd, prev_suite_usd + log_cost
+                )
 
             value = log.results.scores[0].metrics["accuracy"].value
             threshold = THRESHOLDS.get(task_name, 1.0)
@@ -163,6 +153,11 @@ def main() -> int:
         help="Validate the harness & Node eval bridge with mockllm/model (no API key).",
     )
     parser.add_argument(
+        "--self-test",
+        action="store_true",
+        help="Run unit/mock regression tests in evals/test_suite.py against dist/eval/bridge.js.",
+    )
+    parser.add_argument(
         "--task",
         action="append",
         choices=list(THRESHOLDS.keys()),
@@ -178,6 +173,14 @@ def main() -> int:
             "Run 'pnpm run build' first."
         )
         return 1
+
+    if args.self_test:
+        import unittest
+
+        suite = unittest.defaultTestLoader.loadTestsFromName("test_suite")
+        runner = unittest.TextTestRunner(verbosity=2)
+        result = runner.run(suite)
+        return 0 if result.wasSuccessful() else 1
 
     try:
         models = resolve_models(args.model, args.mock)

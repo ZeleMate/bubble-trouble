@@ -68,7 +68,8 @@ export interface BridgeErrorResponse {
       | "INVALID_REQUEST"
       | "UNKNOWN_LEVEL"
       | "NO_ACTIVE_SESSION"
-      | "INVALID_STATE";
+      | "INVALID_STATE"
+      | "INTERNAL_ERROR";
     readonly message: string;
   };
 }
@@ -403,7 +404,16 @@ export class EvalBridgeSession {
       );
     }
 
-    return this.handleRequest(validated.data);
+    try {
+      return this.handleRequest(validated.data);
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : String(error);
+      return makeErrorResponse(
+        "INTERNAL_ERROR",
+        `Unhandled bridge execution error: ${detail}`,
+        requestId,
+      );
+    }
   }
 
   handleRequest(req: ParsedBridgeRequest): BridgeResponse {
@@ -679,7 +689,11 @@ export class EvalBridgeSession {
     const maxTicks = req.maxTicks ?? MAX_STEP_TICKS;
     const simRun = simulateIntentSequence(baseState, compiled, maxTicks);
 
-    if (req.commit === true && usingSessionState) {
+    if (req.commit === true) {
+      if (!usingSessionState) {
+        this.recentEvents = [];
+        this.defaultStrategyPrompt = undefined;
+      }
       const prevLevelIndex = baseState.levelIndex;
       this.currentState = simRun.state;
       this.recordEvents(simRun.events, prevLevelIndex);

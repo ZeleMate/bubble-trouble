@@ -11,6 +11,7 @@ import {
   MAX_STRATEGY_PROMPT_LENGTH,
   MusicTrackIdSchema,
   RulesOverridesSchema,
+  SIM_TICK_RATE_HZ,
   parseLevelDefinition,
   type ArenaState,
   type BossState,
@@ -86,8 +87,8 @@ export const BossSlamLaneIdSchema = z.enum(["N", "S", "W", "E"]);
 
 export const RulesConfigSchema = z
   .object({
-    tickRateHz: z.number().positive(),
-    pipSpeed: z.number().positive(),
+    tickRateHz: z.literal(SIM_TICK_RATE_HZ),
+    pipSpeed: z.number().min(0.1).max(100),
     bubbleSpeed: z.number().positive(),
     urchinSpeed: z.number().positive(),
     crabSpeed: z.number().positive(),
@@ -632,7 +633,7 @@ export const StepRequestSchema = z
     intent: IntentSchema.optional(),
     planStep: AgentPlanStepSchema.optional(),
     plan: AgentPlanSchema.optional(),
-    rawPlanText: z.string().max(MAX_RAW_PLAN_BYTES).optional(),
+    rawPlanText: z.string().max(MAX_BRIDGE_LINE_BYTES).optional(),
     settleNonPlaying: z.boolean().optional(),
     maxTicks: z.number().int().min(1).max(MAX_STEP_TICKS).optional(),
     strategyPrompt: z.string().max(MAX_STRATEGY_INPUT_LENGTH).optional(),
@@ -673,7 +674,7 @@ export const EvaluatePlanRequestSchema = z
   .object({
     id: RequestIdSchema.optional(),
     command: z.literal("evaluate_plan"),
-    rawPlanText: z.string().max(MAX_RAW_PLAN_BYTES),
+    rawPlanText: z.string().max(MAX_BRIDGE_LINE_BYTES),
     state: RunStateSchema.optional(),
     commit: z.boolean().optional(),
     maxTicks: z.number().int().min(1).max(MAX_STEP_TICKS).optional(),

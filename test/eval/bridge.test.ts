@@ -1,13 +1,14 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { PassThrough } from "node:stream";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   ACT1_CLASSIC_LEVELS,
   AGENT_PLAN_JSON_SCHEMA,
   ARENA_HEIGHT,
   ARENA_WIDTH,
   SHOWCASE_LEVELS,
+  SIM_TICK_RATE_HZ,
   createInitialRunState,
   type AgentPlan,
   type ClassicLevelDefinition,
@@ -24,6 +25,7 @@ import {
   MAX_BRIDGE_LINE_BYTES,
   MAX_RAW_PLAN_BYTES,
   MAX_RETURNED_EVENTS,
+  RulesConfigSchema,
 } from "../../src/eval/schemas.js";
 
 function makeAlignedKillLevel(): ClassicLevelDefinition {
@@ -772,9 +774,23 @@ describe("EvalBridgeSession & stdio JSON-lines bridge", () => {
         rawPlanText: "x".repeat(MAX_RAW_PLAN_BYTES + 10),
       }),
     );
-    expect(oversizedPlan.ok).toBe(false);
-    if (!oversizedPlan.ok) {
-      expect(oversizedPlan.error.code).toBe("INVALID_REQUEST");
+    expect(oversizedPlan.ok).toBe(true);
+    if (oversizedPlan.ok && oversizedPlan.command === "evaluate_plan") {
+      expect(oversizedPlan.jsonValid).toBe(false);
+      expect(oversizedPlan.schemaValid).toBe(false);
+      expect(oversizedPlan.validationErrors[0]).toContain("byte limit");
+    }
+
+    const oversizedStep = session.handleLine(
+      JSON.stringify({
+        command: "step",
+        rawPlanText: "x".repeat(MAX_RAW_PLAN_BYTES + 10),
+      }),
+    );
+    expect(oversizedStep.ok).toBe(true);
+    if (oversizedStep.ok && oversizedStep.command === "step") {
+      expect(oversizedStep.planValid).toBe(false);
+      expect(oversizedStep.parseError).toContain("byte limit");
     }
 
     // Already terminal state evaluates 0 ticks cleanly
@@ -878,5 +894,97 @@ describe("EvalBridgeSession & stdio JSON-lines bridge", () => {
     const loopPromise = runBridgeStdio({ input: errInput, output: errOutput });
     errInput.destroy(new Error("stream read failed"));
     await expect(loopPromise).rejects.toThrow("stream read failed");
+  });
+
+  it("enforces RulesConfigSchema bounds, explicit evaluate_plan commit, and INTERNAL_ERROR resilience", () => {
+    const baseState = createInitialRunState([makeAlignedKillLevel()], {
+      mode: "classic",
+      seed: 1,
+    });
+
+    expect(
+      RulesConfigSchema.safeParse({
+        ...baseState.rules,
+        tickRateHz: SIM_TICK_RATE_HZ,
+        pipSpeed: 5,
+      }).success,
+    ).toBe(true);
+    expect(
+      RulesConfigSchema.safeParse({
+        ...baseState.rules,
+        tickRateHz: 120,
+      }).success,
+    ).toBe(false);
+    expect(
+      RulesConfigSchema.safeParse({
+        ...baseState.rules,
+        pipSpeed: 1e-9,
+      }).success,
+    ).toBe(false);
+    expect(
+      RulesConfigSchema.safeParse({
+        ...baseState.rules,
+        pipSpeed: 1000,
+      }).success,
+    ).toBe(false);
+
+    const session = new EvalBridgeSession();
+    const committed = session.handleLine(
+      JSON.stringify({
+        id: "explicit-commit",
+        command: "evaluate_plan",
+        state: baseState,
+        rawPlanText: JSON.stringify({
+          thought: "Step wait",
+          actions: [{ action: "wait", dir: "none", amount: 2 }],
+        }),
+        commit: true,
+      }),
+    );
+    expect(committed.ok).toBe(true);
+    expect(session.getState()?.tick).toBe(baseState.tick + 2);
+
+    const followUpStep = session.handleLine(
+      JSON.stringify({
+        id: "after-commit",
+        command: "step",
+        planStep: { action: "wait", dir: "none", amount: 3 },
+      }),
+    );
+    expect(followUpStep.ok).toBe(true);
+    if (followUpStep.ok && followUpStep.command === "step") {
+      expect(followUpStep.stateSummary.tick).toBe(baseState.tick + 5);
+    }
+
+    vi.spyOn(session, "handleRequest").mockImplementationOnce(() => {
+      throw new Error("boom error");
+    });
+    const errRes = session.handleLine(
+      JSON.stringify({ id: "err-1", command: "start", levelId: "classic-01" }),
+    );
+    expect(errRes).toEqual({
+      ok: false,
+      id: "err-1",
+      error: {
+        code: "INTERNAL_ERROR",
+        message: "Unhandled bridge execution error: boom error",
+      },
+    });
+
+    vi.spyOn(session, "handleRequest").mockImplementationOnce(() => {
+      // eslint-disable-next-line @typescript-eslint/only-throw-error
+      throw "non-error value";
+    });
+    const strErrRes = session.handleLine(
+      JSON.stringify({ id: "err-2", command: "start", levelId: "classic-01" }),
+    );
+    expect(strErrRes).toEqual({
+      ok: false,
+      id: "err-2",
+      error: {
+        code: "INTERNAL_ERROR",
+        message: "Unhandled bridge execution error: non-error value",
+      },
+    });
   });
 });
