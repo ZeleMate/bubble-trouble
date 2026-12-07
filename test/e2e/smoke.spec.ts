@@ -129,7 +129,6 @@ async function countArenaColors(page: Page): Promise<number> {
     if (context === null) {
       throw new Error("2D canvas context is unavailable.");
     }
-    await new Promise(requestAnimationFrame);
     await new Promise<void>((resolve) => {
       requestAnimationFrame(() => {
         context.drawImage(source, 0, 0, copy.width, copy.height);
@@ -217,6 +216,12 @@ test("Retro boots and plays classic-01 from the keyboard", async ({ page }) => {
 test("Retro and Modern renderers swap live without resetting the Run", async ({
   page,
 }) => {
+  // A CI runner draws Modern in software, where a frame costs time per pixel and the
+  // first one also waits for every shader to compile. Keep the canvas small and allow
+  // for the compile; the assertions are the same as on a fast machine.
+  test.slow();
+  await page.setViewportSize({ width: 640, height: 480 });
+
   await bootClassic01(page);
   await moveAndPushUntilScore(page, "ArrowLeft");
   const retroScore = await readScore(page);
@@ -242,7 +247,9 @@ test("Retro and Modern renderers swap live without resetting the Run", async ({
       (canvas: HTMLCanvasElement) => canvas.getContext("webgl2") !== null,
     );
   expect(isWebGl2).toBe(true);
-  await expect.poll(() => countArenaColors(page)).toBeGreaterThan(8);
+  await expect
+    .poll(() => countArenaColors(page), { timeout: 60_000 })
+    .toBeGreaterThan(8);
 
   // The Run is still playable in the Modern shell.
   await moveAndPushUntilScore(page, "ArrowRight");

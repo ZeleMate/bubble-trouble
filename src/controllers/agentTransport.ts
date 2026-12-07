@@ -78,12 +78,14 @@ export interface HttpAgentTransportOptions {
   readonly now?: () => number;
 }
 
-const HttpErrorEnvelopeSchema = z.object({
-  reason: z.string().optional(),
-  error: z.string().optional(),
-  retryable: z.boolean().optional(),
-  status: z.number().int().optional(),
-  costUsd: z.unknown().optional(),
+// Each field falls back on its own, so one malformed field cannot hide a billed cost.
+// A non-boolean `retryable` never grants a retry.
+const FailureEnvelopeSchema = z.object({
+  reason: z.string().optional().catch(undefined),
+  error: z.string().optional().catch(undefined),
+  retryable: z.boolean().optional().catch(false),
+  status: z.number().int().optional().catch(undefined),
+  costUsd: z.number().min(0).optional().catch(undefined),
 });
 
 const HttpSuccessEnvelopeSchema = z.object({
@@ -133,13 +135,7 @@ function isAbortError(err: unknown, signal: AbortSignal): boolean {
   return err instanceof Error && err.name === "AbortError";
 }
 
-function isAgentPlanResultFailure(value: unknown): value is {
-  readonly ok: false;
-  readonly retryable?: boolean;
-  readonly status?: number;
-  readonly reason?: string;
-  readonly costUsd?: unknown;
-} {
+function isFailureEnvelope(value: unknown): boolean {
   return (
     typeof value === "object" &&
     value !== null &&
@@ -148,11 +144,33 @@ function isAgentPlanResultFailure(value: unknown): value is {
   );
 }
 
-function extractOptionalCostUsd(value: unknown): number | undefined {
-  if (typeof value === "number" && Number.isFinite(value) && value >= 0) {
-    return value;
+/** Validate a failure body and apply one retry rule for HTTP errors and `ok: false` envelopes. */
+function parseFailureEnvelope(
+  body: unknown,
+  httpStatus: number,
+  fallbackReason: string,
+): AgentPlanFailure {
+  const parsed = FailureEnvelopeSchema.safeParse(body);
+  const data = parsed.success ? parsed.data : {};
+  const isHttpError = httpStatus < 200 || httpStatus > 299;
+  const status = isHttpError ? httpStatus : (data.status ?? httpStatus);
+
+  let retryable: boolean;
+  if (isNonRetryableHttpStatus(status)) {
+    retryable = false;
+  } else if (status === 429) {
+    retryable = data.retryable === true;
+  } else {
+    retryable = data.retryable ?? true;
   }
-  return undefined;
+
+  return {
+    ok: false,
+    retryable,
+    status,
+    reason: sanitizeErrorReason(data.reason ?? data.error ?? fallbackReason),
+    ...(data.costUsd !== undefined ? { costUsd: data.costUsd } : {}),
+  };
 }
 
 /**
@@ -238,48 +256,19 @@ export class HttpAgentTransport implements AgentTransport {
     }
 
     if (!response.ok) {
-      const parsedErr = HttpErrorEnvelopeSchema.safeParse(body);
-      const errData = parsedErr.success ? parsedErr.data : {};
-      const rawReason =
-        errData.reason ??
-        errData.error ??
-        `Agent endpoint returned HTTP ${String(response.status)}.`;
-      const costUsd = extractOptionalCostUsd(errData.costUsd);
-
-      let retryable: boolean;
-      if (isNonRetryableHttpStatus(response.status)) {
-        retryable = false;
-      } else if (response.status === 429) {
-        retryable = errData.retryable === true;
-      } else {
-        retryable = errData.retryable ?? true;
-      }
-
-      return {
-        ok: false,
-        retryable,
-        status: response.status,
-        reason: sanitizeErrorReason(rawReason),
-        ...(costUsd !== undefined ? { costUsd } : {}),
-      };
+      return parseFailureEnvelope(
+        body,
+        response.status,
+        `Agent endpoint returned HTTP ${String(response.status)}.`,
+      );
     }
 
-    if (isAgentPlanResultFailure(body)) {
-      const status =
-        typeof body.status === "number" ? body.status : response.status;
-      const retryable = isNonRetryableHttpStatus(status)
-        ? false
-        : (body.retryable ?? true);
-      const reason =
-        typeof body.reason === "string" ? body.reason : "Agent request failed.";
-      const costUsd = extractOptionalCostUsd(body.costUsd);
-      return {
-        ok: false,
-        retryable,
-        status,
-        reason: sanitizeErrorReason(reason),
-        ...(costUsd !== undefined ? { costUsd } : {}),
-      };
+    if (isFailureEnvelope(body)) {
+      return parseFailureEnvelope(
+        body,
+        response.status,
+        "Agent request failed.",
+      );
     }
 
     const parsedEnvelope = HttpSuccessEnvelopeSchema.safeParse(body);

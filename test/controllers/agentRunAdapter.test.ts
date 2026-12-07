@@ -1267,4 +1267,45 @@ describe("AgentRunAdapter", () => {
     await Promise.resolve();
     expect(staleFailAdapter.getTelemetry().spentUsd).toBeCloseTo(0.02, 9);
   });
+
+  it("halts on invalid cost metadata even when the response is stale", async () => {
+    const level = ACT1_CLASSIC_LEVELS;
+    const playing = createInitialRunState(level, {
+      mode: "classic",
+      seed: 1,
+      rulesOverrides: { readyTicks: 0 },
+    });
+    let resolvePlan!: (res: AgentPlanResult) => void;
+    const adapter = new AgentRunAdapter({
+      transport: {
+        requestPlan: () =>
+          new Promise((resolve) => {
+            resolvePlan = resolve;
+          }),
+      },
+    });
+    adapter.start(playing);
+    adapter.pollIntent(playing, 0);
+    const pending = adapter.waitForPendingDecision();
+    adapter.pause();
+    resolvePlan({
+      ok: true,
+      plan: {
+        thought: "Cost unknown",
+        actions: [{ action: "wait", dir: "none", amount: 1 }],
+      },
+      costUsd: Number.NaN,
+      latencyMs: 5,
+    });
+    await pending;
+
+    expect(adapter.getTelemetry()).toMatchObject({
+      status: "halted",
+      haltReason: "Invalid agent cost metadata.",
+      requiresHumanTakeover: true,
+      spentUsd: 0,
+    });
+    adapter.resume();
+    expect(adapter.getTelemetry().status).toBe("halted");
+  });
 });

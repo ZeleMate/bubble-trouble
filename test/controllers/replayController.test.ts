@@ -8,7 +8,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, expectTypeOf, it } from "vitest";
 
 import {
   ACT1_CLASSIC_LEVELS,
@@ -37,8 +37,11 @@ import {
   type AgentPlan,
   type ClassicLevelDefinition,
   type Intent,
+  type LevelDefinition,
+  type RecordReplayOptions,
   type ReplayArtifact,
   type SimEvent,
+  type VerifyReplayOptions,
 } from "../../src/index.js";
 import {
   discoverReplayFiles,
@@ -520,6 +523,76 @@ describe("ReplayController, serialization, verification, and rehash CLI", () => 
     }
   });
 
+  it("keeps Replays reproducible from the artifact and its Levels alone, with no run-level rules overrides", () => {
+    // Checked by tsc: the artifact cannot store overrides, so no entry point may accept them
+    expectTypeOf<RecordReplayOptions>().not.toHaveProperty("rulesOverrides");
+    expectTypeOf<VerifyReplayOptions>().not.toHaveProperty("rulesOverrides");
+    expectTypeOf(rehashReplay).parameters.toEqualTypeOf<
+      [ReplayArtifact, readonly LevelDefinition[]]
+    >();
+
+    // Even an untyped caller gets an artifact that verifies and rehashes cleanly
+    const untypedOptions = {
+      levelId: "classic-01",
+      mode: "classic" as const,
+      seed: 2,
+      intents: [IDLE, IDLE],
+      rulesOverrides: { readyTicks: 1 },
+    };
+    const { replay } = recordReplay([CLASSIC_01], untypedOptions);
+    expect(verifyReplay(replay, [CLASSIC_01]).ok).toBe(true);
+    expect(rehashReplay(replay, [CLASSIC_01])).toEqual(replay);
+
+    // Level-owned overrides travel with the Level definition and still apply
+    const fastLevel: ClassicLevelDefinition = {
+      ...CLASSIC_01,
+      rulesOverrides: { readyTicks: 1 },
+    };
+    const fast = recordReplay([fastLevel], {
+      levelId: "classic-01",
+      mode: "classic",
+      seed: 2,
+      intents: [IDLE, IDLE],
+    });
+    expect(fast.finalState.phase).toBe("playing");
+    expect(verifyReplay(fast.replay, [fastLevel]).ok).toBe(true);
+    expect(rehashReplay(fast.replay, [fastLevel])).toEqual(fast.replay);
+  });
+
+  it("refuses unknown replays:rehash options instead of rewriting fixtures", () => {
+    const { replay } = recordReplay(CLASSIC_CAMPAIGN_LEVELS, {
+      levelId: "classic-01",
+      mode: "classic",
+      seed: 5,
+      intents: [IDLE],
+    });
+    const staleJson = serializeReplay({ ...replay, rulesVersion: "0.0.1-old" });
+    const tempRoot = mkdtempSync(join(tmpdir(), "bt-rehash-flags-"));
+    try {
+      const fixturePath = join(tempRoot, "stale.replay.json");
+      writeFileSync(fixturePath, staleJson, "utf8");
+      const logs: string[] = [];
+      const run = (...argv: string[]): number =>
+        runRehashCli(argv, { cwd: tempRoot, log: (msg) => logs.push(msg) });
+
+      for (const typo of ["--chek", "--check=true", "-c"]) {
+        logs.length = 0;
+        expect(run(typo, fixturePath)).toBe(2);
+        expect(logs).toHaveLength(1);
+        expect(logs[0]).toContain(`Unknown option(s): ${typo}.`);
+        expect(readFileSync(fixturePath, "utf8")).toBe(staleJson);
+      }
+
+      // `pnpm run replays:rehash -- --check` forwards the separator
+      expect(run("--", "--check", fixturePath)).toBe(1);
+      expect(readFileSync(fixturePath, "utf8")).toBe(staleJson);
+      expect(run(fixturePath)).toBe(0);
+      expect(readFileSync(fixturePath, "utf8")).toBe(serializeReplay(replay));
+    } finally {
+      rmSync(tempRoot, { recursive: true, force: true });
+    }
+  });
+
   it("rejects oversized Replay JSON (UTF-16 and multi-byte UTF-8) before parsing and enforces identifier bounds", () => {
     expect(isReplayJsonWithinByteLimit("é", 2)).toBe(true);
     expect(isReplayJsonWithinByteLimit("é", 1)).toBe(false);
@@ -567,24 +640,21 @@ describe("ReplayController, serialization, verification, and rehash CLI", () => 
       rehashReplay({ ...replay, levelId: "missing-level" }, [CLASSIC_01]),
     ).toThrow(RangeError);
 
-    const overrideRec = recordReplay([CLASSIC_01], {
+    // Long enough to outlast the ready phase, so dropping the inputs changes the outcome
+    const moveTicks = 100;
+    const movingRec = recordReplay([CLASSIC_01], {
       levelId: "classic-01",
       mode: "classic",
       seed: 2,
-      intents: [IDLE, IDLE],
-      rulesOverrides: { readyTicks: 1 },
+      intents: Array.from({ length: moveTicks }, () => ({
+        move: "left" as const,
+        push: false,
+      })),
     });
-    const rehashedWithOverrides = rehashReplay(
-      { ...overrideRec.replay, rulesVersion: "0.0.0-old" },
-      [CLASSIC_01],
-      { rulesOverrides: { readyTicks: 1 } },
-    );
-    expect(rehashedWithOverrides).toEqual(overrideRec.replay);
 
     // Defensive fallback when ReplayArtifact has mismatched totalTicks > decoded inputs
     const truncatedInputsReplay: ReplayArtifact = {
-      ...overrideRec.replay,
-      totalTicks: 2,
+      ...movingRec.replay,
       inputs: [],
     };
     const truncatedController = new ReplayController(truncatedInputsReplay);
@@ -596,7 +666,7 @@ describe("ReplayController, serialization, verification, and rehash CLI", () => 
     ).toEqual({ kind: "waiting" });
     expect(verifyReplay(truncatedInputsReplay, [CLASSIC_01]).ok).toBe(false);
     expect(rehashReplay(truncatedInputsReplay, [CLASSIC_01]).totalTicks).toBe(
-      2,
+      moveTicks,
     );
   });
 
