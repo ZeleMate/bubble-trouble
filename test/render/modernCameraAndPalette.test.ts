@@ -1,0 +1,290 @@
+import { describe, expect, it } from "vitest";
+import {
+  CAMERA_FOV_DEG,
+  DIORAMA_PITCH_DEG,
+  FLY_IN_DURATION_SEC,
+  OVERHEAD_PITCH_DEG,
+  advanceCameraState,
+  arenaTileToWorld,
+  computeCameraDistance,
+  computeCameraPose,
+  computeEventTrauma,
+  createInitialCameraState,
+  projectWorldPointToNdc,
+  worldToArenaTile,
+  yawForCardinalDir,
+} from "../../src/render/modern/cameraPlanner.js";
+import {
+  MODERN_THEME_PALETTES,
+  QUALITY_PRESETS,
+  getModernBounceColor,
+  getModernThemePalette,
+  resolveQualityPreset,
+} from "../../src/render/modern/palette3d.js";
+import { DEFAULT_RENDERER_OPTIONS } from "../../src/render/renderer.js";
+import {
+  ACT1_CLASSIC_LEVELS,
+  ARENA_HEIGHT,
+  ARENA_WIDTH,
+  createInitialRunState,
+  type LevelTheme,
+  type SimEvent,
+} from "../../src/sim/index.js";
+
+describe("Modern 3D palette, quality matrix, and camera planner", () => {
+  it("provides curated 3D palettes for all 6 themes, bounce colors, and WebGL2 quality fallback", () => {
+    const themes: readonly LevelTheme[] = [
+      "act1_shallows",
+      "act2_coral",
+      "act3_kelp",
+      "act4_abyss",
+      "showcase_biolum",
+      "showcase_volcanic",
+    ];
+    for (const theme of themes) {
+      const p = getModernThemePalette(theme);
+      expect(p).toBe(MODERN_THEME_PALETTES[theme]);
+      expect(p.waterBackground).toMatch(/^#[0-9A-Fa-f]{6}$/);
+      expect(p.causticTint).toMatch(/^#[0-9A-Fa-f]{6}$/);
+    }
+
+    expect(getModernBounceColor(4)).toBe(getModernBounceColor(3));
+    expect(getModernBounceColor(2)).not.toBe(getModernBounceColor(1));
+    expect(getModernBounceColor(1)).not.toBe(getModernBounceColor(0));
+
+    expect(resolveQualityPreset("high", false)).toBe(QUALITY_PRESETS.high);
+    expect(resolveQualityPreset("balanced", false)).toBe(
+      QUALITY_PRESETS.balanced,
+    );
+    expect(resolveQualityPreset("high", true)).toBe(QUALITY_PRESETS.balanced);
+    expect(QUALITY_PRESETS.high.maxDpr).toBe(2);
+    expect(QUALITY_PRESETS.high.shadowMapSize).toBe(2048);
+    expect(QUALITY_PRESETS.high.maxDynamicLights).toBe(8);
+    expect(QUALITY_PRESETS.balanced.maxDpr).toBe(1.5);
+    expect(QUALITY_PRESETS.balanced.shadowMapSize).toBe(1024);
+    expect(QUALITY_PRESETS.balanced.maxDynamicLights).toBe(4);
+  });
+
+  it("maps arena tile coordinates and cardinal yaws in right-handed Y-up space", () => {
+    const center = arenaTileToWorld(7, 6, 0.5);
+    expect(center).toEqual({ x: 0, y: 0.5, z: 0 });
+    expect(worldToArenaTile(center.x, center.z)).toEqual({ x: 7, y: 6 });
+
+    const topLeft = arenaTileToWorld(0, 0);
+    expect(topLeft).toEqual({ x: -7, y: 0, z: -6 });
+    expect(worldToArenaTile(topLeft.x, topLeft.z)).toEqual({ x: 0, y: 0 });
+
+    expect(yawForCardinalDir("down")).toBe(0);
+    expect(yawForCardinalDir("right")).toBeCloseTo(Math.PI / 2);
+    expect(yawForCardinalDir("up")).toBeCloseTo(Math.PI);
+    expect(yawForCardinalDir("left")).toBeCloseTo(-Math.PI / 2);
+  });
+
+  it("frames the full 17x15 arena within NDC bounds at 62° diorama and 85° overhead across aspect ratios", () => {
+    const aspects = [16 / 9, 544 / 480, 0.85, Number.NaN];
+    for (const aspect of aspects) {
+      const safeAspect =
+        Number.isFinite(aspect) && aspect > 0.25 ? aspect : 16 / 9;
+      for (const mode of ["diorama", "overhead"] as const) {
+        const camState = {
+          ...createInitialCameraState(mode, true),
+          flyInElapsedSec: FLY_IN_DURATION_SEC,
+        };
+        const pose = computeCameraPose(camState, aspect, true);
+        expect(pose.fovDeg).toBe(CAMERA_FOV_DEG);
+        expect(pose.pitchDeg).toBeCloseTo(
+          mode === "diorama" ? DIORAMA_PITCH_DEG : OVERHEAD_PITCH_DEG,
+          5,
+        );
+        expect(pose.distance).toBeGreaterThan(
+          computeCameraDistance(safeAspect, pose.pitchDeg) * 0.99,
+        );
+
+        const corners = [
+          arenaTileToWorld(-1, -1, 0.85),
+          arenaTileToWorld(ARENA_WIDTH, -1, 0.85),
+          arenaTileToWorld(-1, ARENA_HEIGHT, 0),
+          arenaTileToWorld(ARENA_WIDTH, ARENA_HEIGHT, 0),
+        ];
+        for (const corner of corners) {
+          const ndc = projectWorldPointToNdc(corner, pose, aspect);
+          expect(Math.abs(ndc.x)).toBeLessThanOrEqual(1);
+          expect(Math.abs(ndc.y)).toBeLessThanOrEqual(1);
+          expect(ndc.z).toBeGreaterThan(pose.near);
+        }
+      }
+    }
+  });
+
+  it("executes 1.5s ready fly-in, smooth 62°<->85° transition, event trauma shake, and reducedMotion snap", () => {
+    const base = createInitialRunState(ACT1_CLASSIC_LEVELS, {
+      mode: "classic",
+      seed: 1,
+    });
+    const frame0 = {
+      prevState: base,
+      currState: base,
+      alpha: 0,
+      events: [] as SimEvent[],
+    };
+
+    let state = createInitialCameraState("diorama", false);
+    state = advanceCameraState(state, frame0, 0.016, DEFAULT_RENDERER_OPTIONS);
+    expect(state.flyInElapsedSec).toBeCloseTo(0.016, 4);
+
+    const startPose = computeCameraPose(state, 16 / 9, false);
+    expect(startPose.pitchDeg).toBeLessThan(DIORAMA_PITCH_DEG);
+    expect(startPose.position.x).not.toBe(0);
+
+    // Complete 1.5s fly-in
+    for (let i = 0; i < 20; i += 1) {
+      state = advanceCameraState(state, frame0, 0.1, DEFAULT_RENDERER_OPTIONS);
+    }
+    expect(state.flyInElapsedSec).toBe(FLY_IN_DURATION_SEC);
+    const settledPose = computeCameraPose(state, 16 / 9, false);
+    expect(settledPose.pitchDeg).toBeCloseTo(DIORAMA_PITCH_DEG, 4);
+    expect(settledPose.position.x).toBeCloseTo(0, 4);
+
+    // Blend to overhead and back
+    const overheadOpts = {
+      ...DEFAULT_RENDERER_OPTIONS,
+      cameraMode: "overhead" as const,
+    };
+    state = advanceCameraState(state, frame0, 0.1, overheadOpts);
+    expect(state.blendProgress).toBeGreaterThan(0);
+    expect(state.blendProgress).toBeLessThan(1);
+    for (let i = 0; i < 4; i += 1) {
+      state = advanceCameraState(state, frame0, 0.1, overheadOpts);
+    }
+    expect(state.blendProgress).toBe(1);
+    state = advanceCameraState(state, frame0, 0.1, DEFAULT_RENDERER_OPTIONS);
+    expect(state.blendProgress).toBeLessThan(1);
+
+    // Heavy SimEvents induce trauma shake that decays and resets on level/tick reset
+    const heavyEvents: SimEvent[] = [
+      {
+        type: "enemyCrushed",
+        tick: 1,
+        entityId: 1,
+        archetype: "urchin",
+        x: 5,
+        y: 5,
+        points: 100,
+        comboCount: 1,
+        multiplier: 1,
+      },
+      {
+        type: "enemyCrushed",
+        tick: 1,
+        entityId: 2,
+        archetype: "crab",
+        x: 5,
+        y: 5,
+        points: 200,
+        comboCount: 3,
+        multiplier: 2,
+      },
+      {
+        type: "jewelFused",
+        tick: 1,
+        tiles: [{ x: 1, y: 1 }],
+        points: 10000,
+        pattern: "edge",
+      },
+      {
+        type: "dynamiteDetonated",
+        tick: 1,
+        entityId: 4,
+        kind: "dynamite_std",
+        x: 4,
+        y: 4,
+        blastTiles: [],
+      },
+      {
+        type: "dynamiteDetonated",
+        tick: 1,
+        entityId: 5,
+        kind: "dynamite_super",
+        x: 4,
+        y: 4,
+        blastTiles: [],
+      },
+      { type: "pipDied", tick: 1, x: 3, y: 3, cause: "enemy" },
+      {
+        type: "bossDamaged",
+        tick: 1,
+        hpRemaining: 2,
+        source: "ricochet_bubble",
+        x: 6,
+        y: 5,
+      },
+      { type: "bossDefeated", tick: 1, score: 50000 },
+    ];
+    expect(computeEventTrauma(heavyEvents)).toBe(0.75);
+    expect(
+      computeEventTrauma([
+        { type: "pipMoved", tick: 1, x: 2, y: 2, dir: "right" },
+      ]),
+    ).toBe(0);
+
+    // Advance camera when already in playing phase and fly-in finished
+    state = advanceCameraState(
+      state,
+      {
+        prevState: base,
+        currState: { ...base, phase: "playing", tick: 1 },
+        alpha: 0,
+        events: [],
+      },
+      0.016,
+      DEFAULT_RENDERER_OPTIONS,
+    );
+    expect(state.flyInElapsedSec).toBe(FLY_IN_DURATION_SEC);
+
+    state = advanceCameraState(
+      state,
+      {
+        prevState: base,
+        currState: { ...base, tick: 1 },
+        alpha: 0,
+        events: heavyEvents.slice(4, 5),
+      },
+      0.05,
+      DEFAULT_RENDERER_OPTIONS,
+    );
+    expect(state.trauma).toBeGreaterThan(0.4);
+    const shakenPose = computeCameraPose(state, 16 / 9, false);
+    expect(Math.abs(shakenPose.shakeRollRad)).toBeGreaterThanOrEqual(0);
+
+    // Level change resets fly-in and trauma
+    state = advanceCameraState(
+      state,
+      {
+        prevState: base,
+        currState: { ...base, levelId: "classic-02", tick: 0 },
+        alpha: 0,
+        events: [],
+      },
+      0.016,
+      DEFAULT_RENDERER_OPTIONS,
+    );
+    expect(state.trauma).toBe(0);
+    expect(state.flyInElapsedSec).toBeCloseTo(0.016, 4);
+
+    // ReducedMotion snaps camera instantly with zero trauma
+    const reduced = advanceCameraState(
+      state,
+      {
+        prevState: base,
+        currState: { ...base, levelId: "classic-02", tick: 2 },
+        alpha: 0,
+        events: heavyEvents,
+      },
+      0.016,
+      { ...overheadOpts, reducedMotion: true },
+    );
+    expect(reduced.trauma).toBe(0);
+    expect(reduced.blendProgress).toBe(1);
+    expect(reduced.flyInElapsedSec).toBe(FLY_IN_DURATION_SEC);
+  });
+});

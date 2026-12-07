@@ -299,19 +299,68 @@ describe("Classic Mac OS 7 shell and right-hand HUD sidebar", () => {
   it("renders Showcase mode selector, Kraken boss HUD panel, shield indicator, and setMode sync", () => {
     const container = document.createElement("div");
     const onSelectMode = vi.fn();
+    const onSelectRenderer = vi.fn();
+    const onChangeSettings = vi.fn();
     const shell = mountClassicMacShell(container, {
       onTogglePause: vi.fn(),
       onToggleMute: vi.fn(),
       onRestartRun: vi.fn(),
       onBannerAction: vi.fn(),
-      onChangeSettings: vi.fn(),
+      onChangeSettings,
       onSelectMode,
+      onSelectRenderer,
     });
 
     const modeSelect = mustSelect(container, '[data-testid="setting-mode"]');
+    const rendererSelect = mustSelect(
+      container,
+      '[data-testid="setting-renderer"]',
+    );
+    const cameraSelect = mustSelect(
+      container,
+      '[data-testid="setting-camera"]',
+    );
+    const qualitySelect = mustSelect(
+      container,
+      '[data-testid="setting-quality"]',
+    );
     const bossPanel = mustEl(container, '[data-testid="hud-boss-panel"]');
     const bossHp = mustEl(container, '[data-testid="hud-boss-hp"]');
     expect(bossPanel.hidden).toBe(true);
+
+    // Renderer, Camera, and Quality controls emit cleanly and sync via updateSettings
+    rendererSelect.dispatchEvent(new Event("pointerdown"));
+    rendererSelect.value = "modern";
+    rendererSelect.dispatchEvent(new Event("change"));
+    rendererSelect.value = "retro";
+    rendererSelect.dispatchEvent(new Event("change"));
+    expect(onSelectRenderer).toHaveBeenNthCalledWith(1, "modern");
+    expect(onSelectRenderer).toHaveBeenNthCalledWith(2, "retro");
+
+    cameraSelect.dispatchEvent(new Event("pointerdown"));
+    cameraSelect.value = "overhead";
+    cameraSelect.dispatchEvent(new Event("change"));
+    expect(onChangeSettings).toHaveBeenCalledWith({ cameraMode: "overhead" });
+
+    qualitySelect.dispatchEvent(new Event("pointerdown"));
+    qualitySelect.value = "balanced";
+    qualitySelect.dispatchEvent(new Event("change"));
+    expect(onChangeSettings).toHaveBeenCalledWith({ quality: "balanced" });
+
+    shell.updateSettings({
+      scaling: "integer",
+      scanlines: false,
+      reducedMotion: "auto",
+      masterVolume: 0.85,
+      musicVolume: 0.6,
+      sfxVolume: 0.85,
+      renderer: "modern",
+      cameraMode: "overhead",
+      quality: "balanced",
+    });
+    expect(rendererSelect.value).toBe("modern");
+    expect(cameraSelect.value).toBe("overhead");
+    expect(qualitySelect.value).toBe("balanced");
 
     // Selecting Showcase emits onSelectMode("showcase") and classic emits "classic"
     modeSelect.dispatchEvent(new Event("pointerdown"));

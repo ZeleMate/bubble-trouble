@@ -1,0 +1,1390 @@
+import {
+  BoxGeometry,
+  Color,
+  DirectionalLight,
+  DynamicDrawUsage,
+  Euler,
+  Fog,
+  HemisphereLight,
+  InstancedMesh,
+  Matrix4,
+  Mesh,
+  MeshBasicMaterial,
+  MeshStandardMaterial,
+  PerspectiveCamera,
+  PlaneGeometry,
+  PointLight,
+  Quaternion,
+  Scene,
+  SphereGeometry,
+  TorusGeometry,
+  Vector3,
+  type BufferGeometry,
+  type Material,
+  type Texture,
+} from "three";
+import type { LevelTheme, PearlLetter } from "../../sim/index.js";
+import {
+  DEFAULT_RENDERER_OPTIONS,
+  resolveRendererOptions,
+  type RenderFrame,
+  type Renderer,
+  type RendererOptions,
+  type ResolvedRendererOptions,
+} from "../renderer.js";
+import {
+  ARENA_WORLD_DEPTH,
+  ARENA_WORLD_WIDTH,
+  CAMERA_FAR,
+  CAMERA_FOV_DEG,
+  CAMERA_NEAR,
+  advanceCameraState,
+  computeCameraPose,
+  createInitialCameraState,
+  type ModernCameraState,
+} from "./cameraPlanner.js";
+import type { ModelId } from "./modelManifest.js";
+import {
+  DEFAULT_MODEL_MANIFEST_URL,
+  GlbModelRegistry,
+  type ModelInstance,
+  type ModelRegistry,
+} from "./modelRegistry.js";
+import {
+  MODERN_ENTITY_COLORS,
+  getModernThemePalette,
+  resolveQualityPreset,
+  type ModernThemePalette,
+} from "./palette3d.js";
+import {
+  createPearlDecalTexture,
+  disposeObject3DResources,
+} from "./proceduralModels.js";
+import {
+  createSharedTslMaterials,
+  type SharedTslMaterials,
+} from "./tslMaterials.js";
+import {
+  INITIAL_MODERN_VFX_STATE,
+  advanceModernVfxState,
+  planModernScene,
+  type ModernScenePlan,
+  type ModernVfxState,
+  type PlannedBubble3d,
+  type PlannedEnemy3d,
+  type PlannedPip3d,
+} from "./vfxPlanner3d.js";
+import type { ModernRenderBackend } from "./webgpuPipeline.js";
+
+const MAX_FLOOR_INSTANCES = 195;
+const MAX_WALL_INSTANCES = 260;
+const MAX_TELEGRAPH_INSTANCES = 195;
+const MAX_EXPLOSION_INSTANCES = 64;
+const MAX_PARTICLE_INSTANCES = 256;
+const MAX_SPAWNER_INSTANCES = 16;
+const MAX_DYNAMIC_LIGHT_POOL = 8;
+
+/** Optional dependency injection hooks for ModernRenderer testing and custom hosts. */
+export interface ModernRendererConfig {
+  readonly modelRegistry?: ModelRegistry;
+  readonly manifestUrl?: string;
+  readonly loadManifestOnMount?: boolean;
+  readonly options?: Partial<RendererOptions>;
+  readonly nowMs?: () => number;
+  readonly createBackend?: (
+    container: HTMLElement,
+    scene: Scene,
+    camera: PerspectiveCamera,
+    options: ResolvedRendererOptions,
+  ) => Promise<ModernRenderBackend>;
+  readonly createMaterials?: (
+    palette: ModernThemePalette,
+    preset: ReturnType<typeof resolveQualityPreset>,
+  ) => SharedTslMaterials;
+  readonly observeResize?: (
+    container: HTMLElement,
+    onResize: () => void,
+  ) => () => void;
+}
+
+function defaultObserveResize(
+  container: HTMLElement,
+  onResize: () => void,
+): () => void {
+  if (typeof ResizeObserver === "undefined") {
+    return () => undefined;
+  }
+  const observer = new ResizeObserver(() => {
+    onResize();
+  });
+  observer.observe(container);
+  return () => {
+    observer.disconnect();
+  };
+}
+
+async function defaultCreateBackend(
+  container: HTMLElement,
+  scene: Scene,
+  camera: PerspectiveCamera,
+  options: ResolvedRendererOptions,
+): Promise<ModernRenderBackend> {
+  const { createWebGpuRenderBackend } = await import("./webgpuPipeline.js");
+  return createWebGpuRenderBackend(container, scene, camera, options);
+}
+
+interface PooledEntityEntry {
+  readonly instance: ModelInstance;
+  readonly modelId: ModelId;
+  readonly extraRing: Mesh | null;
+  readonly extraGeo: BufferGeometry | null;
+  readonly extraMat: Material | null;
+}
+
+/** Lazy-loaded Three.js WebGPU 3D diorama Renderer with WebGL2 fallback and full GPU disposal. */
+export class ModernRenderer implements Renderer {
+  private readonly modelRegistry: ModelRegistry;
+  private readonly ownsRegistry: boolean;
+  private readonly manifestUrl: string;
+  private readonly loadManifestOnMount: boolean;
+  private readonly nowMs: () => number;
+  private readonly createBackend: NonNullable<
+    ModernRendererConfig["createBackend"]
+  >;
+  private readonly createMaterials: NonNullable<
+    ModernRendererConfig["createMaterials"]
+  >;
+  private readonly observeResize: (
+    container: HTMLElement,
+    onResize: () => void,
+  ) => () => void;
+
+  private options: ResolvedRendererOptions;
+  private container: HTMLElement | null = null;
+  private backend: ModernRenderBackend | null = null;
+  private materials: SharedTslMaterials | null = null;
+  private cleanupResize: (() => void) | null = null;
+
+  private scene: Scene | null = null;
+  private camera: PerspectiveCamera | null = null;
+  private sunLight: DirectionalLight | null = null;
+  private hemiLight: HemisphereLight | null = null;
+  private rimLight: DirectionalLight | null = null;
+  private dynamicLights: PointLight[] = [];
+
+  private floorInstanced: InstancedMesh | null = null;
+  private outerWallInstanced: InstancedMesh | null = null;
+  private innerWallInstanced: InstancedMesh | null = null;
+  private currentInstanced: InstancedMesh | null = null;
+  private spawnerInstanced: InstancedMesh | null = null;
+  private telegraphInstanced: InstancedMesh | null = null;
+  private explosionInstanced: InstancedMesh | null = null;
+  private particleInstanced: InstancedMesh | null = null;
+
+  private pipInstance: ModelInstance | null = null;
+  private bossInstance: ModelInstance | null = null;
+  private bossShieldMesh: Mesh | null = null;
+  private tentaclePool: ModelInstance[] = [];
+  private bubblePool = new Map<number, PooledEntityEntry>();
+  private enemyPool = new Map<number, PooledEntityEntry>();
+  private inkTrapPool = new Map<number, PooledEntityEntry>();
+  private drifterPool = new Map<number, PooledEntityEntry>();
+  private pearlTextures = new Map<PearlLetter, Texture>();
+  private pearlMaterials = new Map<PearlLetter, MeshStandardMaterial>();
+
+  private cameraState: ModernCameraState;
+  private vfxState: ModernVfxState = INITIAL_MODERN_VFX_STATE;
+  private lastRenderMs: number | null = null;
+  private lastFrame: RenderFrame | null = null;
+  private activeTheme: LevelTheme = "act1_shallows";
+  private lastShadowSize = 0;
+  private mountVersion = 0;
+  private disposed = false;
+
+  private readonly dummyMatrix = new Matrix4();
+  private readonly dummyPos = new Vector3();
+  private readonly dummyEuler = new Euler();
+  private readonly dummyQuat = new Quaternion();
+  private readonly dummyScale = new Vector3();
+  private readonly dummyColor = new Color();
+
+  constructor(config?: ModernRendererConfig) {
+    this.ownsRegistry = config?.modelRegistry === undefined;
+    this.modelRegistry = config?.modelRegistry ?? new GlbModelRegistry();
+    this.manifestUrl = config?.manifestUrl ?? DEFAULT_MODEL_MANIFEST_URL;
+    this.loadManifestOnMount = config?.loadManifestOnMount ?? false;
+    this.nowMs =
+      config?.nowMs ??
+      (() =>
+        typeof performance !== "undefined" ? performance.now() : Date.now());
+    this.createBackend = config?.createBackend ?? defaultCreateBackend;
+    this.createMaterials = config?.createMaterials ?? createSharedTslMaterials;
+    this.observeResize = config?.observeResize ?? defaultObserveResize;
+    this.options = resolveRendererOptions(
+      config?.options ?? DEFAULT_RENDERER_OPTIONS,
+    );
+    this.cameraState = createInitialCameraState(
+      this.options.cameraMode,
+      this.options.reducedMotion,
+    );
+  }
+
+  async mount(container: HTMLElement): Promise<void> {
+    if (this.backend !== null || this.scene !== null) {
+      this.teardownSceneAndBackend();
+    }
+
+    this.disposed = false;
+    this.mountVersion += 1;
+    const token = this.mountVersion;
+    this.container = container;
+    this.lastRenderMs = null;
+
+    const isMountStale = (): boolean =>
+      this.disposed || token !== this.mountVersion;
+
+    if (this.loadManifestOnMount) {
+      await this.modelRegistry.load(this.manifestUrl);
+      if (isMountStale()) {
+        return;
+      }
+    }
+
+    const palette = getModernThemePalette(this.activeTheme);
+    const scene = new Scene();
+    scene.background = new Color(palette.waterBackground);
+    scene.fog = new Fog(palette.fogColor, palette.fogNear, palette.fogFar);
+
+    const width = Math.max(1, container.clientWidth || 544);
+    const height = Math.max(1, container.clientHeight || 480);
+    const aspect = width / height;
+    const camera = new PerspectiveCamera(
+      CAMERA_FOV_DEG,
+      aspect,
+      CAMERA_NEAR,
+      CAMERA_FAR,
+    );
+
+    let backend: ModernRenderBackend;
+    try {
+      backend = await this.createBackend(
+        container,
+        scene,
+        camera,
+        this.options,
+      );
+    } catch (err) {
+      disposeObject3DResources(scene);
+      scene.clear();
+      throw err;
+    }
+
+    if (isMountStale()) {
+      backend.dispose();
+      disposeObject3DResources(scene);
+      scene.clear();
+      return;
+    }
+
+    this.scene = scene;
+    this.camera = camera;
+    this.backend = backend;
+    const preset = resolveQualityPreset(
+      this.options.quality,
+      backend.isWebGLFallback,
+    );
+    this.materials = this.createMaterials(palette, preset);
+    this.buildStaticSceneScaffold(scene, palette, preset);
+    this.applyCameraPose(aspect);
+
+    if (isMountStale()) {
+      this.teardownSceneAndBackend();
+      return;
+    }
+
+    container.replaceChildren(backend.canvas);
+    backend.applyOptions(this.options, aspect, this.getCameraFocusDistance());
+
+    this.cleanupResize = this.observeResize(container, () => {
+      this.handleResize();
+    });
+  }
+
+  setOptions(options: RendererOptions): void {
+    this.options = resolveRendererOptions(options);
+    if (this.disposed) {
+      return;
+    }
+    if (this.options.reducedMotion) {
+      this.cameraState = {
+        ...this.cameraState,
+        mode: this.options.cameraMode,
+        blendProgress: this.options.cameraMode === "overhead" ? 1 : 0,
+        trauma: 0,
+      };
+    }
+
+    const aspect = this.getViewportAspect();
+    if (this.backend !== null) {
+      const pose = computeCameraPose(
+        this.cameraState,
+        aspect,
+        this.options.reducedMotion,
+      );
+      this.backend.applyOptions(this.options, aspect, pose.focusDistance);
+    }
+    if (this.lastFrame !== null) {
+      this.drawFrame(this.lastFrame, 0);
+    }
+  }
+
+  render(frame: RenderFrame): void {
+    if (this.disposed || this.scene === null || this.camera === null) {
+      return;
+    }
+    const now = this.nowMs();
+    const dtSec =
+      this.lastRenderMs === null
+        ? 1 / 60
+        : Math.max(0, Math.min(0.05, (now - this.lastRenderMs) / 1000));
+    this.lastRenderMs = now;
+
+    this.lastFrame = {
+      prevState: frame.prevState,
+      currState: frame.currState,
+      alpha: frame.alpha,
+      events: [],
+    };
+    this.drawFrame(frame, dtSec);
+  }
+
+  dispose(): void {
+    if (this.disposed) {
+      return;
+    }
+    this.disposed = true;
+    this.mountVersion += 1;
+    this.teardownSceneAndBackend();
+    if (this.ownsRegistry) {
+      this.modelRegistry.dispose();
+    }
+    this.lastFrame = null;
+    this.vfxState = INITIAL_MODERN_VFX_STATE;
+    this.cameraState = createInitialCameraState(
+      this.options.cameraMode,
+      this.options.reducedMotion,
+    );
+  }
+
+  private getViewportAspect(): number {
+    if (this.container === null) {
+      return 16 / 9;
+    }
+    const w = Math.max(1, this.container.clientWidth || 544);
+    const h = Math.max(1, this.container.clientHeight || 480);
+    return w / h;
+  }
+
+  private getCameraFocusDistance(): number {
+    return computeCameraPose(
+      this.cameraState,
+      this.getViewportAspect(),
+      this.options.reducedMotion,
+    ).focusDistance;
+  }
+
+  private handleResize(): void {
+    if (this.disposed || this.container === null || this.backend === null) {
+      return;
+    }
+    const w = Math.max(1, this.container.clientWidth || 544);
+    const h = Math.max(1, this.container.clientHeight || 480);
+    const preset = resolveQualityPreset(
+      this.options.quality,
+      this.backend.isWebGLFallback,
+    );
+    const rawDpr =
+      typeof window !== "undefined" &&
+      typeof window.devicePixelRatio === "number"
+        ? window.devicePixelRatio
+        : 1;
+    const dpr = Math.max(1, Math.min(preset.maxDpr, rawDpr));
+    this.backend.setSize(w, h, dpr);
+    this.applyCameraPose(w / h);
+    if (this.lastFrame !== null) {
+      this.backend.render();
+    }
+  }
+
+  private buildStaticSceneScaffold(
+    scene: Scene,
+    palette: ModernThemePalette,
+    preset: ReturnType<typeof resolveQualityPreset>,
+  ): void {
+    const mats = this.materials;
+    if (mats === null) {
+      return;
+    }
+
+    const hemi = new HemisphereLight(
+      palette.ambientSkyColor,
+      palette.ambientGroundColor,
+      palette.ambientIntensity,
+    );
+    const sun = new DirectionalLight(palette.sunColor, palette.sunIntensity);
+    sun.position.set(7.5, 19, 10.5);
+    sun.castShadow = preset.shadowsEnabled;
+    sun.shadow.mapSize.set(preset.shadowMapSize, preset.shadowMapSize);
+    sun.shadow.camera.near = 2;
+    sun.shadow.camera.far = 48;
+    sun.shadow.camera.left = -10;
+    sun.shadow.camera.right = 10;
+    sun.shadow.camera.top = 10;
+    sun.shadow.camera.bottom = -10;
+    sun.shadow.bias = -0.0005;
+    this.lastShadowSize = preset.shadowMapSize;
+
+    const rim = new DirectionalLight(
+      palette.rimLightColor,
+      palette.rimLightIntensity,
+    );
+    rim.position.set(-9, 8, -11);
+
+    scene.add(hemi, sun, rim);
+    this.hemiLight = hemi;
+    this.sunLight = sun;
+    this.rimLight = rim;
+
+    this.dynamicLights = [];
+    for (let i = 0; i < MAX_DYNAMIC_LIGHT_POOL; i += 1) {
+      const pl = new PointLight("#ffffff", 0, 6, 2);
+      pl.visible = false;
+      scene.add(pl);
+      this.dynamicLights.push(pl);
+    }
+
+    // Continuous seabed foundation slab underneath tile_floor tiles
+    const slab = new Mesh(
+      new BoxGeometry(ARENA_WORLD_WIDTH, 0.35, ARENA_WORLD_DEPTH),
+      new MeshStandardMaterial({ color: palette.bedrock, roughness: 0.88 }),
+    );
+    slab.name = "seabed_slab";
+    slab.position.set(0, -0.215, 0);
+    slab.receiveShadow = true;
+    scene.add(slab);
+
+    const mkInstanced = (
+      geo: BufferGeometry,
+      mat: Material,
+      count: number,
+      castShadow: boolean,
+      receiveShadow: boolean,
+      name: string,
+    ): InstancedMesh => {
+      const inst = new InstancedMesh(geo, mat, count);
+      inst.name = name;
+      inst.count = 0;
+      inst.castShadow = castShadow;
+      inst.receiveShadow = receiveShadow;
+      inst.instanceMatrix.setUsage(DynamicDrawUsage);
+      inst.frustumCulled = false;
+      scene.add(inst);
+      return inst;
+    };
+
+    const extractModelGeo = (
+      id: ModelId,
+      fallback: BufferGeometry,
+    ): BufferGeometry => {
+      const inst = this.modelRegistry.createInstance(id);
+      let found: BufferGeometry | undefined;
+      inst.root.traverse((obj) => {
+        if (found === undefined && obj instanceof Mesh) {
+          found = obj.geometry as BufferGeometry;
+        }
+      });
+      inst.dispose();
+      if (found !== undefined) {
+        fallback.dispose();
+        return found.clone();
+      }
+      return fallback;
+    };
+
+    this.floorInstanced = mkInstanced(
+      extractModelGeo("tile_floor", new BoxGeometry(0.9, 0.04, 0.9)),
+      mats.reefCausticsFloor,
+      MAX_FLOOR_INSTANCES,
+      false,
+      true,
+      "instanced_floor_tiles",
+    );
+    this.outerWallInstanced = mkInstanced(
+      extractModelGeo("tile_wall_outer", new BoxGeometry(0.9, 0.85, 0.9)),
+      mats.reefCausticsWall,
+      MAX_WALL_INSTANCES,
+      true,
+      true,
+      "instanced_outer_walls",
+    );
+    this.innerWallInstanced = mkInstanced(
+      extractModelGeo("tile_wall_inner", new BoxGeometry(0.86, 0.68, 0.86)),
+      mats.reefCausticsWall,
+      MAX_WALL_INSTANCES,
+      true,
+      true,
+      "instanced_inner_walls",
+    );
+    this.currentInstanced = mkInstanced(
+      extractModelGeo("current_ribbon", new PlaneGeometry(0.84, 0.84)),
+      mats.currentFlow,
+      MAX_FLOOR_INSTANCES,
+      false,
+      false,
+      "instanced_currents",
+    );
+    this.spawnerInstanced = mkInstanced(
+      extractModelGeo("ammo_spawner", new TorusGeometry(0.34, 0.06, 6, 16)),
+      mats.biolumEmissive,
+      MAX_SPAWNER_INSTANCES,
+      false,
+      true,
+      "instanced_spawners",
+    );
+    this.telegraphInstanced = mkInstanced(
+      new PlaneGeometry(0.88, 0.88),
+      new MeshBasicMaterial({
+        color: "#ffffff",
+        transparent: true,
+        opacity: 0.45,
+        depthWrite: false,
+      }),
+      MAX_TELEGRAPH_INSTANCES,
+      false,
+      false,
+      "instanced_telegraphs",
+    );
+    this.explosionInstanced = mkInstanced(
+      new SphereGeometry(0.42, 10, 8),
+      new MeshStandardMaterial({
+        color: "#ffffff",
+        emissive: MODERN_ENTITY_COLORS.blastCore,
+        emissiveIntensity: 1.6,
+        transparent: true,
+        opacity: 0.86,
+      }),
+      MAX_EXPLOSION_INSTANCES,
+      false,
+      false,
+      "instanced_explosions",
+    );
+    this.particleInstanced = mkInstanced(
+      new SphereGeometry(0.5, 6, 5),
+      new MeshBasicMaterial({ color: "#ffffff" }),
+      MAX_PARTICLE_INSTANCES,
+      false,
+      false,
+      "instanced_particles",
+    );
+  }
+
+  private drawFrame(frame: RenderFrame, dtSec: number): void {
+    const scene = this.scene;
+    const camera = this.camera;
+    const backend = this.backend;
+    if (scene === null || camera === null || backend === null) {
+      return;
+    }
+
+    this.cameraState = advanceCameraState(
+      this.cameraState,
+      frame,
+      dtSec,
+      this.options,
+    );
+    this.vfxState = advanceModernVfxState(
+      this.vfxState,
+      frame,
+      dtSec,
+      this.options.reducedMotion,
+    );
+
+    const plan = planModernScene(
+      frame,
+      this.vfxState,
+      this.options,
+      backend.isWebGLFallback,
+    );
+    const palette = getModernThemePalette(plan.theme);
+    const preset = resolveQualityPreset(
+      this.options.quality,
+      backend.isWebGLFallback,
+    );
+
+    this.syncThemeAndLighting(scene, palette, preset, plan);
+    this.materials?.update(plan.elapsedSec, palette, preset);
+    this.syncEnvironmentInstances(plan, palette);
+    this.syncBubbles(plan.bubbles);
+    this.syncPip(plan.pip);
+    this.syncEnemies(plan.enemies);
+    this.syncInkTraps(plan);
+    this.syncDrifters(plan);
+    this.syncBossAndTentacles(plan);
+    this.syncDynamicLights(plan);
+
+    this.applyCameraPose(this.getViewportAspect());
+    backend.render();
+  }
+
+  private applyCameraPose(aspect: number): void {
+    if (this.camera === null) {
+      return;
+    }
+    const pose = computeCameraPose(
+      this.cameraState,
+      aspect,
+      this.options.reducedMotion,
+    );
+    this.camera.fov = pose.fovDeg;
+    this.camera.near = pose.near;
+    this.camera.far = pose.far;
+    this.camera.aspect = aspect;
+    this.camera.position.set(pose.position.x, pose.position.y, pose.position.z);
+    this.camera.lookAt(pose.lookAt.x, pose.lookAt.y, pose.lookAt.z);
+    if (pose.shakeRollRad !== 0) {
+      this.camera.rotateZ(pose.shakeRollRad);
+    }
+    this.camera.updateProjectionMatrix();
+  }
+
+  private syncThemeAndLighting(
+    scene: Scene,
+    palette: ModernThemePalette,
+    preset: ReturnType<typeof resolveQualityPreset>,
+    plan: ModernScenePlan,
+  ): void {
+    if (this.activeTheme !== plan.theme) {
+      this.activeTheme = plan.theme;
+      if (scene.background instanceof Color) {
+        scene.background.set(palette.waterBackground);
+      }
+      if (scene.fog instanceof Fog) {
+        scene.fog.color.set(palette.fogColor);
+        scene.fog.near = palette.fogNear;
+        scene.fog.far = palette.fogFar;
+      }
+      const slab = scene.getObjectByName("seabed_slab");
+      if (
+        slab instanceof Mesh &&
+        slab.material instanceof MeshStandardMaterial
+      ) {
+        slab.material.color.set(palette.bedrock);
+      }
+    }
+
+    if (this.hemiLight !== null) {
+      this.hemiLight.color.set(palette.ambientSkyColor);
+      this.hemiLight.groundColor.set(palette.ambientGroundColor);
+      this.hemiLight.intensity = palette.ambientIntensity;
+    }
+    if (this.sunLight !== null) {
+      this.sunLight.color.set(palette.sunColor);
+      this.sunLight.intensity = palette.sunIntensity;
+      this.sunLight.castShadow = preset.shadowsEnabled;
+      if (this.lastShadowSize !== preset.shadowMapSize) {
+        this.lastShadowSize = preset.shadowMapSize;
+        this.sunLight.shadow.mapSize.set(
+          preset.shadowMapSize,
+          preset.shadowMapSize,
+        );
+        this.sunLight.shadow.needsUpdate = true;
+      }
+    }
+    if (this.rimLight !== null) {
+      this.rimLight.color.set(palette.rimLightColor);
+      this.rimLight.intensity = palette.rimLightIntensity;
+    }
+  }
+
+  private setInstanceTransform(
+    inst: InstancedMesh,
+    index: number,
+    x: number,
+    y: number,
+    z: number,
+    rx = 0,
+    ry = 0,
+    rz = 0,
+    sx = 1,
+    sy = 1,
+    sz = 1,
+    colorHex?: string,
+  ): void {
+    this.dummyPos.set(x, y, z);
+    this.dummyQuat.setFromEuler(this.dummyEuler.set(rx, ry, rz));
+    this.dummyScale.set(sx, sy, sz);
+    this.dummyMatrix.compose(this.dummyPos, this.dummyQuat, this.dummyScale);
+    inst.setMatrixAt(index, this.dummyMatrix);
+    if (colorHex !== undefined) {
+      this.dummyColor.set(colorHex);
+      inst.setColorAt(index, this.dummyColor);
+    }
+  }
+
+  private syncEnvironmentInstances(
+    plan: ModernScenePlan,
+    palette: ModernThemePalette,
+  ): void {
+    if (this.floorInstanced !== null) {
+      const count = Math.min(plan.floorTiles.length, MAX_FLOOR_INSTANCES);
+      for (let i = 0; i < count; i += 1) {
+        const t = plan.floorTiles[i];
+        if (t === undefined) continue;
+        this.setInstanceTransform(
+          this.floorInstanced,
+          i,
+          t.x,
+          0,
+          t.z,
+          0,
+          0,
+          0,
+          1,
+          1,
+          1,
+          t.checker === 0 ? palette.floorPrimary : palette.floorAlt,
+        );
+      }
+      this.floorInstanced.count = count;
+      this.floorInstanced.instanceMatrix.needsUpdate = true;
+      if (this.floorInstanced.instanceColor !== null) {
+        this.floorInstanced.instanceColor.needsUpdate = true;
+      }
+    }
+
+    const writeWalls = (
+      inst: InstancedMesh | null,
+      items: readonly { readonly x: number; readonly z: number }[],
+      colorHex: string,
+    ): void => {
+      if (inst === null) return;
+      const count = Math.min(items.length, MAX_WALL_INSTANCES);
+      for (let i = 0; i < count; i += 1) {
+        const w = items[i];
+        if (w === undefined) continue;
+        this.setInstanceTransform(
+          inst,
+          i,
+          w.x,
+          0,
+          w.z,
+          0,
+          0,
+          0,
+          1,
+          1,
+          1,
+          colorHex,
+        );
+      }
+      inst.count = count;
+      inst.instanceMatrix.needsUpdate = true;
+      if (inst.instanceColor !== null) {
+        inst.instanceColor.needsUpdate = true;
+      }
+    };
+
+    writeWalls(this.outerWallInstanced, plan.outerWalls, palette.wallOuter);
+    writeWalls(this.innerWallInstanced, plan.innerWalls, palette.wallInner);
+
+    if (this.currentInstanced !== null) {
+      const count = Math.min(plan.currents.length, MAX_FLOOR_INSTANCES);
+      for (let i = 0; i < count; i += 1) {
+        const c = plan.currents[i];
+        if (c === undefined) continue;
+        this.setInstanceTransform(
+          this.currentInstanced,
+          i,
+          c.x,
+          c.y,
+          c.z,
+          0,
+          c.yaw,
+          0,
+        );
+      }
+      this.currentInstanced.count = count;
+      this.currentInstanced.instanceMatrix.needsUpdate = true;
+    }
+
+    if (this.spawnerInstanced !== null) {
+      const count = Math.min(plan.ammoSpawners.length, MAX_SPAWNER_INSTANCES);
+      for (let i = 0; i < count; i += 1) {
+        const s = plan.ammoSpawners[i];
+        if (s === undefined) continue;
+        const sc = 0.92 + s.pulse * 0.14;
+        this.setInstanceTransform(
+          this.spawnerInstanced,
+          i,
+          s.x,
+          s.y,
+          s.z,
+          0,
+          0,
+          0,
+          sc,
+          1,
+          sc,
+        );
+      }
+      this.spawnerInstanced.count = count;
+      this.spawnerInstanced.instanceMatrix.needsUpdate = true;
+    }
+
+    if (this.telegraphInstanced !== null) {
+      const count = Math.min(
+        plan.floorTelegraphs.length,
+        MAX_TELEGRAPH_INSTANCES,
+      );
+      for (let i = 0; i < count; i += 1) {
+        const hl = plan.floorTelegraphs[i];
+        if (hl === undefined) continue;
+        this.setInstanceTransform(
+          this.telegraphInstanced,
+          i,
+          hl.x,
+          hl.y,
+          hl.z,
+          -Math.PI / 2,
+          0,
+          0,
+          1,
+          1,
+          1,
+          hl.color,
+        );
+      }
+      this.telegraphInstanced.count = count;
+      this.telegraphInstanced.instanceMatrix.needsUpdate = true;
+      if (this.telegraphInstanced.instanceColor !== null) {
+        this.telegraphInstanced.instanceColor.needsUpdate = true;
+      }
+    }
+
+    if (this.explosionInstanced !== null) {
+      const count = Math.min(plan.explosions.length, MAX_EXPLOSION_INSTANCES);
+      for (let i = 0; i < count; i += 1) {
+        const ex = plan.explosions[i];
+        if (ex === undefined) continue;
+        this.setInstanceTransform(
+          this.explosionInstanced,
+          i,
+          ex.x,
+          ex.y,
+          ex.z,
+          0,
+          0,
+          0,
+          ex.scale,
+          ex.scale,
+          ex.scale,
+          ex.color,
+        );
+      }
+      this.explosionInstanced.count = count;
+      this.explosionInstanced.instanceMatrix.needsUpdate = true;
+      if (this.explosionInstanced.instanceColor !== null) {
+        this.explosionInstanced.instanceColor.needsUpdate = true;
+      }
+    }
+
+    if (this.particleInstanced !== null) {
+      const count = Math.min(plan.particles.length, MAX_PARTICLE_INSTANCES);
+      for (let i = 0; i < count; i += 1) {
+        const p = plan.particles[i];
+        if (p === undefined) continue;
+        this.setInstanceTransform(
+          this.particleInstanced,
+          i,
+          p.x,
+          p.y,
+          p.z,
+          0,
+          0,
+          0,
+          p.scale,
+          p.scale,
+          p.scale,
+          p.color,
+        );
+      }
+      this.particleInstanced.count = count;
+      this.particleInstanced.instanceMatrix.needsUpdate = true;
+      if (this.particleInstanced.instanceColor !== null) {
+        this.particleInstanced.instanceColor.needsUpdate = true;
+      }
+    }
+  }
+
+  private acquirePoolEntry(
+    pool: Map<number, PooledEntityEntry>,
+    id: number,
+    modelId: ModelId,
+    withRing = false,
+  ): PooledEntityEntry {
+    const existing = pool.get(id);
+    if (existing?.modelId === modelId) {
+      return existing;
+    }
+    if (existing !== undefined) {
+      this.disposePoolEntry(existing);
+    }
+
+    const instance = this.modelRegistry.createInstance(modelId);
+    let extraRing: Mesh | null = null;
+    let extraGeo: BufferGeometry | null = null;
+    let extraMat: Material | null = null;
+    if (withRing) {
+      extraGeo = new TorusGeometry(0.41, 0.032, 6, 18);
+      extraMat = new MeshBasicMaterial({ color: "#ffffff", transparent: true });
+      extraRing = new Mesh(extraGeo, extraMat);
+      extraRing.rotation.x = Math.PI / 2;
+      extraRing.position.y = 0.06;
+      extraRing.visible = false;
+      instance.root.add(extraRing);
+    }
+
+    this.scene?.add(instance.root);
+    const entry: PooledEntityEntry = {
+      instance,
+      modelId,
+      extraRing,
+      extraGeo,
+      extraMat,
+    };
+    pool.set(id, entry);
+    return entry;
+  }
+
+  private disposePoolEntry(entry: PooledEntityEntry): void {
+    entry.instance.dispose();
+    entry.extraGeo?.dispose();
+    entry.extraMat?.dispose();
+  }
+
+  private pruneUnusedPool(
+    pool: Map<number, PooledEntityEntry>,
+    activeIds: ReadonlySet<number>,
+  ): void {
+    for (const [id, entry] of pool.entries()) {
+      if (!activeIds.has(id)) {
+        this.disposePoolEntry(entry);
+        pool.delete(id);
+      }
+    }
+  }
+
+  private syncBubbles(bubbles: readonly PlannedBubble3d[]): void {
+    const activeIds = new Set<number>();
+    const mats = this.materials;
+    const biolumMat = mats?.biolumEmissive;
+
+    for (const b of bubbles) {
+      activeIds.add(b.entityId);
+      const entry = this.acquirePoolEntry(
+        this.bubblePool,
+        b.entityId,
+        b.modelId,
+        true,
+      );
+      const { root, subGroups } = entry.instance;
+      root.position.set(b.x, b.y, b.z);
+      root.rotation.set(0, b.yaw, 0);
+      root.scale.setScalar(b.scale);
+
+      const shell = root.getObjectByName("bubble_shell");
+      if (shell instanceof Mesh && mats !== null) {
+        const tierMat = mats.getBubbleTierMaterial(b.remainingBounces);
+        if (shell.material !== tierMat) {
+          shell.material = tierMat;
+        }
+      }
+
+      if (b.modelId === "jewel" && biolumMat !== undefined) {
+        const core = subGroups.limbs?.children[0];
+        if (core instanceof Mesh && core.material !== biolumMat) {
+          core.material = biolumMat;
+        }
+      }
+
+      if (subGroups.limbs !== null) {
+        for (let i = 1; i <= 3; i += 1) {
+          const pipObj = subGroups.limbs.getObjectByName(
+            `bounce_pip_${String(i)}`,
+          );
+          if (pipObj !== undefined) {
+            pipObj.visible = i <= Math.max(0, b.bouncePipCount);
+          }
+        }
+      }
+
+      if (subGroups.telegraph !== null) {
+        subGroups.telegraph.visible = b.fuseLit;
+      }
+
+      if (
+        entry.extraRing !== null &&
+        entry.extraMat instanceof MeshBasicMaterial
+      ) {
+        if (b.bouncePipCount === -1) {
+          entry.extraRing.visible = true;
+          entry.extraRing.position.y = 0.42;
+          entry.extraMat.color.set(MODERN_ENTITY_COLORS.bubbleHollowRing);
+        } else {
+          entry.extraRing.visible = false;
+        }
+      }
+    }
+
+    this.pruneUnusedPool(this.bubblePool, activeIds);
+  }
+
+  private syncPip(pip: PlannedPip3d): void {
+    if (this.scene === null) {
+      return;
+    }
+    this.pipInstance ??= (() => {
+      const inst = this.modelRegistry.createInstance("pip");
+      this.scene.add(inst.root);
+      return inst;
+    })();
+
+    const { root, subGroups } = this.pipInstance;
+    root.position.set(pip.x, pip.y, pip.z);
+    root.rotation.set(0, pip.yaw, 0);
+    root.scale.setScalar(pip.scale);
+
+    if (subGroups.limbs !== null) {
+      const flap =
+        pip.animState === "move"
+          ? Math.sin(pip.animPhase * 12) * 0.25
+          : pip.animState === "push"
+            ? 0.4
+            : Math.sin(pip.animPhase * 3) * 0.08;
+      subGroups.limbs.rotation.z = flap;
+    }
+
+    if (subGroups.telegraph !== null) {
+      subGroups.telegraph.visible = pip.statusColor !== null;
+    }
+
+    root.traverse((obj) => {
+      if (obj instanceof Mesh && obj.material instanceof MeshStandardMaterial) {
+        obj.material.transparent = pip.alpha < 1;
+        obj.material.opacity = pip.alpha;
+      }
+    });
+  }
+
+  private syncEnemies(enemies: readonly PlannedEnemy3d[]): void {
+    const activeIds = new Set<number>();
+
+    for (const enemy of enemies) {
+      activeIds.add(enemy.entityId);
+      const entry = this.acquirePoolEntry(
+        this.enemyPool,
+        enemy.entityId,
+        enemy.modelId,
+        true,
+      );
+      const { root, subGroups } = entry.instance;
+      root.position.set(enemy.x, enemy.y, enemy.z);
+      root.rotation.set(0, enemy.yaw, 0);
+      root.scale.setScalar(enemy.scale);
+
+      if (subGroups.limbs !== null) {
+        subGroups.limbs.rotation.y =
+          enemy.archetype === "urchin"
+            ? enemy.animPhase * 1.4
+            : Math.sin(enemy.animPhase * 8) * 0.22;
+      }
+      if (subGroups.tentacles !== null) {
+        subGroups.tentacles.rotation.y = Math.sin(enemy.animPhase * 6) * 0.25;
+      }
+      if (subGroups.telegraph !== null) {
+        subGroups.telegraph.visible = enemy.telegraphKind !== null;
+      }
+      if (
+        entry.extraRing !== null &&
+        entry.extraMat instanceof MeshBasicMaterial
+      ) {
+        if (enemy.lifecycle === "trapped" || enemy.lifecycle === "incubating") {
+          entry.extraRing.visible = true;
+          entry.extraRing.position.y = 0.35;
+          entry.extraMat.color.set(
+            enemy.trappedWarning
+              ? MODERN_ENTITY_COLORS.telegraphWarn
+              : enemy.lifecycle === "incubating"
+                ? MODERN_ENTITY_COLORS.incubatingShell
+                : MODERN_ENTITY_COLORS.trappedShell,
+          );
+        } else {
+          entry.extraRing.visible = false;
+        }
+      }
+    }
+
+    this.pruneUnusedPool(this.enemyPool, activeIds);
+  }
+
+  private syncInkTraps(plan: ModernScenePlan): void {
+    const activeIds = new Set<number>();
+    for (const trap of plan.inkTraps) {
+      activeIds.add(trap.entityId);
+      const entry = this.acquirePoolEntry(
+        this.inkTrapPool,
+        trap.entityId,
+        "ink_trap",
+      );
+      entry.instance.root.position.set(trap.x, trap.y, trap.z);
+      entry.instance.root.rotation.set(0, trap.yaw, 0);
+      if (entry.instance.subGroups.limbs !== null) {
+        entry.instance.subGroups.limbs.rotation.y = trap.spinRad;
+      }
+    }
+    this.pruneUnusedPool(this.inkTrapPool, activeIds);
+  }
+
+  private getPearlLetterMaterial(letter: PearlLetter): MeshStandardMaterial {
+    const existing = this.pearlMaterials.get(letter);
+    if (existing !== undefined) {
+      return existing;
+    }
+    const tex = createPearlDecalTexture(letter);
+    this.pearlTextures.set(letter, tex);
+    const mat = new MeshStandardMaterial({
+      map: tex,
+      transparent: true,
+      emissive: MODERN_ENTITY_COLORS.pearlGold,
+      emissiveIntensity: 0.45,
+      roughness: 0.25,
+    });
+    this.pearlMaterials.set(letter, mat);
+    return mat;
+  }
+
+  private syncDrifters(plan: ModernScenePlan): void {
+    const activeIds = new Set<number>();
+    for (const drifter of plan.drifters) {
+      activeIds.add(drifter.entityId);
+      const entry = this.acquirePoolEntry(
+        this.drifterPool,
+        drifter.entityId,
+        drifter.modelId,
+      );
+      entry.instance.root.position.set(drifter.x, drifter.y, drifter.z);
+      entry.instance.root.rotation.set(0, drifter.spinRad, 0);
+      if (drifter.letter !== null) {
+        const decal = entry.instance.root.getObjectByName("pearl_decal");
+        if (decal instanceof Mesh) {
+          decal.material = this.getPearlLetterMaterial(drifter.letter);
+        }
+      }
+    }
+    this.pruneUnusedPool(this.drifterPool, activeIds);
+  }
+
+  private syncBossAndTentacles(plan: ModernScenePlan): void {
+    if (plan.boss === null) {
+      if (this.bossInstance !== null) {
+        this.bossInstance.root.visible = false;
+      }
+    } else {
+      if (this.bossInstance === null && this.scene !== null) {
+        this.bossInstance = this.modelRegistry.createInstance("abyssal_kraken");
+        const shieldGeo = new SphereGeometry(1.42, 16, 12);
+        const shieldMat = new MeshBasicMaterial({
+          color: MODERN_ENTITY_COLORS.krakenShield,
+          transparent: true,
+          opacity: 0.28,
+          wireframe: true,
+        });
+        this.bossShieldMesh = new Mesh(shieldGeo, shieldMat);
+        this.bossShieldMesh.position.y = 1.05;
+        this.bossInstance.root.add(this.bossShieldMesh);
+        this.scene.add(this.bossInstance.root);
+      }
+      if (this.bossInstance !== null) {
+        const b = plan.boss;
+        const { root, subGroups } = this.bossInstance;
+        root.visible = true;
+        root.position.set(b.x, b.y, b.z);
+        root.rotation.y = Math.sin(b.animPhase * 1.4) * 0.08;
+
+        if (subGroups.armorPlates !== null) {
+          for (let i = 1; i <= 3; i += 1) {
+            const plate = subGroups.armorPlates.getObjectByName(
+              `armor_plate_${String(i)}`,
+            );
+            if (plate !== undefined) {
+              plate.visible = i <= b.hp;
+            }
+          }
+        }
+        if (subGroups.tentacles !== null) {
+          subGroups.tentacles.rotation.y = Math.sin(b.animPhase * 2.1) * 0.14;
+        }
+        if (subGroups.telegraph !== null) {
+          subGroups.telegraph.visible =
+            b.hurtFlash || plan.tentacles.length > 0;
+        }
+        if (this.bossShieldMesh !== null) {
+          this.bossShieldMesh.visible = b.shielded;
+          if (this.bossShieldMesh.material instanceof MeshBasicMaterial) {
+            this.bossShieldMesh.material.opacity = 0.22 * b.shieldPulse;
+          }
+        }
+      }
+    }
+
+    while (
+      this.tentaclePool.length < plan.tentacles.length &&
+      this.scene !== null
+    ) {
+      const inst = this.modelRegistry.createInstance("kraken_tentacle");
+      this.scene.add(inst.root);
+      this.tentaclePool.push(inst);
+    }
+    for (let i = 0; i < this.tentaclePool.length; i += 1) {
+      const inst = this.tentaclePool[i];
+      const spec = plan.tentacles[i];
+      if (inst === undefined) continue;
+      if (spec === undefined) {
+        inst.root.visible = false;
+        continue;
+      }
+      inst.root.visible = true;
+      inst.root.position.set(spec.x, spec.y, spec.z);
+      inst.root.scale.set(1, spec.scaleY, 1);
+      if (inst.subGroups.telegraph !== null) {
+        inst.subGroups.telegraph.visible = spec.status === "telegraphing";
+      }
+    }
+  }
+
+  private syncDynamicLights(plan: ModernScenePlan): void {
+    for (let i = 0; i < this.dynamicLights.length; i += 1) {
+      const light = this.dynamicLights[i];
+      const spec = plan.dynamicLights[i];
+      if (light === undefined) continue;
+      if (spec === undefined) {
+        light.visible = false;
+        light.intensity = 0;
+        continue;
+      }
+      light.visible = true;
+      light.position.set(spec.x, spec.y, spec.z);
+      light.color.set(spec.color);
+      light.intensity = spec.intensity;
+      light.distance = spec.distance;
+    }
+  }
+
+  private teardownSceneObjectsOnly(): void {
+    for (const entry of this.bubblePool.values()) {
+      this.disposePoolEntry(entry);
+    }
+    this.bubblePool.clear();
+
+    for (const entry of this.enemyPool.values()) {
+      this.disposePoolEntry(entry);
+    }
+    this.enemyPool.clear();
+
+    for (const entry of this.inkTrapPool.values()) {
+      this.disposePoolEntry(entry);
+    }
+    this.inkTrapPool.clear();
+
+    for (const entry of this.drifterPool.values()) {
+      this.disposePoolEntry(entry);
+    }
+    this.drifterPool.clear();
+
+    for (const inst of this.tentaclePool) {
+      inst.dispose();
+    }
+    this.tentaclePool = [];
+
+    this.pipInstance?.dispose();
+    this.pipInstance = null;
+
+    if (this.bossShieldMesh !== null) {
+      disposeObject3DResources(this.bossShieldMesh);
+      this.bossShieldMesh.removeFromParent();
+      this.bossShieldMesh = null;
+    }
+    this.bossInstance?.dispose();
+    this.bossInstance = null;
+
+    for (const mat of this.pearlMaterials.values()) {
+      mat.dispose();
+    }
+    this.pearlMaterials.clear();
+    for (const tex of this.pearlTextures.values()) {
+      tex.dispose();
+    }
+    this.pearlTextures.clear();
+
+    this.floorInstanced?.dispose();
+    this.outerWallInstanced?.dispose();
+    this.innerWallInstanced?.dispose();
+    this.currentInstanced?.dispose();
+    this.spawnerInstanced?.dispose();
+    this.telegraphInstanced?.dispose();
+    this.explosionInstanced?.dispose();
+    this.particleInstanced?.dispose();
+    this.floorInstanced = null;
+    this.outerWallInstanced = null;
+    this.innerWallInstanced = null;
+    this.currentInstanced = null;
+    this.spawnerInstanced = null;
+    this.telegraphInstanced = null;
+    this.explosionInstanced = null;
+    this.particleInstanced = null;
+
+    for (const pl of this.dynamicLights) {
+      pl.dispose();
+    }
+    this.dynamicLights = [];
+    this.sunLight?.dispose();
+    this.hemiLight?.dispose();
+    this.rimLight?.dispose();
+    this.sunLight = null;
+    this.hemiLight = null;
+    this.rimLight = null;
+
+    if (this.scene !== null) {
+      disposeObject3DResources(this.scene);
+      this.scene.clear();
+      this.scene = null;
+    }
+    this.camera = null;
+
+    this.materials?.dispose();
+    this.materials = null;
+  }
+
+  private teardownSceneAndBackend(): void {
+    if (this.cleanupResize !== null) {
+      this.cleanupResize();
+      this.cleanupResize = null;
+    }
+    this.teardownSceneObjectsOnly();
+    if (this.backend !== null) {
+      this.backend.dispose();
+      this.backend = null;
+    }
+    this.container = null;
+  }
+}

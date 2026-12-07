@@ -1,0 +1,1497 @@
+import { Window } from "happy-dom";
+import {
+  Box3,
+  Color,
+  Group,
+  InstancedMesh,
+  Mesh,
+  MeshBasicMaterial,
+  MeshPhysicalMaterial,
+  MeshStandardMaterial,
+  type BufferGeometry,
+  type PerspectiveCamera,
+  type Scene,
+} from "three";
+import { describe, expect, it, vi } from "vitest";
+import { ModernRenderer } from "../../src/render/modern/modernRenderer.js";
+import { GlbModelRegistry } from "../../src/render/modern/modelRegistry.js";
+import {
+  getModernThemePalette,
+  resolveQualityPreset,
+} from "../../src/render/modern/palette3d.js";
+import {
+  createSharedTslMaterials,
+  type SharedTslMaterials,
+} from "../../src/render/modern/tslMaterials.js";
+import {
+  INITIAL_MODERN_VFX_STATE,
+  SUPPORTED_MODERN_MODEL_IDS,
+  advanceModernVfxState,
+  planModernScene,
+} from "../../src/render/modern/vfxPlanner3d.js";
+import type { ModernRenderBackend } from "../../src/render/modern/webgpuPipeline.js";
+import {
+  DEFAULT_RENDERER_OPTIONS,
+  type RenderFrame,
+} from "../../src/render/renderer.js";
+import {
+  ACT1_CLASSIC_LEVELS,
+  SHOWCASE_LEVELS,
+  createInitialRunState,
+  type RunState,
+  type SimEvent,
+} from "../../src/sim/index.js";
+
+function createFakeMaterials(): {
+  materials: SharedTslMaterials;
+  isDisposed: () => boolean;
+  getUpdateCount: () => number;
+} {
+  let disposed = false;
+  let updates = 0;
+  const bubbleTiers = {
+    0: new MeshPhysicalMaterial({
+      color: "#E8F7FF",
+      transparent: true,
+    }) as never,
+    1: new MeshPhysicalMaterial({
+      color: "#3FA9F5",
+      transparent: true,
+    }) as never,
+    2: new MeshPhysicalMaterial({
+      color: "#B66CFF",
+      transparent: true,
+    }) as never,
+    3: new MeshPhysicalMaterial({
+      color: "#FFBE2E",
+      transparent: true,
+    }) as never,
+  };
+  const floor = new MeshStandardMaterial({ color: "#ffffff" }) as never;
+  const wall = new MeshStandardMaterial({ color: "#ffffff" }) as never;
+  const current = new MeshBasicMaterial({ color: "#74F2FF" }) as never;
+  const biolum = new MeshStandardMaterial({ color: "#38F2D6" }) as never;
+
+  const materials: SharedTslMaterials = {
+    bubblePhysical: bubbleTiers[0],
+    getBubbleTierMaterial(remainingBounces) {
+      if (remainingBounces >= 3) return bubbleTiers[3];
+      if (remainingBounces === 2) return bubbleTiers[2];
+      if (remainingBounces === 1) return bubbleTiers[1];
+      return bubbleTiers[0];
+    },
+    reefCausticsFloor: floor,
+    reefCausticsWall: wall,
+    currentFlow: current,
+    biolumEmissive: biolum,
+    update: () => {
+      updates += 1;
+    },
+    dispose: () => {
+      disposed = true;
+      for (const m of Object.values(bubbleTiers)) {
+        (m as unknown as MeshPhysicalMaterial).dispose();
+      }
+      (floor as unknown as MeshStandardMaterial).dispose();
+      (wall as unknown as MeshStandardMaterial).dispose();
+      (current as unknown as MeshBasicMaterial).dispose();
+      (biolum as unknown as MeshStandardMaterial).dispose();
+    },
+  };
+
+  return {
+    materials,
+    isDisposed: () => disposed,
+    getUpdateCount: () => updates,
+  };
+}
+
+function createFakeBackend(
+  doc: Document,
+  isWebGLFallback = false,
+): {
+  backend: ModernRenderBackend;
+  calls: {
+    render: number;
+    applyOptions: number;
+    setSize: number;
+    dispose: number;
+  };
+} {
+  const canvas = doc.createElement("canvas");
+  const calls = { render: 0, applyOptions: 0, setSize: 0, dispose: 0 };
+
+  const backend: ModernRenderBackend = {
+    canvas,
+    isWebGLFallback,
+    applyOptions: () => {
+      calls.applyOptions += 1;
+    },
+    render: () => {
+      calls.render += 1;
+    },
+    setSize: () => {
+      calls.setSize += 1;
+    },
+    dispose: () => {
+      calls.dispose += 1;
+      canvas.remove();
+    },
+  };
+
+  return { backend, calls };
+}
+
+describe("Modern 3D VFX planner and ModernRenderer", () => {
+  it("plans Showcase 3D scene instances, telegraphs, particles, bursts, and capped dynamic lights", () => {
+    expect(SUPPORTED_MODERN_MODEL_IDS).toHaveLength(23);
+
+    const bossBase = createInitialRunState(SHOWCASE_LEVELS, {
+      mode: "showcase",
+      seed: 1,
+      startLevelIndex: 2,
+    });
+    if (bossBase.arena.boss === undefined) {
+      throw new Error("Expected boss on showcase-03");
+    }
+
+    const currState: RunState = {
+      ...bossBase,
+      tick: 30,
+      phase: "playing",
+      arena: {
+        ...bossBase.arena,
+        pip: { ...bossBase.arena.pip, invisTicks: 40, pushCooldownTicks: 7 },
+        bubbles: {
+          resting: bossBase.arena.bubbles.resting,
+          sliding: [
+            {
+              entityId: 901,
+              kind: "bounce3",
+              x: 4,
+              y: 5,
+              dir: "right",
+              remainingBounces: 0,
+              launchGraceTicks: 0,
+              startMultiplier: 1,
+              slideKills: 0,
+              currentDeflections: 0,
+            },
+            {
+              entityId: 902,
+              kind: "dynamite_super",
+              x: 3,
+              y: 6,
+              dir: "down",
+              remainingBounces: 0,
+              launchGraceTicks: 0,
+              startMultiplier: 1,
+              slideKills: 0,
+              currentDeflections: 0,
+              fuseTicksRemaining: 8,
+            },
+            {
+              entityId: 903,
+              kind: "jewel",
+              x: 5,
+              y: 5,
+              dir: "left",
+              remainingBounces: 0,
+              launchGraceTicks: 0,
+              startMultiplier: 1,
+              slideKills: 0,
+              currentDeflections: 0,
+            },
+          ],
+        },
+        enemies: [
+          {
+            entityId: 910,
+            archetype: "crab",
+            state: "active",
+            x: 8,
+            y: 4,
+            dir: "left",
+            stateTicks: 0,
+            cooldownTicks: 0,
+            telegraphKind: "push",
+            telegraphTicksRemaining: 8,
+            pushTarget: { x: 7, y: 4 },
+          },
+          {
+            entityId: 911,
+            archetype: "squid",
+            state: "active",
+            x: 11,
+            y: 3,
+            dir: "down",
+            stateTicks: 0,
+            cooldownTicks: 0,
+            telegraphKind: "spit",
+            telegraphTicksRemaining: 8,
+          },
+          {
+            entityId: 912,
+            archetype: "jelly",
+            state: "active",
+            x: 2,
+            y: 8,
+            dir: "up",
+            stateTicks: 0,
+            cooldownTicks: 0,
+          },
+          {
+            entityId: 913,
+            archetype: "urchin",
+            state: "trapped",
+            x: 2,
+            y: 9,
+            dir: "right",
+            stateTicks: 20,
+            cooldownTicks: 0,
+          },
+          {
+            entityId: 914,
+            archetype: "urchin",
+            state: "incubating",
+            x: 1,
+            y: 1,
+            dir: "down",
+            stateTicks: 40,
+            cooldownTicks: 0,
+          },
+        ],
+        inkTraps: [
+          {
+            entityId: 920,
+            x: 11,
+            y: 4,
+            dir: "down",
+            hasBounced: true,
+            ownerId: 911,
+          },
+        ],
+        drifters: [
+          {
+            entityId: 930,
+            kind: "pearl",
+            letter: "P",
+            x: 4,
+            y: 10,
+            spawnTick: 5,
+          },
+          { entityId: 931, kind: "freeze", x: 5, y: 10, spawnTick: 5 },
+          { entityId: 932, kind: "invis", x: 6, y: 10, spawnTick: 5 },
+        ],
+        explosions: [
+          { x: 3, y: 6, ticksRemaining: 6, isCore: true },
+          { x: 4, y: 6, ticksRemaining: 6, isCore: false },
+        ],
+        boss: {
+          ...bossBase.arena.boss,
+          hp: 2,
+          phase: 2,
+          shieldTicks: 30,
+          slamState: {
+            status: "telegraphing",
+            activeLanes: ["N", "E"],
+            ticksRemaining: 12,
+          },
+        },
+      },
+    };
+
+    const events: SimEvent[] = [
+      {
+        type: "bubblePopped",
+        tick: 30,
+        entityId: 1,
+        kind: "clear",
+        x: 2,
+        y: 2,
+        points: 10,
+        reason: "blocked_push",
+      },
+      {
+        type: "enemyCrushed",
+        tick: 30,
+        entityId: 2,
+        archetype: "urchin",
+        x: 3,
+        y: 2,
+        points: 100,
+        comboCount: 1,
+        multiplier: 1,
+      },
+      {
+        type: "bubblePushBlocked",
+        tick: 30,
+        entityId: 901,
+        kind: "bounce3",
+        x: 4,
+        y: 5,
+        dir: "right",
+      },
+      {
+        type: "dynamiteDetonated",
+        tick: 30,
+        entityId: 902,
+        kind: "dynamite_super",
+        x: 3,
+        y: 6,
+        blastTiles: [{ x: 3, y: 6 }],
+      },
+      {
+        type: "jewelFused",
+        tick: 30,
+        tiles: [{ x: 5, y: 5 }],
+        points: 10000,
+        pattern: "edge",
+      },
+      {
+        type: "currentDeflect",
+        tick: 30,
+        entityId: 901,
+        x: 4,
+        y: 5,
+        fromDir: "right",
+        toDir: "down",
+        deflections: 1,
+      },
+      {
+        type: "bossDamaged",
+        tick: 30,
+        hpRemaining: 2,
+        source: "dynamite_blast",
+        x: 7,
+        y: 6,
+      },
+      { type: "bossDefeated", tick: 30, score: 50000 },
+    ];
+
+    const frame: RenderFrame = {
+      prevState: bossBase,
+      currState,
+      alpha: 0.5,
+      events,
+    };
+
+    const vfx = advanceModernVfxState(
+      INITIAL_MODERN_VFX_STATE,
+      frame,
+      0.016,
+      false,
+    );
+    expect(vfx.bursts.length).toBeGreaterThan(5);
+    expect(vfx.bossHurtFlashSec).toBeGreaterThan(0);
+
+    const highPlan = planModernScene(
+      frame,
+      vfx,
+      DEFAULT_RENDERER_OPTIONS,
+      false,
+    );
+    expect(highPlan.floorTiles.length + highPlan.innerWalls.length).toBe(
+      15 * 13,
+    );
+    expect(highPlan.outerWalls).toHaveLength(17 * 15 - 15 * 13);
+    expect(highPlan.currents.length).toBeGreaterThan(0);
+    expect(highPlan.ammoSpawners).toHaveLength(4);
+    expect(highPlan.floorTelegraphs.length).toBeGreaterThan(4);
+    expect(highPlan.particles.length).toBeGreaterThan(10);
+    expect(highPlan.dynamicLights.length).toBeLessThanOrEqual(8);
+    expect(highPlan.boss?.hurtFlash).toBe(true);
+    expect(highPlan.tentacles).toHaveLength(6);
+
+    const balancedPlan = planModernScene(
+      frame,
+      vfx,
+      { ...DEFAULT_RENDERER_OPTIONS, quality: "balanced" },
+      true,
+    );
+    expect(balancedPlan.dynamicLights.length).toBeLessThanOrEqual(4);
+    expect(balancedPlan.particles.length).toBeLessThan(
+      highPlan.particles.length,
+    );
+
+    // Reduced motion clears particle bursts and keeps hurtFlash state clean
+    const reducedVfx = advanceModernVfxState(
+      INITIAL_MODERN_VFX_STATE,
+      frame,
+      0.016,
+      true,
+    );
+    expect(reducedVfx.bursts).toHaveLength(0);
+    expect(reducedVfx.bossHurtFlashSec).toBeGreaterThan(0);
+    const reducedPlan = planModernScene(
+      frame,
+      reducedVfx,
+      { ...DEFAULT_RENDERER_OPTIONS, reducedMotion: true },
+      false,
+    );
+    expect(reducedPlan.particles).toHaveLength(0);
+
+    // Classic scene with player_dying, invulnTicks, resting dynamite_std, and ambient fallback light
+    const classicBase = createInitialRunState(ACT1_CLASSIC_LEVELS, {
+      mode: "classic",
+      seed: 2,
+    });
+    const dyingState: RunState = {
+      ...classicBase,
+      tick: 4,
+      phase: "player_dying",
+      phaseTicksRemaining: 30,
+      arena: {
+        ...classicBase.arena,
+        pip: { ...classicBase.arena.pip, alive: false, invulnTicks: 20 },
+        enemies: [],
+        bubbles: {
+          resting: classicBase.arena.bubbles.resting.map((row, ry) =>
+            ry === 2
+              ? row.map((cell, rx) =>
+                  rx === 2
+                    ? {
+                        entityId: 777,
+                        kind: "dynamite_std" as const,
+                        x: 2,
+                        y: 2,
+                        fuseTicksRemaining: 10,
+                      }
+                    : cell,
+                )
+              : row,
+          ),
+          sliding: [],
+        },
+      },
+    };
+    const dyingVfx = advanceModernVfxState(
+      vfx,
+      { prevState: classicBase, currState: dyingState, alpha: 0.5, events: [] },
+      0.05,
+      false,
+    );
+    const dyingPlan = planModernScene(
+      { prevState: classicBase, currState: dyingState, alpha: 0.5, events: [] },
+      dyingVfx,
+      DEFAULT_RENDERER_OPTIONS,
+      false,
+    );
+    expect(dyingPlan.pip.animState).toBe("dying");
+    expect(dyingPlan.dynamicLights.length).toBeGreaterThanOrEqual(1);
+    expect(dyingPlan.floorTelegraphs.length).toBeGreaterThanOrEqual(1);
+
+    // Pip invulnerability in reducedMotion and non-reducedMotion
+    const invulnPlaying: RunState = {
+      ...classicBase,
+      tick: 5,
+      phase: "playing",
+      arena: {
+        ...classicBase.arena,
+        pip: { ...classicBase.arena.pip, invulnTicks: 30 },
+      },
+    };
+    const invulnPlan = planModernScene(
+      {
+        prevState: classicBase,
+        currState: invulnPlaying,
+        alpha: 0,
+        events: [],
+      },
+      INITIAL_MODERN_VFX_STATE,
+      { ...DEFAULT_RENDERER_OPTIONS, reducedMotion: true },
+      false,
+    );
+    expect(invulnPlan.pip.alpha).toBe(0.85);
+    expect(invulnPlan.pip.statusColor).not.toBeNull();
+
+    // Scene with zero jewels/dynamite/jellies/drifters/explosions triggers ambient fallback light;
+    // pushing Pip + bounce1/bounce2/clear sliding + striking boss tentacles
+    const barePlaying: RunState = {
+      ...classicBase,
+      tick: 8,
+      phase: "playing",
+      arena: {
+        ...classicBase.arena,
+        pip: { ...classicBase.arena.pip, pushCooldownTicks: 7, invisTicks: 5 },
+        enemies: [],
+        drifters: [],
+        explosions: [],
+        bubbles: {
+          resting: classicBase.arena.bubbles.resting.map((row) =>
+            row.map(() => null),
+          ),
+          sliding: [
+            {
+              entityId: 501,
+              kind: "clear",
+              x: 4,
+              y: 4,
+              dir: "left",
+              remainingBounces: 0,
+              launchGraceTicks: 0,
+              startMultiplier: 1,
+              slideKills: 0,
+              currentDeflections: 0,
+            },
+            {
+              entityId: 502,
+              kind: "bounce1",
+              x: 5,
+              y: 4,
+              dir: "up",
+              remainingBounces: 1,
+              launchGraceTicks: 0,
+              startMultiplier: 1,
+              slideKills: 0,
+              currentDeflections: 0,
+            },
+            {
+              entityId: 503,
+              kind: "bounce2",
+              x: 6,
+              y: 4,
+              dir: "down",
+              remainingBounces: 2,
+              launchGraceTicks: 0,
+              startMultiplier: 1,
+              slideKills: 0,
+              currentDeflections: 0,
+            },
+          ],
+        },
+      },
+    };
+    const barePlan = planModernScene(
+      {
+        prevState: classicBase,
+        currState: barePlaying,
+        alpha: 0.4,
+        events: [],
+      },
+      INITIAL_MODERN_VFX_STATE,
+      DEFAULT_RENDERER_OPTIONS,
+      false,
+    );
+    expect(barePlan.pip.animState).toBe("push");
+    expect(barePlan.dynamicLights).toHaveLength(1);
+    expect(barePlan.bubbles).toHaveLength(3);
+  });
+
+  it("mounts ModernRenderer, hot-swaps options/resizes, renders Showcase & Classic frames, and disposes all GPU resources", async () => {
+    const win = new Window();
+    const doc = win.document as unknown as Document;
+    const container = doc.createElement("div");
+    Object.defineProperty(container, "clientWidth", {
+      value: 1280,
+      configurable: true,
+    });
+    Object.defineProperty(container, "clientHeight", {
+      value: 720,
+      configurable: true,
+    });
+
+    const fakeMats = createFakeMaterials();
+    const fakeBackend = createFakeBackend(doc, false);
+    const resizeRef: { cb: (() => void) | null } = { cb: null };
+    const disconnectSpy = vi.fn();
+    const captured: {
+      scene: Scene | null;
+      camera: PerspectiveCamera | null;
+    } = {
+      scene: null,
+      camera: null,
+    };
+    let clockMs = 1000;
+
+    const registry = new GlbModelRegistry();
+    const regDisposeSpy = vi.spyOn(registry, "dispose");
+
+    const renderer = new ModernRenderer({
+      modelRegistry: registry,
+      nowMs: () => clockMs,
+      createBackend: (_el, scene, camera) => {
+        captured.scene = scene;
+        captured.camera = camera;
+        return Promise.resolve(fakeBackend.backend);
+      },
+      createMaterials: () => fakeMats.materials,
+      observeResize: (_el, cb) => {
+        resizeRef.cb = cb;
+        return disconnectSpy;
+      },
+    });
+
+    await renderer.mount(container);
+    expect(container.querySelector("canvas")).toBe(fakeBackend.backend.canvas);
+    expect(captured.scene).not.toBeNull();
+    expect(captured.camera?.fov).toBe(32);
+
+    const classicBase = createInitialRunState(ACT1_CLASSIC_LEVELS, {
+      mode: "classic",
+      seed: 1,
+    });
+    renderer.render({
+      prevState: classicBase,
+      currState: { ...classicBase, tick: 1, phase: "playing" },
+      alpha: 0.5,
+      events: [],
+    });
+    expect(fakeBackend.calls.render).toBe(1);
+    expect(fakeMats.getUpdateCount()).toBe(1);
+
+    // Advance clock and render Showcase Boss Arena with PEARL drifter & tentacles
+    clockMs += 16.67;
+    const bossBase = createInitialRunState(SHOWCASE_LEVELS, {
+      mode: "showcase",
+      seed: 2,
+      startLevelIndex: 2,
+    });
+    if (bossBase.arena.boss === undefined) {
+      throw new Error("Expected boss");
+    }
+    const bossPlaying: RunState = {
+      ...bossBase,
+      tick: 20,
+      phase: "playing",
+      arena: {
+        ...bossBase.arena,
+        drifters: [
+          {
+            entityId: 950,
+            kind: "pearl",
+            letter: "P",
+            x: 4,
+            y: 9,
+            spawnTick: 1,
+          },
+        ],
+        boss: {
+          ...bossBase.arena.boss,
+          hp: 2,
+          phase: 2,
+          shieldTicks: 20,
+          slamState: {
+            status: "striking",
+            activeLanes: ["N"],
+            ticksRemaining: 6,
+          },
+        },
+      },
+    };
+    renderer.render({
+      prevState: bossBase,
+      currState: bossPlaying,
+      alpha: 0.25,
+      events: [
+        {
+          type: "bossDamaged",
+          tick: 20,
+          hpRemaining: 2,
+          source: "ricochet_bubble",
+          x: 7,
+          y: 5,
+        },
+      ],
+    });
+    expect(fakeBackend.calls.render).toBe(2);
+    expect(captured.scene?.background).toBeInstanceOf(Color);
+
+    // Subsequent render with boss defeated + entities cleared prunes pooled objects cleanly
+    clockMs += 16.67;
+    const clearedBossState: RunState = {
+      ...bossPlaying,
+      tick: 21,
+      arena: {
+        ...bossPlaying.arena,
+        drifters: [],
+        enemies: [],
+        inkTraps: [],
+        bubbles: {
+          resting: bossPlaying.arena.bubbles.resting.map((row) =>
+            row.map(() => null),
+          ),
+          sliding: [],
+        },
+        boss: {
+          ...bossBase.arena.boss,
+          hp: 0,
+          slamState: { status: "idle", activeLanes: [], ticksRemaining: 0 },
+        },
+      },
+    };
+    renderer.render({
+      prevState: bossPlaying,
+      currState: clearedBossState,
+      alpha: 0.5,
+      events: [],
+    });
+    expect(fakeBackend.calls.render).toBe(3);
+
+    // Re-render Classic theme after Showcase theme + spawn new sliding bubble replacing an ID's modelId
+    const classicReenter: RunState = {
+      ...classicBase,
+      tick: 25,
+      phase: "playing",
+      arena: {
+        ...classicBase.arena,
+        bubbles: {
+          resting: classicBase.arena.bubbles.resting,
+          sliding: [
+            {
+              entityId: 999,
+              kind: "bounce2",
+              x: 3,
+              y: 3,
+              dir: "right",
+              remainingBounces: 2,
+              launchGraceTicks: 0,
+              startMultiplier: 1,
+              slideKills: 0,
+              currentDeflections: 0,
+            },
+          ],
+        },
+      },
+    };
+    renderer.render({
+      prevState: classicBase,
+      currState: classicReenter,
+      alpha: 0.5,
+      events: [],
+    });
+    // Reuse same entityId=999 with a different bubble kind to exercise pool replacement
+    renderer.render({
+      prevState: classicReenter,
+      currState: {
+        ...classicReenter,
+        tick: 26,
+        arena: {
+          ...classicReenter.arena,
+          bubbles: {
+            resting: classicReenter.arena.bubbles.resting,
+            sliding: [
+              {
+                entityId: 999,
+                kind: "jewel",
+                x: 3,
+                y: 3,
+                dir: "right",
+                remainingBounces: 0,
+                launchGraceTicks: 0,
+                startMultiplier: 1,
+                slideKills: 0,
+                currentDeflections: 0,
+              },
+            ],
+          },
+        },
+      },
+      alpha: 0.5,
+      events: [],
+    });
+    expect(fakeBackend.calls.render).toBe(5);
+
+    // Toggle camera mode, quality, and reducedMotion via setOptions
+    renderer.setOptions({
+      ...DEFAULT_RENDERER_OPTIONS,
+      cameraMode: "overhead",
+      quality: "balanced",
+      reducedMotion: true,
+    });
+    expect(fakeBackend.calls.applyOptions).toBeGreaterThanOrEqual(2);
+    expect(fakeBackend.calls.render).toBe(6);
+
+    // Trigger ResizeObserver
+    resizeRef.cb?.();
+    expect(fakeBackend.calls.setSize).toBe(1);
+
+    // Remount cleans up previous backend before mounting new one
+    await renderer.mount(container);
+    expect(fakeBackend.calls.dispose).toBe(1);
+
+    // Dispose tears down GPU resources, disconnects resize, removes canvas
+    renderer.dispose();
+    expect(fakeBackend.calls.dispose).toBe(2);
+    expect(fakeMats.isDisposed()).toBe(true);
+    expect(disconnectSpy).toHaveBeenCalledTimes(2);
+    expect(container.querySelector("canvas")).toBeNull();
+    // Owned vs injected registry: injected stays managed by caller, test owned path too
+    expect(regDisposeSpy).not.toHaveBeenCalled();
+    registry.dispose();
+
+    // Post-dispose calls are safe no-ops
+    renderer.render({
+      prevState: classicBase,
+      currState: classicBase,
+      alpha: 0,
+      events: [],
+    });
+    renderer.setOptions(DEFAULT_RENDERER_OPTIONS);
+    renderer.dispose();
+    expect(fakeBackend.calls.dispose).toBe(2);
+
+    // Owned GlbModelRegistry & dispose during async mount
+    const lateRef: { resolve: ((b: ModernRenderBackend) => void) | null } = {
+      resolve: null,
+    };
+    const lateBackend = createFakeBackend(doc, true);
+    const ownedRenderer = new ModernRenderer({
+      loadManifestOnMount: true,
+      createBackend: () =>
+        new Promise((resolve) => {
+          lateRef.resolve = resolve;
+        }),
+      createMaterials: () => createFakeMaterials().materials,
+    });
+    const mountPromise = ownedRenderer.mount(container);
+    ownedRenderer.dispose();
+    lateRef.resolve?.(lateBackend.backend);
+    await mountPromise;
+    expect(lateBackend.calls.dispose).toBeLessThanOrEqual(1);
+
+    win.close();
+  });
+
+  it("covers VFX nudges, non-urgent fuse telegraphs, Pip move/invis/invuln, inkTraps sort, and boss calm lighting", () => {
+    const bossBase = createInitialRunState(SHOWCASE_LEVELS, {
+      mode: "showcase",
+      seed: 1,
+      startLevelIndex: 2,
+    });
+    if (bossBase.arena.boss === undefined) {
+      throw new Error("Expected boss on showcase-03");
+    }
+
+    // Place a resting bubble at (2,2) and a resting jewel at (4,2)
+    const gridWithResting = bossBase.arena.bubbles.resting.map((row, ry) =>
+      row.map((cell, rx) => {
+        if (ry === 2 && rx === 2) {
+          return {
+            entityId: 801,
+            kind: "dynamite_std" as const,
+            x: 2,
+            y: 2,
+            fuseTicksRemaining: 20, // non-urgent (11..30)
+          };
+        }
+        if (ry === 2 && rx === 4) {
+          return {
+            entityId: 802,
+            kind: "jewel" as const,
+            x: 4,
+            y: 2,
+          };
+        }
+        return cell;
+      }),
+    );
+
+    const frame1State: RunState = {
+      ...bossBase,
+      tick: 5, // Math.floor(5 / 5) % 2 === 1 -> pulseOn === false
+      phase: "playing",
+      arena: {
+        ...bossBase.arena,
+        pip: {
+          ...bossBase.arena.pip,
+          x: bossBase.arena.pip.x + 0.5,
+          invisTicks: 200, // > invisWarningTicks
+          invulnTicks: 0,
+        },
+        bubbles: {
+          resting: gridWithResting,
+          sliding: [],
+        },
+        enemies: [
+          {
+            entityId: 810,
+            archetype: "squid",
+            state: "active",
+            x: 10,
+            y: 3,
+            dir: "down",
+            stateTicks: 0,
+            cooldownTicks: 0,
+            telegraphKind: "spit",
+            telegraphTicksRemaining: 6,
+          },
+        ],
+        inkTraps: [
+          {
+            entityId: 822,
+            x: 10,
+            y: 4,
+            dir: "down",
+            hasBounced: false,
+            ownerId: 810,
+          },
+          {
+            entityId: 821,
+            x: 10,
+            y: 5,
+            dir: "down",
+            hasBounced: false,
+            ownerId: 810,
+          },
+        ],
+        explosions: [{ x: 3, y: 6, ticksRemaining: 4, isCore: false }],
+        boss: {
+          ...bossBase.arena.boss,
+          hp: 2,
+          phase: 2,
+          shieldTicks: 0,
+          slamState: {
+            status: "telegraphing",
+            activeLanes: ["N"],
+            ticksRemaining: 20, // > 15 -> non-urgent
+          },
+        },
+      },
+    };
+
+    // Frame 1 triggers bubblePushBlocked on entity 801 + dynamite_std detonation + unhandled pipMoved
+    const vfx1 = advanceModernVfxState(
+      INITIAL_MODERN_VFX_STATE,
+      {
+        prevState: bossBase,
+        currState: frame1State,
+        alpha: 0.5,
+        events: [
+          {
+            type: "bubblePushBlocked",
+            tick: 5,
+            entityId: 801,
+            kind: "dynamite_std",
+            x: 2,
+            y: 2,
+            dir: "right",
+          },
+          {
+            type: "dynamiteDetonated",
+            tick: 5,
+            entityId: 803,
+            kind: "dynamite_std",
+            x: 3,
+            y: 3,
+            blastTiles: [{ x: 3, y: 3 }],
+          },
+          { type: "pipMoved", tick: 5, x: 5, y: 5, dir: "right" },
+        ],
+      },
+      0.016,
+      false,
+    );
+    expect(vfx1.nudges).toHaveLength(1);
+
+    // Frame 2 on SAME level ages nudges without resetting and plans nudged resting bubble + non-urgent telegraph
+    const frame2State: RunState = {
+      ...frame1State,
+      tick: 0, // pulseOn === true for non-urgent dynamite
+      arena: {
+        ...frame1State.arena,
+        boss: {
+          ...bossBase.arena.boss,
+          slamState: {
+            status: "striking",
+            activeLanes: ["N"],
+            ticksRemaining: 6,
+          },
+        },
+      },
+    };
+    // Make sure tick >= vfx1.lastTick so it doesn't reset!
+    const frame2SameRun: RunState = { ...frame2State, tick: 10 };
+    const vfx2 = advanceModernVfxState(
+      vfx1,
+      {
+        prevState: frame1State,
+        currState: frame2SameRun,
+        alpha: 0.5,
+        events: [],
+      },
+      0.05,
+      false,
+    );
+    expect(vfx2.nudges).toHaveLength(1);
+    expect(vfx2.nudges[0]?.ageSec).toBeCloseTo(0.05, 5);
+
+    const planPulseOff = planModernScene(
+      { prevState: bossBase, currState: frame1State, alpha: 0.5, events: [] },
+      vfx2,
+      DEFAULT_RENDERER_OPTIONS,
+      false,
+    );
+    expect(planPulseOff.pip.animState).toBe("move");
+    expect(planPulseOff.pip.alpha).toBe(0.45);
+    expect(planPulseOff.boss?.hurtFlash).toBe(false);
+    expect(planPulseOff.inkTraps.map((t) => t.entityId)).toEqual([821, 822]);
+
+    const planPulseOn = planModernScene(
+      {
+        prevState: frame1State,
+        currState: frame2SameRun,
+        alpha: 0.5,
+        events: [],
+      },
+      vfx2,
+      DEFAULT_RENDERER_OPTIONS,
+      false,
+    );
+    expect(planPulseOn.floorTelegraphs.length).toBeGreaterThan(0);
+
+    // Reduced-motion plan with non-urgent fuse, resting jewel, and player_dying
+    const classicBase = createInitialRunState(ACT1_CLASSIC_LEVELS, {
+      mode: "classic",
+      seed: 1,
+    });
+    const reducedRestingPlan = planModernScene(
+      {
+        prevState: frame1State,
+        currState: frame1State,
+        alpha: 0,
+        events: [],
+      },
+      vfx2,
+      { ...DEFAULT_RENDERER_OPTIONS, reducedMotion: true },
+      false,
+    );
+    expect(reducedRestingPlan.bubbles.some((b) => b.modelId === "jewel")).toBe(
+      true,
+    );
+
+    const invulnEvenState: RunState = {
+      ...classicBase,
+      tick: 0, // Math.floor(0/4) % 2 === 0 -> 0.55
+      phase: "playing",
+      arena: {
+        ...classicBase.arena,
+        pip: { ...classicBase.arena.pip, invulnTicks: 20 },
+      },
+    };
+    const invulnOddState: RunState = {
+      ...invulnEvenState,
+      tick: 4, // Math.floor(4/4) % 2 === 1 -> 1
+    };
+    expect(
+      planModernScene(
+        {
+          prevState: classicBase,
+          currState: invulnEvenState,
+          alpha: 0,
+          events: [],
+        },
+        INITIAL_MODERN_VFX_STATE,
+        DEFAULT_RENDERER_OPTIONS,
+        false,
+      ).pip.alpha,
+    ).toBe(0.55);
+    expect(
+      planModernScene(
+        {
+          prevState: classicBase,
+          currState: invulnOddState,
+          alpha: 0,
+          events: [],
+        },
+        INITIAL_MODERN_VFX_STATE,
+        DEFAULT_RENDERER_OPTIONS,
+        false,
+      ).pip.alpha,
+    ).toBe(1);
+
+    const dyingReduced = planModernScene(
+      {
+        prevState: classicBase,
+        currState: {
+          ...classicBase,
+          phase: "player_dying",
+          phaseTicksRemaining: 10,
+          arena: {
+            ...classicBase.arena,
+            pip: { ...classicBase.arena.pip, alive: false },
+          },
+        },
+        alpha: 0,
+        events: [],
+      },
+      INITIAL_MODERN_VFX_STATE,
+      { ...DEFAULT_RENDERER_OPTIONS, reducedMotion: true },
+      false,
+    );
+    expect(dyingReduced.pip.y).toBe(0);
+  });
+
+  it("exercises ModernRenderer entity sync, bossShieldMesh disposal, instanced colors/wall caps, and mount staleness races", async () => {
+    const win = new Window();
+    const doc = win.document as unknown as Document;
+    const container = doc.createElement("div"); // 0x0 clientWidth/clientHeight exercises 544x480 defaults
+    const captured: { scene: Scene | null } = { scene: null };
+    const resizeCallbacks: (() => void)[] = [];
+    const roDisconnect = vi.fn();
+
+    class FakeResizeObserver {
+      constructor(cb: () => void) {
+        resizeCallbacks.push(cb);
+      }
+      observe(): void {
+        /* mock */
+      }
+      disconnect(): void {
+        roDisconnect();
+      }
+    }
+    vi.stubGlobal("ResizeObserver", FakeResizeObserver);
+
+    try {
+      const fakeMats = createFakeMaterials();
+      const fakeBackend = createFakeBackend(doc, false);
+      const renderer = new ModernRenderer({
+        createBackend: (_el, scene) => {
+          captured.scene = scene;
+          return Promise.resolve(fakeBackend.backend);
+        },
+        createMaterials: () => fakeMats.materials,
+      });
+
+      // setOptions before mount() and reducedMotion=true + cameraMode="diorama"
+      renderer.setOptions({
+        ...DEFAULT_RENDERER_OPTIONS,
+        reducedMotion: true,
+        cameraMode: "diorama",
+      });
+      await renderer.mount(container);
+
+      // Resize before first frame (lastFrame === null)
+      resizeCallbacks[0]?.();
+      expect(fakeBackend.calls.setSize).toBe(1);
+
+      const scene = captured.scene;
+      expect(scene).not.toBeNull();
+      if (scene === null) {
+        throw new Error("Expected scene");
+      }
+
+      // Verify wall caps remain intact on instanced walls & base colors on instanced materials are #ffffff
+      const outerWalls = scene.getObjectByName("instanced_outer_walls");
+      const innerWalls = scene.getObjectByName("instanced_inner_walls");
+      const explosionsInst = scene.getObjectByName("instanced_explosions");
+      expect(outerWalls).toBeInstanceOf(InstancedMesh);
+      expect(innerWalls).toBeInstanceOf(InstancedMesh);
+      expect(explosionsInst).toBeInstanceOf(InstancedMesh);
+      if (
+        outerWalls instanceof InstancedMesh &&
+        innerWalls instanceof InstancedMesh &&
+        explosionsInst instanceof InstancedMesh
+      ) {
+        const outerGeo = outerWalls.geometry as BufferGeometry;
+        const innerGeo = innerWalls.geometry as BufferGeometry;
+        outerGeo.computeBoundingBox();
+        innerGeo.computeBoundingBox();
+        const outerBox = outerGeo.boundingBox ?? new Box3();
+        const innerBox = innerGeo.boundingBox ?? new Box3();
+        expect(outerBox.max.y).toBeCloseTo(0.85, 4);
+        expect(innerBox.max.y).toBeCloseTo(0.68, 4);
+        expect(
+          (outerWalls.material as MeshStandardMaterial).color.getHexString(),
+        ).toBe("ffffff");
+        expect(
+          (
+            explosionsInst.material as MeshStandardMaterial
+          ).color.getHexString(),
+        ).toBe("ffffff");
+      }
+
+      // Also verify real createSharedTslMaterials keeps caustic InstancedMesh base colors white across updates
+      const realMats = createSharedTslMaterials(
+        getModernThemePalette("act1_shallows"),
+        resolveQualityPreset("high", false),
+      );
+      expect(realMats.reefCausticsFloor.color.getHexString()).toBe("ffffff");
+      expect(realMats.reefCausticsWall.color.getHexString()).toBe("ffffff");
+      realMats.update(
+        1.5,
+        getModernThemePalette("showcase_volcanic"),
+        resolveQualityPreset("balanced", true),
+      );
+      expect(realMats.reefCausticsFloor.color.getHexString()).toBe("ffffff");
+      expect(realMats.reefCausticsWall.color.getHexString()).toBe("ffffff");
+      realMats.dispose();
+
+      // Render rich frame exercising explosions, hollow-ring bubble, squid tentacles, trapped (warn/normal), incubating, inkTraps, pip move/push, calm boss
+      const bossBase = createInitialRunState(SHOWCASE_LEVELS, {
+        mode: "showcase",
+        seed: 3,
+        startLevelIndex: 2,
+      });
+      if (bossBase.arena.boss === undefined) {
+        throw new Error("Expected boss");
+      }
+
+      const richState1: RunState = {
+        ...bossBase,
+        tick: 2,
+        phase: "playing",
+        arena: {
+          ...bossBase.arena,
+          pip: {
+            ...bossBase.arena.pip,
+            x: bossBase.arena.pip.x + 1,
+            pushCooldownTicks: 0,
+          },
+          bubbles: {
+            resting: bossBase.arena.bubbles.resting,
+            sliding: [
+              {
+                entityId: 701,
+                kind: "bounce1",
+                x: 4,
+                y: 5,
+                dir: "right",
+                remainingBounces: 0, // hollow ring branch!
+                launchGraceTicks: 0,
+                startMultiplier: 1,
+                slideKills: 0,
+                currentDeflections: 0,
+              },
+            ],
+          },
+          enemies: [
+            {
+              entityId: 710,
+              archetype: "squid",
+              state: "active",
+              x: 9,
+              y: 3,
+              dir: "down",
+              stateTicks: 0,
+              cooldownTicks: 0,
+              telegraphKind: "spit",
+              telegraphTicksRemaining: 5,
+            },
+            {
+              entityId: 711,
+              archetype: "crab",
+              state: "trapped",
+              x: 3,
+              y: 8,
+              dir: "left",
+              stateTicks: 5, // trappedWarning: true
+              cooldownTicks: 0,
+            },
+            {
+              entityId: 712,
+              archetype: "crab",
+              state: "trapped",
+              x: 4,
+              y: 8,
+              dir: "right",
+              stateTicks: 100, // trappedWarning: false
+              cooldownTicks: 0,
+            },
+            {
+              entityId: 713,
+              archetype: "urchin",
+              state: "incubating",
+              x: 1,
+              y: 2,
+              dir: "up",
+              stateTicks: 25,
+              cooldownTicks: 0,
+            },
+          ],
+          inkTraps: [
+            {
+              entityId: 720,
+              x: 9,
+              y: 4,
+              dir: "down",
+              hasBounced: true,
+              ownerId: 710,
+            },
+          ],
+          explosions: [
+            { x: 5, y: 6, ticksRemaining: 4, isCore: true },
+            { x: 6, y: 6, ticksRemaining: 4, isCore: false },
+          ],
+          boss: {
+            ...bossBase.arena.boss,
+            hp: 2,
+            phase: 2,
+            shieldTicks: 15,
+            slamState: { status: "idle", activeLanes: [], ticksRemaining: 0 },
+          },
+        },
+      };
+
+      renderer.render({
+        prevState: bossBase,
+        currState: richState1,
+        alpha: 0.5,
+        events: [{ type: "pipMoved", tick: 2, x: 7, y: 10, dir: "right" }],
+      });
+
+      // Second frame with Pip pushing (animState === "push")
+      renderer.render({
+        prevState: richState1,
+        currState: {
+          ...richState1,
+          tick: 3,
+          arena: {
+            ...richState1.arena,
+            pip: { ...richState1.arena.pip, pushCooldownTicks: 7 },
+          },
+        },
+        alpha: 0.5,
+        events: [],
+      });
+
+      // Verify bossShieldMesh geometry and material are explicitly disposed on teardown
+      const bossRoot = scene.getObjectByName("abyssal_kraken");
+      expect(bossRoot).toBeDefined();
+      const shieldMeshes: {
+        readonly geometry: BufferGeometry;
+        readonly material: MeshBasicMaterial;
+      }[] = [];
+      bossRoot?.traverse((obj) => {
+        if (
+          obj instanceof Mesh &&
+          obj.material instanceof MeshBasicMaterial &&
+          obj.material.wireframe
+        ) {
+          shieldMeshes.push({
+            geometry: obj.geometry as BufferGeometry,
+            material: obj.material,
+          });
+        }
+      });
+      const shieldMesh = shieldMeshes[0];
+      expect(shieldMesh).toBeDefined();
+      if (shieldMesh === undefined) {
+        throw new Error("Expected bossShieldMesh");
+      }
+      const shieldGeoDisposeSpy = vi.spyOn(shieldMesh.geometry, "dispose");
+      const shieldMatDisposeSpy = vi.spyOn(shieldMesh.material, "dispose");
+
+      renderer.dispose();
+      expect(shieldGeoDisposeSpy).toHaveBeenCalledTimes(1);
+      expect(shieldMatDisposeSpy).toHaveBeenCalledTimes(1);
+      expect(roDisconnect).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+
+    // Exercise defaultObserveResize when ResizeObserver is undefined + createBackend rejection cleanup
+    vi.stubGlobal("ResizeObserver", undefined);
+    try {
+      const failingRenderer = new ModernRenderer({
+        createBackend: () => Promise.reject(new Error("GPU init failed")),
+      });
+      await expect(failingRenderer.mount(container)).rejects.toThrow(
+        "GPU init failed",
+      );
+
+      // isMountStale() right after createBackend (loadManifestOnMount: false)
+      const pendingBackendGate: {
+        resolve: ((b: ModernRenderBackend) => void) | null;
+      } = { resolve: null };
+      const staleBackend = createFakeBackend(doc, false);
+      const staleRenderer = new ModernRenderer({
+        loadManifestOnMount: false,
+        createBackend: () =>
+          new Promise((resolve) => {
+            pendingBackendGate.resolve = resolve;
+          }),
+        createMaterials: () => createFakeMaterials().materials,
+      });
+      const staleMount = staleRenderer.mount(container);
+      await vi.waitFor(() => {
+        expect(pendingBackendGate.resolve).not.toBeNull();
+      });
+      staleRenderer.dispose();
+      pendingBackendGate.resolve?.(staleBackend.backend);
+      await staleMount;
+      expect(staleBackend.calls.dispose).toBe(1);
+
+      // Remount race: second mount() invalidates first mount() after createBackend
+      const firstGate: {
+        resolve: ((b: ModernRenderBackend) => void) | null;
+      } = { resolve: null };
+      const firstBackend = createFakeBackend(doc, false);
+      const secondBackend = createFakeBackend(doc, false);
+      let backendCall = 0;
+      const raceRenderer = new ModernRenderer({
+        createBackend: () => {
+          backendCall += 1;
+          if (backendCall === 1) {
+            return new Promise((resolve) => {
+              firstGate.resolve = resolve;
+            });
+          }
+          return Promise.resolve(secondBackend.backend);
+        },
+        createMaterials: () => createFakeMaterials().materials,
+      });
+      const mount1 = raceRenderer.mount(container);
+      await vi.waitFor(() => {
+        expect(firstGate.resolve).not.toBeNull();
+      });
+      const mount2 = raceRenderer.mount(container);
+      firstGate.resolve?.(firstBackend.backend);
+      await Promise.all([mount1, mount2]);
+      expect(firstBackend.calls.dispose).toBe(1);
+      expect(secondBackend.calls.dispose).toBe(0);
+      expect(container.querySelector("canvas")).toBe(
+        secondBackend.backend.canvas,
+      );
+      raceRenderer.dispose();
+
+      // isMountStale() right before container.replaceChildren(...)
+      const postScaffoldBackend = createFakeBackend(doc, false);
+      const freshContainer = doc.createElement("div");
+      let selfRef: ModernRenderer | null = null;
+      const postScaffoldRenderer = new ModernRenderer({
+        createBackend: () => Promise.resolve(postScaffoldBackend.backend),
+        createMaterials: () => {
+          selfRef?.dispose();
+          return createFakeMaterials().materials;
+        },
+      });
+      selfRef = postScaffoldRenderer;
+      await postScaffoldRenderer.mount(freshContainer);
+      expect(postScaffoldBackend.calls.dispose).toBe(1);
+      expect(freshContainer.querySelector("canvas")).toBeNull();
+
+      // extractModelGeo fallback when registry returns empty Group
+      const emptyReg = new GlbModelRegistry();
+      vi.spyOn(emptyReg, "createInstance").mockImplementation((modelId) => ({
+        modelId,
+        root: new Group(),
+        isOverride: false,
+        clips: [],
+        subGroups: {
+          body: null,
+          limbs: null,
+          telegraph: null,
+          armorPlates: null,
+          eyes: null,
+          tentacles: null,
+        },
+        dispose: () => undefined,
+      }));
+      const fallbackGeoBackend = createFakeBackend(doc, false);
+      const fallbackGeoRenderer = new ModernRenderer({
+        modelRegistry: emptyReg,
+        createBackend: () => Promise.resolve(fallbackGeoBackend.backend),
+        createMaterials: () => createFakeMaterials().materials,
+      });
+      await fallbackGeoRenderer.mount(freshContainer);
+      fallbackGeoRenderer.dispose();
+      emptyReg.dispose();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+
+    win.close();
+  });
+});

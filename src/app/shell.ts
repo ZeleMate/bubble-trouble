@@ -8,6 +8,7 @@ import {
   type PinnedAgentModel,
   type ReasoningEffort,
 } from "../controllers/index.js";
+import type { RendererKind } from "../render/index.js";
 import { getSimBootstrapInfo, type GameMode } from "../sim/index.js";
 import {
   AGENT_STRATEGY_PRESETS,
@@ -32,6 +33,9 @@ export interface ShellUiSettings {
   readonly masterVolume: number;
   readonly musicVolume: number;
   readonly sfxVolume: number;
+  readonly renderer?: RendererKind;
+  readonly cameraMode?: "diorama" | "overhead";
+  readonly quality?: "high" | "balanced";
 }
 
 export interface ClassicMacShellCallbacks {
@@ -40,6 +44,7 @@ export interface ClassicMacShellCallbacks {
   readonly onRestartRun?: () => void;
   readonly onBannerAction?: () => void;
   readonly onSelectMode?: (mode: GameMode) => void;
+  readonly onSelectRenderer?: (kind: RendererKind) => void;
   readonly onChangeSettings?: (patch: Partial<ShellUiSettings>) => void;
   readonly onToggleAgentDrawer?: (open: boolean) => void;
   readonly onAgentStart?: () => void;
@@ -175,7 +180,7 @@ export function mountClassicMacShell(
     doc,
     "p",
     "mac-controls-hint",
-    "Arrows / WASD: Move · Space / Z: Push · P: Pause · M: Mute",
+    "Arrows / WASD: Move · Space / Z: Push · P: Pause · M: Mute · V: Camera",
   );
   arenaColumn.append(arenaBevel, controlsFooter);
 
@@ -256,6 +261,19 @@ export function mountClassicMacShell(
   optShowcase.value = "showcase";
   modeSelect.append(optClassic, optShowcase);
   modePanel.append(modeLabel, modeSelect);
+
+  // Renderer Selector (Retro / Modern)
+  const rendererPanel = createEl(doc, "label", "mac-hud-panel mac-mode-row");
+  const rendererLabel = createEl(doc, "span", "mac-hud-label", "RENDER");
+  const rendererSelect = createEl(doc, "select", "mac-select mac-mode-select");
+  rendererSelect.setAttribute("data-testid", "setting-renderer");
+  rendererSelect.setAttribute("aria-label", "Renderer");
+  const optRetro = createEl(doc, "option", "", "Retro");
+  optRetro.value = "retro";
+  const optModern = createEl(doc, "option", "", "Modern");
+  optModern.value = "modern";
+  rendererSelect.append(optRetro, optModern);
+  rendererPanel.append(rendererLabel, rendererSelect);
 
   // Kraken HP Panel (shown only on Showcase boss Arena)
   const bossPanel = createEl(doc, "div", "mac-hud-panel mac-boss-panel");
@@ -382,6 +400,30 @@ export function mountClassicMacShell(
   settingsDrawer.setAttribute("data-testid", "settings-drawer");
   settingsDrawer.setAttribute("aria-label", "Classic Mac Settings");
 
+  const cameraRow = createEl(doc, "label", "mac-setting-row");
+  const cameraText = createEl(doc, "span", "mac-setting-label", "Camera");
+  const cameraSelect = createEl(doc, "select", "mac-select");
+  cameraSelect.setAttribute("data-testid", "setting-camera");
+  cameraSelect.setAttribute("aria-label", "Camera Mode");
+  const optCamDiorama = createEl(doc, "option", "", "Diorama");
+  optCamDiorama.value = "diorama";
+  const optCamOverhead = createEl(doc, "option", "", "Overhead");
+  optCamOverhead.value = "overhead";
+  cameraSelect.append(optCamDiorama, optCamOverhead);
+  cameraRow.append(cameraText, cameraSelect);
+
+  const qualityRow = createEl(doc, "label", "mac-setting-row");
+  const qualityText = createEl(doc, "span", "mac-setting-label", "Quality");
+  const qualitySelect = createEl(doc, "select", "mac-select");
+  qualitySelect.setAttribute("data-testid", "setting-quality");
+  qualitySelect.setAttribute("aria-label", "Render Quality");
+  const optQualHigh = createEl(doc, "option", "", "High");
+  optQualHigh.value = "high";
+  const optQualBalanced = createEl(doc, "option", "", "Balanced");
+  optQualBalanced.value = "balanced";
+  qualitySelect.append(optQualHigh, optQualBalanced);
+  qualityRow.append(qualityText, qualitySelect);
+
   const scalingRow = createEl(doc, "label", "mac-setting-row");
   const scalingText = createEl(doc, "span", "mac-setting-label", "Zoom");
   const scalingSelect = createEl(doc, "select", "mac-select");
@@ -434,6 +476,8 @@ export function mountClassicMacShell(
   const sfxRange = createRangeRow("SFX", "setting-sfx-vol");
 
   settingsDrawer.append(
+    cameraRow,
+    qualityRow,
     scalingRow,
     scanlinesRow,
     motionRow,
@@ -444,6 +488,7 @@ export function mountClassicMacShell(
 
   sidebar.append(
     modePanel,
+    rendererPanel,
     scorePanel.panel,
     highScorePanel.panel,
     livesPanel.panel,
@@ -927,6 +972,20 @@ export function mountClassicMacShell(
       modeSelect.value === "showcase" ? "showcase" : "classic";
     callbacks.onSelectMode?.(mode);
   });
+  bindPointerBlurOnChange(rendererSelect, rendererSelect, () => {
+    const kind: RendererKind =
+      rendererSelect.value === "modern" ? "modern" : "retro";
+    callbacks.onSelectRenderer?.(kind);
+  });
+  bindPointerBlurOnChange(cameraSelect, cameraSelect, () => {
+    const cameraMode =
+      cameraSelect.value === "overhead" ? "overhead" : "diorama";
+    callbacks.onChangeSettings?.({ cameraMode });
+  });
+  bindPointerBlurOnChange(qualitySelect, qualitySelect, () => {
+    const quality = qualitySelect.value === "balanced" ? "balanced" : "high";
+    callbacks.onChangeSettings?.({ quality });
+  });
   bindPointerBlurOnChange(scalingSelect, scalingSelect, () => {
     const val = scalingSelect.value === "fit" ? "fit" : "integer";
     callbacks.onChangeSettings?.({ scaling: val });
@@ -1107,6 +1166,9 @@ export function mountClassicMacShell(
     },
     updateAgentHud,
     updateSettings(settings: ShellUiSettings): void {
+      rendererSelect.value = settings.renderer ?? "retro";
+      cameraSelect.value = settings.cameraMode ?? "diorama";
+      qualitySelect.value = settings.quality ?? "high";
       scalingSelect.value = settings.scaling;
       scanlinesInput.checked = settings.scanlines;
       motionSelect.value = settings.reducedMotion;
