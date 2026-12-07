@@ -65,8 +65,9 @@ import {
   type StorageLike,
 } from "./hudState.js";
 import {
-  mountClassicMacShell,
-  type ClassicMacShellHandle,
+  mountGameShell,
+  type GameShellCallbacks,
+  type GameShellHandle,
   type ReplaySpeed,
   type ShellUiSettings,
 } from "./shell.js";
@@ -261,11 +262,14 @@ function sanitizeStatusText(text: string): string {
   return `${cleaned.slice(0, MAX_STATUS_TEXT_LENGTH - 3)}...`;
 }
 
+export type GameHostConfig = ClassicMacHostConfig;
+export type GameHostHandle = ClassicMacHostHandle;
+
 /**
- * Create the Classic Mac OS 7 playable browser host connecting KeyboardController,
+ * Create the playable browser host connecting KeyboardController,
  * AgentRunAdapter (via HttpAgentTransport or injected AgentTransport), ReplayController
- * playback/export, pure 60 Hz stepSimulation, RetroRenderer, WebAudioSink, and
- * host-side hit-stop across Classic and Showcase levels.
+ * playback/export, pure 60 Hz stepSimulation, Retro/Modern Renderer, WebAudioSink,
+ * retro/modern outer HTML shells, and tiered host-side hit-stop across Classic and Showcase levels.
  */
 export function createClassicMacGameHost(
   config: ClassicMacHostConfig,
@@ -373,9 +377,28 @@ export function createClassicMacGameHost(
     cameraMode: DEFAULT_RENDERER_OPTIONS.cameraMode,
     quality: DEFAULT_RENDERER_OPTIONS.quality,
   };
-  let audioSettings: AudioSettings = DEFAULT_AUDIO_SETTINGS;
+  let audioSettings: AudioSettings = resolveAudioSettings({
+    ...DEFAULT_AUDIO_SETTINGS,
+    profile: currentRendererKind,
+  });
 
   let lastAgentTelemetry: AgentTelemetrySnapshot;
+
+  const isAgentThinking = (): boolean =>
+    controlMode === "agent" &&
+    lastAgentTelemetry.pacing === "tactical" &&
+    lastAgentTelemetry.status === "thinking";
+
+  const applyAudioProfile = (kind: RendererKind): void => {
+    if (audioSettings.profile === kind) {
+      return;
+    }
+    audioSettings = resolveAudioSettings({
+      ...audioSettings,
+      profile: kind,
+    });
+    audioSink.setSettings(audioSettings);
+  };
 
   const syncAgentHudOnly = (): void => {
     mountedShell.updateAgentHud(
@@ -396,17 +419,23 @@ export function createClassicMacGameHost(
     onTelemetry: (telemetry) => {
       lastAgentTelemetry = telemetry;
       if (!disposed && started) {
+        const agentThinking = isAgentThinking();
         syncAgentHudOnly();
         mountedShell.updateHud(
           deriveHudSnapshot(currState, highScore, {
             paused,
             muted: audioSettings.muted,
-            agentThinking:
-              controlMode === "agent" &&
-              telemetry.pacing === "tactical" &&
-              telemetry.status === "thinking",
+            agentThinking,
             agentModel: telemetry.model,
           }),
+        );
+        audioSink.sync(
+          deriveAudioSyncState(currState, {
+            paused,
+            simSpeedMultiplier: getActiveSpeedMultiplier(),
+            agentWaiting: agentThinking,
+          }),
+          [],
         );
       }
     },
@@ -471,10 +500,7 @@ export function createClassicMacGameHost(
     if (replayController === null && currState.score > highScore) {
       highScore = writeHighScore(currState.score, storage);
     }
-    const agentThinking =
-      controlMode === "agent" &&
-      lastAgentTelemetry.pacing === "tactical" &&
-      lastAgentTelemetry.status === "thinking";
+    const agentThinking = isAgentThinking();
     mountedShell.updateHud(
       deriveHudSnapshot(currState, highScore, {
         paused,
@@ -488,6 +514,7 @@ export function createClassicMacGameHost(
       deriveAudioSyncState(currState, {
         paused,
         simSpeedMultiplier: getActiveSpeedMultiplier(),
+        agentWaiting: agentThinking,
       }),
       events,
     );
@@ -878,6 +905,7 @@ export function createClassicMacGameHost(
     currentRendererKind = kind;
     targetRendererKind = kind;
     uiSettings = { ...uiSettings, renderer: kind };
+    applyAudioProfile(kind);
     mountedShell.arenaMount.setAttribute("data-renderer", kind);
     activeRenderer.setOptions(buildRendererOptions());
     activeRenderer.render({
@@ -917,6 +945,45 @@ export function createClassicMacGameHost(
     return true;
   };
 
+  const swapShellIfNeeded = (kind: RendererKind): void => {
+    if (disposed || kind === mountedShellKind) {
+      return;
+    }
+    const prevSettingsOpen = mountedShell.isSettingsOpen();
+    const prevAgentOpen = mountedShell.isAgentDrawerOpen();
+    const prevReplayOpen = mountedShell.isReplayOpen();
+    const doc = config.container.ownerDocument;
+    const activeEl = doc.activeElement;
+    const hadStrategyFocus =
+      activeEl instanceof HTMLTextAreaElement &&
+      activeEl.getAttribute("data-testid") === "agent-strategy-prompt";
+    if (hadStrategyFocus) {
+      strategyPromptText = activeEl.value;
+      agentAdapter.setStrategyPrompt(strategyPromptText);
+    }
+    mountedShell.dispose();
+    mountedShellKind = kind;
+    mountedShell = mountGameShell(kind, config.container, shellCallbacks);
+    mountedShell.setSettingsOpen(prevSettingsOpen);
+    mountedShell.setAgentDrawerOpen(prevAgentOpen);
+    mountedShell.setReplayOpen(prevReplayOpen);
+    mountedShell.updateSettings(uiSettings);
+    syncHudAndAudio([]);
+    if (hadStrategyFocus) {
+      const nextTextarea = config.container.querySelector(
+        '[data-testid="agent-strategy-prompt"]',
+      );
+      if (nextTextarea instanceof HTMLTextAreaElement) {
+        nextTextarea.focus();
+      }
+    } else if (
+      doc.activeElement instanceof HTMLElement &&
+      doc.activeElement !== doc.body
+    ) {
+      doc.activeElement.blur();
+    }
+  };
+
   const mountKindWithFallback = async (
     kind: RendererKind,
     token: number,
@@ -928,6 +995,11 @@ export function createClassicMacGameHost(
         nextRenderer.dispose();
         return;
       }
+      if (activeRenderer !== null && activeRenderer !== nextRenderer) {
+        activeRenderer.dispose();
+        activeRenderer = null;
+      }
+      swapShellIfNeeded(kind);
       if (!(await mountSingleRenderer(nextRenderer, token))) {
         return;
       }
@@ -942,6 +1014,7 @@ export function createClassicMacGameHost(
           fallback?.dispose();
           return;
         }
+        swapShellIfNeeded("retro");
         if (fallback !== null) {
           let mounted: boolean;
           try {
@@ -960,6 +1033,8 @@ export function createClassicMacGameHost(
         currentRendererKind = "retro";
       }
       targetRendererKind = currentRendererKind;
+      swapShellIfNeeded(currentRendererKind);
+      applyAudioProfile(currentRendererKind);
       uiSettings = { ...uiSettings, renderer: currentRendererKind };
       mountedShell.arenaMount.setAttribute(
         "data-renderer",
@@ -992,12 +1067,16 @@ export function createClassicMacGameHost(
         activeRenderer = null;
       }
       uiSettings = { ...uiSettings, renderer: kind };
+      swapShellIfNeeded(kind);
+      applyAudioProfile(kind);
       mountedShell.updateSettings(uiSettings);
       return;
     }
 
     if (kind === currentRendererKind && activeRenderer !== null) {
       uiSettings = { ...uiSettings, renderer: kind };
+      swapShellIfNeeded(kind);
+      applyAudioProfile(kind);
       mountedShell.updateSettings(uiSettings);
       return;
     }
@@ -1015,131 +1094,137 @@ export function createClassicMacGameHost(
       masterVolume: uiSettings.masterVolume,
       musicVolume: uiSettings.musicVolume,
       sfxVolume: uiSettings.sfxVolume,
+      profile: currentRendererKind,
     });
     activeRenderer?.setOptions(buildRendererOptions());
     audioSink.setSettings(audioSettings);
     mountedShell.updateSettings(uiSettings);
   };
 
-  const mountedShell: ClassicMacShellHandle = mountClassicMacShell(
-    config.container,
-    {
-      onTogglePause: () => {
-        void audioSink.unlock();
-        togglePause();
-      },
-      onToggleMute: () => {
-        void audioSink.unlock();
-        toggleMute();
-      },
-      onRestartRun: () => {
-        void audioSink.unlock();
-        restartRun();
-      },
-      onBannerAction: () => {
-        void audioSink.unlock();
-        if (currState.phase === "run_won" || currState.phase === "game_over") {
-          restartRun();
-        } else if (paused) {
-          togglePause();
-        }
-      },
-      onSelectMode: (mode) => {
-        void audioSink.unlock();
-        setMode(mode);
-      },
-      onSelectRenderer: (kind) => {
-        void audioSink.unlock();
-        void setRenderer(kind);
-      },
-      onChangeSettings: (patch) => {
-        void audioSink.unlock();
-        applyUiSettingsPatch(patch);
-      },
-      onToggleAgentDrawer: (open) => {
-        void audioSink.unlock();
-        if (open) {
-          void refreshAgentHealth();
-        }
-      },
-      onAgentStart: () => {
-        void audioSink.unlock();
-        startAgentRun();
-      },
-      onAgentPauseToggle: () => {
-        void audioSink.unlock();
-        if (controlMode !== "agent") {
-          return;
-        }
-        const status = agentAdapter.getTelemetry().status;
-        if (status === "paused" || status === "halted") {
-          paused = false;
-          agentAdapter.resume();
-        } else {
-          agentAdapter.pause();
-        }
-        syncHudAndAudio([]);
-      },
-      onAgentStep: () => {
-        void audioSink.unlock();
-        if (controlMode !== "agent") {
-          return;
-        }
-        paused = false;
-        agentAdapter.stepDecision();
-        syncHudAndAudio([]);
-      },
-      onAgentStop: () => {
-        void audioSink.unlock();
-        if (controlMode !== "agent") {
-          return;
-        }
-        agentAdapter.stop();
-        syncHudAndAudio([]);
-      },
-      onAgentTakeOver: () => {
-        void audioSink.unlock();
-        takeOverHuman();
-      },
-      onAgentChangeModel: (model: PinnedAgentModel) => {
-        agentAdapter.setModel(model);
-      },
-      onAgentChangeReasoning: (effort: ReasoningEffort) => {
-        agentAdapter.setReasoningEffort(effort);
-      },
-      onAgentChangePacing: (pacing: AgentPacingMode) => {
-        agentAdapter.setPacing(pacing);
-      },
-      onAgentChangeStrategyPrompt: (prompt: string) => {
-        strategyPromptText = prompt;
-        agentAdapter.setStrategyPrompt(prompt);
-      },
-      onAgentChangeMaxRunUsd: (maxRunUsd: number) => {
-        agentAdapter.setMaxRunUsd(maxRunUsd);
-      },
-      onExportReplay: () => {
-        void audioSink.unlock();
-        exportReplay();
-      },
-      onLoadReplayJson: (json) => {
-        void audioSink.unlock();
-        loadReplayJson(json);
-      },
-      onLoadReplayError: (message) => {
-        replayStatusMessage = sanitizeStatusText(message);
-        replayLoadError = replayStatusMessage;
-        syncReplayUi();
-      },
-      onChangeReplaySpeed: (speed) => {
-        void audioSink.unlock();
-        setReplaySpeed(speed);
-      },
-      onStopReplay: () => {
-        void audioSink.unlock();
-        stopReplay();
-      },
+  const shellCallbacks: GameShellCallbacks = {
+    onTogglePause: () => {
+      void audioSink.unlock();
+      togglePause();
     },
+    onToggleMute: () => {
+      void audioSink.unlock();
+      toggleMute();
+    },
+    onRestartRun: () => {
+      void audioSink.unlock();
+      restartRun();
+    },
+    onBannerAction: () => {
+      void audioSink.unlock();
+      if (currState.phase === "run_won" || currState.phase === "game_over") {
+        restartRun();
+      } else if (paused) {
+        togglePause();
+      }
+    },
+    onSelectMode: (mode) => {
+      void audioSink.unlock();
+      setMode(mode);
+    },
+    onSelectRenderer: (kind) => {
+      void audioSink.unlock();
+      void setRenderer(kind);
+    },
+    onChangeSettings: (patch) => {
+      void audioSink.unlock();
+      applyUiSettingsPatch(patch);
+    },
+    onToggleAgentDrawer: (open) => {
+      void audioSink.unlock();
+      if (open) {
+        void refreshAgentHealth();
+      }
+    },
+    onAgentStart: () => {
+      void audioSink.unlock();
+      startAgentRun();
+    },
+    onAgentPauseToggle: () => {
+      void audioSink.unlock();
+      if (controlMode !== "agent") {
+        return;
+      }
+      const status = agentAdapter.getTelemetry().status;
+      if (status === "paused" || status === "halted") {
+        paused = false;
+        agentAdapter.resume();
+      } else {
+        agentAdapter.pause();
+      }
+      syncHudAndAudio([]);
+    },
+    onAgentStep: () => {
+      void audioSink.unlock();
+      if (controlMode !== "agent") {
+        return;
+      }
+      paused = false;
+      agentAdapter.stepDecision();
+      syncHudAndAudio([]);
+    },
+    onAgentStop: () => {
+      void audioSink.unlock();
+      if (controlMode !== "agent") {
+        return;
+      }
+      agentAdapter.stop();
+      syncHudAndAudio([]);
+    },
+    onAgentTakeOver: () => {
+      void audioSink.unlock();
+      takeOverHuman();
+    },
+    onAgentChangeModel: (model: PinnedAgentModel) => {
+      agentAdapter.setModel(model);
+    },
+    onAgentChangeReasoning: (effort: ReasoningEffort) => {
+      agentAdapter.setReasoningEffort(effort);
+    },
+    onAgentChangePacing: (pacing: AgentPacingMode) => {
+      agentAdapter.setPacing(pacing);
+    },
+    onAgentChangeStrategyPrompt: (prompt: string) => {
+      strategyPromptText = prompt;
+      agentAdapter.setStrategyPrompt(prompt);
+    },
+    onAgentChangeMaxRunUsd: (maxRunUsd: number) => {
+      agentAdapter.setMaxRunUsd(maxRunUsd);
+    },
+    onExportReplay: () => {
+      void audioSink.unlock();
+      exportReplay();
+    },
+    onLoadReplayJson: (json) => {
+      void audioSink.unlock();
+      loadReplayJson(json);
+    },
+    onLoadReplayError: (message) => {
+      replayStatusMessage = sanitizeStatusText(message);
+      replayLoadError = replayStatusMessage;
+      syncReplayUi();
+    },
+    onChangeReplaySpeed: (speed) => {
+      void audioSink.unlock();
+      setReplaySpeed(speed);
+    },
+    onStopReplay: () => {
+      void audioSink.unlock();
+      stopReplay();
+    },
+  };
+
+  let mountedShellKind: RendererKind = currentRendererKind;
+  let mountedShell: GameShellHandle = mountGameShell(
+    mountedShellKind,
+    config.container,
+    shellCallbacks,
   );
+  mountedShell.updateSettings(uiSettings);
 
   const onHostKeyDown = (event: KeyInputEvent): void => {
     void audioSink.unlock();
@@ -1407,3 +1492,5 @@ export function createClassicMacGameHost(
     },
   };
 }
+
+export const createGameHost = createClassicMacGameHost;

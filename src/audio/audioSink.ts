@@ -11,6 +11,7 @@ export interface AudioSyncState {
   readonly lowTime: boolean;
   readonly paused: boolean;
   readonly simSpeedMultiplier: number;
+  readonly agentWaiting?: boolean;
 }
 
 /** User-configurable audio output settings shared across AudioSink adapters. */
@@ -73,6 +74,7 @@ export interface AudioSink {
 export interface DeriveAudioSyncOptions {
   readonly paused?: boolean;
   readonly simSpeedMultiplier?: number;
+  readonly agentWaiting?: boolean;
 }
 
 const LOW_TIME_THRESHOLD_SECONDS = 15;
@@ -99,5 +101,8 @@ export function deriveAudioSyncState(
     lowTime,
     paused: options?.paused ?? false,
     simSpeedMultiplier: options?.simSpeedMultiplier ?? 1,
+    ...(options?.agentWaiting !== undefined
+      ? { agentWaiting: options.agentWaiting }
+      : {}),
   };
 }

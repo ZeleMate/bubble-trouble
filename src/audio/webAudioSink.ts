@@ -1,17 +1,23 @@
-import type { SimEvent } from "../sim/index.js";
+import type { MusicTrackId, SimEvent } from "../sim/index.js";
 import {
   DEFAULT_AUDIO_SETTINGS,
   resolveAudioSettings,
   type AudioSettings,
   type AudioSink,
   type AudioSyncState,
+  type SoundBankProfile,
 } from "./audioSink.js";
 import {
   INITIAL_AUDIO_PLANNER_STATE,
+  INITIAL_CROSSFADE_STATE,
   planAudioStep,
+  planMusicCrossfade,
   type AudioPlannerState,
+  type MusicCrossfadeState,
   type PlannedMusicState,
+  type SoundBank,
 } from "./cuePlanner.js";
+import { ModernSoundBank } from "./modernSoundBank.js";
 import { RetroSoundBank } from "./retroSoundBank.js";
 
 export const MUSIC_POLL_INTERVAL_MS = 25;
@@ -39,7 +45,13 @@ interface AudioGraph {
   readonly sfxGain: GainNode;
   readonly musicGain: GainNode;
   readonly musicFilter: BiquadFilterNode;
-  readonly bank: RetroSoundBank;
+  readonly duckFilter: BiquadFilterNode;
+  readonly duckGain: GainNode;
+  readonly musicLaneA: GainNode;
+  readonly musicLaneB: GainNode;
+  retroBank: RetroSoundBank | null;
+  modernBank: ModernSoundBank | null;
+  activeBank: SoundBank;
 }
 
 function defaultCreateAudioContext(): AudioContext | null {
@@ -66,10 +78,32 @@ function defaultVisibilityTarget(): VisibilityTarget | null {
   return typeof document !== "undefined" ? document : null;
 }
 
+function rampParamLinear(
+  param: AudioParam,
+  fromValue: number,
+  toValue: number,
+  nowSec: number,
+  durationSec: number,
+): void {
+  const maybeCancel = (
+    param as { readonly cancelScheduledValues?: (t: number) => void }
+  ).cancelScheduledValues;
+  if (typeof maybeCancel === "function") {
+    maybeCancel.call(param, nowSec);
+  }
+  if (durationSec > 0) {
+    param.setValueAtTime(fromValue, nowSec);
+    param.linearRampToValueAtTime(toValue, nowSec + durationSec);
+  } else {
+    param.setValueAtTime(toValue, nowSec);
+  }
+}
+
 /**
  * Browser Web Audio implementation of AudioSink with master DynamicsCompressorNode,
- * lookahead music scheduler (25 ms poll / 100 ms lookahead), visibility suspend,
- * and procedural RetroSoundBank synthesis.
+ * lookahead music scheduler (25 ms poll / 100 ms lookahead), dual-lane ~300 ms
+ * music crossfades, Agent Run waiting ducking, visibility suspend, and hot-swappable
+ * RetroSoundBank <-> ModernSoundBank synthesis.
  */
 export class WebAudioSink implements AudioSink {
   private readonly createAudioContext: () => AudioContext | null;
@@ -80,11 +114,17 @@ export class WebAudioSink implements AudioSink {
 
   private settings: AudioSettings;
   private plannerState: AudioPlannerState = INITIAL_AUDIO_PLANNER_STATE;
+  private crossfadeState: MusicCrossfadeState = INITIAL_CROSSFADE_STATE;
   private graph: AudioGraph | null = null;
   private unlocked = false;
   private disposed = false;
   private paused = false;
   private hidden = false;
+  private lastDucked = false;
+  private currentDuckGain = 1;
+  private currentDuckFreqHz = 20_000;
+  private currentLaneAGain = 1;
+  private currentLaneBGain = 0;
   private musicState: PlannedMusicState = {
     active: false,
     track: "act1",
@@ -92,6 +132,7 @@ export class WebAudioSink implements AudioSink {
     freezeTimbre: false,
     lowTimePulse: false,
     ducked: false,
+    bossPhase: 0,
   };
   private nextMusicNoteTimeSec = 0;
   private musicStepIndex = 0;
@@ -165,11 +206,26 @@ export class WebAudioSink implements AudioSink {
     if (this.disposed) {
       return;
     }
+    const prevProfile = this.settings.profile;
     this.settings = resolveAudioSettings(settings);
     if (this.graph !== null) {
+      if (this.settings.profile !== prevProfile) {
+        this.graph.activeBank.stopStinger();
+        this.switchBankAndCrossfade(
+          this.graph,
+          this.musicState.track,
+          this.settings.profile,
+          this.musicState.active,
+        );
+      }
       this.applySettingsToGraph(this.graph);
     }
     this.syncContextTransportState();
+  }
+
+  /** Return the currently active SoundBank profile ("retro" | "modern"). */
+  getActiveProfile(): SoundBankProfile {
+    return this.graph?.activeBank.profile ?? this.settings.profile;
   }
 
   sync(context: AudioSyncState, events: readonly SimEvent[]): void {
@@ -179,7 +235,6 @@ export class WebAudioSink implements AudioSink {
 
     this.paused = context.paused;
     const prevPhase = this.plannerState.lastPhase;
-    const prevTrack = this.musicState.track;
     const wasMusicActive = this.musicState.active;
     const plan = planAudioStep(
       this.plannerState,
@@ -190,9 +245,6 @@ export class WebAudioSink implements AudioSink {
     );
     this.plannerState = plan.nextState;
     this.musicState = plan.music;
-    if (plan.music.track !== prevTrack) {
-      this.musicStepIndex = 0;
-    }
 
     const graph = this.graph;
     if (graph !== null) {
@@ -200,23 +252,36 @@ export class WebAudioSink implements AudioSink {
         (context.phase === "ready" && prevPhase !== "ready") ||
         (!wasMusicActive && plan.music.active)
       ) {
-        graph.bank.stopStinger();
+        graph.activeBank.stopStinger();
       }
 
+      this.switchBankAndCrossfade(
+        graph,
+        plan.music.track,
+        this.settings.profile,
+        plan.music.active || wasMusicActive,
+      );
       this.applyFreezeFilter(graph, plan.music.freezeTimbre);
+      this.applyDucking(graph, plan.music.ducked, plan.ducking);
       this.syncContextTransportState();
 
       if (this.unlocked && !this.hidden && graph.ctx.state === "running") {
         const nowSec = graph.ctx.currentTime;
         if (plan.stinger !== null) {
-          graph.bank.playStinger(plan.stinger, nowSec + 0.01);
+          graph.activeBank.playStinger(plan.stinger, nowSec + 0.01);
           this.musicStepIndex = 0;
           this.nextMusicNoteTimeSec = nowSec + 0.05;
         }
         for (const cue of plan.cues) {
-          graph.bank.playCue(cue, nowSec + 0.005);
+          graph.activeBank.playCue(cue, nowSec + 0.005);
         }
       }
+    } else if (plan.music.track !== this.crossfadeState.track) {
+      this.musicStepIndex = 0;
+      this.crossfadeState = {
+        ...this.crossfadeState,
+        track: plan.music.track,
+      };
     }
   }
 
@@ -238,12 +303,22 @@ export class WebAudioSink implements AudioSink {
         sfxGain,
         musicGain,
         musicFilter,
-        bank,
+        duckFilter,
+        duckGain,
+        musicLaneA,
+        musicLaneB,
+        retroBank,
+        modernBank,
       } = this.graph;
       this.graph = null;
-      bank.stopStinger();
+      retroBank?.dispose();
+      modernBank?.dispose();
+      musicLaneA.disconnect();
+      musicLaneB.disconnect();
       sfxGain.disconnect();
       musicFilter.disconnect();
+      duckFilter.disconnect();
+      duckGain.disconnect();
       musicGain.disconnect();
       compressor.disconnect();
       masterGain.disconnect();
@@ -264,20 +339,23 @@ export class WebAudioSink implements AudioSink {
       return;
     }
 
-    const { ctx, bank } = this.graph;
+    const { ctx, activeBank, musicLaneA, musicLaneB } = this.graph;
+    const activeLaneNode =
+      this.crossfadeState.activeLane === "B" ? musicLaneB : musicLaneA;
     const stepDurationSec = 60 / this.musicState.tempoBpm / 4;
     if (this.nextMusicNoteTimeSec < ctx.currentTime) {
       this.nextMusicNoteTimeSec = ctx.currentTime + 0.01;
     }
 
     const horizonSec = ctx.currentTime + MUSIC_LOOKAHEAD_SEC;
-    const stepCount = bank.getStepCount(this.musicState.track);
+    const stepCount = activeBank.getStepCount(this.musicState.track);
     while (this.nextMusicNoteTimeSec < horizonSec) {
-      bank.scheduleMusicStep(
+      activeBank.scheduleMusicStep(
         this.musicStepIndex,
         this.nextMusicNoteTimeSec,
         stepDurationSec,
         this.musicState,
+        activeLaneNode,
       );
       this.nextMusicNoteTimeSec += stepDurationSec;
       this.musicStepIndex = (this.musicStepIndex + 1) % stepCount;
@@ -286,6 +364,75 @@ export class WebAudioSink implements AudioSink {
 
   private isDisposed(): boolean {
     return this.disposed;
+  }
+
+  private ensureBankForProfile(
+    graph: AudioGraph,
+    profile: SoundBankProfile,
+  ): SoundBank {
+    if (profile === "modern") {
+      graph.modernBank ??= new ModernSoundBank(
+        graph.ctx,
+        graph.sfxGain,
+        graph.musicFilter,
+      );
+      return graph.modernBank;
+    }
+    graph.retroBank ??= new RetroSoundBank(
+      graph.ctx,
+      graph.sfxGain,
+      graph.musicFilter,
+    );
+    return graph.retroBank;
+  }
+
+  private switchBankAndCrossfade(
+    graph: AudioGraph,
+    track: MusicTrackId,
+    profile: SoundBankProfile,
+    musicActive: boolean,
+  ): void {
+    graph.activeBank = this.ensureBankForProfile(graph, profile);
+    const cf = planMusicCrossfade(
+      this.crossfadeState,
+      track,
+      profile,
+      musicActive,
+    );
+    this.crossfadeState = cf.nextState;
+
+    if (!cf.switched) {
+      return;
+    }
+
+    if (cf.resetStepIndex) {
+      this.musicStepIndex = 0;
+    }
+
+    const now = graph.ctx.currentTime;
+    rampParamLinear(
+      graph.musicLaneA.gain,
+      this.currentLaneAGain,
+      cf.laneATargetGain,
+      now,
+      cf.fadeDurationSec,
+    );
+    rampParamLinear(
+      graph.musicLaneB.gain,
+      this.currentLaneBGain,
+      cf.laneBTargetGain,
+      now,
+      cf.fadeDurationSec,
+    );
+    this.currentLaneAGain = cf.laneATargetGain;
+    this.currentLaneBGain = cf.laneBTargetGain;
+
+    if (graph.modernBank !== null) {
+      graph.modernBank.setMusicReverbLevel(
+        profile === "modern",
+        cf.fadeDurationSec,
+      );
+    }
   }
 
   private ensureGraph(): AudioGraph | null {
@@ -307,29 +454,65 @@ export class WebAudioSink implements AudioSink {
 
     const sfxGain = ctx.createGain();
     const musicGain = ctx.createGain();
+    // musicFilter must remain filters[0] so freeze timbre highpass transitions stay observable.
     const musicFilter = ctx.createBiquadFilter();
     musicFilter.type = "lowpass";
     musicFilter.frequency.setValueAtTime(3600, ctx.currentTime);
 
+    const duckFilter = ctx.createBiquadFilter();
+    duckFilter.type = "lowpass";
+    duckFilter.frequency.setValueAtTime(20_000, ctx.currentTime);
+
+    const duckGain = ctx.createGain();
+    duckGain.gain.setValueAtTime(1, ctx.currentTime);
+
+    const musicLaneA = ctx.createGain();
+    const musicLaneB = ctx.createGain();
+    musicLaneA.gain.setValueAtTime(1, ctx.currentTime);
+    musicLaneB.gain.setValueAtTime(0, ctx.currentTime);
+
+    musicLaneA.connect(musicFilter);
+    musicLaneB.connect(musicFilter);
     sfxGain.connect(compressor);
-    musicFilter.connect(musicGain);
+    musicFilter.connect(duckFilter);
+    duckFilter.connect(duckGain);
+    duckGain.connect(musicGain);
     musicGain.connect(compressor);
     compressor.connect(masterGain);
     masterGain.connect(ctx.destination);
 
-    const bank = new RetroSoundBank(ctx, sfxGain, musicFilter);
-    this.graph = {
+    const initialBank =
+      this.settings.profile === "modern"
+        ? new ModernSoundBank(ctx, sfxGain, musicFilter)
+        : new RetroSoundBank(ctx, sfxGain, musicFilter);
+
+    const graph: AudioGraph = {
       ctx,
       masterGain,
       compressor,
       sfxGain,
       musicGain,
       musicFilter,
-      bank,
+      duckFilter,
+      duckGain,
+      musicLaneA,
+      musicLaneB,
+      retroBank: initialBank instanceof RetroSoundBank ? initialBank : null,
+      modernBank: initialBank instanceof ModernSoundBank ? initialBank : null,
+      activeBank: initialBank,
     };
+    this.graph = graph;
+    this.crossfadeState = planMusicCrossfade(
+      INITIAL_CROSSFADE_STATE,
+      this.musicState.track,
+      this.settings.profile,
+      false,
+    ).nextState;
+    this.currentLaneAGain = 1;
+    this.currentLaneBGain = 0;
     this.nextMusicNoteTimeSec = ctx.currentTime;
-    this.applySettingsToGraph(this.graph);
-    return this.graph;
+    this.applySettingsToGraph(graph);
+    return graph;
   }
 
   private applySettingsToGraph(graph: AudioGraph): void {
@@ -349,6 +532,38 @@ export class WebAudioSink implements AudioSink {
       graph.musicFilter.type = "lowpass";
       graph.musicFilter.frequency.setValueAtTime(3600, now);
     }
+  }
+
+  private applyDucking(
+    graph: AudioGraph,
+    ducked: boolean,
+    profile: {
+      readonly gainLinear: number;
+      readonly lowPassHz: number;
+      readonly sweepSeconds: number;
+    },
+  ): void {
+    if (ducked === this.lastDucked) {
+      return;
+    }
+    this.lastDucked = ducked;
+    const now = graph.ctx.currentTime;
+    rampParamLinear(
+      graph.duckGain.gain,
+      this.currentDuckGain,
+      profile.gainLinear,
+      now,
+      profile.sweepSeconds,
+    );
+    rampParamLinear(
+      graph.duckFilter.frequency,
+      this.currentDuckFreqHz,
+      profile.lowPassHz,
+      now,
+      profile.sweepSeconds,
+    );
+    this.currentDuckGain = profile.gainLinear;
+    this.currentDuckFreqHz = profile.lowPassHz;
   }
 
   private syncContextTransportState(): void {

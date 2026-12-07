@@ -4,6 +4,7 @@ import {
   PENTATONIC_CRUSH_FREQS_HZ,
   type PlannedMusicState,
   type PlannedSfxCue,
+  type SoundBank,
   type StingerId,
 } from "./cuePlanner.js";
 
@@ -18,7 +19,7 @@ export interface MotifStep {
 }
 
 // Note frequencies (Hz) for our 100% original Tide Poppers motifs across all keys.
-const N = {
+export const NOTE_HZ = {
   D2: 73.42,
   E2: 82.41,
   F2: 87.31,
@@ -61,6 +62,7 @@ const N = {
   E6: 1318.51,
   G6: 1567.98,
 } as const;
+const N = NOTE_HZ;
 
 function m(
   leadHz: number | null,
@@ -571,7 +573,8 @@ interface StingerNodeEntry {
 }
 
 /** Clean-room procedural mono chiptune/FM synthesizer for Retro audio playback. */
-export class RetroSoundBank {
+export class RetroSoundBank implements SoundBank {
+  readonly profile = "retro" as const;
   private readonly context: AudioContext;
   private readonly sfxBus: AudioNode;
   private readonly musicBus: AudioNode;
@@ -793,12 +796,19 @@ export class RetroSoundBank {
     this.activeStingerNodes.clear();
   }
 
+  /** Stop stingers and release bank resources cleanly. */
+  dispose(): void {
+    this.stopStinger();
+  }
+
   scheduleMusicStep(
     stepIndex: number,
     startTime: number,
     stepDurationSec: number,
     state: PlannedMusicState,
+    musicBusOverride?: AudioNode,
   ): void {
+    const targetBus = musicBusOverride ?? this.musicBus;
     const motif = getMotifForTrack(state.track);
     const wrapped = ((stepIndex % motif.length) + motif.length) % motif.length;
     const step = motif[wrapped];
@@ -809,21 +819,49 @@ export class RetroSoundBank {
     if (step.leadHz !== null) {
       const dur = stepDurationSec * step.leadSteps * 0.88;
       if (state.freezeTimbre) {
-        this.playMusicTone(startTime, dur, "triangle", step.leadHz * 2, 0.09);
-        this.playMusicTone(startTime, dur, "sine", step.leadHz, 0.08);
+        this.playMusicTone(
+          startTime,
+          dur,
+          "triangle",
+          step.leadHz * 2,
+          0.09,
+          targetBus,
+        );
+        this.playMusicTone(
+          startTime,
+          dur,
+          "sine",
+          step.leadHz,
+          0.08,
+          targetBus,
+        );
       } else {
-        this.playMusicTone(startTime, dur, "square", step.leadHz, 0.085);
+        this.playMusicTone(
+          startTime,
+          dur,
+          "square",
+          step.leadHz,
+          0.085,
+          targetBus,
+        );
       }
     }
 
     if (step.bassHz !== null) {
       const dur = stepDurationSec * step.bassSteps * 0.85;
-      this.playMusicTone(startTime, dur, "triangle", step.bassHz, 0.12);
+      this.playMusicTone(
+        startTime,
+        dur,
+        "triangle",
+        step.bassHz,
+        0.12,
+        targetBus,
+      );
     }
 
     if (step.hat || (state.lowTimePulse && wrapped % 2 === 1)) {
       const gain = state.lowTimePulse ? 0.06 : 0.03;
-      this.playMusicNoiseTick(startTime, 0.025, gain);
+      this.playMusicNoiseTick(startTime, 0.025, gain, targetBus);
     }
   }
 
@@ -912,6 +950,7 @@ export class RetroSoundBank {
     wave: OscillatorType,
     freqHz: number,
     gainLevel: number,
+    targetBus: AudioNode = this.musicBus,
   ): StingerNodeEntry {
     const osc = this.context.createOscillator();
     const gain = this.context.createGain();
@@ -924,7 +963,7 @@ export class RetroSoundBank {
     gain.gain.exponentialRampToValueAtTime(MIN_GAIN, startTime + durationSec);
 
     osc.connect(gain);
-    gain.connect(this.musicBus);
+    gain.connect(targetBus);
 
     osc.start(startTime);
     osc.stop(startTime + durationSec + 0.01);
@@ -935,6 +974,7 @@ export class RetroSoundBank {
     startTime: number,
     durationSec: number,
     gainLevel: number,
+    targetBus: AudioNode = this.musicBus,
   ): void {
     const src = this.context.createBufferSource();
     src.buffer = this.noiseBuffer;
@@ -949,7 +989,7 @@ export class RetroSoundBank {
 
     src.connect(filter);
     filter.connect(gain);
-    gain.connect(this.musicBus);
+    gain.connect(targetBus);
 
     src.start(startTime);
     src.stop(startTime + durationSec + 0.01);
