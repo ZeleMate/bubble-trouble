@@ -16,7 +16,10 @@ pnpm run lint
 pnpm run typecheck
 pnpm run test:coverage
 pnpm run build
+pnpm run test:e2e
 ```
+
+`test:e2e` needs a browser once per Playwright version: `pnpm exec playwright install chromium`.
 
 
 Repo-wide hooks: `uvx pre-commit run --all-files` (or `prek run --all-files`).

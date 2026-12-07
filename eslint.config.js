@@ -5,7 +5,16 @@ import prettier from "eslint-config-prettier/flat";
 import tseslint from "typescript-eslint";
 
 export default defineConfig(
-  { ignores: ["dist/", "coverage/", "**/.venv/", ".github/"] },
+  {
+    ignores: [
+      "dist/",
+      "coverage/",
+      "playwright-report/",
+      "test-results/",
+      "**/.venv/",
+      ".github/",
+    ],
+  },
   js.configs.recommended,
   tseslint.configs.strictTypeChecked,
   tseslint.configs.stylisticTypeChecked,
