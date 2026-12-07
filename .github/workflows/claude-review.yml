@@ -8,7 +8,7 @@ name: Claude review
 # base branch on `pull_request` only, so on workflow_dispatch a PR's own hooks would run with the token.
 #
 # A green job means Claude read every part of the diff and posted its summary. The last step checks
-# that in the session log and fails the job otherwise, so an incomplete review never looks like a pass.
+# both (session log, PR comments) and fails the job otherwise, so an incomplete review is never green.
 on:
   pull_request:
     types: [opened, ready_for_review, reopened]
@@ -84,16 +84,18 @@ jobs:
 
       # Claude's tools cut long output to a short preview, so a large diff is only readable in parts.
       # Each part fits one default `Read` (2,000 lines, 2,000 characters a line, 25,000 tokens) and sits
-      # between markers with a random id, which the last step looks for.
+      # between markers with a random id, which the last step looks for. 20,000 bytes stay under the token
+      # limit even for dense content such as base64.
       - name: Split the diff into readable parts
         id: split
         if: env.HAS_CLAUDE_TOKEN == 'true'
         shell: python3 -I {0}
         run: |
           import os, re, secrets
+          from datetime import datetime, timezone
           from pathlib import Path
 
-          MAX_BYTES, MAX_LINES, MAX_CHARS = 30_000, 1_500, 1_800
+          MAX_BYTES, MAX_LINES, MAX_CHARS = 20_000, 1_500, 1_800
 
           parts, part, size = [], [], 0
           file, in_hunk, new_line = "", False, 0
@@ -127,6 +129,7 @@ jobs:
               Path(f".review/diff/part-{n:03}.diff").write_text(text + "\n", encoding="utf-8")
           with open(os.environ["GITHUB_OUTPUT"], "a") as out:
               print(f"parts={total}\nlast=part-{total:03}.diff\nmarker={marker}", file=out)
+              print(f"started={datetime.now(timezone.utc):%Y-%m-%dT%H:%M:%SZ}", file=out)
           print(f"Split a diff of {len(diff):,} characters into {total} part(s).")
 
       - id: review
@@ -180,8 +183,11 @@ jobs:
           EXECUTION_FILE: ${{ steps.review.outputs.execution_file }}
           PARTS: ${{ steps.split.outputs.parts }}
           MARKER: ${{ steps.split.outputs.marker }}
+          STARTED: ${{ steps.split.outputs.started }}
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number || inputs.pr }}
         run: |
-          import json, os, re, sys
+          import json, os, re, subprocess, sys
           from datetime import datetime, timezone
           from pathlib import Path
 
@@ -197,7 +203,7 @@ jobs:
           messages = json.loads(Path(log).read_text(encoding="utf-8"))
 
           total, marker = int(os.environ["PARTS"]), os.environ["MARKER"]
-          calls, read, posted, reasons = {}, set(), False, []
+          calls, read, reasons = {}, set(), []
 
           def reason(value):
               if re.fullmatch(r"[a-z0-9_]{1,40}", str(value)) and str(value) not in reasons:
@@ -231,10 +237,8 @@ jobs:
                               read |= {n for n in range(1, total + 1)
                                        if f"=== BEGIN part {n} of {total} {marker} ===" in text
                                        and f"=== END part {n} of {total} {marker} ===" in text}
-                          elif call.get("name") == "Bash":
-                              posted |= call["input"].get("command", "").startswith("gh pr comment ")
 
-          print(f"Claude read {len(read)} of {total} diff part(s) in full. Summary posted: {posted}.")
+          print(f"Claude read {len(read)} of {total} diff part(s) in full.")
           if "success" in reasons:  # the CLI reports API errors as subtype "success" with is_error
               reasons.remove("success")
           failed = not messages or messages[-1].get("type") != "result" or messages[-1].get("is_error")
@@ -244,5 +248,13 @@ jobs:
           missing = [str(n) for n in range(1, total + 1) if n not in read]
           if missing:
               fail(f"Claude did not read diff part(s) {', '.join(missing)} of {total} in full.")
-          if not posted:
+          # Ask GitHub, not the session log, whether the summary was posted.
+          started = os.environ["STARTED"]
+          comments = subprocess.run(
+              ["gh", "api", "--paginate", "--jq",
+               f'.[] | select(.user.login == "github-actions[bot]" and .created_at >= "{started}") | .id',
+               f"repos/{os.environ['GITHUB_REPOSITORY']}/issues/{os.environ['PR']}/comments?since={started}&per_page=100"],
+              check=True, capture_output=True, text=True).stdout.split()
+          if not comments:
               fail("Claude read the whole diff but posted no summary comment.")
+          print("The summary comment is posted.")
