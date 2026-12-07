@@ -15,6 +15,7 @@ import {
   planAudioStep,
   planMusicCrossfade,
   resolveAudioSettings,
+  trackFrozenEnemies,
   type AudioSyncState,
 } from "../../src/audio/index.js";
 import {
@@ -85,6 +86,7 @@ describe("audio settings, sync derivation, and NullAudioSink", () => {
       deriveAudioSyncState(playingLowFreeze, {
         paused: true,
         simSpeedMultiplier: 2,
+        frozenEnemyIds: new Set([1]),
       }),
     ).toEqual({
       phase: "playing",
@@ -95,6 +97,83 @@ describe("audio settings, sync derivation, and NullAudioSink", () => {
       paused: true,
       simSpeedMultiplier: 2,
     });
+  });
+
+  it("reports a freeze only for Enemies trapped by a Freeze or PEARL, until they are free again", () => {
+    const base = createInitialRunState(ACT1_CLASSIC_LEVELS, {
+      mode: "classic",
+      seed: 1,
+    });
+    const [first, second] = base.arena.enemies;
+    if (first === undefined || second === undefined) {
+      throw new Error("Expected two enemies");
+    }
+    const withTrapped = (...ids: number[]): RunState => ({
+      ...base,
+      phase: "playing",
+      arena: {
+        ...base.arena,
+        enemies: base.arena.enemies.map((e) => ({
+          ...e,
+          state: ids.includes(e.entityId) ? "trapped" : "active",
+        })),
+      },
+    });
+    const trappedBy = (
+      enemy: typeof first,
+      source: "ink_trap" | "freeze" | "jewel_fusion" | "pearl",
+    ): SimEvent => ({
+      type: "enemyTrapped",
+      tick: 1,
+      entityId: enemy.entityId,
+      archetype: enemy.archetype,
+      x: enemy.x,
+      y: enemy.y,
+      source,
+    });
+    const none: ReadonlySet<number> = new Set();
+    const firstTrapped = withTrapped(first.entityId);
+
+    for (const source of ["ink_trap", "jewel_fusion"] as const) {
+      const ids = trackFrozenEnemies(none, firstTrapped, [
+        trappedBy(first, source),
+      ]);
+      expect(
+        deriveAudioSyncState(firstTrapped, { frozenEnemyIds: ids })
+          .freezeActive,
+      ).toBe(false);
+    }
+    for (const source of ["freeze", "pearl"] as const) {
+      const ids = trackFrozenEnemies(none, firstTrapped, [
+        trappedBy(first, source),
+      ]);
+      expect(
+        deriveAudioSyncState(firstTrapped, { frozenEnemyIds: ids })
+          .freezeActive,
+      ).toBe(true);
+    }
+
+    // A frozen Enemy stays tracked without new events, next to an inked one.
+    let ids = trackFrozenEnemies(none, firstTrapped, [
+      trappedBy(first, "freeze"),
+    ]);
+    ids = trackFrozenEnemies(
+      ids,
+      withTrapped(first.entityId, second.entityId),
+      [trappedBy(second, "ink_trap")],
+    );
+    expect([...ids]).toEqual([first.entityId]);
+
+    // Once the frozen Enemy is free, the inked one alone does not keep the freeze going.
+    ids = trackFrozenEnemies(ids, withTrapped(second.entityId), []);
+    expect(ids.size).toBe(0);
+
+    // Freed and inked again within one frame: no longer a freeze.
+    expect(
+      trackFrozenEnemies(new Set([first.entityId]), firstTrapped, [
+        trappedBy(first, "ink_trap"),
+      ]).size,
+    ).toBe(0);
   });
 
   it("runs NullAudioSink silently and handles post-dispose calls safely", () => {

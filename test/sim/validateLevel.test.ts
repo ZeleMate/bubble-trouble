@@ -747,6 +747,23 @@ describe("level schema and validateLevel()", () => {
       "BOSS_FOOTPRINT_OUT_OF_BOUNDS",
     );
 
+    // An unbounded footprint loop would never finish on these sizes
+    for (const anchor of [0, -5]) {
+      const hugeBoss: ShowcaseLevelDefinition = {
+        ...SHOWCASE_03,
+        boss: {
+          ...baseBoss,
+          anchorX: anchor,
+          anchorY: anchor,
+          width: Number.MAX_SAFE_INTEGER - 10,
+          height: Number.MAX_SAFE_INTEGER - 10,
+        },
+      };
+      const hugeCodes = getCodes(parseAndValidateLevel(hugeBoss));
+      expect(hugeCodes).toContain("BOSS_FOOTPRINT_OUT_OF_BOUNDS");
+      expect(hugeCodes).toContain("BOSS_FOOTPRINT_BLOCKED");
+    }
+
     const blockedBoss: ShowcaseLevelDefinition = {
       ...SHOWCASE_03,
       grid: withRow(SHOWCASE_03.grid, 6, ".......#......."),

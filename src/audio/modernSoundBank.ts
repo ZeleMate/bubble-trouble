@@ -12,6 +12,7 @@ import {
   planModernStingerNotes,
 } from "./modernAudioPlanner.js";
 import { getMotifForTrack } from "./retroSoundBank.js";
+import { SmoothedParam } from "./smoothedParam.js";
 
 const MIN_GAIN = 0.0001;
 const DEFAULT_MUSIC_WET_LEVEL = 0.24;
@@ -86,7 +87,7 @@ export class ModernSoundBank implements SoundBank {
   private readonly sfxConvolver: ConvolverNode | null;
   private readonly musicConvolver: ConvolverNode | null;
   private readonly activeStingerNodes = new Set<StingerNodeEntry>();
-  private currentMusicReverbLevel = DEFAULT_MUSIC_WET_LEVEL;
+  private readonly musicReverbRamp: SmoothedParam | null;
   private disposed = false;
 
   constructor(context: AudioContext, sfxBus: AudioNode, musicBus: AudioNode) {
@@ -120,10 +121,6 @@ export class ModernSoundBank implements SoundBank {
       const musicReverbInput = context.createGain();
       const musicReverbReturn = context.createGain();
       musicReverbInput.gain.setValueAtTime(1, context.currentTime);
-      musicReverbReturn.gain.setValueAtTime(
-        DEFAULT_MUSIC_WET_LEVEL,
-        context.currentTime,
-      );
       musicReverbInput.connect(musicConvolver);
       musicConvolver.connect(musicReverbReturn);
       musicReverbReturn.connect(musicBus);
@@ -134,6 +131,11 @@ export class ModernSoundBank implements SoundBank {
       this.musicConvolver = musicConvolver;
       this.musicReverbInput = musicReverbInput;
       this.musicReverbReturn = musicReverbReturn;
+      this.musicReverbRamp = new SmoothedParam(
+        musicReverbReturn.gain,
+        DEFAULT_MUSIC_WET_LEVEL,
+        context.currentTime,
+      );
     } else {
       this.sfxConvolver = null;
       this.sfxReverbInput = null;
@@ -141,6 +143,7 @@ export class ModernSoundBank implements SoundBank {
       this.musicConvolver = null;
       this.musicReverbInput = null;
       this.musicReverbReturn = null;
+      this.musicReverbRamp = null;
     }
   }
 
@@ -150,25 +153,14 @@ export class ModernSoundBank implements SoundBank {
 
   /** Smoothly ramp Modern music reverb return level during Retro <-> Modern crossfades. */
   setMusicReverbLevel(active: boolean, durationSec: number): void {
-    if (this.disposed || this.musicReverbReturn === null) {
+    if (this.disposed) {
       return;
     }
-    const target = active ? DEFAULT_MUSIC_WET_LEVEL : 0;
-    const now = this.context.currentTime;
-    const param = this.musicReverbReturn.gain;
-    const maybeCancel = (
-      param as { readonly cancelScheduledValues?: (t: number) => void }
-    ).cancelScheduledValues;
-    if (typeof maybeCancel === "function") {
-      maybeCancel.call(param, now);
-    }
-    if (durationSec > 0) {
-      param.setValueAtTime(this.currentMusicReverbLevel, now);
-      param.linearRampToValueAtTime(target, now + durationSec);
-    } else {
-      param.setValueAtTime(target, now);
-    }
-    this.currentMusicReverbLevel = target;
+    this.musicReverbRamp?.rampTo(
+      active ? DEFAULT_MUSIC_WET_LEVEL : 0,
+      this.context.currentTime,
+      durationSec,
+    );
   }
 
   playCue(cue: PlannedSfxCue, startTime: number): void {
