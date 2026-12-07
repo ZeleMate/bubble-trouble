@@ -285,6 +285,8 @@ test("a mocked Agent Run executes its Plan and hands over to a human mid-Plan", 
     })),
   };
   const actRequests: unknown[] = [];
+  // Holds the second Plan back so the first stays on screen while it is checked.
+  const secondPlan = Promise.withResolvers<undefined>();
 
   await page.route("**/api/agent/health", (route) =>
     route.fulfill({
@@ -296,12 +298,16 @@ test("a mocked Agent Run executes its Plan and hands over to a human mid-Plan", 
       },
     }),
   );
-  await page.route("**/api/agent/act", (route) => {
+  await page.route("**/api/agent/act", async (route) => {
     actRequests.push(route.request().postDataJSON());
-    return route.fulfill({
+    const isFirst = actRequests.length === 1;
+    if (!isFirst) {
+      await secondPlan.promise;
+    }
+    await route.fulfill({
       json: {
         ok: true,
-        plan: actRequests.length === 1 ? scoringPlan : longWaitPlan,
+        plan: isFirst ? scoringPlan : longWaitPlan,
         costUsd: 0.00003,
         latencyMs: 12,
       },
@@ -324,6 +330,9 @@ test("a mocked Agent Run executes its Plan and hands over to a human mid-Plan", 
   );
 
   // The second Plan is only requested once the first has been played out.
+  await expect.poll(() => actRequests.length).toBe(2);
+  await expect(page.getByTestId("agent-status")).toHaveText("Thinking…");
+  secondPlan.resolve(undefined);
   await expect(page.getByTestId("agent-thought")).toHaveText(
     longWaitPlan.thought,
   );
