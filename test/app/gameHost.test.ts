@@ -2061,19 +2061,11 @@ describe("createClassicMacGameHost", () => {
     host.dispose();
   });
 
-  it("switches to the freeze music for a PEARL freeze but not for an ink-trapped Enemy", async () => {
-    const replayFreezeStates = async (file: string) => {
+  it("switches to the freeze music for a Freeze but not for an ink-trapped Enemy", async () => {
+    const startHost = async (
+      overrides: Partial<Parameters<typeof createClassicMacGameHost>[0]>,
+    ) => {
       const audioSink = new NullAudioSink();
-      const trapSources = new Set<string>();
-      const freezeStates = new Set<boolean>();
-      vi.spyOn(audioSink, "sync").mockImplementation((context, events) => {
-        freezeStates.add(context.freezeActive);
-        for (const event of events) {
-          if (event.type === "enemyTrapped") {
-            trapSources.add(event.source);
-          }
-        }
-      });
       const host = createClassicMacGameHost({
         container: document.createElement("div"),
         renderer: createFakeRenderer().renderer,
@@ -2081,36 +2073,66 @@ describe("createClassicMacGameHost", () => {
         requestFrame: () => 1,
         cancelFrame: vi.fn(),
         windowTarget: null,
+        ...overrides,
       });
       await host.start();
-      const loaded = host.loadReplayJson(
-        readFileSync(resolve("test/fixtures/replays", file), "utf8"),
-      );
-      if (!loaded.ok) {
-        throw new Error(loaded.error);
-      }
-      host.setReplaySpeed(4);
-      for (let ts = 0; host.getState().tick < loaded.replay.totalTicks;) {
-        host.stepFrame(ts);
-        ts += FIXED_TICK_MS;
-      }
-      host.dispose();
-      return { trapSources, freezeStates };
+      /** Play until the first Enemy is trapped and return what the AudioSink got in that frame. */
+      const playToFirstTrap = (maxTick: number) => {
+        for (let ts = 0; host.getState().tick < maxTick; ts += FIXED_TICK_MS) {
+          host.stepFrame(ts);
+          const { context, events } = audioSink.getLastSync();
+          const trap = events.find((e) => e.type === "enemyTrapped");
+          if (trap !== undefined) {
+            return { source: trap.source, freezeActive: context?.freezeActive };
+          }
+          expect(context?.freezeActive).toBe(false);
+        }
+        throw new Error(`No Enemy trapped by tick ${String(maxTick)}`);
+      };
+      return { host, playToFirstTrap };
     };
 
-    const ink = await replayFreezeStates(
-      "06-classic-08-ink-squid-trap.replay.json",
-    );
-    expect([...ink.trapSources]).toEqual(["ink_trap"]);
-    expect([...ink.freezeStates]).toEqual([false]);
+    // Drifters spawn every Tick on Pip's row; with this seed, a Freeze lands on Pip at once.
+    const freeze = await startHost({
+      seed: 77,
+      levels: [
+        {
+          ...makeMicroCrushLevel(),
+          grid: [
+            ...Array.from({ length: 12 }, () => "..............."),
+            ".......P.......",
+          ],
+          enemies: [{ archetype: "urchin", x: 1, y: 1 }],
+          rulesOverrides: {
+            readyTicks: 0,
+            drifterSpawnTicks: 1,
+            urchinSpeed: 0.0001,
+          },
+        },
+      ],
+    });
+    expect(freeze.playToFirstTrap(30)).toEqual({
+      source: "freeze",
+      freezeActive: true,
+    });
+    freeze.host.dispose();
 
-    const pearl = await replayFreezeStates(
-      "05-classic-03-pearl-freeze.replay.json",
+    const ink = await startHost({});
+    const loaded = ink.host.loadReplayJson(
+      readFileSync(
+        resolve(
+          "test/fixtures/replays/03-classic-09-dynamite-cascade.replay.json",
+        ),
+        "utf8",
+      ),
     );
-    expect(
-      pearl.trapSources.has("pearl") || pearl.trapSources.has("freeze"),
-    ).toBe(true);
-    expect(pearl.freezeStates.has(true)).toBe(true);
+    expect(loaded.ok).toBe(true);
+    ink.host.setReplaySpeed(4);
+    expect(ink.playToFirstTrap(600)).toEqual({
+      source: "ink_trap",
+      freezeActive: false,
+    });
+    ink.host.dispose();
   });
 
   it("keeps the strategy caret across a shell swap and a failed Modern mount", async () => {
@@ -2190,14 +2212,16 @@ describe("createClassicMacGameHost", () => {
     await host.start();
     const loaded = host.loadReplayJson(
       readFileSync(
-        resolve("test/fixtures/replays/01-classic-02-bounce-chain.replay.json"),
+        resolve(
+          "test/fixtures/replays/03-classic-09-dynamite-cascade.replay.json",
+        ),
         "utf8",
       ),
     );
     if (!loaded.ok) {
       throw new Error(loaded.error);
     }
-    host.setReplaySpeed(2);
+    host.setReplaySpeed(4);
     const { totalTicks } = loaded.replay;
     let ts = 0;
     const playTo = (tick: number): void => {
@@ -2212,12 +2236,12 @@ describe("createClassicMacGameHost", () => {
     await host.setRenderer("modern");
     expect(container.querySelector('[data-shell="modern"]')).not.toBeNull();
     expect(host.isReplayActive()).toBe(true);
-    expect(host.getReplaySpeed()).toBe(2);
+    expect(host.getReplaySpeed()).toBe(4);
     expect(host.getState().tick).toBe(tickAtSwap);
     const status = () =>
       mustEl(container, '[data-testid="replay-status"]').textContent;
     expect(status()).toBe(
-      `Replay ${String(tickAtSwap)}/${String(totalTicks)} · 2×`,
+      `Replay ${String(tickAtSwap)}/${String(totalTicks)} · 4×`,
     );
 
     playTo(totalTicks);
