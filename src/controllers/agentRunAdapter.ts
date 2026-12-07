@@ -673,9 +673,8 @@ export class AgentRunAdapter implements InputController {
         !Number.isFinite(reportedCost) ||
         reportedCost < 0
       ) {
-        if (!isStale) {
-          this.haltNonRetryable("Invalid agent cost metadata.");
-        }
+        // Stale or not, spend that cannot be metered makes the USD cap meaningless.
+        this.haltNonRetryable("Invalid agent cost metadata.");
         return;
       }
       if (reportedCost > 0) {

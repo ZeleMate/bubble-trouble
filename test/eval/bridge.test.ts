@@ -20,6 +20,7 @@ import {
   isDirectCliExecution,
   runBridgeStdio,
   type BridgeResponse,
+  type StepResponse,
 } from "../../src/eval/bridge.js";
 import {
   MAX_BRIDGE_LINE_BYTES,
@@ -470,6 +471,152 @@ describe("EvalBridgeSession & stdio JSON-lines bridge", () => {
     if (afterFlood.ok && afterFlood.command === "step") {
       expect(afterFlood.snapshot.recentEvents.length).toBeLessThanOrEqual(24);
     }
+  });
+
+  it("advances multi-level sessions past level_clear through Plans and keeps the last level_clear final", () => {
+    const step = (
+      session: EvalBridgeSession,
+      request: Record<string, unknown>,
+    ): StepResponse => {
+      const res = session.handleLine(
+        JSON.stringify({ command: "step", ...request }),
+      );
+      if (!res.ok || res.command !== "step") {
+        throw new Error(`Unexpected bridge response: ${JSON.stringify(res)}`);
+      }
+      return res;
+    };
+    const move = (dir: string, amount: number) => ({
+      action: "move",
+      dir,
+      amount,
+    });
+    const push = (dir: string) => ({ action: "push", dir, amount: 9 });
+    const clearingPlans = [
+      [move("up", 3), push("left")],
+      [move("up", 2), push("right")],
+      [move("up", 2), move("left", 1), push("left")],
+      [move("up", 1), push("up"), { action: "wait", dir: "none", amount: 30 }],
+    ].map((actions) => ({ thought: "Clear classic-01", actions }));
+    const waitOne = { action: "wait", dir: "none", amount: 1 };
+
+    const clearClassic01 = (
+      startOptions: Record<string, unknown>,
+      stepOptions: Record<string, unknown> = {},
+    ): { session: EvalBridgeSession; cleared: StepResponse } => {
+      const session = new EvalBridgeSession();
+      session.handleLine(
+        JSON.stringify({
+          command: "start",
+          levelId: "classic-01",
+          seed: 1,
+          ...startOptions,
+        }),
+      );
+      for (const plan of clearingPlans) {
+        const res = step(session, { plan, ...stepOptions });
+        if (res.events.some((e) => e.type === "levelCleared")) {
+          return { session, cleared: res };
+        }
+      }
+      throw new Error("Scripted Plans did not clear classic-01.");
+    };
+
+    // Default: the clearing step settles into the next Level, ready for the next Plan
+    const campaign = clearClassic01({ singleLevel: false });
+    expect(campaign.cleared.stateSummary).toMatchObject({
+      levelId: "classic-02",
+      phase: "playing",
+    });
+    expect(campaign.cleared.done).toBe(false);
+    expect(campaign.cleared.snapshot.levelIndex).toBe(1);
+    expect(campaign.cleared.snapshot.recentEvents).toEqual([]);
+    expect(step(campaign.session, { planStep: waitOne }).executedTicks).toBe(1);
+
+    // Unsettled: level_clear is reported first, then each Plan runs the phase down
+    const unsettled = clearClassic01(
+      { singleLevel: false },
+      { settleNonPlaying: false },
+    );
+    expect(unsettled.cleared.stateSummary.phase).toBe("level_clear");
+    expect(unsettled.cleared.done).toBe(true);
+    const clearTicks = unsettled.session.getState()?.phaseTicksRemaining ?? 0;
+    expect(clearTicks).toBeGreaterThan(1);
+    const partial = step(unsettled.session, {
+      planStep: waitOne,
+      settleNonPlaying: false,
+    });
+    expect(partial.executedTicks).toBe(1);
+    expect(partial.stateSummary.phase).toBe("level_clear");
+    // This Plan is longer than the phase, but must not act on the Level it has never seen
+    const crossing = step(unsettled.session, {
+      plan: {
+        thought: "Walk",
+        actions: Array.from({ length: 16 }, () => move("left", 30)),
+      },
+      settleNonPlaying: false,
+    });
+    expect(crossing.executedTicks).toBe(clearTicks - 1);
+    expect(crossing.done).toBe(false);
+    expect(crossing.stateSummary.levelId).toBe("classic-02");
+    expect(crossing.events.some((e) => e.type === "pipMoved")).toBe(false);
+
+    // evaluate_plan can leave the session in level_clear as well; step moves on from there
+    const committed = clearClassic01(
+      { singleLevel: false },
+      { settleNonPlaying: false },
+    );
+    const evaluated = committed.session.handleLine(
+      JSON.stringify({
+        command: "evaluate_plan",
+        rawPlanText: JSON.stringify({ thought: "", actions: [waitOne] }),
+        commit: true,
+      }),
+    );
+    expect(evaluated).toMatchObject({
+      ok: true,
+      executedTicks: 1,
+      outcomePhase: "level_clear",
+    });
+    expect(
+      step(committed.session, { planStep: waitOne }).stateSummary.levelId,
+    ).toBe("classic-02");
+
+    // Single-level sessions still end on level_clear
+    const single = clearClassic01({});
+    expect(single.cleared.stateSummary.phase).toBe("level_clear");
+    expect(single.cleared.done).toBe(true);
+    const afterDone = step(single.session, { planStep: waitOne });
+    expect(afterDone.executedTicks).toBe(0);
+    expect(afterDone.done).toBe(true);
+  });
+
+  it("stops a Plan at the Level boundary when level_clear is skipped", () => {
+    const first = makeAlignedKillLevel();
+    const second = { ...makeOpenWalkLevel(), order: 2 };
+    const session = new EvalBridgeSession();
+    const res = session.handleLine(
+      JSON.stringify({
+        command: "evaluate_plan",
+        state: createInitialRunState([first, second], {
+          mode: "classic",
+          seed: 1,
+        }),
+        rawPlanText: JSON.stringify({
+          thought: "Kill, then keep walking",
+          actions: [
+            { action: "push", dir: "right", amount: 30 },
+            { action: "move", dir: "left", amount: 5 },
+          ],
+        }),
+      }),
+    );
+    expect(res).toMatchObject({
+      ok: true,
+      levelCleared: true,
+      outcomePhase: "playing",
+      stateSummary: { levelId: second.id, pipX: 7, pipY: 6 },
+    });
   });
 
   it("handles compile_snapshot for Classic and Showcase RunStates and rejects malformed state", () => {

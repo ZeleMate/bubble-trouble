@@ -10,6 +10,8 @@ import {
   DEFAULT_MAX_RUN_USD,
   DEFAULT_REASONING_EFFORT,
   DEFAULT_REQUEST_TIMEOUT_MS,
+  MAX_AGENT_PLAN_JSON_BYTES,
+  MAX_AGENT_THOUGHT_LENGTH,
   MAX_CONSECUTIVE_AGENT_FAILURES,
   MAX_SESSION_USD,
   NEUTRAL_WAIT_PLAN,
@@ -105,6 +107,46 @@ describe("AgentPlanSchema, policy constants, and plan compilation", () => {
     const nonObjectRoot = parseAgentPlan(null);
     expect(nonObjectRoot.ok).toBe(false);
     expect(nonObjectRoot.plan).toEqual(NEUTRAL_WAIT_PLAN);
+  });
+
+  it("bounds thought length and raw payload bytes without adding maxLength to the upstream JSON Schema", () => {
+    const actions = [{ action: "wait", dir: "none", amount: 1 }];
+    const longest = { thought: "t".repeat(MAX_AGENT_THOUGHT_LENGTH), actions };
+    expect(parseAgentPlan(longest).ok).toBe(true);
+    expect(parseAgentPlan(JSON.stringify(longest)).ok).toBe(true);
+
+    const tooLong = parseAgentPlan({
+      ...longest,
+      thought: `${longest.thought}t`,
+    });
+    expect(tooLong).toEqual({
+      ok: false,
+      plan: NEUTRAL_WAIT_PLAN,
+      reason: `thought: Must be at most ${String(MAX_AGENT_THOUGHT_LENGTH)} characters.`,
+    });
+
+    // Valid Plans padded with JSON whitespace hit only the byte limit
+    const padded = JSON.stringify({ thought: "é", actions });
+    const paddedBytes = new TextEncoder().encode(padded).length;
+    const atLimit = padded.padEnd(
+      padded.length + MAX_AGENT_PLAN_JSON_BYTES - paddedBytes,
+    );
+    expect(parseAgentPlan(atLimit).ok).toBe(true);
+    // One byte over, but still within the limit when counted in UTF-16 units
+    expect(`${atLimit} `.length).toBe(MAX_AGENT_PLAN_JSON_BYTES);
+    for (const oversized of [`${atLimit} `, `${atLimit}  `]) {
+      const result = parseAgentPlan(oversized);
+      expect(result.ok).toBe(false);
+      expect(result.plan).toEqual(NEUTRAL_WAIT_PLAN);
+      if (!result.ok) {
+        expect(result.reason).toContain("byte limit");
+      }
+    }
+
+    expect(AGENT_PLAN_JSON_SCHEMA).toMatchObject({
+      properties: { thought: { type: "string" } },
+    });
+    expect(JSON.stringify(AGENT_PLAN_JSON_SCHEMA)).not.toContain("maxLength");
   });
 
   it("compiles move, push, wait, and edge-case steps faithfully into 60 Hz Intents", () => {
