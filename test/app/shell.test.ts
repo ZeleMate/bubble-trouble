@@ -571,6 +571,22 @@ describe("Classic Mac OS 7 shell and right-hand HUD sidebar", () => {
       "Tide Poppers",
     );
 
+    // Drawers dock and banner sit inside .modern-hud-stage between .modern-topbar and .modern-footer-bar
+    // so wrapped topbars (e.g. 1280x720) are never overlapped or click-intercepted.
+    const hudLayer = mustEl(container, ".modern-hud-layer");
+    const topbar = mustEl(hudLayer, ".modern-topbar");
+    const hudStage = mustEl(hudLayer, '[data-testid="modern-hud-stage"]');
+    const footerBar = mustEl(hudLayer, ".modern-footer-bar");
+    expect(Array.from(hudLayer.children)).toEqual([
+      topbar,
+      hudStage,
+      footerBar,
+    ]);
+    const drawersDock = mustEl(hudStage, ".modern-drawers-dock");
+    const bannerEl = mustEl(hudStage, '[role="status"]');
+    expect(topbar.contains(drawersDock)).toBe(false);
+    expect(topbar.contains(bannerEl)).toBe(false);
+
     const xssPayload = '<img src=x onerror="alert(1)">Modern Reef';
     const bossRun = createInitialRunState(SHOWCASE_LEVELS, {
       mode: "showcase",

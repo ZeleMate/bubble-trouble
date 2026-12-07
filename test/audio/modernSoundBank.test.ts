@@ -22,16 +22,23 @@ function createFullFakeAudioContext(
   let state: AudioContextState = initialState;
   let currentTime = 1;
   const panValues: number[] = [];
+  const panners: { disconnected: boolean }[] = [];
   const convolverBuffers: AudioBuffer[] = [];
   const gainTracks: {
     setValues: { value: number; time: number }[];
     linearRamps: { value: number; time: number }[];
+    events: (
+      | { kind: "cancel"; time: number }
+      | { kind: "set"; value: number; time: number }
+      | { kind: "linear"; value: number; time: number }
+    )[];
     disconnected: boolean;
   }[] = [];
   const filterTracks: {
     type: BiquadFilterType;
     setValues: { value: number; time: number }[];
     linearRamps: { value: number; time: number }[];
+    disconnected: boolean;
   }[] = [];
   const oscillators: {
     type: OscillatorType;
@@ -40,20 +47,32 @@ function createFullFakeAudioContext(
     stopCalls: number;
     disconnected: boolean;
   }[] = [];
-  const bufferSources: number[] = [];
+  const bufferSources: {
+    onended: (() => void) | null;
+    disconnected: boolean;
+  }[] = [];
   let closed = false;
 
   const makeParam = (
     setSink?: { value: number; time: number }[],
     rampSink?: { value: number; time: number }[],
+    eventSink?: (
+      | { kind: "cancel"; time: number }
+      | { kind: "set"; value: number; time: number }
+      | { kind: "linear"; value: number; time: number }
+    )[],
   ) => ({
     value: 0,
-    cancelScheduledValues: vi.fn(),
+    cancelScheduledValues: vi.fn((time: number) => {
+      eventSink?.push({ kind: "cancel", time });
+    }),
     setValueAtTime: vi.fn((value: number, time: number) => {
       setSink?.push({ value, time });
+      eventSink?.push({ kind: "set", value, time });
     }),
     linearRampToValueAtTime: vi.fn((value: number, time: number) => {
       rampSink?.push({ value, time });
+      eventSink?.push({ kind: "linear", value, time });
     }),
     exponentialRampToValueAtTime: vi.fn(),
   });
@@ -84,11 +103,16 @@ function createFullFakeAudioContext(
       const record = {
         setValues: [] as { value: number; time: number }[],
         linearRamps: [] as { value: number; time: number }[],
+        events: [] as (
+          | { kind: "cancel"; time: number }
+          | { kind: "set"; value: number; time: number }
+          | { kind: "linear"; value: number; time: number }
+        )[],
         disconnected: false,
       };
       gainTracks.push(record);
       return {
-        gain: makeParam(record.setValues, record.linearRamps),
+        gain: makeParam(record.setValues, record.linearRamps, record.events),
         connect: vi.fn(),
         disconnect: vi.fn(() => {
           record.disconnected = true;
@@ -109,6 +133,7 @@ function createFullFakeAudioContext(
         type: "lowpass" as BiquadFilterType,
         setValues: [] as { value: number; time: number }[],
         linearRamps: [] as { value: number; time: number }[],
+        disconnected: false,
       };
       filterTracks.push(record);
       return {
@@ -120,10 +145,14 @@ function createFullFakeAudioContext(
         },
         frequency: makeParam(record.setValues, record.linearRamps),
         connect: vi.fn(),
-        disconnect: vi.fn(),
+        disconnect: vi.fn(() => {
+          record.disconnected = true;
+        }),
       };
     }),
     createStereoPanner: vi.fn(() => {
+      const panRecord = { disconnected: false };
+      panners.push(panRecord);
       const panParam = {
         value: 0,
         setValueAtTime: vi.fn((v: number) => {
@@ -133,7 +162,9 @@ function createFullFakeAudioContext(
       return {
         pan: panParam,
         connect: vi.fn(),
-        disconnect: vi.fn(),
+        disconnect: vi.fn(() => {
+          panRecord.disconnected = true;
+        }),
       };
     }),
     createConvolver: vi.fn(() => {
@@ -204,11 +235,23 @@ function createFullFakeAudioContext(
       };
     }),
     createBufferSource: vi.fn(() => {
-      bufferSources.push(1);
+      const record = {
+        onended: null as (() => void) | null,
+        disconnected: false,
+      };
+      bufferSources.push(record);
       return {
         buffer: null,
+        get onended() {
+          return record.onended;
+        },
+        set onended(fn: (() => void) | null) {
+          record.onended = fn;
+        },
         connect: vi.fn(),
-        disconnect: vi.fn(),
+        disconnect: vi.fn(() => {
+          record.disconnected = true;
+        }),
         start: vi.fn(),
         stop: vi.fn(),
       };
@@ -223,10 +266,12 @@ function createFullFakeAudioContext(
     getStats: () => ({
       closed,
       panValues,
+      panners,
       convolverBuffers,
       gainTracks,
       filterTracks,
       oscillators,
+      bufferSources,
       bufferSourceCount: bufferSources.length,
     }),
   };
@@ -466,13 +511,43 @@ describe("ModernSoundBank and WebAudioSink Retro <-> Modern runtime switching", 
     expect(fake.getStats().panValues).toContain(-0.65);
     expect(fake.getStats().panValues).toContain(0.65);
 
-    // Stinger cleanup on quick stop & natural end
+    // Firing onended on SFX oscillator and noise buffer source disconnects osc/src, filter, gain, panNode, and wetSend
+    const cueOscs = fake.getStats().oscillators;
+    expect(cueOscs.length).toBeGreaterThan(0);
+    for (const oscRec of cueOscs) {
+      oscRec.onended?.();
+      expect(oscRec.disconnected).toBe(true);
+    }
+    for (const srcRec of fake.getStats().bufferSources) {
+      srcRec.onended?.();
+      expect(srcRec.disconnected).toBe(true);
+    }
+    expect(fake.getStats().panners.every((p) => p.disconnected)).toBe(true);
+    expect(fake.getStats().filterTracks.every((f) => f.disconnected)).toBe(
+      true,
+    );
+
+    // Stinger cleanup on quick stop & natural end disconnects all stinger nodes (osc, gain, panNode, wetSend)
+    const pannersBeforeStinger = fake.getStats().panners.length;
+    const gainsBeforeStinger = fake.getStats().gainTracks.length;
     bank.playStinger("run_won", 3);
     const firstOsc = fake
       .getStats()
       .oscillators.find((o) => o.onended !== null);
     firstOsc?.onended?.();
     bank.stopStinger();
+    expect(
+      fake
+        .getStats()
+        .panners.slice(pannersBeforeStinger)
+        .every((p) => p.disconnected),
+    ).toBe(true);
+    expect(
+      fake
+        .getStats()
+        .gainTracks.slice(gainsBeforeStinger)
+        .every((g) => g.disconnected),
+    ).toBe(true);
 
     // Schedule music steps across Kraken phases (including step 2 hat & offbeat pulse) & setMusicReverbLevel
     bank.scheduleMusicStep(0, 4, 0.11, {
@@ -493,15 +568,55 @@ describe("ModernSoundBank and WebAudioSink Retro <-> Modern runtime switching", 
       ducked: false,
       bossPhase: 2,
     });
+
+    // Anchored reverb fade-out: cancelScheduledValues(now) -> setValueAtTime(0.24, now) -> linearRampToValueAtTime(0, now + 0.3)
+    const musicWetReturnGain = fake.getStats().gainTracks[5];
+    if (musicWetReturnGain === undefined) {
+      throw new Error("Expected musicReverbReturn gain track");
+    }
+    const eventsBeforeFadeOut = musicWetReturnGain.events.length;
+    fake.advanceTime(2);
     bank.setMusicReverbLevel(false, 0.3);
+    const fadeOutEvents = musicWetReturnGain.events.slice(eventsBeforeFadeOut);
+    expect(fadeOutEvents).toEqual([
+      { kind: "cancel", time: 3 },
+      { kind: "set", value: 0.24, time: 3 },
+      { kind: "linear", value: 0, time: 3.3 },
+    ]);
+
+    // Subsequent instant or ramped restoration anchors from tracked 0 level cleanly
+    fake.advanceTime(1);
+    bank.setMusicReverbLevel(true, 0.3);
+    expect(musicWetReturnGain.events.slice(-3)).toEqual([
+      { kind: "cancel", time: 4 },
+      { kind: "set", value: 0, time: 4 },
+      { kind: "linear", value: 0.24, time: 4.3 },
+    ]);
     bank.setMusicReverbLevel(true, 0);
 
-    // Minimal AudioContext fallback without createStereoPanner / createConvolver
+    // Minimal AudioContext fallback without createStereoPanner / createConvolver (and minimal GainParam without cancelScheduledValues)
+    const createMinimalGain = () => {
+      const g = fake.ctx.createGain();
+      return {
+        gain: {
+          value: 0,
+          setValueAtTime: (v: number, t: number) => g.gain.setValueAtTime(v, t),
+          linearRampToValueAtTime: (v: number, t: number) =>
+            g.gain.linearRampToValueAtTime(v, t),
+          exponentialRampToValueAtTime: (v: number, t: number) =>
+            g.gain.exponentialRampToValueAtTime(v, t),
+        },
+        connect: (dest: AudioNode) => g.connect(dest),
+        disconnect: () => {
+          g.disconnect();
+        },
+      };
+    };
     const minimalCtx = {
       currentTime: 1,
       sampleRate: 44_100,
       destination: fake.ctx.destination,
-      createGain: () => fake.ctx.createGain(),
+      createGain: createMinimalGain,
       createOscillator: () => fake.ctx.createOscillator(),
       createBiquadFilter: () => fake.ctx.createBiquadFilter(),
       createBuffer: (ch: number, len: number, sr: number) =>
@@ -510,6 +625,26 @@ describe("ModernSoundBank and WebAudioSink Retro <-> Modern runtime switching", 
     } as unknown as AudioContext;
     const minBank = new ModernSoundBank(minimalCtx, sfxBus, musicBus);
     minBank.setMusicReverbLevel(false, 0.3);
+    // Also verify setMusicReverbLevel handles GainParam without cancelScheduledValues on a convolver-enabled minimal ctx
+    const noCancelConvolverCtx = {
+      currentTime: 1,
+      sampleRate: 44_100,
+      destination: fake.ctx.destination,
+      createGain: createMinimalGain,
+      createOscillator: () => fake.ctx.createOscillator(),
+      createBiquadFilter: () => fake.ctx.createBiquadFilter(),
+      createBuffer: (ch: number, len: number, sr: number) =>
+        fake.ctx.createBuffer(ch, len, sr),
+      createBufferSource: () => fake.ctx.createBufferSource(),
+      createConvolver: () => fake.ctx.createConvolver(),
+    } as unknown as AudioContext;
+    const noCancelBank = new ModernSoundBank(
+      noCancelConvolverCtx,
+      sfxBus,
+      musicBus,
+    );
+    noCancelBank.setMusicReverbLevel(false, 0.3);
+    noCancelBank.dispose();
     minBank.playCue(
       {
         kind: "bubble_push",
@@ -639,9 +774,25 @@ describe("ModernSoundBank and WebAudioSink Retro <-> Modern runtime switching", 
     ]);
     expect(fake.getStats().panValues).toContain(-0.65);
 
-    // Hot-swap back Modern -> Retro
+    // Hot-swap back Modern -> Retro anchors musicReverbReturn setValueAtTime before linearRampToValueAtTime(0, now + 0.3)
+    fake.advanceTime(0.4);
+    const reverbReturnTrack = fake
+      .getStats()
+      .gainTracks.find((g) =>
+        g.setValues.some((s) => Math.abs(s.value - 0.24) < 0.001),
+      );
+    const revEventsBefore = reverbReturnTrack?.events.length ?? 0;
     sink.setSettings({ ...DEFAULT_AUDIO_SETTINGS, profile: "retro" });
     expect(sink.getActiveProfile()).toBe("retro");
+    expect(reverbReturnTrack?.events.slice(revEventsBefore)).toEqual([
+      { kind: "cancel", time: fake.ctx.currentTime },
+      { kind: "set", value: 0.24, time: fake.ctx.currentTime },
+      {
+        kind: "linear",
+        value: 0,
+        time: fake.ctx.currentTime + MUSIC_CROSSFADE_DURATION_SEC,
+      },
+    ]);
 
     sink.dispose();
     expect(fake.getStats().closed).toBe(true);

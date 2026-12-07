@@ -1010,6 +1010,13 @@ function assembleModernGlassLayout(doc: Document): ShellLayoutRefs {
 
   topbar.append(leftGroup, centerGroup, rightGroup);
 
+  const hudStage = createEl(doc, "div", "modern-hud-stage");
+  hudStage.setAttribute("data-testid", "modern-hud-stage");
+
+  const drawersDock = createEl(doc, "div", "modern-drawers-dock");
+  drawersDock.append(s.settingsDrawer, s.replayDrawer, s.agentDrawer);
+  hudStage.append(s.banner, drawersDock);
+
   const footerBar = createEl(doc, "footer", "modern-footer-bar");
   const controlsHint = createEl(
     doc,
@@ -1019,12 +1026,9 @@ function assembleModernGlassLayout(doc: Document): ShellLayoutRefs {
   );
   footerBar.append(controlsHint);
 
-  hudLayer.append(topbar, footerBar);
+  hudLayer.append(topbar, hudStage, footerBar);
 
-  const drawersDock = createEl(doc, "div", "modern-drawers-dock");
-  drawersDock.append(s.settingsDrawer, s.replayDrawer, s.agentDrawer);
-
-  shellRoot.append(s.arenaStage, s.banner, hudLayer, drawersDock);
+  shellRoot.append(s.arenaStage, hudLayer);
 
   return {
     ...s,

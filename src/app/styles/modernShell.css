@@ -48,7 +48,14 @@
   padding: 14px 18px;
   display: flex;
   flex-direction: column;
-  justify-content: space-between;
+  gap: 10px;
+  pointer-events: none;
+}
+
+.modern-hud-stage {
+  position: relative;
+  flex: 1;
+  min-height: 0;
   pointer-events: none;
 }
 
@@ -64,6 +71,7 @@
 }
 
 .modern-topbar {
+  flex-shrink: 0;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -325,9 +333,7 @@
 
 .modern-drawers-dock {
   position: absolute;
-  top: 80px;
-  right: 18px;
-  bottom: 50px;
+  inset: 0;
   z-index: 4;
   display: flex;
   align-items: flex-start;
@@ -615,10 +621,10 @@
   display: none;
 }
 
-/* Top-strip banners stay anchored cleanly beneath top HUD bar so center Arena lane stays open. */
+/* Top-strip banners stay anchored cleanly below the topbar inside .modern-hud-stage so center Arena lane stays open. */
 .modern-banner--top_strip {
   position: absolute;
-  top: 78px;
+  top: 0;
   left: 50%;
   transform: translateX(-50%);
   z-index: 3;
@@ -632,6 +638,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
+  border-radius: 14px;
   background: rgba(3, 8, 20, 0.56);
   backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);
@@ -671,6 +678,7 @@
 }
 
 .modern-footer-bar {
+  flex-shrink: 0;
   display: flex;
   justify-content: center;
 }
@@ -702,14 +710,11 @@
 @media (max-width: 960px) {
   .modern-hud-layer {
     padding: 10px 12px;
+    gap: 8px;
   }
 
   .modern-drawers-dock {
-    top: auto;
-    right: 12px;
-    left: 12px;
-    bottom: 46px;
-    max-height: 54vh;
+    align-items: flex-end;
     flex-wrap: wrap;
     justify-content: flex-end;
   }
@@ -717,5 +722,6 @@
   .modern-drawer,
   .modern-agent-drawer {
     width: min(320px, 100%);
+    max-height: 100%;
   }
 }
