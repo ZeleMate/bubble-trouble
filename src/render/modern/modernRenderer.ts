@@ -57,6 +57,7 @@ import {
   type ModernThemePalette,
 } from "./palette3d.js";
 import {
+  bakeModelGeometry,
   createPearlDecalTexture,
   disposeObject3DResources,
 } from "./proceduralModels.js";
@@ -488,20 +489,11 @@ export class ModernRenderer implements Renderer {
       fallback: BufferGeometry,
     ): BufferGeometry => {
       const inst = this.modelRegistry.createInstance(id);
-      inst.root.updateMatrixWorld(true);
-      let found: BufferGeometry | undefined;
-      inst.root.traverse((obj) => {
-        if (found === undefined && obj instanceof Mesh) {
-          // Bake in the node transforms: a .glb override carries its scale and pivot there.
-          found = (obj.geometry as BufferGeometry)
-            .clone()
-            .applyMatrix4(obj.matrixWorld);
-        }
-      });
+      const baked = bakeModelGeometry(inst.root);
       inst.dispose();
-      if (found !== undefined) {
+      if (baked !== null) {
         fallback.dispose();
-        return found;
+        return baked;
       }
       return fallback;
     };

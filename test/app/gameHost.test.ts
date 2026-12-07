@@ -2089,6 +2089,7 @@ describe("createClassicMacGameHost", () => {
       if (!loaded.ok) {
         throw new Error(loaded.error);
       }
+      host.setReplaySpeed(4);
       for (let ts = 0; host.getState().tick < loaded.replay.totalTicks;) {
         host.stepFrame(ts);
         ts += FIXED_TICK_MS;

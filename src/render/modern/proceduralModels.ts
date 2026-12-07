@@ -1,11 +1,13 @@
 import {
   Box3,
   BoxGeometry,
+  BufferGeometry,
   CanvasTexture,
   ConeGeometry,
   CylinderGeometry,
   DataTexture,
   DoubleSide,
+  Float32BufferAttribute,
   Group,
   IcosahedronGeometry,
   Mesh,
@@ -17,7 +19,6 @@ import {
   SphereGeometry,
   TorusGeometry,
   Vector3,
-  type BufferGeometry,
   type Material,
   type Object3D,
   type Texture,
@@ -867,6 +868,56 @@ export function findModelSubGroups(root: Object3D): ModelSubGroups {
     eyes: findGroup("eyes"),
     tentacles: findGroup("tentacles"),
   };
+}
+
+/**
+ * Flatten a model into one geometry for instancing, with every node transform baked in.
+ * A .glb override carries its scale and pivot in those nodes and may consist of several meshes.
+ * Returns null when the model has no mesh.
+ */
+export function bakeModelGeometry(root: Object3D): BufferGeometry | null {
+  root.updateMatrixWorld(true);
+  const parts: BufferGeometry[] = [];
+  root.traverse((obj) => {
+    if (obj instanceof Mesh) {
+      parts.push(
+        (obj.geometry as BufferGeometry).clone().applyMatrix4(obj.matrixWorld),
+      );
+    }
+  });
+  const [first] = parts;
+  if (first === undefined || parts.length === 1) {
+    return first ?? null;
+  }
+
+  // Merging needs the same attributes on every part; the shared materials use only these.
+  const unified = parts.map((part) => {
+    const flat = part.index === null ? part : part.toNonIndexed();
+    const { position, normal, uv } = flat.attributes;
+    const vertexCount = position?.count ?? 0;
+    const out = new BufferGeometry();
+    const copy = (
+      attribute: typeof position,
+      itemSize: number,
+    ): Float32BufferAttribute => {
+      const values: number[] = [];
+      for (let i = 0; i < vertexCount; i += 1) {
+        for (let c = 0; c < itemSize; c += 1) {
+          values.push(attribute?.getComponent(i, c) ?? 0);
+        }
+      }
+      return new Float32BufferAttribute(values, itemSize);
+    };
+    out.setAttribute("position", copy(position, 3));
+    out.setAttribute("uv", copy(uv, 2));
+    if (normal === undefined) {
+      out.computeVertexNormals();
+    } else {
+      out.setAttribute("normal", copy(normal, 3));
+    }
+    return out;
+  });
+  return mergeGeometries(unified, false);
 }
 
 /** Measure total triangle count, world-space bounding box size, and max texture dimension of a 3D object. */

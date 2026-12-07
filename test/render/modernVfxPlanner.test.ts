@@ -1657,8 +1657,13 @@ describe("Modern 3D VFX planner and ModernRenderer", () => {
       parseGlbFn: () => {
         const mesh = new Mesh(new BoxGeometry(1, 1, 1));
         mesh.position.set(3, 4, 5);
+        // A second part on top, without the index, normals and UVs the first one has.
+        const cap = new Mesh(new BoxGeometry(0.5, 0.5, 0.5).toNonIndexed());
+        cap.geometry.deleteAttribute("normal");
+        cap.geometry.deleteAttribute("uv");
+        cap.position.set(3, 4.75, 5);
         const scene = new Group();
-        scene.add(mesh);
+        scene.add(mesh, cap);
         return Promise.resolve({ scene, animations: [] });
       },
     });
@@ -1685,7 +1690,9 @@ describe("Modern 3D VFX planner and ModernRenderer", () => {
     expect(box?.min.y).toBeCloseTo(0.1);
     expect(box?.min.z).toBeCloseTo(-0.25);
     expect(box?.max.x).toBeCloseTo(0.25);
-    expect(box?.max.y).toBeCloseTo(0.6);
+    expect(box?.max.y).toBeCloseTo(0.85);
+    expect(geometry.getAttribute("position").count).toBe(2 * 36);
+    expect(geometry.getAttribute("normal").count).toBe(2 * 36);
     expect(box?.max.z).toBeCloseTo(0.25);
     renderer.dispose();
     registry.dispose();
