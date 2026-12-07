@@ -88,6 +88,7 @@ const MAX_DYNAMIC_LIGHT_POOL = 8;
 export interface ModernRendererConfig {
   readonly modelRegistry?: ModelRegistry;
   readonly manifestUrl?: string;
+  /** Load the optional .glb override manifest before the first frame (default true). */
   readonly loadManifestOnMount?: boolean;
   readonly options?: Partial<RendererOptions>;
   readonly nowMs?: () => number;
@@ -210,9 +211,15 @@ export class ModernRenderer implements Renderer {
 
   constructor(config?: ModernRendererConfig) {
     this.ownsRegistry = config?.modelRegistry === undefined;
-    this.modelRegistry = config?.modelRegistry ?? new GlbModelRegistry();
+    this.modelRegistry =
+      config?.modelRegistry ??
+      new GlbModelRegistry({
+        onWarning: (message) => {
+          console.warn(message);
+        },
+      });
     this.manifestUrl = config?.manifestUrl ?? DEFAULT_MODEL_MANIFEST_URL;
-    this.loadManifestOnMount = config?.loadManifestOnMount ?? false;
+    this.loadManifestOnMount = config?.loadManifestOnMount ?? true;
     this.nowMs =
       config?.nowMs ??
       (() =>
@@ -303,7 +310,7 @@ export class ModernRenderer implements Renderer {
     }
 
     container.replaceChildren(backend.canvas);
-    backend.applyOptions(this.options, aspect, this.getCameraFocusDistance());
+    backend.applyOptions(this.options);
 
     this.cleanupResize = this.observeResize(container, () => {
       this.handleResize();
@@ -324,15 +331,7 @@ export class ModernRenderer implements Renderer {
       };
     }
 
-    const aspect = this.getViewportAspect();
-    if (this.backend !== null) {
-      const pose = computeCameraPose(
-        this.cameraState,
-        aspect,
-        this.options.reducedMotion,
-      );
-      this.backend.applyOptions(this.options, aspect, pose.focusDistance);
-    }
+    this.backend?.applyOptions(this.options);
     if (this.lastFrame !== null) {
       this.drawFrame(this.lastFrame, 0);
     }
@@ -383,14 +382,6 @@ export class ModernRenderer implements Renderer {
     const w = Math.max(1, this.container.clientWidth || 544);
     const h = Math.max(1, this.container.clientHeight || 480);
     return w / h;
-  }
-
-  private getCameraFocusDistance(): number {
-    return computeCameraPose(
-      this.cameraState,
-      this.getViewportAspect(),
-      this.options.reducedMotion,
-    ).focusDistance;
   }
 
   private handleResize(): void {
@@ -497,16 +488,20 @@ export class ModernRenderer implements Renderer {
       fallback: BufferGeometry,
     ): BufferGeometry => {
       const inst = this.modelRegistry.createInstance(id);
+      inst.root.updateMatrixWorld(true);
       let found: BufferGeometry | undefined;
       inst.root.traverse((obj) => {
         if (found === undefined && obj instanceof Mesh) {
-          found = obj.geometry as BufferGeometry;
+          // Bake in the node transforms: a .glb override carries its scale and pivot there.
+          found = (obj.geometry as BufferGeometry)
+            .clone()
+            .applyMatrix4(obj.matrixWorld);
         }
       });
       inst.dispose();
       if (found !== undefined) {
         fallback.dispose();
-        return found.clone();
+        return found;
       }
       return fallback;
     };
@@ -655,6 +650,7 @@ export class ModernRenderer implements Renderer {
       this.camera.rotateZ(pose.shakeRollRad);
     }
     this.camera.updateProjectionMatrix();
+    this.backend?.setFocusDistance(pose.focusDistance);
   }
 
   private syncThemeAndLighting(

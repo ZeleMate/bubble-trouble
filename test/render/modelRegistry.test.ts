@@ -226,6 +226,10 @@ describe("ModelManifest, 23 procedural sculpts, and GlbModelRegistry", () => {
     const badChunk = encodeSyntheticGlb({ asset: { version: "2.0" } });
     new DataView(badChunk).setUint32(16, 0x11111111, true);
     expect(inspectGlbBuffer(badChunk).ok).toBe(false);
+    // JSON chunk fits the buffer but runs past the length the header declares
+    const overrunGlb = encodeSyntheticGlb({ asset: { version: "2.0" } });
+    new DataView(overrunGlb).setUint32(8, overrunGlb.byteLength - 4, true);
+    expect(inspectGlbBuffer(overrunGlb).ok).toBe(false);
 
     const dracoGlb = encodeSyntheticGlb({
       extensionsUsed: ["KHR_draco_mesh_compression"],
