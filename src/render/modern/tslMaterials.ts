@@ -5,6 +5,7 @@ import {
   dot,
   float,
   fract,
+  mix,
   normalView,
   positionViewDirection,
   positionWorld,
@@ -52,6 +53,12 @@ export interface SharedTslMaterials {
   dispose(): void;
 }
 
+/**
+ * Caustic patches are about a tile wide. At full palette intensity they outshine Clear
+ * Bubbles and read as objects in the lanes, so they are held to a faint floor shimmer.
+ */
+const CAUSTIC_GAIN = 0.3;
+
 /** Construct the 4 shared TSL node material families using three/webgpu and three/tsl. */
 export function createSharedTslMaterials(
   initialPalette: ModernThemePalette,
@@ -79,8 +86,10 @@ export function createSharedTslMaterials(
   )
     .mul(0.22)
     .add(0.78);
-  const bubbleOpacityNode = float(1.0).mix(
-    float(0.32).add(bubbleFresnel.mul(0.58)),
+  // Use mix(a, b, t) here: the chained form t.mix(a, b) takes the blend factor as its receiver.
+  const bubbleOpacityNode = mix(
+    float(1.0),
+    float(0.55).add(bubbleFresnel.mul(0.4)),
     float(1.0).sub(uBubblePhysicalMode),
   );
   const buildBubbleTierMat = (tintHex: string): MeshPhysicalNodeMaterial => {
@@ -136,11 +145,15 @@ export function createSharedTslMaterials(
     const layer1 = smoothstep(0.58, 0.96, waveA);
     const layer2 = smoothstep(0.62, 0.98, waveA.mul(waveB).mul(1.35));
     const dualBlend = smoothstep(1.2, 1.8, uCausticLayers);
-    const combined = layer1.mix(
+    const combined = mix(
+      layer1,
       layer1.mul(0.55).add(layer2.mul(0.65)),
       dualBlend,
     );
-    mat.emissiveNode = uCausticTint.mul(combined).mul(uCausticIntensity);
+    mat.emissiveNode = uCausticTint
+      .mul(combined)
+      .mul(uCausticIntensity)
+      .mul(CAUSTIC_GAIN);
     return mat;
   };
 
