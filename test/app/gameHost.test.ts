@@ -1330,12 +1330,14 @@ describe("createClassicMacGameHost", () => {
       expect(host.getRendererKind()).toBe("modern");
     });
 
-    // Old Retro renderer was disposed BEFORE Modern mounted, and RunState stayed intact!
+    // Old Retro renderer was disposed BEFORE Modern mounted, outer shell swapped to Modern glassmorphic, and RunState stayed intact!
     expect(lifecycleLog).toEqual([
       "retro:mount",
       "retro:dispose",
       "modern:mount",
     ]);
+    expect(container.querySelector('[data-shell="modern"]')).not.toBeNull();
+    expect(container.querySelector(".mac-window")).toBeNull();
     expect(host.getState().tick).toBe(midRunTick);
     expect(host.getState().arena.pip.x).toBe(midRunPipX);
     expect(modern1.base.frames.length).toBeGreaterThanOrEqual(1);
@@ -1355,9 +1357,11 @@ describe("createClassicMacGameHost", () => {
     qualitySelect.dispatchEvent(new Event("change"));
     expect(host.getRendererOptions().quality).toBe("balanced");
 
-    // Hot-swap Modern -> Retro disposes Modern cleanly before mounting replacement Retro
+    // Hot-swap Modern -> Retro disposes Modern cleanly before mounting replacement Retro and restores Classic Mac shell
     await host.setRenderer("retro");
     expect(host.getRendererKind()).toBe("retro");
+    expect(container.querySelector('[data-shell="retro"]')).not.toBeNull();
+    expect(container.querySelector(".modern-shell")).toBeNull();
     expect(lifecycleLog).toEqual([
       "retro:mount",
       "retro:dispose",
@@ -1370,7 +1374,9 @@ describe("createClassicMacGameHost", () => {
     shouldFailModern = true;
     await host.setRenderer("modern");
     expect(host.getRendererKind()).toBe("retro");
-    expect(rendererSelect.value).toBe("retro");
+    expect(
+      mustSelect(container, '[data-testid="setting-renderer"]').value,
+    ).toBe("retro");
 
     // Failed mount() after old renderer disposal falls back cleanly to Retro
     const brokenDisposeSpy = vi.fn();
@@ -1784,5 +1790,219 @@ describe("createClassicMacGameHost", () => {
         Object.defineProperty(globalThis, "localStorage", origLocalStorage);
       }
     }
+  });
+
+  it("swaps Retro <-> Modern shells while preserving drawers, strategy focus, audio profile, Mode x Controller state, and tiered 4-frame hit-stop", async () => {
+    const container = document.createElement("div");
+    const fakeWin = createFakeWindowTarget();
+    const audioSink = new NullAudioSink();
+    const audioContexts: AudioSyncState[] = [];
+    const origSync = audioSink.sync.bind(audioSink);
+    audioSink.sync = (context, events) => {
+      audioContexts.push(context);
+      origSync(context, events);
+    };
+
+    const transport = new MockAgentTransport({
+      responses: [
+        {
+          thought: "Test modern shell agent",
+          actions: [{ action: "wait", dir: "none", amount: 5 }],
+        },
+        {
+          thought: "Hold",
+          actions: [{ action: "wait", dir: "none", amount: 5 }],
+        },
+      ],
+    });
+
+    const host = createClassicMacGameHost({
+      container,
+      levels: [makeMicroCrushLevel()],
+      showcaseLevels: SHOWCASE_LEVELS,
+      seed: 12,
+      audioSink,
+      agentTransport: transport,
+      createRendererImpl: () => Promise.resolve(createFakeRenderer().renderer),
+      requestFrame: () => 1,
+      cancelFrame: vi.fn(),
+      windowTarget: fakeWin.target,
+    });
+
+    await host.start();
+    expect(audioSink.getSettings().profile).toBe("retro");
+
+    // Open drawers + focus strategy prompt textarea with unsaved draft before hot-swapping
+    document.body.append(container);
+    try {
+      mustButton(container, '[data-testid="btn-settings"]').click();
+      mustButton(container, '[data-testid="btn-replay"]').click();
+      mustButton(container, '[data-testid="btn-agent"]').click();
+
+      const retroPrompt = container.querySelector(
+        '[data-testid="agent-strategy-prompt"]',
+      );
+      if (!(retroPrompt instanceof HTMLTextAreaElement)) {
+        throw new Error("Expected strategy textarea");
+      }
+      retroPrompt.focus();
+      retroPrompt.value = "Draft mid-swap prompt";
+
+      // Hot-swap Retro -> Modern while Agent Run starts
+      host.startAgentRun();
+      await host.setRenderer("modern");
+
+      expect(container.querySelector('[data-shell="modern"]')).not.toBeNull();
+      expect(audioSink.getSettings().profile).toBe("modern");
+      expect(
+        mustEl(container, '[data-testid="settings-drawer"]').className,
+      ).not.toContain("modern-drawer--hidden");
+      expect(
+        mustEl(container, '[data-testid="replay-drawer"]').className,
+      ).not.toContain("modern-drawer--hidden");
+      expect(
+        mustEl(container, '[data-testid="agent-drawer"]').className,
+      ).not.toContain("modern-drawer--hidden");
+
+      const modernPrompt = container.querySelector(
+        '[data-testid="agent-strategy-prompt"]',
+      );
+      if (!(modernPrompt instanceof HTMLTextAreaElement)) {
+        throw new Error("Expected modern strategy textarea");
+      }
+      expect(modernPrompt.value).toBe("Draft mid-swap prompt");
+      expect(document.activeElement).toBe(modernPrompt);
+
+      // Step tactical Agent Run to verify agentWaiting: true reaches audioSink during thinking
+      let ts = 0;
+      host.stepFrame(ts);
+      ts += FIXED_TICK_MS;
+      host.stepFrame(ts);
+      expect(audioContexts.some((ctx) => ctx.agentWaiting === true)).toBe(true);
+
+      await vi.waitFor(() => {
+        expect(host.getAgentTelemetry().status).toBe("executing");
+      });
+
+      // Switch Mode -> Showcase while in Modern + Agent control, then Take Over Human
+      mustSelect(container, '[data-testid="setting-mode"]').value = "showcase";
+      mustSelect(container, '[data-testid="setting-mode"]').dispatchEvent(
+        new Event("change"),
+      );
+      expect(host.getMode()).toBe("showcase");
+      expect(host.getState().levelId).toBe("showcase-01");
+      expect(host.getControlMode()).toBe("agent");
+
+      mustButton(container, '[data-testid="agent-takeover"]').click();
+      expect(host.getControlMode()).toBe("human");
+      expect(document.activeElement).not.toBe(modernPrompt);
+
+      // Focus non-textarea button before Modern -> Retro swap so focus blurs cleanly for keyboard play
+      const pauseBtn = mustButton(container, '[data-testid="btn-pause"]');
+      pauseBtn.focus();
+      await host.setRenderer("retro");
+      expect(container.querySelector('[data-shell="retro"]')).not.toBeNull();
+      expect(audioSink.getSettings().profile).toBe("retro");
+      expect(document.activeElement).not.toBe(pauseBtn);
+    } finally {
+      container.remove();
+    }
+    host.dispose();
+
+    // Tiered hit-stop verification inside GameHost:
+    // 3+ multi-kill (1 push crushes 3 urchins) triggers 4 frozen display frames in Modern vs 2 in Retro,
+    // and 0 under reducedMotion or 2x replay fast-forward!
+    const multiKillLevel: ClassicLevelDefinition = {
+      ...CLASSIC_01,
+      id: "classic-01",
+      name: "3x Multi-Kill Peak Hit-Stop",
+      grid: [
+        "...............",
+        "...............",
+        "...............",
+        "...............",
+        "...............",
+        ".....Pc........",
+        "...............",
+        "...............",
+        "...............",
+        "...............",
+        "...............",
+        "...............",
+        "...............",
+      ],
+      enemies: [
+        { archetype: "urchin", x: 9, y: 5 },
+        { archetype: "urchin", x: 10, y: 5 },
+        { archetype: "urchin", x: 11, y: 5 },
+        { archetype: "urchin", x: 1, y: 1 },
+      ],
+      rulesOverrides: {
+        readyTicks: 0,
+        levelClearTicks: 0,
+        urchinSpeed: 0.0001,
+      },
+    };
+
+    const runPeakHitStopCheck = async (
+      rendererKind: "retro" | "modern",
+    ): Promise<number> => {
+      const hsWin = createFakeWindowTarget();
+      const hsRenderer = createFakeRenderer();
+      const hsHost = createClassicMacGameHost({
+        container: document.createElement("div"),
+        levels: [multiKillLevel],
+        seed: 1,
+        initialRenderer: rendererKind,
+        audioSink: new NullAudioSink(),
+        createRendererImpl: () => Promise.resolve(hsRenderer.renderer),
+        requestFrame: () => 1,
+        cancelFrame: vi.fn(),
+        matchReducedMotion: () => false,
+        windowTarget: hsWin.target,
+      });
+      await hsHost.start();
+
+      let ts = 0;
+      hsHost.stepFrame(ts);
+      hsWin.emitKey("keydown", { code: "ArrowRight", repeat: false });
+      hsWin.emitKey("keydown", { code: "Space", repeat: false });
+      ts += FIXED_TICK_MS;
+      hsHost.stepFrame(ts);
+      hsWin.emitKey("keyup", { code: "Space" });
+      hsWin.emitKey("keyup", { code: "ArrowRight" });
+
+      let peakTick = -1;
+      for (let i = 0; i < 40; i += 1) {
+        ts += FIXED_TICK_MS;
+        hsHost.stepFrame(ts);
+        const lastFrame = hsRenderer.frames[hsRenderer.frames.length - 1];
+        if (
+          lastFrame?.events.some(
+            (e) => e.type === "enemyCrushed" && e.comboCount >= 3,
+          )
+        ) {
+          peakTick = hsHost.getState().tick;
+          break;
+        }
+      }
+      expect(peakTick).toBeGreaterThan(0);
+
+      let frozenFrames = 0;
+      for (let f = 0; f < 6; f += 1) {
+        ts += FIXED_TICK_MS;
+        hsHost.stepFrame(ts);
+        if (hsHost.getState().tick === peakTick) {
+          frozenFrames += 1;
+        } else {
+          break;
+        }
+      }
+      hsHost.dispose();
+      return frozenFrames;
+    };
+
+    expect(await runPeakHitStopCheck("modern")).toBe(4);
+    expect(await runPeakHitStopCheck("retro")).toBe(2);
   });
 });

@@ -17,6 +17,7 @@ export const LOW_PRIORITY_SFX_COOLDOWN_MS = 80;
 export const BOUNCE_CHAIN_WINDOW_MS = 900;
 export const SFX_FAST_FORWARD_SUPPRESS_THRESHOLD = 2;
 export const MAX_STEREO_PAN = 0.65;
+export const MUSIC_CROSSFADE_DURATION_SEC = 0.3;
 
 export const PENTATONIC_BOUNCE_FREQS_HZ: readonly [
   number,
@@ -122,6 +123,50 @@ export interface PlannedMusicState {
   readonly freezeTimbre: boolean;
   readonly lowTimePulse: boolean;
   readonly ducked: boolean;
+  readonly bossPhase?: 0 | 1 | 2 | 3;
+}
+
+export type MusicLaneId = "A" | "B";
+
+export interface MusicCrossfadeState {
+  readonly initialized: boolean;
+  readonly activeLane: MusicLaneId;
+  readonly track: MusicTrackId;
+  readonly profile: SoundBankProfile;
+}
+
+export const INITIAL_CROSSFADE_STATE: MusicCrossfadeState = Object.freeze({
+  initialized: false,
+  activeLane: "A",
+  track: "act1",
+  profile: "retro",
+});
+
+export interface PlannedMusicCrossfade {
+  readonly nextState: MusicCrossfadeState;
+  readonly switched: boolean;
+  readonly resetStepIndex: boolean;
+  readonly fadeDurationSec: number;
+  readonly incomingLane: MusicLaneId;
+  readonly outgoingLane: MusicLaneId;
+  readonly laneATargetGain: number;
+  readonly laneBTargetGain: number;
+}
+
+export interface SoundBank {
+  readonly profile: SoundBankProfile;
+  getStepCount(track?: MusicTrackId): number;
+  playCue(cue: PlannedSfxCue, startTime: number): void;
+  playStinger(stinger: StingerId, startTime: number): void;
+  stopStinger(): void;
+  scheduleMusicStep(
+    stepIndex: number,
+    startTime: number,
+    stepDurationSec: number,
+    state: PlannedMusicState,
+    musicBusOverride?: AudioNode,
+  ): void;
+  dispose(): void;
 }
 
 export interface DuckingProfile {
@@ -170,6 +215,83 @@ export function computeMusicTempoBpm(
     base = bossPhase === 3 ? 142 : bossPhase === 2 ? 134 : 126;
   }
   return lowTime ? Math.round(base * 1.1 * 100) / 100 : base;
+}
+
+/** Compute equal-power crossfade gain pair for progress in [0, 1]. */
+export function computeCrossfadeCurve(progress01: number): {
+  readonly outGain: number;
+  readonly inGain: number;
+} {
+  const clamped = !Number.isFinite(progress01)
+    ? 1
+    : Math.max(0, Math.min(1, progress01));
+  const angle = clamped * Math.PI * 0.5;
+  return {
+    outGain: Math.round(Math.cos(angle) * 10000) / 10000,
+    inGain: Math.round(Math.sin(angle) * 10000) / 10000,
+  };
+}
+
+/**
+ * Plan dual-lane ~300 ms music crossfade transitions across motif track changes
+ * and Retro <-> Modern SoundBank profile swaps.
+ */
+export function planMusicCrossfade(
+  prev: MusicCrossfadeState,
+  track: MusicTrackId,
+  profile: SoundBankProfile,
+  musicActive: boolean,
+): PlannedMusicCrossfade {
+  if (!prev.initialized) {
+    return {
+      nextState: {
+        initialized: true,
+        activeLane: "A",
+        track,
+        profile,
+      },
+      switched: false,
+      resetStepIndex: true,
+      fadeDurationSec: 0,
+      incomingLane: "A",
+      outgoingLane: "B",
+      laneATargetGain: 1,
+      laneBTargetGain: 0,
+    };
+  }
+
+  const trackChanged = track !== prev.track;
+  const profileChanged = profile !== prev.profile;
+  if (!trackChanged && !profileChanged) {
+    return {
+      nextState: prev,
+      switched: false,
+      resetStepIndex: false,
+      fadeDurationSec: 0,
+      incomingLane: prev.activeLane,
+      outgoingLane: prev.activeLane === "A" ? "B" : "A",
+      laneATargetGain: prev.activeLane === "A" ? 1 : 0,
+      laneBTargetGain: prev.activeLane === "B" ? 1 : 0,
+    };
+  }
+
+  const incomingLane: MusicLaneId = prev.activeLane === "A" ? "B" : "A";
+  const outgoingLane = prev.activeLane;
+  return {
+    nextState: {
+      initialized: true,
+      activeLane: incomingLane,
+      track,
+      profile,
+    },
+    switched: true,
+    resetStepIndex: trackChanged,
+    fadeDurationSec: musicActive ? MUSIC_CROSSFADE_DURATION_SEC : 0,
+    incomingLane,
+    outgoingLane,
+    laneATargetGain: incomingLane === "A" ? 1 : 0,
+    laneBTargetGain: incomingLane === "B" ? 1 : 0,
+  };
 }
 
 /** Compute Agent Run waiting ducking target (-6 dB gain + 1,200 Hz low-pass sweep over 300 ms). */
@@ -701,7 +823,7 @@ export function planAudioStep(
     }
   }
 
-  const agentWaiting = options?.agentWaiting ?? false;
+  const agentWaiting = options?.agentWaiting ?? context.agentWaiting ?? false;
   const musicActive =
     !suppressAllAudio && context.phase === "playing" && nowMs >= stingerUntilMs;
 
@@ -716,6 +838,7 @@ export function planAudioStep(
     freezeTimbre: context.freezeActive,
     lowTimePulse: context.lowTime,
     ducked: agentWaiting,
+    bossPhase: context.bossPhase,
   };
 
   return {

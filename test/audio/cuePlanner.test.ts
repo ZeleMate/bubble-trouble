@@ -3,13 +3,17 @@ import { describe, expect, it } from "vitest";
 import {
   DEFAULT_AUDIO_SETTINGS,
   INITIAL_AUDIO_PLANNER_STATE,
+  INITIAL_CROSSFADE_STATE,
   MAX_SFX_VOICES,
+  MUSIC_CROSSFADE_DURATION_SEC,
   NullAudioSink,
+  computeCrossfadeCurve,
   computeDuckingProfile,
   computeMusicTempoBpm,
   deriveAudioSyncState,
   panFromArenaX,
   planAudioStep,
+  planMusicCrossfade,
   resolveAudioSettings,
   type AudioSyncState,
 } from "../../src/audio/index.js";
@@ -663,5 +667,87 @@ describe("pure audio cue, stinger, voice-cap, tempo, and ducking planners", () =
     expect(quadSpeed.cues).toHaveLength(0);
     expect(quadSpeed.music.track).toBe("act4");
     expect(quadSpeed.music.tempoBpm).toBe(128);
+  });
+
+  it("plans ~300ms dual-lane crossfades across track changes and Retro <-> Modern swaps, and forwards agentWaiting", () => {
+    expect(computeCrossfadeCurve(0)).toEqual({ outGain: 1, inGain: 0 });
+    expect(computeCrossfadeCurve(1)).toEqual({ outGain: 0, inGain: 1 });
+    expect(computeCrossfadeCurve(0.5).inGain).toBeCloseTo(Math.SQRT1_2, 3);
+    expect(computeCrossfadeCurve(Number.NaN)).toEqual({
+      outGain: 0,
+      inGain: 1,
+    });
+
+    const init = planMusicCrossfade(
+      INITIAL_CROSSFADE_STATE,
+      "act1",
+      "retro",
+      true,
+    );
+    expect(init.switched).toBe(false);
+    expect(init.laneATargetGain).toBe(1);
+    expect(init.laneBTargetGain).toBe(0);
+
+    const noChange = planMusicCrossfade(init.nextState, "act1", "retro", true);
+    expect(noChange.switched).toBe(false);
+    expect(noChange.fadeDurationSec).toBe(0);
+
+    // Switching Retro -> Modern while playing swaps A -> B with 300ms crossfade without resetting stepIndex
+    const toModern = planMusicCrossfade(
+      noChange.nextState,
+      "act1",
+      "modern",
+      true,
+    );
+    expect(toModern.switched).toBe(true);
+    expect(toModern.resetStepIndex).toBe(false);
+    expect(toModern.fadeDurationSec).toBe(MUSIC_CROSSFADE_DURATION_SEC);
+    expect(toModern.incomingLane).toBe("B");
+    expect(toModern.outgoingLane).toBe("A");
+    expect(toModern.laneATargetGain).toBe(0);
+    expect(toModern.laneBTargetGain).toBe(1);
+
+    // Switching track act1 -> act2 swaps B -> A and resets stepIndex
+    const toAct2 = planMusicCrossfade(
+      toModern.nextState,
+      "act2",
+      "modern",
+      true,
+    );
+    expect(toAct2.switched).toBe(true);
+    expect(toAct2.resetStepIndex).toBe(true);
+    expect(toAct2.incomingLane).toBe("A");
+    expect(toAct2.laneATargetGain).toBe(1);
+    expect(toAct2.laneBTargetGain).toBe(0);
+
+    // Switching while music is silent uses 0s instant swap
+    const silentSwap = planMusicCrossfade(
+      toAct2.nextState,
+      "kraken",
+      "retro",
+      false,
+    );
+    expect(silentSwap.switched).toBe(true);
+    expect(silentSwap.fadeDurationSec).toBe(0);
+
+    // deriveAudioSyncState forwards agentWaiting when provided and planAudioStep honors it
+    const base = createInitialRunState(ACT1_CLASSIC_LEVELS, {
+      mode: "classic",
+      seed: 1,
+    });
+    const waitingSync = deriveAudioSyncState(
+      { ...base, phase: "playing" },
+      { agentWaiting: true },
+    );
+    expect(waitingSync.agentWaiting).toBe(true);
+    const duckedPlan = planAudioStep(
+      INITIAL_AUDIO_PLANNER_STATE,
+      waitingSync,
+      [],
+      1000,
+      { ...DEFAULT_AUDIO_SETTINGS, profile: "modern" },
+    );
+    expect(duckedPlan.music.ducked).toBe(true);
+    expect(duckedPlan.ducking.lowPassHz).toBe(1200);
   });
 });

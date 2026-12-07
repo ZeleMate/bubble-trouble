@@ -3,6 +3,8 @@ import { describe, expect, it, vi } from "vitest";
 import { deriveHudSnapshot } from "../../src/app/hudState.js";
 import {
   mountClassicMacShell,
+  mountGameShell,
+  mountModernGlassShell,
   type ShellUiSettings,
 } from "../../src/app/shell.js";
 import { MAX_REPLAY_JSON_BYTES } from "../../src/controllers/index.js";
@@ -546,5 +548,181 @@ describe("Classic Mac OS 7 shell and right-hand HUD sidebar", () => {
     });
 
     shell.dispose();
+  });
+
+  it("mounts Modern full-bleed glassmorphic shell with all controls, drawers, focus blur, reduced motion attr, and textContent-only XSS safety", () => {
+    const container = document.createElement("div");
+    const callbacks = {
+      onTogglePause: vi.fn(),
+      onToggleMute: vi.fn(),
+      onRestartRun: vi.fn(),
+      onBannerAction: vi.fn(),
+      onSelectMode: vi.fn(),
+      onSelectRenderer: vi.fn(),
+      onChangeSettings: vi.fn(),
+      onToggleAgentDrawer: vi.fn(),
+    };
+
+    const shell = mountGameShell("modern", container, callbacks);
+    expect(shell.root.getAttribute("data-shell")).toBe("modern");
+    expect(shell.root.className).toContain("modern-shell");
+    expect(shell.arenaMount.className).toContain("modern-arena-stage");
+    expect(mustEl(container, "h1.modern-title").textContent).toBe(
+      "Tide Poppers",
+    );
+
+    // Drawers dock and banner sit inside .modern-hud-stage between .modern-topbar and .modern-footer-bar
+    // so wrapped topbars (e.g. 1280x720) are never overlapped or click-intercepted.
+    const hudLayer = mustEl(container, ".modern-hud-layer");
+    const topbar = mustEl(hudLayer, ".modern-topbar");
+    const hudStage = mustEl(hudLayer, '[data-testid="modern-hud-stage"]');
+    const footerBar = mustEl(hudLayer, ".modern-footer-bar");
+    expect(Array.from(hudLayer.children)).toEqual([
+      topbar,
+      hudStage,
+      footerBar,
+    ]);
+    const drawersDock = mustEl(hudStage, ".modern-drawers-dock");
+    const bannerEl = mustEl(hudStage, '[role="status"]');
+    expect(topbar.contains(drawersDock)).toBe(false);
+    expect(topbar.contains(bannerEl)).toBe(false);
+
+    const xssPayload = '<img src=x onerror="alert(1)">Modern Reef';
+    const bossRun = createInitialRunState(SHOWCASE_LEVELS, {
+      mode: "showcase",
+      seed: 2,
+      startLevelIndex: 2,
+    });
+    if (bossRun.mode !== "showcase" || bossRun.arena.boss === undefined) {
+      throw new Error("Expected boss on showcase-03");
+    }
+
+    shell.updateHud(
+      deriveHudSnapshot(
+        {
+          ...bossRun,
+          phase: "playing",
+          score: 7750,
+          lives: 5,
+          bonusMultiplier: 4,
+          pearlProgress: ["P", "E", "L"],
+          levels: bossRun.levels.map((lvl, idx) =>
+            idx === 2 ? { ...lvl, name: xssPayload } : lvl,
+          ),
+          arena: {
+            ...bossRun.arena,
+            levelTicksRemaining: 9 * 60,
+            boss: { ...bossRun.arena.boss, hp: 1, phase: 3, shieldTicks: 20 },
+          },
+        },
+        9000,
+        { paused: false, muted: false },
+      ),
+    );
+
+    expect(mustEl(container, '[data-testid="hud-score"]').textContent).toBe(
+      "7,750",
+    );
+    expect(
+      mustEl(container, '[data-testid="hud-level-name"]').textContent,
+    ).toBe(xssPayload);
+    expect(container.querySelectorAll("img")).toHaveLength(0);
+    expect(
+      container.querySelectorAll(".modern-pearl-chip--collected"),
+    ).toHaveLength(3);
+    expect(mustEl(container, '[data-testid="hud-boss-hp"]').textContent).toBe(
+      "1/3 SHIELD",
+    );
+
+    // Top-strip ready banner & center-modal pause banner
+    shell.updateHud(
+      deriveHudSnapshot({ ...bossRun, phase: "ready" }, 9000, {
+        paused: false,
+        muted: false,
+      }),
+    );
+    expect(mustEl(container, '[role="status"]').className).toContain(
+      "modern-banner--top_strip",
+    );
+
+    shell.updateHud(
+      deriveHudSnapshot({ ...bossRun, phase: "playing" }, 9000, {
+        paused: true,
+        muted: true,
+      }),
+    );
+    expect(mustEl(container, '[role="status"]').className).toContain(
+      "modern-banner--center_modal",
+    );
+    mustButton(container, '[data-testid="banner-action"]').click();
+    expect(callbacks.onBannerAction).toHaveBeenCalledTimes(1);
+
+    // Drawers toggle independently with .modern-drawer--hidden
+    const settingsDrawer = mustEl(container, '[data-testid="settings-drawer"]');
+    const replayDrawer = mustEl(container, '[data-testid="replay-drawer"]');
+    const agentDrawer = mustEl(container, '[data-testid="agent-drawer"]');
+    expect(settingsDrawer.className).toContain("modern-drawer--hidden");
+    expect(replayDrawer.className).toContain("modern-drawer--hidden");
+    expect(agentDrawer.className).toContain("modern-drawer--hidden");
+
+    mustButton(container, '[data-testid="btn-settings"]').click();
+    mustButton(container, '[data-testid="btn-replay"]').click();
+    mustButton(container, '[data-testid="btn-agent"]').click();
+    expect(shell.isSettingsOpen()).toBe(true);
+    expect(shell.isReplayOpen()).toBe(true);
+    expect(shell.isAgentDrawerOpen()).toBe(true);
+    expect(shell.root.className).toContain("modern-shell--agent-open");
+
+    // Reduced motion attribute tracks "on" / "off" / "auto"
+    shell.updateSettings({
+      scaling: "fit",
+      scanlines: false,
+      reducedMotion: "on",
+      masterVolume: 0.8,
+      musicVolume: 0.5,
+      sfxVolume: 0.9,
+      renderer: "modern",
+      cameraMode: "diorama",
+      quality: "high",
+    });
+    expect(shell.root.getAttribute("data-reduced-motion")).toBe("true");
+    shell.updateSettings({
+      scaling: "fit",
+      scanlines: false,
+      reducedMotion: "off",
+      masterVolume: 0.8,
+      musicVolume: 0.5,
+      sfxVolume: 0.9,
+      renderer: "modern",
+    });
+    expect(shell.root.getAttribute("data-reduced-motion")).toBe("false");
+    shell.updateSettings({
+      scaling: "fit",
+      scanlines: false,
+      reducedMotion: "auto",
+      masterVolume: 0.8,
+      musicVolume: 0.5,
+      sfxVolume: 0.9,
+      renderer: "modern",
+    });
+    expect(shell.root.hasAttribute("data-reduced-motion")).toBe(false);
+
+    // Clicking the full-bleed arena surface blurs focused HUD controls
+    document.body.append(container);
+    try {
+      const pauseBtn = mustButton(container, '[data-testid="btn-pause"]');
+      pauseBtn.focus();
+      expect(document.activeElement).toBe(pauseBtn);
+      shell.arenaMount.dispatchEvent(new Event("pointerdown"));
+      expect(document.activeElement).not.toBe(pauseBtn);
+    } finally {
+      container.remove();
+    }
+
+    shell.dispose();
+    const standalone = mountModernGlassShell(container);
+    expect(standalone.root.getAttribute("data-shell")).toBe("modern");
+    standalone.dispose();
+    expect(container.children).toHaveLength(0);
   });
 });
