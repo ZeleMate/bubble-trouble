@@ -265,21 +265,29 @@ export class ModernRenderer implements Renderer {
       CAMERA_FAR,
     );
 
-    this.scene = scene;
-    this.camera = camera;
+    let backend: ModernRenderBackend;
+    try {
+      backend = await this.createBackend(
+        container,
+        scene,
+        camera,
+        this.options,
+      );
+    } catch (err) {
+      disposeObject3DResources(scene);
+      scene.clear();
+      throw err;
+    }
 
-    const backend = await this.createBackend(
-      container,
-      scene,
-      camera,
-      this.options,
-    );
     if (isMountStale()) {
       backend.dispose();
-      this.teardownSceneObjectsOnly();
+      disposeObject3DResources(scene);
+      scene.clear();
       return;
     }
 
+    this.scene = scene;
+    this.camera = camera;
     this.backend = backend;
     const preset = resolveQualityPreset(
       this.options.quality,
@@ -288,6 +296,11 @@ export class ModernRenderer implements Renderer {
     this.materials = this.createMaterials(palette, preset);
     this.buildStaticSceneScaffold(scene, palette, preset);
     this.applyCameraPose(aspect);
+
+    if (isMountStale()) {
+      this.teardownSceneAndBackend();
+      return;
+    }
 
     container.replaceChildren(backend.canvas);
     backend.applyOptions(this.options, aspect, this.getCameraFocusDistance());
@@ -554,7 +567,7 @@ export class ModernRenderer implements Renderer {
     this.explosionInstanced = mkInstanced(
       new SphereGeometry(0.42, 10, 8),
       new MeshStandardMaterial({
-        color: MODERN_ENTITY_COLORS.blastOuter,
+        color: "#ffffff",
         emissive: MODERN_ENTITY_COLORS.blastCore,
         emissiveIntensity: 1.6,
         transparent: true,
@@ -1306,9 +1319,13 @@ export class ModernRenderer implements Renderer {
     this.pipInstance?.dispose();
     this.pipInstance = null;
 
+    if (this.bossShieldMesh !== null) {
+      disposeObject3DResources(this.bossShieldMesh);
+      this.bossShieldMesh.removeFromParent();
+      this.bossShieldMesh = null;
+    }
     this.bossInstance?.dispose();
     this.bossInstance = null;
-    this.bossShieldMesh = null;
 
     for (const mat of this.pearlMaterials.values()) {
       mat.dispose();

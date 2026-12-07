@@ -287,9 +287,18 @@ export function createClassicMacGameHost(
   let currentRendererKind: RendererKind = config.initialRenderer ?? "retro";
   let targetRendererKind: RendererKind = currentRendererKind;
   let activeRenderer: Renderer | null = config.renderer ?? null;
+  let inFlightRenderer: Renderer | null = null;
   const createRendererFn =
     config.createRendererImpl ?? ((kind: RendererKind) => createRenderer(kind));
   let rendererSwapToken = 0;
+
+  const cancelInFlightRenderer = (): void => {
+    if (inFlightRenderer !== null) {
+      const pending = inFlightRenderer;
+      inFlightRenderer = null;
+      pending.dispose();
+    }
+  };
   const audioSink = config.audioSink ?? new WebAudioSink();
   const keyboardController = config.inputController ?? new KeyboardController();
   const hostFetch = config.fetchImpl ?? defaultHostFetch;
@@ -861,16 +870,120 @@ export function createClassicMacGameHost(
     restartRun();
   };
 
+  const commitMountedRenderer = (
+    rendererInstance: Renderer,
+    kind: RendererKind,
+  ): void => {
+    activeRenderer = rendererInstance;
+    currentRendererKind = kind;
+    targetRendererKind = kind;
+    uiSettings = { ...uiSettings, renderer: kind };
+    mountedShell.arenaMount.setAttribute("data-renderer", kind);
+    activeRenderer.setOptions(buildRendererOptions());
+    activeRenderer.render({
+      prevState,
+      currState,
+      alpha: 0,
+      events: [],
+    });
+    mountedShell.updateSettings(uiSettings);
+  };
+
+  const mountSingleRenderer = async (
+    candidate: Renderer,
+    token: number,
+  ): Promise<boolean> => {
+    if (activeRenderer !== null && activeRenderer !== candidate) {
+      activeRenderer.dispose();
+      activeRenderer = null;
+    }
+    inFlightRenderer = candidate;
+    try {
+      await candidate.mount(mountedShell.arenaMount);
+    } catch (mountErr) {
+      if (inFlightRenderer === candidate) {
+        inFlightRenderer = null;
+      }
+      candidate.dispose();
+      throw mountErr;
+    }
+    if (inFlightRenderer === candidate) {
+      inFlightRenderer = null;
+    }
+    if (isDisposed() || token !== rendererSwapToken) {
+      candidate.dispose();
+      return false;
+    }
+    return true;
+  };
+
+  const mountKindWithFallback = async (
+    kind: RendererKind,
+    token: number,
+    prebuilt?: Renderer,
+  ): Promise<void> => {
+    try {
+      const nextRenderer = prebuilt ?? (await createRendererFn(kind));
+      if (isDisposed() || token !== rendererSwapToken) {
+        nextRenderer.dispose();
+        return;
+      }
+      if (!(await mountSingleRenderer(nextRenderer, token))) {
+        return;
+      }
+      commitMountedRenderer(nextRenderer, kind);
+    } catch {
+      if (isDisposed() || token !== rendererSwapToken) {
+        return;
+      }
+      if (activeRenderer === null) {
+        const fallback = await createRendererFn("retro").catch(() => null);
+        if (isDisposed() || token !== rendererSwapToken) {
+          fallback?.dispose();
+          return;
+        }
+        if (fallback !== null) {
+          let mounted: boolean;
+          try {
+            mounted = await mountSingleRenderer(fallback, token);
+          } catch {
+            mounted = false;
+          }
+          if (mounted) {
+            commitMountedRenderer(fallback, "retro");
+            return;
+          }
+          if (isDisposed() || token !== rendererSwapToken) {
+            return;
+          }
+        }
+        currentRendererKind = "retro";
+      }
+      targetRendererKind = currentRendererKind;
+      uiSettings = { ...uiSettings, renderer: currentRendererKind };
+      mountedShell.arenaMount.setAttribute(
+        "data-renderer",
+        currentRendererKind,
+      );
+      mountedShell.updateSettings(uiSettings);
+    }
+  };
+
   const setRenderer = async (kind: RendererKind): Promise<void> => {
     if (disposed) {
       return;
     }
-    if (kind === targetRendererKind && activeRenderer !== null && started) {
+    if (
+      kind === targetRendererKind &&
+      (activeRenderer !== null || inFlightRenderer !== null) &&
+      started
+    ) {
       return;
     }
     targetRendererKind = kind;
     rendererSwapToken += 1;
     const token = rendererSwapToken;
+    cancelInFlightRenderer();
 
     if (!started) {
       currentRendererKind = kind;
@@ -889,70 +1002,7 @@ export function createClassicMacGameHost(
       return;
     }
 
-    try {
-      const nextRenderer = await createRendererFn(kind);
-      if (isDisposed() || token !== rendererSwapToken) {
-        nextRenderer.dispose();
-        return;
-      }
-
-      if (activeRenderer !== null) {
-        activeRenderer.dispose();
-        activeRenderer = null;
-      }
-
-      try {
-        await nextRenderer.mount(mountedShell.arenaMount);
-      } catch (mountErr) {
-        nextRenderer.dispose();
-        throw mountErr;
-      }
-
-      if (isDisposed() || token !== rendererSwapToken) {
-        nextRenderer.dispose();
-        return;
-      }
-
-      activeRenderer = nextRenderer;
-      currentRendererKind = kind;
-      targetRendererKind = kind;
-      uiSettings = { ...uiSettings, renderer: kind };
-      mountedShell.arenaMount.setAttribute("data-renderer", kind);
-      activeRenderer.setOptions(buildRendererOptions());
-      activeRenderer.render({
-        prevState,
-        currState,
-        alpha: 0,
-        events: [],
-      });
-      mountedShell.updateSettings(uiSettings);
-    } catch {
-      if (isDisposed() || token !== rendererSwapToken) {
-        return;
-      }
-      if (activeRenderer === null) {
-        const fallback = await createRendererFn("retro").catch(() => null);
-        if (fallback !== null && !isDisposed() && token === rendererSwapToken) {
-          await fallback.mount(mountedShell.arenaMount);
-          activeRenderer = fallback;
-          currentRendererKind = "retro";
-          activeRenderer.setOptions(buildRendererOptions());
-          activeRenderer.render({
-            prevState,
-            currState,
-            alpha: 0,
-            events: [],
-          });
-        }
-      }
-      targetRendererKind = currentRendererKind;
-      uiSettings = { ...uiSettings, renderer: currentRendererKind };
-      mountedShell.arenaMount.setAttribute(
-        "data-renderer",
-        currentRendererKind,
-      );
-      mountedShell.updateSettings(uiSettings);
-    }
+    await mountKindWithFallback(kind, token);
   };
 
   const applyUiSettingsPatch = (patch: Partial<ShellUiSettings>): void => {
@@ -1274,33 +1324,18 @@ export function createClassicMacGameHost(
         return;
       }
       started = true;
-      if (activeRenderer === null) {
-        const created = await createRendererFn(currentRendererKind);
-        if (isDisposed()) {
-          created.dispose();
-          return;
-        }
-        activeRenderer = created;
-      }
-      await activeRenderer.mount(mountedShell.arenaMount);
+      rendererSwapToken += 1;
+      const token = rendererSwapToken;
+      const initialRenderer = activeRenderer ?? undefined;
+      activeRenderer = null;
+
+      await mountKindWithFallback(currentRendererKind, token, initialRenderer);
       if (isDisposed()) {
         return;
       }
 
-      mountedShell.arenaMount.setAttribute(
-        "data-renderer",
-        currentRendererKind,
-      );
-      activeRenderer.setOptions(buildRendererOptions());
       keyboardController.start(currState);
-      mountedShell.updateSettings(uiSettings);
       audioSink.setSettings(audioSettings);
-      activeRenderer.render({
-        prevState,
-        currState,
-        alpha: 0,
-        events: [],
-      });
       syncHudAndAudio([]);
       attachListeners();
       scheduleNextFrame();
@@ -1353,6 +1388,8 @@ export function createClassicMacGameHost(
         return;
       }
       disposed = true;
+      rendererSwapToken += 1;
+      cancelInFlightRenderer();
       if (rafId !== null) {
         cancelFrame(rafId);
         rafId = null;

@@ -1433,4 +1433,356 @@ describe("createClassicMacGameHost", () => {
     host.dispose();
     await host.setRenderer("modern");
   });
+
+  it("ignores KeyV on TEXTAREA/SELECT, falls back on start() modern failure, and cancels in-flight mounts across rapid swaps & double failures", async () => {
+    // 1. KeyV ignored on TEXTAREA, SELECT, repeat, and modifier chords
+    const container1 = document.createElement("div");
+    const fakeWin1 = createFakeWindowTarget();
+    const host1 = createClassicMacGameHost({
+      container: container1,
+      levels: [makeMicroCrushLevel()],
+      renderer: createFakeRenderer().renderer,
+      audioSink: new NullAudioSink(),
+      requestFrame: () => 1,
+      cancelFrame: vi.fn(),
+      windowTarget: fakeWin1.target,
+    });
+    await host1.start();
+    expect(host1.getRendererOptions().cameraMode).toBe("diorama");
+    fakeWin1.emitKey("keydown", {
+      code: "KeyV",
+      repeat: false,
+      target: { tagName: "TEXTAREA" },
+    });
+    expect(host1.getRendererOptions().cameraMode).toBe("diorama");
+    fakeWin1.emitKey("keydown", {
+      code: "KeyV",
+      repeat: false,
+      target: { tagName: "SELECT" },
+    });
+    expect(host1.getRendererOptions().cameraMode).toBe("diorama");
+    fakeWin1.emitKey("keydown", {
+      code: "KeyV",
+      ctrlKey: true,
+      repeat: false,
+    });
+    expect(host1.getRendererOptions().cameraMode).toBe("diorama");
+    fakeWin1.emitKey("keydown", {
+      code: "KeyV",
+      repeat: true,
+    });
+    expect(host1.getRendererOptions().cameraMode).toBe("diorama");
+
+    // 2. Same-kind setRenderer() deduplication & RAF firing post-dispose & setMode post-dispose
+    await host1.setRenderer("retro");
+    expect(host1.getRendererKind()).toBe("retro");
+    host1.dispose();
+    host1.setMode("showcase");
+
+    // 3. start() with initialRenderer: "modern" failing createRendererImpl falls back cleanly to retro
+    const startFailContainer = document.createElement("div");
+    const fallbackRetro1 = createFakeRenderer();
+    const startCreateFailHost = createClassicMacGameHost({
+      container: startFailContainer,
+      levels: [makeMicroCrushLevel()],
+      initialRenderer: "modern",
+      audioSink: new NullAudioSink(),
+      createRendererImpl: (kind) =>
+        kind === "modern"
+          ? Promise.reject(new Error("WebGPU missing"))
+          : Promise.resolve(fallbackRetro1.renderer),
+      requestFrame: () => 1,
+      cancelFrame: vi.fn(),
+    });
+    await startCreateFailHost.start();
+    expect(startCreateFailHost.getRendererKind()).toBe("retro");
+    expect(
+      mustEl(startFailContainer, ".mac-arena-stage").getAttribute(
+        "data-renderer",
+      ),
+    ).toBe("retro");
+    expect(
+      mustSelect(startFailContainer, '[data-testid="setting-renderer"]').value,
+    ).toBe("retro");
+    expect(fallbackRetro1.getMounted()).not.toBeNull();
+    startCreateFailHost.dispose();
+
+    // 4. start() with initialRenderer: "modern" and injected broken renderer falls back to retro and disposes broken renderer
+    const injectedDispose = vi.fn();
+    const injectedBroken: Renderer = {
+      mount: () => Promise.reject(new Error("mount boom")),
+      render: vi.fn(),
+      setOptions: vi.fn(),
+      dispose: injectedDispose,
+    };
+    const fallbackRetro2 = createFakeRenderer();
+    const startMountFailHost = createClassicMacGameHost({
+      container: document.createElement("div"),
+      levels: [makeMicroCrushLevel()],
+      initialRenderer: "modern",
+      renderer: injectedBroken,
+      audioSink: new NullAudioSink(),
+      createRendererImpl: () => Promise.resolve(fallbackRetro2.renderer),
+      requestFrame: () => 1,
+      cancelFrame: vi.fn(),
+    });
+    await startMountFailHost.start();
+    expect(injectedDispose).toHaveBeenCalledTimes(1);
+    expect(startMountFailHost.getRendererKind()).toBe("retro");
+    expect(fallbackRetro2.getMounted()).not.toBeNull();
+    startMountFailHost.dispose();
+
+    // 5. Rapid swap during in-flight mount(): cancelInFlightRenderer disposes modern immediately & ignores late mount resolution/rejection
+    const mountGate: {
+      resolve: (() => void) | null;
+      reject: ((err: Error) => void) | null;
+    } = { resolve: null, reject: null };
+    const inFlightDispose = vi.fn();
+    const inFlightModern: Renderer = {
+      mount: () =>
+        new Promise<void>((resolve, reject) => {
+          mountGate.resolve = resolve;
+          mountGate.reject = reject;
+        }),
+      render: vi.fn(),
+      setOptions: vi.fn(),
+      dispose: inFlightDispose,
+    };
+    let modernCreateCalls = 0;
+    const retroA = createFakeRenderer();
+    const retroB = createFakeRenderer();
+    let retroIndex = 0;
+    const swapContainer = document.createElement("div");
+    const rapidMountHost = createClassicMacGameHost({
+      container: swapContainer,
+      levels: [makeMicroCrushLevel()],
+      audioSink: new NullAudioSink(),
+      createRendererImpl: (kind) => {
+        if (kind === "modern") {
+          modernCreateCalls += 1;
+          return Promise.resolve(inFlightModern);
+        }
+        retroIndex += 1;
+        return Promise.resolve(
+          retroIndex === 1 ? retroA.renderer : retroB.renderer,
+        );
+      },
+      requestFrame: () => 1,
+      cancelFrame: vi.fn(),
+    });
+    await rapidMountHost.start();
+    const firstSwap = rapidMountHost.setRenderer("modern");
+    await vi.waitFor(() => {
+      expect(mountGate.resolve).not.toBeNull();
+    });
+    // Duplicate swap while modern is in-flight is a no-op
+    await rapidMountHost.setRenderer("modern");
+    expect(modernCreateCalls).toBe(1);
+
+    // Immediately swap back to retro while modern.mount() is pending
+    const revertSwap = rapidMountHost.setRenderer("retro");
+    expect(inFlightDispose).toHaveBeenCalledTimes(1);
+    await revertSwap;
+    expect(rapidMountHost.getRendererKind()).toBe("retro");
+    expect(retroB.getMounted()).not.toBeNull();
+    // Late resolution of superseded modern mount disposes & never commits
+    mountGate.resolve?.();
+    await firstSwap;
+    expect(rapidMountHost.getRendererKind()).toBe("retro");
+    expect(
+      mustEl(swapContainer, ".mac-arena-stage").getAttribute("data-renderer"),
+    ).toBe("retro");
+    rapidMountHost.dispose();
+
+    // 6. Pre-start setRenderer() disposes pre-configured renderer
+    const preStartDispose = vi.fn();
+    const preStartHost = createClassicMacGameHost({
+      container: document.createElement("div"),
+      levels: [makeMicroCrushLevel()],
+      renderer: {
+        ...createFakeRenderer().renderer,
+        dispose: preStartDispose,
+      },
+      audioSink: new NullAudioSink(),
+      createRendererImpl: () => Promise.resolve(createFakeRenderer().renderer),
+      requestFrame: () => 1,
+      cancelFrame: vi.fn(),
+    });
+    await preStartHost.setRenderer("modern");
+    expect(preStartDispose).toHaveBeenCalledTimes(1);
+    expect(preStartHost.getRendererKind()).toBe("modern");
+    preStartHost.dispose();
+
+    // 7. Double failure: modern mount fails AND retro fallback creation fails / fallback mount fails
+    const brokenModernDispose = vi.fn();
+    const brokenModern: Renderer = {
+      mount: () => Promise.reject(new Error("modern mount failed")),
+      render: vi.fn(),
+      setOptions: vi.fn(),
+      dispose: brokenModernDispose,
+    };
+    const doubleCreateFailHost = createClassicMacGameHost({
+      container: document.createElement("div"),
+      levels: [makeMicroCrushLevel()],
+      initialRenderer: "modern",
+      renderer: brokenModern,
+      audioSink: new NullAudioSink(),
+      createRendererImpl: () => Promise.reject(new Error("retro unavailable")),
+      requestFrame: () => 1,
+      cancelFrame: vi.fn(),
+    });
+    await doubleCreateFailHost.start();
+    expect(brokenModernDispose).toHaveBeenCalledTimes(1);
+    expect(doubleCreateFailHost.getRendererKind()).toBe("retro");
+    doubleCreateFailHost.dispose();
+
+    const brokenFallbackDispose = vi.fn();
+    const brokenFallback: Renderer = {
+      mount: () => Promise.reject(new Error("retro mount failed")),
+      render: vi.fn(),
+      setOptions: vi.fn(),
+      dispose: brokenFallbackDispose,
+    };
+    const doubleMountFailHost = createClassicMacGameHost({
+      container: document.createElement("div"),
+      levels: [makeMicroCrushLevel()],
+      initialRenderer: "modern",
+      renderer: {
+        ...brokenModern,
+        dispose: vi.fn(),
+      },
+      audioSink: new NullAudioSink(),
+      createRendererImpl: () => Promise.resolve(brokenFallback),
+      requestFrame: () => 1,
+      cancelFrame: vi.fn(),
+    });
+    await doubleMountFailHost.start();
+    expect(brokenFallbackDispose).toHaveBeenCalledTimes(1);
+    expect(doubleMountFailHost.getRendererKind()).toBe("retro");
+    doubleMountFailHost.dispose();
+
+    // 8. Dispose while modern fails -> catch sees isDisposed(); and dispose while fallback is pending
+    const rejectGate: { reject: ((e: Error) => void) | null } = {
+      reject: null,
+    };
+    const disposeOnRejectHost = createClassicMacGameHost({
+      container: document.createElement("div"),
+      levels: [makeMicroCrushLevel()],
+      initialRenderer: "modern",
+      renderer: {
+        mount: () =>
+          new Promise<void>((_res, rej) => {
+            rejectGate.reject = rej;
+          }),
+        render: vi.fn(),
+        setOptions: vi.fn(),
+        dispose: vi.fn(),
+      },
+      audioSink: new NullAudioSink(),
+      createRendererImpl: () => Promise.resolve(createFakeRenderer().renderer),
+      requestFrame: () => 1,
+      cancelFrame: vi.fn(),
+    });
+    const pReject = disposeOnRejectHost.start();
+    await vi.waitFor(() => {
+      expect(rejectGate.reject).not.toBeNull();
+    });
+    disposeOnRejectHost.dispose();
+    rejectGate.reject?.(new Error("late fail"));
+    await pReject;
+
+    const fbCreateGate: { resolve: ((r: Renderer) => void) | null } = {
+      resolve: null,
+    };
+    const fbDispose = vi.fn();
+    const lateFb: Renderer = {
+      ...createFakeRenderer().renderer,
+      dispose: fbDispose,
+    };
+    const disposeOnFbCreateHost = createClassicMacGameHost({
+      container: document.createElement("div"),
+      levels: [makeMicroCrushLevel()],
+      initialRenderer: "modern",
+      renderer: {
+        mount: () => Promise.reject(new Error("fail")),
+        render: vi.fn(),
+        setOptions: vi.fn(),
+        dispose: vi.fn(),
+      },
+      audioSink: new NullAudioSink(),
+      createRendererImpl: () =>
+        new Promise<Renderer>((resolve) => {
+          fbCreateGate.resolve = resolve;
+        }),
+      requestFrame: () => 1,
+      cancelFrame: vi.fn(),
+    });
+    const pFbCreate = disposeOnFbCreateHost.start();
+    await vi.waitFor(() => {
+      expect(fbCreateGate.resolve).not.toBeNull();
+    });
+    disposeOnFbCreateHost.dispose();
+    fbCreateGate.resolve?.(lateFb);
+    await pFbCreate;
+    expect(fbDispose).toHaveBeenCalledTimes(1);
+
+    // 9. RAF firing after dispose + storage/matchMedia edge cases
+    const rafCallbacks: ((ts: number) => void)[] = [];
+    const cpContainer = document.createElement("div");
+    const cpHost = createClassicMacGameHost({
+      container: cpContainer,
+      levels: [makeMicroCrushLevel()],
+      seed: 1,
+      renderer: createFakeRenderer().renderer,
+      audioSink: new NullAudioSink(),
+      requestFrame: (cb) => {
+        rafCallbacks.push(cb);
+        return rafCallbacks.length;
+      },
+      cancelFrame: vi.fn(),
+    });
+    await cpHost.start();
+    const pendingRafCb = rafCallbacks.shift();
+    cpHost.dispose();
+    pendingRafCb?.(1000);
+
+    // Default storage throwing and missing matchMedia fallback
+    const origMatchMedia = Object.getOwnPropertyDescriptor(
+      window,
+      "matchMedia",
+    );
+    const origLocalStorage = Object.getOwnPropertyDescriptor(
+      globalThis,
+      "localStorage",
+    );
+    Object.defineProperty(window, "matchMedia", {
+      configurable: true,
+      value: undefined,
+    });
+    Object.defineProperty(globalThis, "localStorage", {
+      configurable: true,
+      get() {
+        throw new Error("storage blocked");
+      },
+    });
+    try {
+      const defHost = createClassicMacGameHost({
+        container: document.createElement("div"),
+        renderer: createFakeRenderer().renderer,
+        audioSink: new NullAudioSink(),
+        requestFrame: () => 1,
+        cancelFrame: vi.fn(),
+      });
+      await defHost.start();
+      expect(defHost.getRendererOptions().reducedMotion).toBe(false);
+      defHost.dispose();
+    } finally {
+      if (origMatchMedia !== undefined) {
+        Object.defineProperty(window, "matchMedia", origMatchMedia);
+      }
+      if (origLocalStorage !== undefined) {
+        Object.defineProperty(globalThis, "localStorage", origLocalStorage);
+      }
+    }
+  });
 });

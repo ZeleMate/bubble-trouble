@@ -221,6 +221,25 @@ describe("Modern 3D palette, quality matrix, and camera planner", () => {
       { type: "bossDefeated", tick: 1, score: 50000 },
     ];
     expect(computeEventTrauma(heavyEvents)).toBe(0.75);
+    expect(
+      computeEventTrauma([
+        { type: "pipMoved", tick: 1, x: 2, y: 2, dir: "right" },
+      ]),
+    ).toBe(0);
+
+    // Advance camera when already in playing phase and fly-in finished
+    state = advanceCameraState(
+      state,
+      {
+        prevState: base,
+        currState: { ...base, phase: "playing", tick: 1 },
+        alpha: 0,
+        events: [],
+      },
+      0.016,
+      DEFAULT_RENDERER_OPTIONS,
+    );
+    expect(state.flyInElapsedSec).toBe(FLY_IN_DURATION_SEC);
 
     state = advanceCameraState(
       state,

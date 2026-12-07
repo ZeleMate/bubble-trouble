@@ -116,13 +116,13 @@ export function createSharedTslMaterials(
   const bubblePhysical = bubbleTiers[0];
 
   // 2. ReefCausticsMaterial (single or dual-layer animated world-space underwater caustics)
+  // Keep material color pure white so InstancedMesh.instanceColor supplies exact per-tile albedo.
   const buildCausticMaterial = (
-    baseColor: string,
     roughness: number,
     name: string,
   ): MeshStandardNodeMaterial => {
     const mat = new MeshStandardNodeMaterial({
-      color: baseColor,
+      color: "#ffffff",
       roughness,
       metalness: 0.06,
     });
@@ -145,12 +145,10 @@ export function createSharedTslMaterials(
   };
 
   const reefCausticsFloor = buildCausticMaterial(
-    initialPalette.floorPrimary,
     0.72,
     "ReefCausticsMaterial_Floor",
   );
   const reefCausticsWall = buildCausticMaterial(
-    initialPalette.wallOuter,
     0.58,
     "ReefCausticsMaterial_Wall",
   );
@@ -206,8 +204,6 @@ export function createSharedTslMaterials(
       uFlowColor.value.set(palette.currentColor);
       uBiolumColor.value.set(palette.spawnerGlow);
 
-      reefCausticsFloor.color.set(palette.floorPrimary);
-      reefCausticsWall.color.set(palette.wallOuter);
       biolumEmissive.color.set(palette.spawnerGlow);
 
       if (preset.bubbleMaterialMode !== currentBubbleMode) {

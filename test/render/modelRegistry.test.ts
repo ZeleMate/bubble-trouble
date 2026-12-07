@@ -5,6 +5,8 @@ import {
   MeshStandardMaterial,
   DataTexture,
   RGBAFormat,
+  BufferGeometry,
+  Float32BufferAttribute,
 } from "three";
 import { describe, expect, it, vi } from "vitest";
 import {
@@ -436,5 +438,277 @@ describe("ModelManifest, 23 procedural sculpts, and GlbModelRegistry", () => {
       true,
     );
     throwingParseReg.dispose();
+  });
+
+  it("preserves full wall+cap height in single merged geometry for tile walls", () => {
+    for (const [id, expectedHeight] of [
+      ["tile_wall_outer", 0.85],
+      ["tile_wall_inner", 0.68],
+    ] as const) {
+      const wall = buildProceduralModelTemplate(id);
+      let meshCount = 0;
+      wall.traverse((obj) => {
+        if (obj instanceof Mesh) {
+          meshCount += 1;
+        }
+      });
+      expect(meshCount).toBe(1);
+      const metrics = measureObject3DMetrics(wall);
+      expect(metrics.triangles).toBe(24);
+      expect(metrics.bounds.y).toBeCloseTo(expectedHeight, 5);
+      disposeObject3DResources(wall);
+    }
+  });
+
+  it("rejects external or unsafe GLB buffer/image URIs and malformed manifests before GLTFLoader runs", async () => {
+    expect(isSafeRelativeModelPath("/assets/models/pip.glb?token=1")).toBe(
+      false,
+    );
+    expect(isSafeRelativeModelPath("/assets/models/my pip.glb")).toBe(false);
+
+    const rootBad = parseModelManifest("not-an-object");
+    expect(rootBad.ok).toBe(false);
+    expect(rootBad.warnings[0]).toContain("<root>");
+
+    // Corrupt JSON chunk & non-object JSON root
+    const badJsonGlb = encodeSyntheticGlb({ asset: { version: "2.0" } });
+    new Uint8Array(badJsonGlb, 20, 4).set([0x7b, 0x7b, 0x21, 0x7d]);
+    expect(inspectGlbBuffer(badJsonGlb)).toEqual({
+      ok: false,
+      reason: "Failed to decode GLB JSON chunk.",
+    });
+
+    const nullRootGlb = encodeSyntheticGlb(null);
+    expect(inspectGlbBuffer(nullRootGlb)).toEqual({
+      ok: false,
+      reason: "GLB JSON root must be an object.",
+    });
+
+    const meshoptGlb = encodeSyntheticGlb({
+      extensionsUsed: ["EXT_meshopt_compression"],
+    });
+    expect(inspectGlbBuffer(meshoptGlb).ok).toBe(false);
+
+    // External/unsafe buffers[].uri and images[].uri rejection vs safe embedded data URIs
+    const externalBufGlb = encodeSyntheticGlb({
+      asset: { version: "2.0" },
+      buffers: [{ byteLength: 16, uri: "https://evil.example/data.bin" }],
+    });
+    expect(inspectGlbBuffer(externalBufGlb)).toEqual({
+      ok: false,
+      reason:
+        "Disallowed external or unsafe URI in GLB buffers (embedded binary bufferView required).",
+    });
+
+    const traversalBufGlb = encodeSyntheticGlb({
+      asset: { version: "2.0" },
+      buffers: [{ byteLength: 16, uri: "../secret.bin" }],
+    });
+    expect(inspectGlbBuffer(traversalBufGlb).ok).toBe(false);
+
+    const nonStringBufUriGlb = encodeSyntheticGlb({
+      asset: { version: "2.0" },
+      buffers: [{ byteLength: 16, uri: 123 }],
+    });
+    expect(inspectGlbBuffer(nonStringBufUriGlb).ok).toBe(false);
+
+    const externalImgGlb = encodeSyntheticGlb({
+      asset: { version: "2.0" },
+      images: [{ uri: "http://127.0.0.1:8080/ssrf.png" }],
+    });
+    expect(inspectGlbBuffer(externalImgGlb)).toEqual({
+      ok: false,
+      reason:
+        "Disallowed external or unsafe URI in GLB images (embedded binary bufferView required).",
+    });
+
+    const svgDataImgGlb = encodeSyntheticGlb({
+      asset: { version: "2.0" },
+      images: [{ uri: "data:image/svg+xml;base64,AAAA" }],
+    });
+    expect(inspectGlbBuffer(svgDataImgGlb).ok).toBe(false);
+
+    const safeDataUriGlb = encodeSyntheticGlb({
+      asset: { version: "2.0" },
+      buffers: [
+        null,
+        { byteLength: 16 },
+        {
+          byteLength: 4,
+          uri: "data:application/octet-stream;base64,AAAA",
+        },
+        {
+          byteLength: 4,
+          uri: "data:application/gltf-buffer;base64,BBBB",
+        },
+      ],
+      images: [
+        {},
+        { bufferView: 0, mimeType: "image/png" },
+        { uri: "data:image/png;base64,iVBORw0KGgo=" },
+      ],
+    });
+    expect(inspectGlbBuffer(safeDataUriGlb).ok).toBe(true);
+
+    // Non-finite metrics checks
+    expect(
+      validateModelMetrics("pip", {
+        triangles: -1,
+        bounds: { x: 0.5, y: 0.5, z: 0.5 },
+        maxTextureDim: 16,
+      }).ok,
+    ).toBe(false);
+    expect(
+      validateModelMetrics("pip", {
+        triangles: 10,
+        bounds: { x: 0.5, y: 0.5, z: 0.5 },
+        maxTextureDim: Number.NaN,
+      }).ok,
+    ).toBe(false);
+    expect(
+      validateModelMetrics("pip", {
+        triangles: 10,
+        bounds: { x: Number.NaN, y: 0.5, z: 0.5 },
+        maxTextureDim: 16,
+      }).ok,
+    ).toBe(false);
+
+    // GlbModelRegistry must reject external-URI GLBs BEFORE parseGlbFn is ever invoked
+    const parseSpy = vi.fn(() =>
+      Promise.resolve({ scene: new Group(), animations: [] }),
+    );
+    const ssrfRegistry = new GlbModelRegistry({
+      fetchFn: (url) => {
+        if (url === "/assets/models/manifest.json") {
+          return Promise.resolve(
+            new Response(
+              JSON.stringify({
+                schemaVersion: 1,
+                models: {
+                  pip: { src: "/assets/models/ext_buf.glb" },
+                  jewel: { src: "/assets/models/ext_img.glb" },
+                },
+              }),
+              { status: 200 },
+            ),
+          );
+        }
+        if (url === "/assets/models/ext_buf.glb") {
+          return Promise.resolve(new Response(externalBufGlb, { status: 200 }));
+        }
+        return Promise.resolve(new Response(externalImgGlb, { status: 200 }));
+      },
+      parseGlbFn: parseSpy,
+    });
+    const ssrfRes = await ssrfRegistry.load();
+    expect(ssrfRes.overriddenCount).toBe(0);
+    expect(ssrfRes.warnings).toHaveLength(2);
+    expect(
+      ssrfRes.warnings.every((w) =>
+        w.includes("Disallowed external or unsafe URI"),
+      ),
+    ).toBe(true);
+    expect(parseSpy).not.toHaveBeenCalled();
+    ssrfRegistry.dispose();
+
+    // Non-Error fetch/parse rejections and mid-fetch disposal branches
+    const rejectNonError = Promise.reject.bind(Promise) as (
+      reason: unknown,
+    ) => Promise<never>;
+    const nonErrFetchReg = new GlbModelRegistry({
+      fetchFn: () => rejectNonError("socket closed"),
+    });
+    const nonErrFetchRes = await nonErrFetchReg.load();
+    expect(nonErrFetchRes.warnings[0]).toContain("unknown error");
+    nonErrFetchReg.dispose();
+
+    const realGlb = buildMinimalValidGlbWithTriangle();
+    const nonErrParseReg = new GlbModelRegistry({
+      fetchFn: (url) => {
+        if (url === "/assets/models/manifest.json") {
+          return Promise.resolve(
+            new Response(
+              JSON.stringify({
+                schemaVersion: 1,
+                models: { pip: { src: "/assets/models/pip.glb" } },
+              }),
+              { status: 200 },
+            ),
+          );
+        }
+        return Promise.resolve(new Response(realGlb, { status: 200 }));
+      },
+      parseGlbFn: () => rejectNonError("raw string failure"),
+    });
+    const nonErrParseRes = await nonErrParseReg.load();
+    expect(nonErrParseRes.warnings[0]).toContain("parse error");
+    nonErrParseReg.dispose();
+
+    // Dispose mid-fetch skips remaining overrides & createInstance after dispose stays uncached
+    const fetchGate: { resolve: ((r: Response) => void) | null } = {
+      resolve: null,
+    };
+    const midFetchReg = new GlbModelRegistry({
+      fetchFn: (url) => {
+        if (url === "/assets/models/manifest.json") {
+          return Promise.resolve(
+            new Response(
+              JSON.stringify({
+                schemaVersion: 1,
+                models: {
+                  pip: { src: "/assets/models/pip.glb" },
+                  jewel: { src: "/assets/models/jewel.glb" },
+                },
+              }),
+              { status: 200 },
+            ),
+          );
+        }
+        return new Promise<Response>((resolve) => {
+          fetchGate.resolve = resolve;
+        });
+      },
+    });
+    const pendingFetchLoad = midFetchReg.load();
+    await vi.waitFor(() => {
+      expect(fetchGate.resolve).not.toBeNull();
+    });
+    midFetchReg.dispose();
+    fetchGate.resolve?.(new Response(realGlb, { status: 200 }));
+    expect((await pendingFetchLoad).overriddenCount).toBe(0);
+    const postDisposeInst = midFetchReg.createInstance("pip");
+    postDisposeInst.dispose();
+
+    // Procedural helpers: multi-material mesh, non-indexed geometry, document.createElement fallback
+    const customGroup = new Group();
+    const nonIndexed = new BufferGeometry();
+    nonIndexed.setAttribute(
+      "position",
+      new Float32BufferAttribute([0, 0, 0, 1, 0, 0, 0, 1, 0], 3),
+    );
+    const texNoImage = new DataTexture(new Uint8Array(4), 1, 1, RGBAFormat);
+    (texNoImage as unknown as { image: unknown }).image = undefined;
+    const matA = new MeshStandardMaterial({ map: texNoImage });
+    const matB = new MeshStandardMaterial();
+    customGroup.add(new Mesh(nonIndexed, [matA, matB]));
+    const customMetrics = measureObject3DMetrics(customGroup);
+    expect(customMetrics.triangles).toBe(1);
+    expect(customMetrics.maxTextureDim).toBe(0);
+    disposeObject3DResources(customGroup);
+
+    vi.stubGlobal("document", {
+      createElement: () => ({
+        width: 0,
+        height: 0,
+        getContext: () => null,
+      }),
+    });
+    try {
+      const docFallbackTex = createPearlDecalTexture("E");
+      expect(docFallbackTex).toBeInstanceOf(DataTexture);
+      docFallbackTex.dispose();
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

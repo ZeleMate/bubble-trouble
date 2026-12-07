@@ -22,6 +22,7 @@ import {
   type Object3D,
   type Texture,
 } from "three";
+import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import type { PearlLetter } from "../../sim/index.js";
 import type { ModelAssetMetrics, ModelId } from "./modelManifest.js";
 import { MODERN_ENTITY_COLORS } from "./palette3d.js";
@@ -233,7 +234,7 @@ function buildDriftUrchin(): Group {
     [-0.7, 0.6, -0.7],
   ];
   for (const [dx, dy, dz] of dirs) {
-    const len = Math.hypot(dx, dy, dz) || 1;
+    const len = Math.hypot(dx, dy, dz);
     const nx = dx / len;
     const ny = dy / len;
     const nz = dz / len;
@@ -405,9 +406,8 @@ function buildAbyssalKraken(): Group {
 
   // 3 segmented armor plates around crown (represent 3 HP / phase breaks)
   const plateGeo = new BoxGeometry(0.75, 0.46, 0.22);
-  const plateAngles = [0, (Math.PI * 2) / 3, (Math.PI * 4) / 3];
-  for (let i = 0; i < plateAngles.length; i += 1) {
-    const a = plateAngles[i] ?? 0;
+  const plateAngles = [0, (Math.PI * 2) / 3, (Math.PI * 4) / 3] as const;
+  for (const [i, a] of plateAngles.entries()) {
     const plate = addMesh(
       armorPlates,
       plateGeo,
@@ -665,8 +665,7 @@ function buildDrifter(
   addMesh(body, new SphereGeometry(0.32, 12, 10), orbMat, [0, 0.42, 0]);
 
   if (id === "drifter_pearl") {
-    const decalMat = new MeshStandardMaterial({
-      color: "#FFFFFF",
+    const decalMat = stdMat("#FFFFFF", {
       roughness: 0.25,
       emissive: MODERN_ENTITY_COLORS.pearlGold,
       emissiveIntensity: 0.45,
@@ -740,18 +739,16 @@ function buildTileWall(
   const root = new Group();
   root.name = id;
   const body = makeSubGroup("body", root);
-  const baseMat = stdMat("#2E8B8B", { roughness: 0.62 });
-  const capMat = stdMat("#76D7C4", { roughness: 0.48 });
+  const wallMat = stdMat("#2E8B8B", { roughness: 0.62 });
 
   const baseGeo = new BoxGeometry(footprint, height - 0.1, footprint);
   baseGeo.translate(0, (height - 0.1) * 0.5, 0);
-  addMesh(body, baseGeo, baseMat, [0, 0, 0]);
-  addMesh(
-    body,
-    new BoxGeometry(footprint * 0.92, 0.1, footprint * 0.92),
-    capMat,
-    [0, height - 0.05, 0],
-  );
+  const capGeo = new BoxGeometry(footprint * 0.92, 0.1, footprint * 0.92);
+  capGeo.translate(0, height - 0.05, 0);
+  const merged = mergeGeometries([baseGeo, capGeo], false);
+  baseGeo.dispose();
+  capGeo.dispose();
+  addMesh(body, merged, wallMat, [0, 0, 0]);
   return root;
 }
 

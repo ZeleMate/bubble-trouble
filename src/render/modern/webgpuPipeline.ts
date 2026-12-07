@@ -88,11 +88,7 @@ export async function createWebGpuRenderBackend(
     disposableNodes = [];
 
     const scenePass = pass(scene, camera);
-    scenePass.setMRT(
-      preset.gtaoEnabled
-        ? mrt({ output, emissive, normal: normalView })
-        : mrt({ output, emissive }),
-    );
+    scenePass.setMRT(mrt({ output, emissive }));
 
     const scenePassColor = scenePass.getTextureNode("output");
     const emissivePass = scenePass.getTextureNode("emissive");
@@ -105,15 +101,17 @@ export async function createWebGpuRenderBackend(
     disposableNodes.push(scenePass, bloomPass);
 
     if (preset.gtaoEnabled) {
+      const prePass = pass(scene, camera);
+      prePass.setMRT(mrt({ output: normalView }));
       const aoPass = ao(
-        scenePass.getTextureNode("depth"),
-        scenePass.getTextureNode("normal"),
+        prePass.getTextureNode("depth"),
+        prePass.getTextureNode(),
         camera,
       );
       scenePass.contextNode = builtinAOContext(
         aoPass.getTextureNode().sample(screenUV).r,
       );
-      disposableNodes.push(aoPass);
+      disposableNodes.push(prePass, aoPass);
     }
 
     if (preset.dofEnabled) {

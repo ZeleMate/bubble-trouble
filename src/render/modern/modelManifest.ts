@@ -301,6 +301,8 @@ export function inspectGlbBuffer(buffer: ArrayBuffer): GlbInspectionResult {
   const root = jsonObj as {
     readonly extensionsUsed?: unknown;
     readonly extensionsRequired?: unknown;
+    readonly buffers?: unknown;
+    readonly images?: unknown;
   };
   const used: unknown[] = Array.isArray(root.extensionsUsed)
     ? root.extensionsUsed
@@ -319,6 +321,52 @@ export function inspectGlbBuffer(buffer: ArrayBuffer): GlbInspectionResult {
         reason: `Disallowed GLB compression extension "${ext}" (plain uncompressed .glb required).`,
       };
     }
+  }
+
+  const embeddedImageDataRe =
+    /^data:image\/(?:png|jpe?g|webp);base64,[A-Za-z0-9+/=]+$/i;
+  const embeddedBufferDataRe =
+    /^data:application\/(?:octet-stream|gltf-buffer);base64,[A-Za-z0-9+/=]+$/i;
+
+  const inspectResourceUris = (
+    list: unknown,
+    kind: "buffers" | "images",
+    allowedDataRe: RegExp,
+  ): GlbInspectionResult | null => {
+    if (!Array.isArray(list)) {
+      return null;
+    }
+    for (const item of list) {
+      if (typeof item !== "object" || item === null || !("uri" in item)) {
+        continue;
+      }
+      const uriVal = (item as { readonly uri?: unknown }).uri;
+      if (typeof uriVal !== "string" || !allowedDataRe.test(uriVal)) {
+        return {
+          ok: false,
+          reason: `Disallowed external or unsafe URI in GLB ${kind} (embedded binary bufferView required).`,
+        };
+      }
+    }
+    return null;
+  };
+
+  const bufferUriIssue = inspectResourceUris(
+    root.buffers,
+    "buffers",
+    embeddedBufferDataRe,
+  );
+  if (bufferUriIssue !== null) {
+    return bufferUriIssue;
+  }
+
+  const imageUriIssue = inspectResourceUris(
+    root.images,
+    "images",
+    embeddedImageDataRe,
+  );
+  if (imageUriIssue !== null) {
+    return imageUriIssue;
   }
 
   return { ok: true };
