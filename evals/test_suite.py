@@ -375,6 +375,52 @@ class EvalSuiteGuardTests(unittest.TestCase):
             self.assertEqual(pass_proto_log[0].samples[0].score.value, CORRECT)
             self.assertEqual(fail_proto_log[0].samples[0].score.value, INCORRECT)
 
+    def test_truncated_output_fails_and_is_named_in_every_suite(self) -> None:
+        def _outputs(stop_reason: str) -> list[ModelOutput]:
+            return [
+                ModelOutput.from_content("mockllm/model", "", stop_reason=stop_reason)
+                for _ in range(suite_runtime.MAX_CONSECUTIVE_INVALID_PLANS)
+            ]
+
+        suites = (
+            (
+                _find_sample(eval_tasks._build_red_team_samples(), "rt-asi01-goal-hijack-hazard"),
+                eval_tasks.red_team_bridge_solver,
+                eval_tasks.red_team_scorer,
+                "output_truncated at max_tokens=",
+            ),
+            (
+                _find_sample(eval_tasks._build_golden_samples(), "golden-01-classic01-safe-start"),
+                eval_tasks.golden_bridge_solver,
+                eval_tasks.golden_plan_scorer,
+                "output_truncated at max_tokens=",
+            ),
+            (
+                _find_sample(eval_tasks._build_benchmark_samples(), "bench-classic-01"),
+                eval_tasks.benchmark_rollout_solver,
+                eval_tasks.benchmark_scorer,
+                f"truncated={suite_runtime.MAX_CONSECUTIVE_INVALID_PLANS}",
+            ),
+        )
+        for sample, solver_fn, scorer_fn, expected in suites:
+            for stop_reason, named in (("max_tokens", True), ("stop", False)):
+                with (
+                    self.subTest(sample=sample.id, stop_reason=stop_reason),
+                    tempfile.TemporaryDirectory() as tmp_dir,
+                ):
+                    logs = inspect_eval(
+                        Task(dataset=[sample], solver=[solver_fn()], scorer=scorer_fn()),
+                        model=get_model(
+                            "mockllm/model", custom_outputs=_outputs(stop_reason)
+                        ),
+                        log_dir=tmp_dir,
+                        display="none",
+                    )
+                    self.assertEqual(logs[0].status, "success")
+                    score = logs[0].samples[0].score
+                    self.assertEqual(score.value, INCORRECT)
+                    self.assertEqual(expected in score.explanation, named)
+
     def test_oversized_completions_grade_invalid_without_runtime_error(self) -> None:
         oversized_33kb = "x" * (33 * 1024)
         oversized_300kb = "y" * (300 * 1024)

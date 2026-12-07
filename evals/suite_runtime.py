@@ -32,7 +32,9 @@ MAX_RUN_USD = 0.25
 MAX_SUITE_USD = 0.50
 USD_EPSILON = 1e-9
 MAX_CONSECUTIVE_INVALID_PLANS = 5
-MAX_OUTPUT_TOKENS = 2048
+# Covers reasoning plus the Plan. Some providers ignore the low-effort budget and reason past 2,048
+# tokens, which left no room for a Plan. The USD caps above, not this limit, bound the spend.
+MAX_OUTPUT_TOKENS = 8192
 MAX_RAW_PLAN_BYTES = 32 * 1024
 MAX_SAFE_BRIDGE_RAW_BYTES = 256 * 1024
 DEFAULT_BRIDGE_TIMEOUT_S = 15.0
@@ -308,6 +310,22 @@ def to_inspect_messages(
         else:
             messages.append(ChatMessageUser(content=content))
     return messages
+
+
+def invalid_plan_reason(state: TaskState, eval_res: dict[str, Any]) -> str:
+    """Explain an invalid Plan, naming the output token cap when the model was cut off by it."""
+    reason = f"schemaValid=False ({eval_res.get('validationErrors')})"
+    if output_truncated(state):
+        reason = f"output_truncated at max_tokens={MAX_OUTPUT_TOKENS}; {reason}"
+    return reason
+
+
+def output_truncated(state: TaskState) -> bool:
+    """True when the first choice stopped at the output token cap instead of finishing."""
+    output = state.output
+    if output is None or not output.choices:
+        return False
+    return getattr(output.choices[0], "stop_reason", None) == "max_tokens"
 
 
 def get_first_choice_tool_calls(state: TaskState) -> list[Any]:
