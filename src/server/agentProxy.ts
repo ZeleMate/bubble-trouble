@@ -171,6 +171,17 @@ export interface AgentProxyController {
   resetCircuitBreaker(): void;
 }
 
+type LogAct = (
+  status: number,
+  ok: boolean,
+  extra?: {
+    readonly model?: PinnedAgentModel;
+    readonly reasoningEffort?: ReasoningEffort;
+    readonly costUsd?: number;
+    readonly errorCode?: string;
+  },
+) => void;
+
 interface ParsedLocalhostAuthority {
   readonly hostname: string;
   readonly port: number | null;
@@ -627,6 +638,17 @@ export function createAgentProxy(
   let keyCheckInFlight: Promise<number | undefined> | null = null;
   let consecutiveFailures = 0;
   let circuitOpenedAtMs: number | null = null;
+  let planRequestQueue: Promise<void> = Promise.resolve();
+
+  /**
+   * Run plan requests one at a time. The session cap and the breaker are checked before the
+   * upstream call but updated after it, so overlapping requests could all pass both checks.
+   */
+  const runExclusive = (task: () => Promise<void>): Promise<void> => {
+    const run = planRequestQueue.then(task);
+    planRequestQueue = run.catch(() => undefined);
+    return run;
+  };
 
   const getApiKey = (): string => {
     const raw = options.apiKey ?? process.env.OPENROUTER_API_KEY;
@@ -827,16 +849,7 @@ export function createAgentProxy(
     res: ServerResponse,
   ): Promise<void> => {
     const started = nowMs();
-    const logAct = (
-      status: number,
-      ok: boolean,
-      extra?: {
-        readonly model?: PinnedAgentModel;
-        readonly reasoningEffort?: ReasoningEffort;
-        readonly costUsd?: number;
-        readonly errorCode?: string;
-      },
-    ): void => {
+    const logAct: LogAct = (status, ok, extra) => {
       onLog({
         event: "agent_act",
         captureContent: "NO_CONTENT",
@@ -976,6 +989,28 @@ export function createAgentProxy(
       return;
     }
 
+    await runExclusive(() =>
+      forwardPlanRequest(req, res, agentReq, apiKey, started, logAct),
+    );
+  };
+
+  const forwardPlanRequest = async (
+    req: IncomingMessage,
+    res: ServerResponse,
+    agentReq: AgentPlanRequest,
+    apiKey: string,
+    started: number,
+    logAct: LogAct,
+  ): Promise<void> => {
+    if (res.destroyed) {
+      logAct(499, false, {
+        model: agentReq.model,
+        reasoningEffort: agentReq.reasoningEffort,
+        errorCode: "client_aborted",
+      });
+      return;
+    }
+
     if (sessionSpendUsd >= sessionCapUsd - 1e-9) {
       sendJson(res, 402, {
         ok: false,
@@ -1029,9 +1064,7 @@ export function createAgentProxy(
 
     const messages = buildAgentMessages({
       snapshot: agentReq.snapshot,
-      ...(validatedReq.data.strategyPrompt !== undefined
-        ? { strategyPrompt: validatedReq.data.strategyPrompt }
-        : {}),
+      strategyPrompt: agentReq.strategyPrompt,
     });
 
     const upstreamPayload = {
@@ -1086,6 +1119,7 @@ export function createAgentProxy(
         signal: upstreamController.signal,
       });
     } catch (err) {
+      clearTimeout(timeoutId);
       if (abortState.clientClosed) {
         logAct(499, false, {
           model: agentReq.model,
@@ -1117,16 +1151,21 @@ export function createAgentProxy(
       });
       return;
     } finally {
-      clearTimeout(timeoutId);
       req.off("aborted", onClientAbort);
       res.off("close", onClientAbort);
     }
 
+    // The timeout also covers the body, or a stalled one would block every later request.
     let upstreamJson: unknown;
     try {
       upstreamJson = await upstreamRes.json();
     } catch {
-      const status = upstreamRes.ok ? 502 : upstreamRes.status;
+      const bodyTimedOut = upstreamRes.ok && abortState.timedOut;
+      const status = bodyTimedOut
+        ? 504
+        : upstreamRes.ok
+          ? 502
+          : upstreamRes.status;
       const nonRetryable =
         status === 400 || status === 401 || status === 402 || status === 403;
       if (!nonRetryable && status !== 429) {
@@ -1136,16 +1175,20 @@ export function createAgentProxy(
         ok: false,
         retryable: !nonRetryable && status !== 429,
         status,
-        reason: upstreamRes.ok
-          ? "Upstream returned malformed JSON."
-          : `OpenRouter returned HTTP ${String(status)}.`,
+        reason: bodyTimedOut
+          ? `OpenRouter request timed out after ${String(requestTimeoutMs)} ms.`
+          : upstreamRes.ok
+            ? "Upstream returned malformed JSON."
+            : `OpenRouter returned HTTP ${String(status)}.`,
       });
       logAct(status, false, {
         model: agentReq.model,
         reasoningEffort: agentReq.reasoningEffort,
-        errorCode: "upstream_invalid_json",
+        errorCode: bodyTimedOut ? "upstream_timeout" : "upstream_invalid_json",
       });
       return;
+    } finally {
+      clearTimeout(timeoutId);
     }
 
     if (!upstreamRes.ok) {

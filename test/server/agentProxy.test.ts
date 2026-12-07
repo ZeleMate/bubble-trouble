@@ -1129,6 +1129,106 @@ describe("Localhost OpenRouter BFF Proxy (src/server/agentProxy.ts)", () => {
     breakerProxy.resetCircuitBreaker();
   });
 
+  it("serializes concurrent /act requests so they cannot overshoot the session cap or the half-open breaker", async () => {
+    const act = (proxy: ReturnType<typeof createAgentProxy>) =>
+      invokeProxy(proxy, {
+        method: "POST",
+        url: "/api/agent/act",
+        headers: defaultLocalhostHeaders(),
+        body: makeActRequest(),
+      });
+    const statuses = (results: Awaited<ReturnType<typeof act>>[]) =>
+      results.map(({ res }) => res.statusCode);
+
+    // Session cap: the first paid response uses up the cap before the next check
+    let paidCalls = 0;
+    const cappedProxy = createAgentProxy({
+      apiKey: FAKE_TEST_API_KEY,
+      sessionCapUsd: 0.05,
+      onLog: () => undefined,
+      fetchImpl: makeOpenRouterPlanFetch({
+        cost: 0.05,
+        onCompletionsCall: () => {
+          paidCalls += 1;
+        },
+      }),
+    });
+    expect(
+      statuses(await Promise.all([1, 2, 3].map(() => act(cappedProxy)))),
+    ).toEqual([200, 402, 402]);
+    expect(paidCalls).toBe(1);
+    expect(cappedProxy.getHealthStatus().sessionSpendUsd).toBe(0.05);
+
+    // Breaker: after the cooldown a single failed probe reopens it for everyone else
+    let fakeNow = 1_000;
+    let upstreamCalls = 0;
+    const breakerProxy = createAgentProxy({
+      apiKey: FAKE_TEST_API_KEY,
+      maxConsecutiveFailures: 2,
+      circuitBreakerCooldownMs: 10_000,
+      nowMs: () => fakeNow,
+      onLog: () => undefined,
+      fetchImpl: () => {
+        upstreamCalls += 1;
+        return Promise.reject(new Error("ECONNRESET"));
+      },
+    });
+    await act(breakerProxy);
+    await act(breakerProxy);
+    fakeNow += 10_000;
+    expect(
+      statuses(await Promise.all([1, 2, 3].map(() => act(breakerProxy)))),
+    ).toEqual([502, 503, 503]);
+    expect(upstreamCalls).toBe(3);
+  });
+
+  it("times out stalled response bodies and skips queued requests whose client has gone", async () => {
+    let calls = 0;
+    const logs: AgentProxyLogEntry[] = [];
+    const proxy = createAgentProxy({
+      apiKey: FAKE_TEST_API_KEY,
+      requestTimeoutMs: 20,
+      onLog: (entry) => logs.push(entry),
+      fetchImpl: (_url, init) => {
+        calls += 1;
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          json: () =>
+            new Promise((_resolve, reject) => {
+              init.signal?.addEventListener("abort", () => {
+                reject(new Error("Body aborted"));
+              });
+            }),
+        });
+      },
+    });
+    const request = {
+      method: "POST",
+      url: "/api/agent/act",
+      headers: defaultLocalhostHeaders(),
+    };
+    const stalled = invokeProxy(proxy, { ...request, body: makeActRequest() });
+
+    const goneReq = new MockIncomingRequest(request);
+    const goneRes = new MockServerResponse(goneReq);
+    goneReq.sendBody(JSON.stringify(makeActRequest()));
+    const gone = proxy.handleRequest(goneReq, goneRes);
+    goneRes.destroy();
+
+    const { res } = await stalled;
+    expect(res.statusCode).toBe(504);
+    expect(res.json()).toMatchObject({ retryable: true, status: 504 });
+    expect(res.json().reason).toContain("timed out after 20 ms");
+    await gone;
+    expect(goneRes.bodyText).toBe("");
+    expect(calls).toBe(1);
+    expect(logs.map((entry) => entry.errorCode)).toEqual([
+      "upstream_timeout",
+      "client_aborted",
+    ]);
+  });
+
   it("handles stream aborts, network errors, non-JSON upstream failures, embedded errors, key check races, and default globals cleanly", async () => {
     // 1) Default fetchImpl, default console.info log, explicit sessionCapUsd, invalid resolvePositiveInt fallbacks
     const infoSpy = vi

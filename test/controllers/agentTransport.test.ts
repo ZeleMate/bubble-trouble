@@ -164,6 +164,64 @@ describe("HttpAgentTransport, MockAgentTransport, and AgentPlanRequestSchema", (
     }
   });
 
+  it("validates ok:false envelopes in 200 responses and applies the HTTP 429 retry rule to them", async () => {
+    const signal = new AbortController().signal;
+    const request = (httpStatus: number, body: unknown) =>
+      new HttpAgentTransport({
+        fetchImpl: makeJsonFetch(httpStatus, body),
+      }).requestPlan(makeRequest(), signal);
+
+    // A 429 is retryable only when the body says so, whichever way it arrives
+    for (const { retryable, expected } of [
+      { retryable: undefined, expected: false },
+      { retryable: false, expected: false },
+      { retryable: "true", expected: false },
+      { retryable: true, expected: true },
+    ]) {
+      const body = { ok: false, status: 429, reason: "Limited", retryable };
+      const failure = {
+        ok: false,
+        retryable: expected,
+        status: 429,
+        reason: "Limited",
+      };
+      expect(await request(200, body)).toEqual(failure);
+      expect(await request(429, body)).toEqual(failure);
+    }
+
+    // Malformed fields never grant a retry and never hide a valid billed cost
+    for (const httpStatus of [200, 500]) {
+      expect(
+        await request(httpStatus, {
+          ok: false,
+          retryable: "false",
+          status: "boom",
+          reason: 42,
+          error: "Fallback reason",
+          costUsd: 0.01,
+        }),
+      ).toEqual({
+        ok: false,
+        retryable: false,
+        status: httpStatus,
+        reason: "Fallback reason",
+        costUsd: 0.01,
+      });
+    }
+
+    // The real HTTP error status wins over the one claimed in the body
+    expect(await request(401, { status: 500, retryable: true })).toMatchObject({
+      retryable: false,
+      status: 401,
+    });
+    expect(await request(500, null)).toEqual({
+      ok: false,
+      retryable: true,
+      status: 500,
+      reason: "Agent endpoint returned HTTP 500.",
+    });
+  });
+
   it("enforces LLM10 schema validation and non-retryable auth/billing/spend status codes", async () => {
     const req = makeRequest();
     const signal = new AbortController().signal;

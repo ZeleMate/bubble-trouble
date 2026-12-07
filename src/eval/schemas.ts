@@ -8,6 +8,7 @@ import {
   EnemyArchetypeSchema,
   GridCoordSchema,
   LevelThemeSchema,
+  MAX_AGENT_PLAN_JSON_BYTES,
   MAX_STRATEGY_PROMPT_LENGTH,
   MusicTrackIdSchema,
   RulesOverridesSchema,
@@ -27,7 +28,7 @@ import {
 } from "../index.js";
 
 export const MAX_BRIDGE_LINE_BYTES = 512 * 1024;
-export const MAX_RAW_PLAN_BYTES = 32 * 1024;
+export const MAX_RAW_PLAN_BYTES = MAX_AGENT_PLAN_JSON_BYTES;
 export const MAX_STEP_TICKS = 6_000;
 export const MAX_RECENT_EVENTS_INPUT = 64;
 export const MAX_RETURNED_EVENTS = 256;
