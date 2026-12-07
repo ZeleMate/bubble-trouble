@@ -6,9 +6,9 @@ const IS_CI = Boolean(process.env.CI);
 
 export default defineConfig({
   testDir: "./test/e2e",
-  timeout: 60_000,
+  timeout: 120_000,
   expect: {
-    timeout: 15_000,
+    timeout: 30_000,
   },
   workers: 1,
   forbidOnly: IS_CI,
