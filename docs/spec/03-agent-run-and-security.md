@@ -47,7 +47,7 @@ export interface AgentTransport {
 ```typescript
 // Flat strict-JSON-Schema shape (validated via AgentPlanSchema.safeParse())
 {
-  thought: string, // concise reasoning; rendered strictly via textContent
+  thought: string, // concise reasoning, at most 4,000 characters; rendered strictly via textContent
   actions: Array<{
     action: "move" | "push" | "wait",
     dir: "up" | "down" | "left" | "right" | "none",

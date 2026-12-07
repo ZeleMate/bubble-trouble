@@ -8,16 +8,19 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, expectTypeOf, it } from "vitest";
 
 import {
   ACT1_CLASSIC_LEVELS,
+  AgentRunAdapter,
   CLASSIC_01,
   CLASSIC_CAMPAIGN_LEVELS,
   MAX_REPLAY_JSON_BYTES,
   MAX_REPLAY_TICKS,
+  MockAgentTransport,
   REPLAY_CHECKPOINT_INTERVAL_TICKS,
   ReplayController,
+  SHOWCASE_LEVELS,
   SIM_RULES_VERSION,
   createInitialRunState,
   decodeIntentRuns,
@@ -31,10 +34,14 @@ import {
   serializeReplay,
   stepSimulation,
   verifyReplay,
+  type AgentPlan,
   type ClassicLevelDefinition,
   type Intent,
+  type LevelDefinition,
+  type RecordReplayOptions,
   type ReplayArtifact,
   type SimEvent,
+  type VerifyReplayOptions,
 } from "../../src/index.js";
 import {
   discoverReplayFiles,
@@ -516,6 +523,76 @@ describe("ReplayController, serialization, verification, and rehash CLI", () => 
     }
   });
 
+  it("keeps Replays reproducible from the artifact and its Levels alone, with no run-level rules overrides", () => {
+    // Checked by tsc: the artifact cannot store overrides, so no entry point may accept them
+    expectTypeOf<RecordReplayOptions>().not.toHaveProperty("rulesOverrides");
+    expectTypeOf<VerifyReplayOptions>().not.toHaveProperty("rulesOverrides");
+    expectTypeOf(rehashReplay).parameters.toEqualTypeOf<
+      [ReplayArtifact, readonly LevelDefinition[]]
+    >();
+
+    // Even an untyped caller gets an artifact that verifies and rehashes cleanly
+    const untypedOptions = {
+      levelId: "classic-01",
+      mode: "classic" as const,
+      seed: 2,
+      intents: [IDLE, IDLE],
+      rulesOverrides: { readyTicks: 1 },
+    };
+    const { replay } = recordReplay([CLASSIC_01], untypedOptions);
+    expect(verifyReplay(replay, [CLASSIC_01]).ok).toBe(true);
+    expect(rehashReplay(replay, [CLASSIC_01])).toEqual(replay);
+
+    // Level-owned overrides travel with the Level definition and still apply
+    const fastLevel: ClassicLevelDefinition = {
+      ...CLASSIC_01,
+      rulesOverrides: { readyTicks: 1 },
+    };
+    const fast = recordReplay([fastLevel], {
+      levelId: "classic-01",
+      mode: "classic",
+      seed: 2,
+      intents: [IDLE, IDLE],
+    });
+    expect(fast.finalState.phase).toBe("playing");
+    expect(verifyReplay(fast.replay, [fastLevel]).ok).toBe(true);
+    expect(rehashReplay(fast.replay, [fastLevel])).toEqual(fast.replay);
+  });
+
+  it("refuses unknown replays:rehash options instead of rewriting fixtures", () => {
+    const { replay } = recordReplay(CLASSIC_CAMPAIGN_LEVELS, {
+      levelId: "classic-01",
+      mode: "classic",
+      seed: 5,
+      intents: [IDLE],
+    });
+    const staleJson = serializeReplay({ ...replay, rulesVersion: "0.0.1-old" });
+    const tempRoot = mkdtempSync(join(tmpdir(), "bt-rehash-flags-"));
+    try {
+      const fixturePath = join(tempRoot, "stale.replay.json");
+      writeFileSync(fixturePath, staleJson, "utf8");
+      const logs: string[] = [];
+      const run = (...argv: string[]): number =>
+        runRehashCli(argv, { cwd: tempRoot, log: (msg) => logs.push(msg) });
+
+      for (const typo of ["--chek", "--check=true", "-c"]) {
+        logs.length = 0;
+        expect(run(typo, fixturePath)).toBe(2);
+        expect(logs).toHaveLength(1);
+        expect(logs[0]).toContain(`Unknown option(s): ${typo}.`);
+        expect(readFileSync(fixturePath, "utf8")).toBe(staleJson);
+      }
+
+      // `pnpm run replays:rehash -- --check` forwards the separator
+      expect(run("--", "--check", fixturePath)).toBe(1);
+      expect(readFileSync(fixturePath, "utf8")).toBe(staleJson);
+      expect(run(fixturePath)).toBe(0);
+      expect(readFileSync(fixturePath, "utf8")).toBe(serializeReplay(replay));
+    } finally {
+      rmSync(tempRoot, { recursive: true, force: true });
+    }
+  });
+
   it("rejects oversized Replay JSON (UTF-16 and multi-byte UTF-8) before parsing and enforces identifier bounds", () => {
     expect(isReplayJsonWithinByteLimit("é", 2)).toBe(true);
     expect(isReplayJsonWithinByteLimit("é", 1)).toBe(false);
@@ -563,24 +640,21 @@ describe("ReplayController, serialization, verification, and rehash CLI", () => 
       rehashReplay({ ...replay, levelId: "missing-level" }, [CLASSIC_01]),
     ).toThrow(RangeError);
 
-    const overrideRec = recordReplay([CLASSIC_01], {
+    // Long enough to outlast the ready phase, so dropping the inputs changes the outcome
+    const moveTicks = 100;
+    const movingRec = recordReplay([CLASSIC_01], {
       levelId: "classic-01",
       mode: "classic",
       seed: 2,
-      intents: [IDLE, IDLE],
-      rulesOverrides: { readyTicks: 1 },
+      intents: Array.from({ length: moveTicks }, () => ({
+        move: "left" as const,
+        push: false,
+      })),
     });
-    const rehashedWithOverrides = rehashReplay(
-      { ...overrideRec.replay, rulesVersion: "0.0.0-old" },
-      [CLASSIC_01],
-      { rulesOverrides: { readyTicks: 1 } },
-    );
-    expect(rehashedWithOverrides).toEqual(overrideRec.replay);
 
     // Defensive fallback when ReplayArtifact has mismatched totalTicks > decoded inputs
     const truncatedInputsReplay: ReplayArtifact = {
-      ...overrideRec.replay,
-      totalTicks: 2,
+      ...movingRec.replay,
       inputs: [],
     };
     const truncatedController = new ReplayController(truncatedInputsReplay);
@@ -592,11 +666,11 @@ describe("ReplayController, serialization, verification, and rehash CLI", () => 
     ).toEqual({ kind: "waiting" });
     expect(verifyReplay(truncatedInputsReplay, [CLASSIC_01]).ok).toBe(false);
     expect(rehashReplay(truncatedInputsReplay, [CLASSIC_01]).totalTicks).toBe(
-      2,
+      moveTicks,
     );
   });
 
-  it("verifies all 6 Classic golden regression fixtures and their regression invariants", () => {
+  it("verifies all 8 golden regression fixtures (Classic, Showcase, and Tactical Agent Run) and their invariants", async () => {
     const fixturesDir = resolve(process.cwd(), "test/fixtures/replays");
     const files = readdirSync(fixturesDir)
       .filter((name) => name.endsWith(".replay.json"))
@@ -609,6 +683,8 @@ describe("ReplayController, serialization, verification, and rehash CLI", () => 
       "04-classic-07-jewel-fusion-jelly.replay.json",
       "05-classic-03-pearl-freeze.replay.json",
       "06-classic-08-ink-squid-trap.replay.json",
+      "07-showcase-01-currents-kraken.replay.json",
+      "08-classic-01-tactical-agent-run.replay.json",
     ]);
 
     for (const filename of files) {
@@ -619,21 +695,28 @@ describe("ReplayController, serialization, verification, and rehash CLI", () => 
       if (!parsed.ok) continue;
 
       const { replay } = parsed;
-      const verified = verifyReplay(replay, CLASSIC_CAMPAIGN_LEVELS);
+      const levelsForReplay =
+        replay.mode === "showcase" ? SHOWCASE_LEVELS : CLASSIC_CAMPAIGN_LEVELS;
+      const verified = verifyReplay(replay, levelsForReplay);
       expect(verified.ok, `${filename} failed checkpoint verification`).toBe(
         true,
       );
       if (verified.ok) {
         expect(verified.verifiedCheckpoints).toBe(replay.checkpoints.length);
       }
-      expect(replay.expectedOutcome.phase).toBe("run_won");
 
-      const startLevelIndex = CLASSIC_CAMPAIGN_LEVELS.findIndex(
-        (l) => l.id === replay.levelId,
+      const expectedPhase =
+        filename === "08-classic-01-tactical-agent-run.replay.json"
+          ? "level_clear"
+          : "run_won";
+      expect(replay.expectedOutcome.phase).toBe(expectedPhase);
+
+      const startLevelIndex = levelsForReplay.findIndex(
+        (l) => l.id === replay.levelId && l.mode === replay.mode,
       );
       expect(startLevelIndex).toBeGreaterThanOrEqual(0);
 
-      let state = createInitialRunState(CLASSIC_CAMPAIGN_LEVELS, {
+      let state = createInitialRunState(levelsForReplay, {
         mode: replay.mode,
         seed: replay.seed,
         startLevelIndex,
@@ -687,8 +770,10 @@ describe("ReplayController, serialization, verification, and rehash CLI", () => 
         }
       }
 
-      expect(state.phase).toBe("run_won");
-      expect(allEvents.some((e) => e.type === "runWon")).toBe(true);
+      expect(state.phase).toBe(expectedPhase);
+      if (expectedPhase === "run_won") {
+        expect(allEvents.some((e) => e.type === "runWon")).toBe(true);
+      }
 
       switch (filename) {
         case "01-classic-02-bounce-chain.replay.json": {
@@ -771,6 +856,116 @@ describe("ReplayController, serialization, verification, and rehash CLI", () => 
           const c08 = eventsByLevel.get("classic-08") ?? [];
           expect(c08.some((e) => e.type === "inkTrapFired")).toBe(true);
           expect(inkTrappedOwnSquid).toBe(true);
+          break;
+        }
+        case "07-showcase-01-currents-kraken.replay.json": {
+          expect(replay.mode).toBe("showcase");
+          expect(replay.levelId).toBe("showcase-01");
+          const s01 = eventsByLevel.get("showcase-01") ?? [];
+          const s03 = eventsByLevel.get("showcase-03") ?? [];
+          expect(s01.some((e) => e.type === "currentDeflect")).toBe(true);
+          expect(
+            s03.filter((e) => e.type === "bossDamaged").length,
+          ).toBeGreaterThanOrEqual(3);
+          const bossPhases = s03
+            .filter(
+              (e): e is Extract<SimEvent, { type: "bossPhaseChanged" }> =>
+                e.type === "bossPhaseChanged",
+            )
+            .map((e) => e.phase);
+          expect(bossPhases).toEqual([2, 3]);
+          expect(s03.some((e) => e.type === "currentsShifted")).toBe(true);
+          expect(s03.some((e) => e.type === "bossDefeated")).toBe(true);
+          const clearedShowcaseIds = allEvents
+            .filter((e) => e.type === "levelCleared")
+            .map((e) => e.levelId);
+          expect(clearedShowcaseIds).toEqual(SHOWCASE_LEVELS.map((l) => l.id));
+          break;
+        }
+        case "08-classic-01-tactical-agent-run.replay.json": {
+          expect(replay.mode).toBe("classic");
+          expect(replay.levelId).toBe("classic-01");
+          expect(state.lives).toBe(3);
+          const c01 = eventsByLevel.get("classic-01") ?? [];
+          expect(
+            c01.some(
+              (e) => e.type === "levelCleared" && e.levelId === "classic-01",
+            ),
+          ).toBe(true);
+
+          // Confirm exact Tactical AgentRunAdapter parity against the recorded Replay
+          const tacticalPlans: AgentPlan[] = [
+            {
+              thought: "Navigate to (7, 7) and push left.",
+              actions: [
+                { action: "move", dir: "up", amount: 3 },
+                { action: "push", dir: "left", amount: 9 },
+              ],
+            },
+            {
+              thought: "Navigate to (7, 5) and push right.",
+              actions: [
+                { action: "move", dir: "up", amount: 2 },
+                { action: "push", dir: "right", amount: 9 },
+              ],
+            },
+            {
+              thought: "Navigate to (6, 3) and push left.",
+              actions: [
+                { action: "move", dir: "up", amount: 2 },
+                { action: "move", dir: "left", amount: 1 },
+                { action: "push", dir: "left", amount: 9 },
+              ],
+            },
+            {
+              thought: "Navigate to (6, 2) and push up.",
+              actions: [
+                { action: "move", dir: "up", amount: 1 },
+                { action: "push", dir: "up", amount: 9 },
+              ],
+            },
+          ];
+          const transport = new MockAgentTransport({
+            responses: tacticalPlans,
+            repeatLast: false,
+          });
+          const adapter = new AgentRunAdapter({
+            transport,
+            pacing: "tactical",
+          });
+          let simState = createInitialRunState(CLASSIC_CAMPAIGN_LEVELS, {
+            mode: "classic",
+            seed: replay.seed,
+          });
+          adapter.start(simState);
+          const recordedIntents: Intent[] = [];
+          for (
+            let i = 0;
+            i < 1000 && simState.phase !== "level_clear";
+            i += 1
+          ) {
+            let polled = adapter.pollIntent(simState, simState.tick);
+            if (polled.kind === "waiting") {
+              await adapter.waitForPendingDecision();
+              polled = adapter.pollIntent(simState, simState.tick);
+            }
+            expect(polled.kind).toBe("intent");
+            if (polled.kind !== "intent") break;
+            recordedIntents.push(polled.intent);
+            const stepped = stepSimulation(simState, polled.intent);
+            simState = stepped.state;
+            adapter.recordSimEvents(stepped.events);
+          }
+          adapter.dispose();
+
+          const agentRecorded = recordReplay(CLASSIC_CAMPAIGN_LEVELS, {
+            levelId: "classic-01",
+            mode: "classic",
+            seed: replay.seed,
+            intents: recordedIntents,
+          });
+          expect(agentRecorded.replay).toEqual(replay);
+          expect(transport.requests).toHaveLength(4);
           break;
         }
       }

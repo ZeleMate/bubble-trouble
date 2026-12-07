@@ -539,7 +539,7 @@ describe("Simulation edge cases and branch coverage", () => {
       [{ archetype: "urchin", x: 13, y: 11 }],
     );
     // Find a seed that spawns "invis" at tick 1 on column 7, then collect it on one run and let it rise off top on another!
-    let invisSeed = 1;
+    let invisSeed: number | null = null;
     for (let s = 1; s < 50; s += 1) {
       const probe = createInitialRunState([drifterLevel], {
         mode: "classic",
@@ -557,6 +557,10 @@ describe("Simulation edge cases and branch coverage", () => {
       }
     }
 
+    if (invisSeed === null) {
+      throw new Error("No seed below 50 spawns an invis Drifter first.");
+    }
+
     const riseInit = createInitialRunState([drifterLevel], {
       mode: "classic",
       seed: invisSeed,
@@ -567,10 +571,28 @@ describe("Simulation edge cases and branch coverage", () => {
         enemySpeedScale: 0.001,
       },
     });
-    const afterRise = runTicks(riseInit, 450);
-    expect(afterRise.events.some((e) => e.type === "drifterSpawned")).toBe(
-      true,
+    let rising = stepSimulation(riseInit, IDLE).state;
+    const riserId = rising.arena.drifters[0]?.entityId;
+    expect(riserId).toBeDefined();
+    let lastY = Number.POSITIVE_INFINITY;
+    for (let t = 0; t < 450; t += 1) {
+      const riser = rising.arena.drifters.find((d) => d.entityId === riserId);
+      if (riser === undefined) {
+        break;
+      }
+      expect(riser.y).toBeLessThan(lastY);
+      lastY = riser.y;
+      const step = stepSimulation(rising, IDLE);
+      expect(step.events.some((e) => e.type === "drifterCollected")).toBe(
+        false,
+      );
+      rising = step.state;
+    }
+    // Removed only once it had left the Arena through the top edge
+    expect(rising.arena.drifters.some((d) => d.entityId === riserId)).toBe(
+      false,
     );
+    expect(lastY).toBeLessThan(0);
 
     // Collect invis drifter when Pip starts at (7,12) and test invisTicks decrementing!
     const catchInvisLevel = makeLevel(
@@ -597,14 +619,24 @@ describe("Simulation edge cases and branch coverage", () => {
       rulesOverrides: {
         readyTicks: 0,
         drifterSpawnTicks: 1,
+        maxActiveDrifters: 1,
         invisTicks: 10,
         enemySpeedScale: 0.001,
       },
     });
-    const caught = runTicks(catchInit, 40);
-    expect(caught.events).toContainEqual(
-      expect.objectContaining({ type: "drifterCollected", kind: "invis" }),
-    );
+    let caught = catchInit;
+    let collected = false;
+    for (let t = 0; t < 40 && !collected; t += 1) {
+      const step = stepSimulation(caught, IDLE);
+      caught = step.state;
+      collected = step.events.some(
+        (e) => e.type === "drifterCollected" && e.kind === "invis",
+      );
+    }
+    expect(collected).toBe(true);
+    expect(caught.arena.pip.invisTicks).toBeGreaterThan(0);
+    expect(runTicks(caught, 10).state.arena.pip.invisTicks).toBe(0);
+
     // Also test incubating enemy relocated when a resting bubble occupies its spawn tile
     const incOverlap = makeLevel(
       [
