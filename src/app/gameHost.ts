@@ -4,6 +4,7 @@ import {
   WebAudioSink,
   deriveAudioSyncState,
   resolveAudioSettings,
+  trackFrozenEnemies,
   type AudioSettings,
   type AudioSink,
 } from "../audio/index.js";
@@ -77,6 +78,8 @@ export const MAX_FRAME_DELTA_MS = 100;
 export const MAX_SUBSTEPS_PER_FRAME = 5;
 const TICK_EPSILON_MS = 1e-4;
 const MAX_STATUS_TEXT_LENGTH = 140;
+/** Some browsers read the blob after click() returns; revoking early cancels the download. */
+const REPLAY_URL_REVOKE_DELAY_MS = 30_000;
 
 export interface ExportedReplayResult {
   readonly filename: string;
@@ -248,9 +251,9 @@ function defaultDownloadReplay(filename: string, json: string): void {
     link.click();
   } finally {
     link.remove();
-    if (typeof URL.revokeObjectURL === "function") {
+    setTimeout(() => {
       URL.revokeObjectURL(objectUrl);
-    }
+    }, REPLAY_URL_REVOKE_DELAY_MS);
   }
 }
 
@@ -429,14 +432,8 @@ export function createClassicMacGameHost(
             agentModel: telemetry.model,
           }),
         );
-        audioSink.sync(
-          deriveAudioSyncState(currState, {
-            paused,
-            simSpeedMultiplier: getActiveSpeedMultiplier(),
-            agentWaiting: agentThinking,
-          }),
-          [],
-        );
+        // Audio is left to the frame's syncHudAndAudio(): telemetry can arrive between two
+        // substeps, where a sync would play a phase stinger before the frame's events do.
       }
     },
   });
@@ -496,6 +493,8 @@ export function createClassicMacGameHost(
     });
   };
 
+  let frozenEnemyIds: ReadonlySet<number> = new Set<number>();
+
   const syncHudAndAudio = (events: readonly SimEvent[]): void => {
     if (replayController === null && currState.score > highScore) {
       highScore = writeHighScore(currState.score, storage);
@@ -510,11 +509,13 @@ export function createClassicMacGameHost(
       }),
     );
     syncAgentHudOnly();
+    frozenEnemyIds = trackFrozenEnemies(frozenEnemyIds, currState, events);
     audioSink.sync(
       deriveAudioSyncState(currState, {
         paused,
         simSpeedMultiplier: getActiveSpeedMultiplier(),
         agentWaiting: agentThinking,
+        frozenEnemyIds,
       }),
       events,
     );
@@ -641,8 +642,10 @@ export function createClassicMacGameHost(
     paused = !paused;
     accumulatorMs = 0;
     lastTimestampMs = null;
-    if (paused) {
-      keyboardController.clear();
+    if (!paused) {
+      // Keys held across the pause stay held (keyup is still tracked while paused);
+      // only a push tapped during the pause is dropped.
+      keyboardController.start(currState);
     }
     syncHudAndAudio([]);
   };
@@ -954,11 +957,19 @@ export function createClassicMacGameHost(
     const prevReplayOpen = mountedShell.isReplayOpen();
     const doc = config.container.ownerDocument;
     const activeEl = doc.activeElement;
-    const hadStrategyFocus =
+    const focusedPrompt =
       activeEl instanceof HTMLTextAreaElement &&
-      activeEl.getAttribute("data-testid") === "agent-strategy-prompt";
-    if (hadStrategyFocus) {
-      strategyPromptText = activeEl.value;
+      activeEl.getAttribute("data-testid") === "agent-strategy-prompt"
+        ? {
+            selectionStart: activeEl.selectionStart,
+            selectionEnd: activeEl.selectionEnd,
+            selectionDirection: activeEl.selectionDirection,
+            scrollTop: activeEl.scrollTop,
+            value: activeEl.value,
+          }
+        : null;
+    if (focusedPrompt !== null) {
+      strategyPromptText = focusedPrompt.value;
       agentAdapter.setStrategyPrompt(strategyPromptText);
     }
     mountedShell.dispose();
@@ -969,12 +980,18 @@ export function createClassicMacGameHost(
     mountedShell.setReplayOpen(prevReplayOpen);
     mountedShell.updateSettings(uiSettings);
     syncHudAndAudio([]);
-    if (hadStrategyFocus) {
+    if (focusedPrompt !== null) {
       const nextTextarea = config.container.querySelector(
         '[data-testid="agent-strategy-prompt"]',
       );
       if (nextTextarea instanceof HTMLTextAreaElement) {
         nextTextarea.focus();
+        nextTextarea.setSelectionRange(
+          focusedPrompt.selectionStart,
+          focusedPrompt.selectionEnd,
+          focusedPrompt.selectionDirection,
+        );
+        nextTextarea.scrollTop = focusedPrompt.scrollTop;
       }
     } else if (
       doc.activeElement instanceof HTMLElement &&

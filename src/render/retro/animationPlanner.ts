@@ -462,6 +462,10 @@ function planAmmoSpawners(
   if (level?.mode !== "showcase" || level.boss === undefined) {
     return [];
   }
+  // Spawners stop refilling once the Abyssal Kraken is defeated.
+  if ((state.arena.boss?.hp ?? 0) <= 0) {
+    return [];
+  }
 
   const frameIndex = reducedMotion ? 0 : Math.floor(state.tick / 12) % 2;
   return level.boss.ammoSpawners.map((coord) => {

@@ -278,10 +278,7 @@ export function inspectGlbBuffer(buffer: ArrayBuffer): GlbInspectionResult {
 
   const chunkLength = view.getUint32(12, true);
   const chunkType = view.getUint32(16, true);
-  if (
-    chunkType !== GLB_JSON_CHUNK_TYPE ||
-    20 + chunkLength > buffer.byteLength
-  ) {
+  if (chunkType !== GLB_JSON_CHUNK_TYPE || 20 + chunkLength > declaredLen) {
     return { ok: false, reason: "Missing or truncated GLB JSON chunk." };
   }
 

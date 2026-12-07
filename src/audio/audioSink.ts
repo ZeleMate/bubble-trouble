@@ -75,9 +75,40 @@ export interface DeriveAudioSyncOptions {
   readonly paused?: boolean;
   readonly simSpeedMultiplier?: number;
   readonly agentWaiting?: boolean;
+  /** Enemies held by a Freeze, as tracked by trackFrozenEnemies(). */
+  readonly frozenEnemyIds?: ReadonlySet<number>;
 }
 
 const LOW_TIME_THRESHOLD_SECONDS = 15;
+
+/**
+ * Track which Enemies are trapped by an Arena-wide freeze (Freeze Drifter or PEARL).
+ * RunState does not record why an Enemy is trapped, and an Ink Trap or a Jewel Fusion
+ * also traps Enemies without being a Freeze, so the source comes from the events.
+ */
+export function trackFrozenEnemies(
+  prev: ReadonlySet<number>,
+  state: Readonly<RunState>,
+  events: readonly SimEvent[],
+): ReadonlySet<number> {
+  const frozen = new Set(prev);
+  for (const event of events) {
+    if (event.type !== "enemyTrapped") {
+      continue;
+    }
+    if (event.source === "freeze" || event.source === "pearl") {
+      frozen.add(event.entityId);
+    } else {
+      frozen.delete(event.entityId);
+    }
+  }
+  const trappedIds = new Set(
+    state.arena.enemies
+      .filter((enemy) => enemy.state === "trapped")
+      .map((enemy) => enemy.entityId),
+  );
+  return new Set([...frozen].filter((id) => trappedIds.has(id)));
+}
 
 /** Derive an AudioSyncState snapshot from the current RunState and host status. */
 export function deriveAudioSyncState(
@@ -85,9 +116,6 @@ export function deriveAudioSyncState(
   options?: DeriveAudioSyncOptions,
 ): AudioSyncState {
   const lowTimeTicks = LOW_TIME_THRESHOLD_SECONDS * state.rules.tickRateHz;
-  const freezeActive = state.arena.enemies.some(
-    (enemy) => enemy.state === "trapped",
-  );
   const lowTime =
     state.phase === "playing" &&
     state.arena.levelTicksRemaining > 0 &&
@@ -97,7 +125,7 @@ export function deriveAudioSyncState(
     phase: state.phase,
     musicTrack: state.arena.musicTrack,
     bossPhase: state.arena.boss?.phase ?? 0,
-    freezeActive,
+    freezeActive: (options?.frozenEnemyIds?.size ?? 0) > 0,
     lowTime,
     paused: options?.paused ?? false,
     simSpeedMultiplier: options?.simSpeedMultiplier ?? 1,
