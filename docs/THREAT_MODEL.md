@@ -34,6 +34,7 @@ Use STRIDE for the classic part. Status: open / mitigated / accepted.
 | T2 | Malicious or compromised dependency | build | Lockfiles, 7-day cooldown, OSV-Scanner, Dependabot malware alerts | mitigated |
 | T3 | Compromised GitHub Action | CI | Actions pinned to SHAs, `permissions: {}` default, zizmor | mitigated |
 | T4 | Unreviewed change reaches main | repo | PR-only ruleset, `ci-ok` required, ADR 0002 | accepted (solo) |
+| T5 | Malformed or hostile `.glb` override or manifest (`public/assets/models/`) exhausts the GPU, reaches another host, or blocks the Modern renderer | `src/render/modern/` `ModelRegistry` | Files ship with the app and load same-origin only; Zod-validated manifest with relative `.glb` paths (no schemes, `//`, `..`); header check before parsing (≤ 2 MB, no external URIs, no Draco/KTX2/Meshopt); triangle, bounds and texture budgets; 5 s fetch timeout; per-`ModelId` fallback to procedural models | mitigated |
 
 ## 5. Agentic threats
 
