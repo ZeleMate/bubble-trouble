@@ -3,6 +3,7 @@ import {
   Box3,
   BoxGeometry,
   Color,
+  DirectionalLight,
   Group,
   InstancedMesh,
   Mesh,
@@ -1697,5 +1698,64 @@ describe("Modern 3D VFX planner and ModernRenderer", () => {
     renderer.dispose();
     registry.dispose();
     win.close();
+  });
+
+  it("never resizes a drawn shadow map when the quality changes", async () => {
+    const doc = new Window().document as unknown as Document;
+    const fakeBackend = createFakeBackend(doc, false);
+    const drawnSizes = new Map<DirectionalLight, number>();
+    const disposed: DirectionalLight[] = [];
+    const sizePerDraw: number[][] = [];
+
+    const renderer = new ModernRenderer({
+      createBackend: (_el, scene) =>
+        Promise.resolve({
+          ...fakeBackend.backend,
+          render: () => {
+            const suns: DirectionalLight[] = [];
+            scene.traverse((obj) => {
+              if (obj instanceof DirectionalLight && obj.castShadow) {
+                suns.push(obj);
+              }
+            });
+            for (const sun of suns) {
+              if (!drawnSizes.has(sun)) {
+                drawnSizes.set(sun, sun.shadow.mapSize.width);
+                sun.addEventListener("dispose", () => disposed.push(sun));
+              }
+              // Resizing in place can leave static meshes on a destroyed texture.
+              expect(sun.shadow.mapSize.width).toBe(drawnSizes.get(sun));
+            }
+            sizePerDraw.push(suns.map((sun) => sun.shadow.mapSize.width));
+          },
+        }),
+      createMaterials: () => createFakeMaterials().materials,
+      observeResize: () => () => undefined,
+    });
+
+    await renderer.mount(doc.createElement("div"));
+    renderer.setOptions({ ...DEFAULT_RENDERER_OPTIONS, quality: "high" });
+    const state = createInitialRunState(ACT1_CLASSIC_LEVELS, {
+      mode: "classic",
+      seed: 1,
+    });
+    renderer.render({
+      prevState: state,
+      currState: state,
+      alpha: 0,
+      events: [],
+    });
+    // Each call redraws at once, so all of these can share one animation frame.
+    renderer.setOptions({ ...DEFAULT_RENDERER_OPTIONS, quality: "balanced" });
+    renderer.setOptions({ ...DEFAULT_RENDERER_OPTIONS, quality: "balanced" });
+    renderer.setOptions({ ...DEFAULT_RENDERER_OPTIONS, quality: "high" });
+
+    expect(sizePerDraw).toEqual([[2048], [1024], [1024], [2048]]);
+    const suns = [...drawnSizes.keys()];
+    expect(suns).toHaveLength(3);
+    expect(disposed).toEqual(suns.slice(0, 2));
+
+    renderer.dispose();
+    expect(disposed).toEqual(suns);
   });
 });
