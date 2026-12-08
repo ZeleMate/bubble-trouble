@@ -13,7 +13,7 @@ Authoritative specification for `src/controllers/`, `src/server/agentProxy.ts`, 
 ```typescript
 export interface AgentPlanRequest {
   readonly model: PinnedAgentModel;
-  readonly reasoningEffort: "minimal" | "low" | "medium";
+  readonly reasoningEffort: "none" | "minimal" | "low" | "medium";
   readonly strategyPrompt: string;
   readonly snapshot: ArenaSnapshot;
   readonly maxRunUsd: number;
@@ -47,7 +47,7 @@ export interface AgentTransport {
 ```typescript
 // Flat strict-JSON-Schema shape (validated via AgentPlanSchema.safeParse())
 {
-  thought: string, // concise reasoning; rendered strictly via textContent
+  thought: string, // concise reasoning, at most 4,000 characters; rendered strictly via textContent
   actions: Array<{
     action: "move" | "push" | "wait",
     dir: "up" | "down" | "left" | "right" | "none",
@@ -85,6 +85,6 @@ Mounted in both Vite `configureServer` and `configurePreviewServer`, bound stric
 
 ## 5. Watchable Live HUD & Takeover Controls (`src/app/`)
 
-- **Controls**: Pinned Model Picker (`deepseek/deepseek-v4.1-flash-1017` default, `z-ai/glm-5.3-flash`, `openai/gpt-6-luna`, `anthropic/claude-haiku-5.5`), Pacing toggle (`Tactical` / `Arcade Live`), `reasoning_effort` (`minimal` / `low` / `medium`), editable **Strategy Prompt** (presets + custom text), per-**Run** USD cap slider/input, **Pause / Resume**, **Single Decision Step**, **Stop**, and one-click **Take Over (Human)** (`ASI09`).
+- **Controls**: Pinned Model Picker (`deepseek/deepseek-v4.1-flash-1017` default, `z-ai/glm-5.3-flash`, `openai/gpt-6-luna`, `anthropic/claude-haiku-5.5`), Pacing toggle (`Tactical` / `Arcade Live`), `reasoning_effort` (off / `minimal` / `low` / `medium`, default off; off is disabled for `z-ai/glm-5.3-flash`, which gets `low`), editable **Strategy Prompt** (presets + custom text), per-**Run** USD cap slider/input, **Pause / Resume**, **Single Decision Step**, **Stop**, and one-click **Take Over (Human)** (`ASI09`).
 - **Live Takeover Invariant**: Clicking **Take Over (Human)** swaps `InputController` back to `KeyboardController` immediately mid-**Run** without resetting the **Arena**, score, **PEARL** progress, or **Bonus Multiplier**.
 - **XSS Safety (`LLM10`)**: `thought`, active **Plan** steps, latency, and USD spend render strictly via `textContent` (never `innerHTML`).

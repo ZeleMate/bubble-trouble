@@ -1,6 +1,7 @@
 import { Window } from "happy-dom";
 import {
   Box3,
+  BoxGeometry,
   Color,
   Group,
   InstancedMesh,
@@ -106,6 +107,17 @@ function createFakeMaterials(): {
   };
 }
 
+/** Smallest buffer inspectGlbBuffer() accepts: a header and an empty JSON chunk. */
+function encodeEmptyGlb(): ArrayBuffer {
+  const buffer = new ArrayBuffer(24);
+  const view = new DataView(buffer);
+  [0x46546c67, 2, 24, 4, 0x4e4f534a].forEach((word, i) => {
+    view.setUint32(i * 4, word, true);
+  });
+  new Uint8Array(buffer, 20).set(new TextEncoder().encode("{}  "));
+  return buffer;
+}
+
 function createFakeBackend(
   doc: Document,
   isWebGLFallback = false,
@@ -117,15 +129,20 @@ function createFakeBackend(
     setSize: number;
     dispose: number;
   };
+  focusDistances: number[];
 } {
   const canvas = doc.createElement("canvas");
   const calls = { render: 0, applyOptions: 0, setSize: 0, dispose: 0 };
+  const focusDistances: number[] = [];
 
   const backend: ModernRenderBackend = {
     canvas,
     isWebGLFallback,
     applyOptions: () => {
       calls.applyOptions += 1;
+    },
+    setFocusDistance: (distance) => {
+      focusDistances.push(distance);
     },
     render: () => {
       calls.render += 1;
@@ -139,7 +156,7 @@ function createFakeBackend(
     },
   };
 
-  return { backend, calls };
+  return { backend, calls, focusDistances };
 }
 
 describe("Modern 3D VFX planner and ModernRenderer", () => {
@@ -397,6 +414,24 @@ describe("Modern 3D VFX planner and ModernRenderer", () => {
     expect(highPlan.outerWalls).toHaveLength(17 * 15 - 15 * 13);
     expect(highPlan.currents.length).toBeGreaterThan(0);
     expect(highPlan.ammoSpawners).toHaveLength(4);
+    const { boss } = frame.currState.arena;
+    if (boss === undefined) {
+      throw new Error("Expected boss in frame");
+    }
+    const defeatedPlan = planModernScene(
+      {
+        ...frame,
+        currState: {
+          ...frame.currState,
+          arena: { ...frame.currState.arena, boss: { ...boss, hp: 0 } },
+        },
+      },
+      vfx,
+      DEFAULT_RENDERER_OPTIONS,
+      false,
+    );
+    expect(defeatedPlan.boss).toBeNull();
+    expect(defeatedPlan.ammoSpawners).toEqual([]);
     expect(highPlan.floorTelegraphs.length).toBeGreaterThan(4);
     expect(highPlan.particles.length).toBeGreaterThan(10);
     expect(highPlan.dynamicLights.length).toBeLessThanOrEqual(8);
@@ -1492,6 +1527,175 @@ describe("Modern 3D VFX planner and ModernRenderer", () => {
       vi.unstubAllGlobals();
     }
 
+    win.close();
+  });
+
+  it("keeps the depth-of-field focus on the Arena through the fly-in, the camera blend, and a resize", async () => {
+    const win = new Window();
+    const doc = win.document as unknown as Document;
+    const container = doc.createElement("div");
+    const size = { w: 1280, h: 720 };
+    Object.defineProperty(container, "clientWidth", { get: () => size.w });
+    Object.defineProperty(container, "clientHeight", { get: () => size.h });
+    const { backend, focusDistances } = createFakeBackend(doc, false);
+    const captured: { camera: PerspectiveCamera | null } = { camera: null };
+    const resizeRef: { cb: (() => void) | null } = { cb: null };
+    let clockMs = 0;
+    const renderer = new ModernRenderer({
+      loadManifestOnMount: false,
+      nowMs: () => clockMs,
+      createBackend: (_el, _scene, camera) => {
+        captured.camera = camera;
+        return Promise.resolve(backend);
+      },
+      createMaterials: () => createFakeMaterials().materials,
+      observeResize: (_el, cb) => {
+        resizeRef.cb = cb;
+        return () => undefined;
+      },
+    });
+    await renderer.mount(container);
+
+    const state = createInitialRunState(ACT1_CLASSIC_LEVELS, {
+      mode: "classic",
+      seed: 1,
+    });
+    const playFor = (sec: number): void => {
+      for (let t = 0; t < sec; t += 0.05) {
+        clockMs += 50;
+        renderer.render({
+          prevState: state,
+          currState: state,
+          alpha: 1,
+          events: [],
+        });
+      }
+    };
+    // Distance from the camera to the Arena floor centre it looks at.
+    const expectInFocus = (): number => {
+      const focus = focusDistances.at(-1) ?? 0;
+      const cam = captured.camera?.position;
+      const actual = cam?.distanceTo({ x: 0, y: 0.12, z: 0.15 }) ?? 0;
+      expect(Math.abs(focus - actual)).toBeLessThan(0.3);
+      return focus;
+    };
+
+    playFor(0.05);
+    const flyInStart = expectInFocus();
+    playFor(1.6);
+    const diorama = expectInFocus();
+    expect(flyInStart - diorama).toBeGreaterThan(5);
+
+    renderer.setOptions({
+      ...DEFAULT_RENDERER_OPTIONS,
+      cameraMode: "overhead",
+    });
+    playFor(0.5);
+    expect(expectInFocus()).not.toBeCloseTo(diorama, 1);
+
+    size.w = 480;
+    const beforeResize = focusDistances.at(-1) ?? 0;
+    resizeRef.cb?.();
+    expect(expectInFocus()).toBeGreaterThan(beforeResize + 5);
+
+    renderer.dispose();
+    win.close();
+  });
+
+  it("loads the override manifest by default, warns and falls back without it, and bakes override transforms into instanced tiles", async () => {
+    const win = new Window();
+    const doc = win.document as unknown as Document;
+    const fetchMock = vi.fn<typeof fetch>(() =>
+      // Vite answers unknown paths with index.html and status 200.
+      Promise.resolve(new Response("<!doctype html>", { status: 200 })),
+    );
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {
+      // Silence expected fallback warning.
+    });
+    const errorSpy = vi.spyOn(console, "error");
+    vi.stubGlobal("fetch", fetchMock);
+    try {
+      const { backend } = createFakeBackend(doc, false);
+      const renderer = new ModernRenderer({
+        createBackend: () => Promise.resolve(backend),
+        createMaterials: () => createFakeMaterials().materials,
+      });
+      const container = doc.createElement("div");
+      await renderer.mount(container);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(fetchMock.mock.calls[0]?.[0]).toBe("/assets/models/manifest.json");
+      expect(fetchMock.mock.calls[0]?.[1]?.signal).toBeInstanceOf(AbortSignal);
+      expect(container.querySelector("canvas")).toBe(backend.canvas);
+      expect(warnSpy).toHaveBeenCalledWith(
+        expect.stringContaining("using procedural 3D models"),
+      );
+      expect(errorSpy).not.toHaveBeenCalled();
+      renderer.dispose();
+    } finally {
+      vi.unstubAllGlobals();
+      warnSpy.mockRestore();
+      errorSpy.mockRestore();
+    }
+
+    // The override's node sits off-centre and is scaled by its manifest entry.
+    const registry = new GlbModelRegistry({
+      fetchFn: (url) =>
+        Promise.resolve(
+          url.endsWith("manifest.json")
+            ? Response.json({
+                schemaVersion: 1,
+                models: {
+                  tile_wall_inner: {
+                    src: "/assets/models/wall.glb",
+                    scale: 0.5,
+                    yOffset: 0.1,
+                  },
+                },
+              })
+            : new Response(encodeEmptyGlb()),
+        ),
+      parseGlbFn: () => {
+        const mesh = new Mesh(new BoxGeometry(1, 1, 1));
+        mesh.position.set(3, 4, 5);
+        // A second part on top, without the index, normals and UVs the first one has.
+        const cap = new Mesh(new BoxGeometry(0.5, 0.5, 0.5).toNonIndexed());
+        cap.geometry.deleteAttribute("normal");
+        cap.geometry.deleteAttribute("uv");
+        cap.position.set(3, 4.75, 5);
+        const scene = new Group();
+        scene.add(mesh, cap);
+        return Promise.resolve({ scene, animations: [] });
+      },
+    });
+    const captured: { scene: Scene | null } = { scene: null };
+    const { backend } = createFakeBackend(doc, false);
+    const renderer = new ModernRenderer({
+      modelRegistry: registry,
+      createBackend: (_el, scene) => {
+        captured.scene = scene;
+        return Promise.resolve(backend);
+      },
+      createMaterials: () => createFakeMaterials().materials,
+    });
+    await renderer.mount(doc.createElement("div"));
+    expect(registry.hasOverride("tile_wall_inner")).toBe(true);
+    const walls = captured.scene?.getObjectByName("instanced_inner_walls");
+    if (!(walls instanceof InstancedMesh)) {
+      throw new Error("Expected instanced inner walls");
+    }
+    const geometry = walls.geometry as BufferGeometry;
+    geometry.computeBoundingBox();
+    const box = geometry.boundingBox;
+    expect(box?.min.x).toBeCloseTo(-0.25);
+    expect(box?.min.y).toBeCloseTo(0.1);
+    expect(box?.min.z).toBeCloseTo(-0.25);
+    expect(box?.max.x).toBeCloseTo(0.25);
+    expect(box?.max.y).toBeCloseTo(0.85);
+    expect(geometry.getAttribute("position").count).toBe(2 * 36);
+    expect(geometry.getAttribute("normal").count).toBe(2 * 36);
+    expect(box?.max.z).toBeCloseTo(0.25);
+    renderer.dispose();
+    registry.dispose();
     win.close();
   });
 });

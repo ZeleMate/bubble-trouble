@@ -1,6 +1,6 @@
 # Threat model — Bubble Trouble
 
-Living document. Update it when a new entry point, data store, external service or agent tool is added. Last reviewed: 2026-12-01.
+Living document. Update it when a new entry point, data store, external service or agent tool is added. Last reviewed: 2026-12-07.
 
 ## 1. System overview
 
@@ -34,6 +34,7 @@ Use STRIDE for the classic part. Status: open / mitigated / accepted.
 | T2 | Malicious or compromised dependency | build | Lockfiles, 7-day cooldown, OSV-Scanner, Dependabot malware alerts | mitigated |
 | T3 | Compromised GitHub Action | CI | Actions pinned to SHAs, `permissions: {}` default, zizmor | mitigated |
 | T4 | Unreviewed change reaches main | repo | PR-only ruleset, `ci-ok` required, ADR 0002 | accepted (solo) |
+| T5 | Malformed or hostile `.glb` override or manifest (`public/assets/models/`) exhausts the GPU, reaches another host, or blocks the Modern renderer | `src/render/modern/` `ModelRegistry` | Files ship with the app and load same-origin only; Zod-validated manifest with relative `.glb` paths (no schemes, `//`, `..`); header check before parsing (≤ 2 MB, no external URIs, no Draco/KTX2/Meshopt); triangle, bounds and texture budgets; 5 s fetch timeout; per-`ModelId` fallback to procedural models | mitigated |
 
 ## 5. Agentic threats
 
@@ -45,9 +46,9 @@ Edition-tagged: OWASP Top 10 for LLM Applications **2026**, OWASP Top 10 for Age
 | LLM03 Excessive Agency / ASI02 Tool Misuse | Model attempts unauthorized actions or tool calls | Zero tools and zero MCP servers (`tools` omitted on OpenRouter requests); closed declarative action enum only (`docs/agent-policy.md`) | Unit tests verifying `tools` omitted and invalid actions rejected | open |
 | ASI03 Identity & Privilege Abuse | Browser JS or third-party tab abuses `OPENROUTER_API_KEY` via localhost proxy | Key lives only in server-side `process.env.OPENROUTER_API_KEY` (macOS Keychain); BFF binds to `127.0.0.1`/`localhost` and enforces `Host`, `Origin`, and `Sec-Fetch-Site: same-origin` checks; zero browser key/PKCE | BFF unit tests for cross-origin/DNS-rebinding rejection | open |
 | ASI04 Agentic Supply Chain | Unpinned model ID, non-strict provider endpoint, or malicious dependency | Strict server-side pinned model allowlist (`docs/agent-policy.md`); `provider.require_parameters: true`; hardcoded `https://openrouter.ai/api/v1/*` upstream URL (SSRF-safe); lockfile + 7-day cooldown + OSV-Scanner | BFF unit tests rejecting unpinned models (`400`) | open |
-| LLM06 Unbounded Consumption / ASI08 Cascading Failures | Runaway loop, reasoning-token blowup, or retry storm burns OpenRouter credits | Server-side USD caps (`$0.25`/Run, `$1.00`/session) + `$5/day` OpenRouter key cap (`GET /api/v1/key` pre-flight check); `15 s` `AbortController` timeout; non-retryable halt on `401`/`402`/`403`/spend-`429`; 5-strike consecutive error pause | BFF + `AgentRunAdapter` budget & circuit-breaker unit tests; `evals/` budget stop test | open |
+| LLM06 Unbounded Consumption / ASI08 Cascading Failures | Runaway loop, reasoning-token blowup, or retry storm burns OpenRouter credits | Server-side USD caps (`$0.25`/Run, `$1.00`/session) + `$5/day` OpenRouter key cap (`GET /api/v1/key` pre-flight check); reasoning off by default where the model allows it; `15 s` `AbortController` timeout covering headers and body; plan requests forwarded one at a time so concurrent ones cannot bypass the caps or breaker; non-retryable halt on `401`/`402`/`403`/spend-`429`; 5-strike consecutive error pause | BFF + `AgentRunAdapter` budget & circuit-breaker unit tests; `evals/` budget stop test | open |
 | LLM08 Hidden Context Exposure | API key or server internals leak via `/api/agent/health`, errors, or telemetry | Zero secrets in prompts or health payload; sanitized upstream error responses; metadata-only telemetry (`OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT=NO_CONTENT`) | Unit tests asserting secret redaction & `/api/agent/health` shape | open |
-| LLM10 Improper Output Handling | Malformed JSON crashes sim or `thought` injects HTML/XSS into HUD | Runtime `AgentPlanSchema.safeParse()` on both BFF and client with neutral `wait` fallback; `thought` rendered strictly via `textContent` (zero `innerHTML`) | Fuzz/property tests on `AgentPlanSchema` + HUD DOM rendering test | open |
+| LLM10 Improper Output Handling | Malformed JSON crashes sim or `thought` injects HTML/XSS into HUD | Runtime `AgentPlanSchema.safeParse()` on both BFF and client with neutral `wait` fallback; raw payload (`32 KiB`) and `thought` (`4,000` characters) limits; `thought` rendered strictly via `textContent` (zero `innerHTML`) | Fuzz/property tests on `AgentPlanSchema` + HUD DOM rendering test | open |
 | ASI09 Human-Agent Trust Exploitation | Ambiguous agent state causes confusion during live takeover | Live HUD clearly shows active model, `Thinking…`/`Executing`/`Halted` status, planned actions, and USD spend; one-click **Pause**, **Stop**, and **Take Over (Human)** always override the agent immediately | UI integration test for immediate human takeover | open |
 
 *Not applicable (deleted)*: **`ASI05 Unexpected Code Execution`** (the app never generates, evaluates, or runs model-generated code) and **`ASI06 Memory & Context Poisoning`** (zero persistent cross-run memory; only an ephemeral in-memory ring buffer of factual numeric/enum **Sim Events** within the current **Level**).
@@ -60,4 +61,5 @@ NIST SP 800-218A tasks covered: PW.1.1 (this section), PW.4.4 (pinned models/MCP
 |---|---|---|
 | No non-author review | Solo maintainer (ADR 0002) | When a second maintainer joins |
 | Claude Code's `Read` deny rules for `.env*` and key files don't stop shell commands (`cat`, `python -c`) reading them | A `Bash(...)` deny list can't cover every way to read a file; Claude Code's sandbox is the real boundary | When the sandbox is enabled for this repo |
+| Timed-out, aborted and failed requests are not counted towards the **Run** and session USD caps | They report no `usage.cost`, and OpenRouter may or may not bill them. The 5-strike breaker and the `$5/day` OpenRouter key cap limit the exposure | If OpenRouter reports the cost of cancelled requests |
 | No server-side rulesets, CodeQL or secret scanning | Private repo on GitHub Free | If the repo goes public or the plan changes |

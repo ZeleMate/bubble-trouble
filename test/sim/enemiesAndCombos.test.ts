@@ -227,7 +227,7 @@ describe("Enemy AI state machines, Ink Traps, and multi-kill Bonus Multiplier co
     expect(slide.state.score).toBe(5200);
   });
 
-  it("awards extra lives at 10,000, 40,000, and +40,000 thresholds and allows Pip to break trapped/incubating bubbles", () => {
+  it("pops incubating Enemies for 50 points and awards extra lives at 10,000, 40,000, and every further 40,000", () => {
     const level = makeLevel(
       [
         "...............",
@@ -261,5 +261,37 @@ describe("Enemy AI state machines, Ink Traps, and multi-kill Bonus Multiplier co
         points: 50,
       }),
     );
+    expect(popIncubating.state.score).toBe(50);
+    expect(popIncubating.state.lives).toBe(init.lives);
+
+    // The same 50-point pop crosses each milestone in turn
+    for (const { milestone, next } of [
+      { milestone: 10_000, next: 40_000 },
+      { milestone: 40_000, next: 80_000 },
+      { milestone: 80_000, next: 120_000 },
+      { milestone: 120_000, next: 160_000 },
+    ]) {
+      const popFrom = (score: number) =>
+        stepSimulation(
+          { ...init, score, nextExtraLifeScore: milestone },
+          { move: "right", push: true },
+        );
+
+      const short = popFrom(milestone - 51);
+      expect(short.events.some((e) => e.type === "extraLife")).toBe(false);
+      expect(short.state.nextExtraLifeScore).toBe(milestone);
+      expect(short.state.lives).toBe(init.lives);
+
+      const crossed = popFrom(milestone - 50);
+      expect(crossed.state.score).toBe(milestone);
+      expect(crossed.events.filter((e) => e.type === "extraLife")).toEqual([
+        expect.objectContaining({
+          lives: init.lives + 1,
+          reason: "score_threshold",
+        }),
+      ]);
+      expect(crossed.state.lives).toBe(init.lives + 1);
+      expect(crossed.state.nextExtraLifeScore).toBe(next);
+    }
   });
 });

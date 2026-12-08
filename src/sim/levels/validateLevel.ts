@@ -488,13 +488,11 @@ export function validateLevel(level: LevelDefinition): LevelValidationResult {
       });
     }
 
-    for (let dy = 0; dy < boss.height; dy += 1) {
-      for (let dx = 0; dx < boss.width; dx += 1) {
-        const bx = boss.anchorX + dx;
-        const by = boss.anchorY + dy;
-        if (!isInBounds(bx, by)) {
-          continue;
-        }
+    // Width and height are untrusted and unbounded, so visit arena cells only.
+    const endX = Math.min(ARENA_WIDTH, boss.anchorX + boss.width);
+    const endY = Math.min(ARENA_HEIGHT, boss.anchorY + boss.height);
+    for (let by = Math.max(0, boss.anchorY); by < endY; by += 1) {
+      for (let bx = Math.max(0, boss.anchorX); bx < endX; bx += 1) {
         bossFootprint.add(coordKey(bx, by));
         if (getTile(level.grid, bx, by) !== ".") {
           issues.push({

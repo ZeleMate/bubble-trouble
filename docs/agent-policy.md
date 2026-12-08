@@ -13,7 +13,7 @@ All **Agent Run** inference uses OpenRouter (`POST https://openrouter.ai/api/v1/
 | OpenAI fast small alternative | `openrouter` / `openai/gpt-6-luna` | `deepseek/deepseek-v4.1-flash-1017` |
 | Anthropic fast small alternative | `openrouter` / `anthropic/claude-haiku-5.5` | `deepseek/deepseek-v4.1-flash-1017` |
 
-Pin exact model IDs; changing one is a reviewed change with an eval run. `reasoning_effort` is user-selectable (`minimal`, `low`, `medium`; default `low`).
+Pin exact model IDs; changing one is a reviewed change with an eval run. `reasoning_effort` is user-selectable (`none`, shown as "off", `minimal`, `low`, `medium`; default `none`). `z-ai/glm-5.3-flash` cannot turn reasoning off, so the BFF sends `low` when `none` is selected. The evals use the same defaults.
 
 ## Tools
 
@@ -23,6 +23,7 @@ Rules:
 
 - Default deny: zero tools, zero shell/FS/network access, zero external side effects.
 - Model output is untrusted input: validate against `AgentPlanSchema.safeParse()` before touching simulation state, and render `thought` strictly via `textContent` (never `innerHTML`).
+- Model output is bounded: a raw **Plan** payload over `32 KiB` or a `thought` over `4,000` characters is rejected like any other invalid **Plan**.
 - Arena telemetry is numeric/enum-only (`serializeArenaSnapshot`); never feed arbitrary web/file/HTML content into agent prompts.
 
 ## MCP servers
@@ -40,6 +41,10 @@ Spend is controlled via **USD budget caps** (no artificial per-**Level** decisio
 | OpenRouter per-key spend cap (`limit` / `limit_reset`, see `docs/secrets.md`) | `$5.00/day` |
 | Per-request HTTP timeout (`AbortController`) | `15 s` |
 | Consecutive transport / parse failure circuit breaker | `5` strikes → pause & offer **Take Over (Human)** |
+
+The BFF forwards **Plan** requests one at a time, so concurrent requests cannot all pass the session cap or the circuit breaker before the first one is counted. A single request can still exceed a cap by its own cost, because the cost is only known afterwards.
+
+Only a reported `usage.cost` is counted. A request that times out, is aborted (pause, stop, takeover, **Level** change) or fails in transport reports no cost, so it adds nothing to the **Run** and session totals, although OpenRouter may still bill it. The app does not guess a cost. Repeated timeouts and transport failures stop at the 5-strike breaker, and the OpenRouter per-key cap limits whatever remains. A response whose cost is missing or invalid is not retried and halts the **Agent Run**.
 
 Non-retryable auth/billing/budget errors (`401`, `402`, `403`, spend-limit `429`, or USD cap reached) immediately halt the **Agent Run**, pause the simulation, and offer one-click **Take Over (Human)** or **Stop**.
 
