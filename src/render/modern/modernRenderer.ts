@@ -143,6 +143,21 @@ interface PooledEntityEntry {
   readonly extraMat: Material | null;
 }
 
+/** The key light. `syncThemeAndLighting` sets its colour, intensity and shadow switch. */
+function createSunLight(shadowMapSize: number): DirectionalLight {
+  const sun = new DirectionalLight();
+  sun.position.set(7.5, 19, 10.5);
+  sun.shadow.mapSize.set(shadowMapSize, shadowMapSize);
+  sun.shadow.camera.near = 2;
+  sun.shadow.camera.far = 48;
+  sun.shadow.camera.left = -10;
+  sun.shadow.camera.right = 10;
+  sun.shadow.camera.top = 10;
+  sun.shadow.camera.bottom = -10;
+  sun.shadow.bias = -0.0005;
+  return sun;
+}
+
 /** Lazy-loaded Three.js WebGPU 3D diorama Renderer with WebGL2 fallback and full GPU disposal. */
 export class ModernRenderer implements Renderer {
   private readonly modelRegistry: ModelRegistry;
@@ -199,7 +214,6 @@ export class ModernRenderer implements Renderer {
   private lastRenderMs: number | null = null;
   private lastFrame: RenderFrame | null = null;
   private activeTheme: LevelTheme = "act1_shallows";
-  private lastShadowSize = 0;
   private mountVersion = 0;
   private disposed = false;
 
@@ -423,18 +437,7 @@ export class ModernRenderer implements Renderer {
       palette.ambientGroundColor,
       palette.ambientIntensity,
     );
-    const sun = new DirectionalLight(palette.sunColor, palette.sunIntensity);
-    sun.position.set(7.5, 19, 10.5);
-    sun.castShadow = preset.shadowsEnabled;
-    sun.shadow.mapSize.set(preset.shadowMapSize, preset.shadowMapSize);
-    sun.shadow.camera.near = 2;
-    sun.shadow.camera.far = 48;
-    sun.shadow.camera.left = -10;
-    sun.shadow.camera.right = 10;
-    sun.shadow.camera.top = 10;
-    sun.shadow.camera.bottom = -10;
-    sun.shadow.bias = -0.0005;
-    this.lastShadowSize = preset.shadowMapSize;
+    const sun = createSunLight(preset.shadowMapSize);
 
     const rim = new DirectionalLight(
       palette.rimLightColor,
@@ -676,17 +679,19 @@ export class ModernRenderer implements Renderer {
       this.hemiLight.intensity = palette.ambientIntensity;
     }
     if (this.sunLight !== null) {
+      if (this.sunLight.shadow.mapSize.width !== preset.shadowMapSize) {
+        // Replace the light instead of resizing its shadow map. Three.js draws a shadow once
+        // per animation frame, so a second draw in that frame skips the resize but still
+        // binds the old texture, and static meshes keep it after it is destroyed.
+        const previous = this.sunLight;
+        this.sunLight = createSunLight(preset.shadowMapSize);
+        scene.add(this.sunLight);
+        previous.removeFromParent();
+        previous.dispose();
+      }
       this.sunLight.color.set(palette.sunColor);
       this.sunLight.intensity = palette.sunIntensity;
       this.sunLight.castShadow = preset.shadowsEnabled;
-      if (this.lastShadowSize !== preset.shadowMapSize) {
-        this.lastShadowSize = preset.shadowMapSize;
-        this.sunLight.shadow.mapSize.set(
-          preset.shadowMapSize,
-          preset.shadowMapSize,
-        );
-        this.sunLight.shadow.needsUpdate = true;
-      }
     }
     if (this.rimLight !== null) {
       this.rimLight.color.set(palette.rimLightColor);
