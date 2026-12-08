@@ -170,7 +170,7 @@ export function isSafeRelativeModelPath(src: string): boolean {
 export const ModelOverrideEntrySchema = z
   .object({
     src: z.string().min(1).refine(isSafeRelativeModelPath, {
-      message:
+      error:
         "Model src must be a safe relative .glb path without schemes or '..'",
     }),
     scale: z.number().positive().max(10).optional(),
