@@ -72,7 +72,7 @@ Not checked: the official X guide on ambrosiaarchive.com (expired certificate), 
 
 **The shipped game** (`main`) is far off: 20 bubbles on level 1, small see-through bubbles, dark two-tone floor, teal wall blocks and a Mac OS 7 window with a grey sidebar. The code follows `docs/spec/02` and `04`. The spec chose that look and nobody compared the result with the original.
 
-**The prototype** is in `prototypes/level-1-look/` on branch `claude/level-1-look-prototype`. It runs the real simulation with a new level, renderer and page styling, and leaves the shipped game alone. Run `pnpm run dev`, then open `/prototypes/level-1-look/`.
+**The prototype** is in `prototypes/level-1-look/`. It runs the real simulation with a new level, renderer and page styling, and leaves the shipped game alone. Run `pnpm run dev`, then open `/prototypes/level-1-look/`.
 
 Worth keeping:
 - Bubbles as maze walls work with the existing rules. The level has 91 bubbles in 195 cells, passes `validateLevel()`, and a simple search bot cleared it in 3 of 3 tries (about 14 s each, so possibly too easy).
