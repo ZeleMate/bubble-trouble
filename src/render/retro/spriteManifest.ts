@@ -268,7 +268,7 @@ function isSafeRelativeAssetPath(src: string): boolean {
 export const SheetSourceSchema = z
   .object({
     src: z.string().min(1).refine(isSafeRelativeAssetPath, {
-      message:
+      error:
         "Sheet src must be a safe relative asset path without schemes or '..'",
     }),
     width: z.number().int().positive().max(4096),
