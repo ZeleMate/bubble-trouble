@@ -13,7 +13,7 @@ All **Agent Run** inference uses OpenRouter (`POST https://openrouter.ai/api/v1/
 | OpenAI fast small alternative | `openrouter` / `openai/gpt-6-luna` | `deepseek/deepseek-v4.1-flash-1017` |
 | Anthropic fast small alternative | `openrouter` / `anthropic/claude-haiku-5.5` | `deepseek/deepseek-v4.1-flash-1017` |
 
-Pin exact model IDs; changing one is a reviewed change with an eval run. `reasoning_effort` is user-selectable (`minimal`, `low`, `medium`; default `low`).
+Pin exact model IDs; changing one is a reviewed change with an eval run. `reasoning_effort` is user-selectable (`none`, shown as "off", `minimal`, `low`, `medium`; default `none`). `z-ai/glm-5.3-flash` cannot turn reasoning off, so the BFF sends `low` when `none` is selected. The evals use the same defaults.
 
 ## Tools
 
