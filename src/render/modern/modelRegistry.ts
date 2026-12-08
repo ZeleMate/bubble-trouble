@@ -15,6 +15,8 @@ import {
 } from "./proceduralModels.js";
 
 export const DEFAULT_MODEL_MANIFEST_URL = "/assets/models/manifest.json";
+/** Mounting waits for the overrides, so a stalled request must not block the Arena. */
+export const MODEL_FETCH_TIMEOUT_MS = 5_000;
 
 export interface ParsedGlbAsset {
   readonly scene: Object3D;
@@ -102,7 +104,10 @@ export class GlbModelRegistry implements ModelRegistry {
   constructor(options: GlbModelRegistryOptions = {}) {
     this.fetchFn =
       options.fetchFn ??
-      (typeof fetch === "function" ? (url: string) => fetch(url) : undefined);
+      (typeof fetch === "function"
+        ? (url: string) =>
+            fetch(url, { signal: AbortSignal.timeout(MODEL_FETCH_TIMEOUT_MS) })
+        : undefined);
     this.parseGlbFn = options.parseGlbFn ?? defaultParseGlb;
     this.onWarning = options.onWarning;
   }

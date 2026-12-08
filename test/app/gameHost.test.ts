@@ -1064,11 +1064,16 @@ describe("createClassicMacGameHost", () => {
       await host.start();
 
       // Default downloadReplay path executes cleanly
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
       const defaultExported = host.exportReplay();
       expect(defaultExported.filename).toBe(
         "tide-poppers-classic-01-seed3.replay.json",
       );
       expect(createUrlSpy).toHaveBeenCalledTimes(1);
+      // The URL outlives the click, so a browser that reads the blob late still can.
+      expect(revokeUrlSpy).not.toHaveBeenCalled();
+      vi.runOnlyPendingTimers();
+      vi.useRealTimers();
       expect(revokeUrlSpy).toHaveBeenCalledWith("blob:mock-replay");
 
       const statusEl = mustEl(container, '[data-testid="replay-status"]');
@@ -2004,5 +2009,286 @@ describe("createClassicMacGameHost", () => {
 
     expect(await runPeakHitStopCheck("modern")).toBe(4);
     expect(await runPeakHitStopCheck("retro")).toBe(2);
+  });
+
+  it("syncs audio once per frame even when Agent telemetry arrives between frames or mid-frame", async () => {
+    const audioSink = new NullAudioSink();
+    const syncSpy = vi.spyOn(audioSink, "sync");
+    const container = document.createElement("div");
+    const host = createClassicMacGameHost({
+      container,
+      levels: [makeMicroCrushLevel()],
+      renderer: createFakeRenderer().renderer,
+      audioSink,
+      agentTransport: new MockAgentTransport({
+        responses: [
+          {
+            thought: "Hold",
+            actions: [{ action: "wait", dir: "none", amount: 1 }],
+          },
+          {
+            thought: "Hold",
+            actions: [{ action: "wait", dir: "none", amount: 1 }],
+          },
+        ],
+      }),
+      requestFrame: () => 1,
+      cancelFrame: vi.fn(),
+      windowTarget: null,
+    });
+    await host.start();
+    host.startAgentRun();
+
+    let ts = 0;
+    host.stepFrame(ts);
+    syncSpy.mockClear();
+    ts += FIXED_TICK_MS;
+    host.stepFrame(ts);
+    expect(host.getAgentTelemetry().status).toBe("thinking");
+    expect(syncSpy).toHaveBeenCalledTimes(1);
+    expect(audioSink.getLastSync().context?.agentWaiting).toBe(true);
+
+    await vi.waitFor(() => {
+      expect(host.getAgentTelemetry().status).toBe("executing");
+    });
+    expect(syncSpy).toHaveBeenCalledTimes(1);
+
+    // Several substeps in one frame: the Plan runs out and the next request goes out mid-frame.
+    ts += FIXED_TICK_MS * 3;
+    host.stepFrame(ts);
+    expect(host.getAgentTelemetry().status).toBe("thinking");
+    expect(syncSpy).toHaveBeenCalledTimes(2);
+    host.dispose();
+  });
+
+  it("switches to the freeze music for a Freeze but not for an ink-trapped Enemy", async () => {
+    const startHost = async (
+      overrides: Partial<Parameters<typeof createClassicMacGameHost>[0]>,
+    ) => {
+      const audioSink = new NullAudioSink();
+      const host = createClassicMacGameHost({
+        container: document.createElement("div"),
+        renderer: createFakeRenderer().renderer,
+        audioSink,
+        requestFrame: () => 1,
+        cancelFrame: vi.fn(),
+        windowTarget: null,
+        ...overrides,
+      });
+      await host.start();
+      /** Play until the first Enemy is trapped and return what the AudioSink got in that frame. */
+      const playToFirstTrap = (maxTick: number) => {
+        for (let ts = 0; host.getState().tick < maxTick; ts += FIXED_TICK_MS) {
+          host.stepFrame(ts);
+          const { context, events } = audioSink.getLastSync();
+          const trap = events.find((e) => e.type === "enemyTrapped");
+          if (trap !== undefined) {
+            return { source: trap.source, freezeActive: context?.freezeActive };
+          }
+          expect(context?.freezeActive).toBe(false);
+        }
+        throw new Error(`No Enemy trapped by tick ${String(maxTick)}`);
+      };
+      return { host, playToFirstTrap };
+    };
+
+    // Drifters spawn every Tick on Pip's row; with this seed, a Freeze lands on Pip at once.
+    const freeze = await startHost({
+      seed: 77,
+      levels: [
+        {
+          ...makeMicroCrushLevel(),
+          grid: [
+            ...Array.from({ length: 12 }, () => "..............."),
+            ".......P.......",
+          ],
+          enemies: [{ archetype: "urchin", x: 1, y: 1 }],
+          rulesOverrides: {
+            readyTicks: 0,
+            drifterSpawnTicks: 1,
+            urchinSpeed: 0.0001,
+          },
+        },
+      ],
+    });
+    expect(freeze.playToFirstTrap(30)).toEqual({
+      source: "freeze",
+      freezeActive: true,
+    });
+    freeze.host.dispose();
+
+    const ink = await startHost({});
+    const loaded = ink.host.loadReplayJson(
+      readFileSync(
+        resolve(
+          "test/fixtures/replays/03-classic-09-dynamite-cascade.replay.json",
+        ),
+        "utf8",
+      ),
+    );
+    expect(loaded.ok).toBe(true);
+    ink.host.setReplaySpeed(4);
+    expect(ink.playToFirstTrap(600)).toEqual({
+      source: "ink_trap",
+      freezeActive: false,
+    });
+    ink.host.dispose();
+  });
+
+  it("keeps the strategy caret across a shell swap and a failed Modern mount", async () => {
+    const container = document.createElement("div");
+    document.body.append(container);
+    const modernMount: { fail: boolean } = { fail: false };
+    const host = createClassicMacGameHost({
+      container,
+      levels: [makeMicroCrushLevel()],
+      audioSink: new NullAudioSink(),
+      agentTransport: new MockAgentTransport({ responses: [] }),
+      createRendererImpl: (kind) => {
+        const { renderer } = createFakeRenderer();
+        return Promise.resolve(
+          kind === "modern" && modernMount.fail
+            ? { ...renderer, mount: () => Promise.reject(new Error("no GPU")) }
+            : renderer,
+        );
+      },
+      requestFrame: () => 1,
+      cancelFrame: vi.fn(),
+      windowTarget: null,
+    });
+    const prompt = (): HTMLTextAreaElement => {
+      const el = container.querySelector(
+        '[data-testid="agent-strategy-prompt"]',
+      );
+      if (!(el instanceof HTMLTextAreaElement)) {
+        throw new Error("Expected strategy textarea");
+      }
+      return el;
+    };
+    const caret = () => {
+      const el = prompt();
+      return [el.selectionStart, el.selectionEnd, el.selectionDirection];
+    };
+
+    try {
+      await host.start();
+      mustButton(container, '[data-testid="btn-agent"]').click();
+      prompt().focus();
+      prompt().value = "Push the gold bubble first";
+      prompt().setSelectionRange(5, 13, "backward");
+
+      await host.setRenderer("modern");
+      expect(container.querySelector('[data-shell="modern"]')).not.toBeNull();
+      expect(document.activeElement).toBe(prompt());
+      expect(caret()).toEqual([5, 13, "backward"]);
+
+      await host.setRenderer("retro");
+      modernMount.fail = true;
+      await host.setRenderer("modern");
+      expect(host.getRendererKind()).toBe("retro");
+      expect(container.querySelector('[data-shell="retro"]')).not.toBeNull();
+      expect(
+        mustEl(container, '[data-testid="agent-drawer"]').className,
+      ).not.toContain("hidden");
+      expect(prompt().value).toBe("Push the gold bubble first");
+      expect(document.activeElement).toBe(prompt());
+      expect(caret()).toEqual([5, 13, "backward"]);
+    } finally {
+      host.dispose();
+      container.remove();
+    }
+  });
+
+  it("keeps an active Replay running and verified across a shell swap", async () => {
+    const container = document.createElement("div");
+    const host = createClassicMacGameHost({
+      container,
+      audioSink: new NullAudioSink(),
+      createRendererImpl: () => Promise.resolve(createFakeRenderer().renderer),
+      requestFrame: () => 1,
+      cancelFrame: vi.fn(),
+      windowTarget: null,
+    });
+    await host.start();
+    const loaded = host.loadReplayJson(
+      readFileSync(
+        resolve(
+          "test/fixtures/replays/03-classic-09-dynamite-cascade.replay.json",
+        ),
+        "utf8",
+      ),
+    );
+    if (!loaded.ok) {
+      throw new Error(loaded.error);
+    }
+    host.setReplaySpeed(4);
+    const { totalTicks } = loaded.replay;
+    let ts = 0;
+    const playTo = (tick: number): void => {
+      while (host.getState().tick < tick) {
+        host.stepFrame(ts);
+        ts += FIXED_TICK_MS;
+      }
+    };
+
+    playTo(Math.floor(totalTicks / 2));
+    const tickAtSwap = host.getState().tick;
+    await host.setRenderer("modern");
+    expect(container.querySelector('[data-shell="modern"]')).not.toBeNull();
+    expect(host.isReplayActive()).toBe(true);
+    expect(host.getReplaySpeed()).toBe(4);
+    expect(host.getState().tick).toBe(tickAtSwap);
+    const status = () =>
+      mustEl(container, '[data-testid="replay-status"]').textContent;
+    expect(status()).toBe(
+      `Replay ${String(tickAtSwap)}/${String(totalTicks)} · 4×`,
+    );
+
+    playTo(totalTicks);
+    expect(status()).toContain("Replay done");
+    host.dispose();
+  });
+
+  it("keeps movement keys held across a pause, and drops a push tapped or released during it", async () => {
+    const fakeWin = createFakeWindowTarget();
+    const keyboard = new KeyboardController();
+    const host = createClassicMacGameHost({
+      container: document.createElement("div"),
+      levels: [makeMicroCrushLevel()],
+      renderer: createFakeRenderer().renderer,
+      audioSink: new NullAudioSink(),
+      inputController: keyboard,
+      requestFrame: () => 1,
+      cancelFrame: vi.fn(),
+      windowTarget: fakeWin.target,
+    });
+    await host.start();
+    const poll = () => keyboard.pollIntent(host.getState(), 0);
+    const tapPause = (): void => {
+      fakeWin.emitKey("keydown", { code: "KeyP" });
+      fakeWin.emitKey("keyup", { code: "KeyP" });
+    };
+
+    fakeWin.emitKey("keydown", { code: "ArrowLeft" });
+    tapPause();
+    expect(host.isPaused()).toBe(true);
+    fakeWin.emitKey("keydown", { code: "Space" });
+    fakeWin.emitKey("keyup", { code: "Space" });
+    tapPause();
+    expect(host.isPaused()).toBe(false);
+    expect(poll()).toEqual({
+      kind: "intent",
+      intent: { move: "left", push: false },
+    });
+
+    // Releasing the key while paused must not leave it stuck.
+    tapPause();
+    fakeWin.emitKey("keyup", { code: "ArrowLeft" });
+    tapPause();
+    expect(poll()).toEqual({
+      kind: "intent",
+      intent: { move: null, push: false },
+    });
+    host.dispose();
   });
 });

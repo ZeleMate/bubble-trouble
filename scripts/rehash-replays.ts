@@ -138,8 +138,19 @@ export function runRehashCli(
     ((msg: string) => {
       console.log(msg);
     });
-  const check = argv.includes("--check");
-  const rawTargets = argv.filter((arg) => !arg.startsWith("--"));
+  // pnpm forwards a bare "--" separator to the script.
+  const args = argv.filter((arg) => arg !== "--");
+  const unknownFlags = args.filter(
+    (arg) => arg.startsWith("-") && arg !== "--check",
+  );
+  if (unknownFlags.length > 0) {
+    log(
+      `Unknown option(s): ${unknownFlags.join(", ")}. Only --check is supported; no files were changed.`,
+    );
+    return 2;
+  }
+  const check = args.includes("--check");
+  const rawTargets = args.filter((arg) => arg !== "--check");
 
   let targets: string[];
   if (rawTargets.length === 0) {

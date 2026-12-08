@@ -25,11 +25,9 @@ const {
 export interface ModernRenderBackend {
   readonly canvas: HTMLCanvasElement;
   readonly isWebGLFallback: boolean;
-  applyOptions(
-    options: ResolvedRendererOptions,
-    aspect: number,
-    focusDistance: number,
-  ): void;
+  applyOptions(options: ResolvedRendererOptions): void;
+  /** Move the depth-of-field focal plane; called whenever the camera pose changes. */
+  setFocusDistance(distance: number): void;
   render(): void;
   setSize(width: number, height: number, dpr: number): void;
   dispose(): void;
@@ -161,15 +159,17 @@ export async function createWebGpuRenderBackend(
   return {
     canvas,
     isWebGLFallback,
-    applyOptions(nextOptions, _aspect, focusDistance) {
+    applyOptions(nextOptions) {
       if (disposed) {
         return;
       }
-      focusDistanceUniform.value = focusDistance;
       rebuildPipeline(nextOptions);
       const w = Math.max(1, container.clientWidth || initialW);
       const h = Math.max(1, container.clientHeight || initialH);
       applyPresetSizing(nextOptions, w, h);
+    },
+    setFocusDistance(distance) {
+      focusDistanceUniform.value = distance;
     },
     render() {
       if (disposed) {

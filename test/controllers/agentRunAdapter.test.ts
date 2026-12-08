@@ -542,6 +542,13 @@ describe("AgentRunAdapter", () => {
     });
     adapter.start(state);
 
+    // GLM cannot turn reasoning off; the choice comes back with another model.
+    expect(adapter.getTelemetry().reasoningEffort).toBe("none");
+    adapter.setModel("z-ai/glm-5.3-flash");
+    expect(adapter.getTelemetry().reasoningEffort).toBe("low");
+    adapter.setModel("openai/gpt-6-luna");
+    expect(adapter.getTelemetry().reasoningEffort).toBe("none");
+
     adapter.setModel("z-ai/glm-5.3-flash");
     adapter.setReasoningEffort("medium");
     adapter.setStrategyPrompt("Stay near center");
@@ -1266,5 +1273,46 @@ describe("AgentRunAdapter", () => {
     await Promise.resolve();
     await Promise.resolve();
     expect(staleFailAdapter.getTelemetry().spentUsd).toBeCloseTo(0.02, 9);
+  });
+
+  it("halts on invalid cost metadata even when the response is stale", async () => {
+    const level = ACT1_CLASSIC_LEVELS;
+    const playing = createInitialRunState(level, {
+      mode: "classic",
+      seed: 1,
+      rulesOverrides: { readyTicks: 0 },
+    });
+    let resolvePlan!: (res: AgentPlanResult) => void;
+    const adapter = new AgentRunAdapter({
+      transport: {
+        requestPlan: () =>
+          new Promise((resolve) => {
+            resolvePlan = resolve;
+          }),
+      },
+    });
+    adapter.start(playing);
+    adapter.pollIntent(playing, 0);
+    const pending = adapter.waitForPendingDecision();
+    adapter.pause();
+    resolvePlan({
+      ok: true,
+      plan: {
+        thought: "Cost unknown",
+        actions: [{ action: "wait", dir: "none", amount: 1 }],
+      },
+      costUsd: Number.NaN,
+      latencyMs: 5,
+    });
+    await pending;
+
+    expect(adapter.getTelemetry()).toMatchObject({
+      status: "halted",
+      haltReason: "Invalid agent cost metadata.",
+      requiresHumanTakeover: true,
+      spentUsd: 0,
+    });
+    adapter.resume();
+    expect(adapter.getTelemetry().status).toBe("halted");
   });
 });

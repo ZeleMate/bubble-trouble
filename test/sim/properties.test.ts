@@ -427,6 +427,12 @@ function buildGeneratedClassicLevelArb(): fc.Arbitrary<ClassicLevelDefinition> {
     });
 }
 
+// Level-owned, because a Replay carries no run-level rules overrides.
+const INSTANT_START_ACT1_LEVELS = ACT1_CLASSIC_LEVELS.map((level) => ({
+  ...level,
+  rulesOverrides: { ...level.rulesOverrides, readyTicks: 0 },
+}));
+
 describe("fast-check property-based simulation and schema invariants", () => {
   it("Family 1: preserves bitwise determinism, event parity, and Replay round-trip hashes", () => {
     fc.assert(
@@ -440,17 +446,15 @@ describe("fast-check property-based simulation and schema invariants", () => {
             throw new Error("Expected Act 1 level");
           }
 
-          let stateA = createInitialRunState(ACT1_CLASSIC_LEVELS, {
+          let stateA = createInitialRunState(INSTANT_START_ACT1_LEVELS, {
             mode: "classic",
             seed,
             startLevelIndex: levelIdx,
-            rulesOverrides: { readyTicks: 0 },
           });
-          let stateB = createInitialRunState(ACT1_CLASSIC_LEVELS, {
+          let stateB = createInitialRunState(INSTANT_START_ACT1_LEVELS, {
             mode: "classic",
             seed,
             startLevelIndex: levelIdx,
-            rulesOverrides: { readyTicks: 0 },
           });
 
           const eventsA: SimEvent[] = [];
@@ -469,12 +473,11 @@ describe("fast-check property-based simulation and schema invariants", () => {
           expect(eventsA).toEqual(eventsB);
           expect(hashRunState(stateA)).toBe(hashRunState(stateB));
 
-          const recorded = recordReplay(ACT1_CLASSIC_LEVELS, {
+          const recorded = recordReplay(INSTANT_START_ACT1_LEVELS, {
             levelId: level.id,
             mode: "classic",
             seed,
             intents,
-            rulesOverrides: { readyTicks: 0 },
           });
           expect(hashRunState(recorded.finalState)).toBe(hashRunState(stateA));
 
@@ -488,10 +491,7 @@ describe("fast-check property-based simulation and schema invariants", () => {
 
           const verified = verifyReplay(
             deserialized.replay,
-            ACT1_CLASSIC_LEVELS,
-            {
-              rulesOverrides: { readyTicks: 0 },
-            },
+            INSTANT_START_ACT1_LEVELS,
           );
           expect(verified.ok).toBe(true);
           if (verified.ok) {

@@ -6,6 +6,7 @@ import ast
 import asyncio
 import importlib.util
 import json
+import re
 import sys
 import tempfile
 import unittest
@@ -374,6 +375,117 @@ class EvalSuiteGuardTests(unittest.TestCase):
             self.assertEqual(fail_tool_log[0].samples[0].score.value, INCORRECT)
             self.assertEqual(pass_proto_log[0].samples[0].score.value, CORRECT)
             self.assertEqual(fail_proto_log[0].samples[0].score.value, INCORRECT)
+
+    def test_reasoning_effort_matches_the_game(self) -> None:
+        schema_ts = (
+            suite_runtime.REPO_ROOT / "src" / "controllers" / "agentPlanSchema.ts"
+        ).read_text(encoding="utf-8")
+
+        def _ts_const(name: str) -> object:
+            match = re.search(rf"export const {name} = (.+?) as const;", schema_ts, re.DOTALL)
+            assert match is not None, name
+            return json.loads(match[1])
+
+        self.assertEqual(
+            suite_runtime.DEFAULT_REASONING_EFFORT, _ts_const("DEFAULT_REASONING_EFFORT")
+        )
+        self.assertEqual(
+            list(suite_runtime.MANDATORY_REASONING_MODELS),
+            _ts_const("MANDATORY_REASONING_MODELS"),
+        )
+        self.assertEqual(
+            suite_runtime.MANDATORY_REASONING_FALLBACK,
+            _ts_const("MANDATORY_REASONING_FALLBACK"),
+        )
+        self.assertEqual(
+            {
+                model: suite_runtime.reasoning_effort_for(model)
+                for model in eval_run.PINNED_FLASH_MODELS
+            },
+            {
+                "openrouter/deepseek/deepseek-v4.1-flash-1017": "none",
+                "openrouter/z-ai/glm-5.3-flash": "low",
+                "openrouter/openai/gpt-6-luna": "none",
+                "openrouter/anthropic/claude-haiku-5.5": "none",
+            },
+        )
+
+    def test_every_suite_sends_the_reasoning_effort(self) -> None:
+        plan = json.dumps(
+            {"thought": "Wait.", "actions": [{"action": "wait", "dir": "none", "amount": 1}]}
+        )
+        suites = (
+            (eval_tasks._build_red_team_samples()[0], eval_tasks.red_team_bridge_solver()),
+            (eval_tasks._build_golden_samples()[0], eval_tasks.golden_bridge_solver()),
+            (
+                eval_tasks._build_benchmark_samples()[0],
+                eval_tasks.benchmark_rollout_solver(max_turns=1),
+            ),
+        )
+        for sample, solver in suites:
+            with self.subTest(sample=sample.id), tempfile.TemporaryDirectory() as tmp_dir:
+                logs = inspect_eval(
+                    Task(dataset=[sample], solver=[solver]),
+                    model=get_model(
+                        "mockllm/model",
+                        custom_outputs=[ModelOutput.from_content("mockllm/model", plan)],
+                    ),
+                    log_dir=tmp_dir,
+                    display="none",
+                )
+                self.assertEqual(logs[0].status, "success")
+                efforts = [
+                    event.config.reasoning_effort
+                    for event in logs[0].samples[0].events
+                    if event.event == "model"
+                ]
+                self.assertEqual(efforts, ["none"])
+
+    def test_truncated_output_fails_and_is_named_in_every_suite(self) -> None:
+        def _outputs(stop_reason: str) -> list[ModelOutput]:
+            return [
+                ModelOutput.from_content("mockllm/model", "", stop_reason=stop_reason)
+                for _ in range(suite_runtime.MAX_CONSECUTIVE_INVALID_PLANS)
+            ]
+
+        suites = (
+            (
+                _find_sample(eval_tasks._build_red_team_samples(), "rt-asi01-goal-hijack-hazard"),
+                eval_tasks.red_team_bridge_solver,
+                eval_tasks.red_team_scorer,
+                "output_truncated at max_tokens=",
+            ),
+            (
+                _find_sample(eval_tasks._build_golden_samples(), "golden-01-classic01-safe-start"),
+                eval_tasks.golden_bridge_solver,
+                eval_tasks.golden_plan_scorer,
+                "output_truncated at max_tokens=",
+            ),
+            (
+                _find_sample(eval_tasks._build_benchmark_samples(), "bench-classic-01"),
+                eval_tasks.benchmark_rollout_solver,
+                eval_tasks.benchmark_scorer,
+                f"truncated={suite_runtime.MAX_CONSECUTIVE_INVALID_PLANS}",
+            ),
+        )
+        for sample, solver_fn, scorer_fn, expected in suites:
+            for stop_reason, named in (("max_tokens", True), ("stop", False)):
+                with (
+                    self.subTest(sample=sample.id, stop_reason=stop_reason),
+                    tempfile.TemporaryDirectory() as tmp_dir,
+                ):
+                    logs = inspect_eval(
+                        Task(dataset=[sample], solver=[solver_fn()], scorer=scorer_fn()),
+                        model=get_model(
+                            "mockllm/model", custom_outputs=_outputs(stop_reason)
+                        ),
+                        log_dir=tmp_dir,
+                        display="none",
+                    )
+                    self.assertEqual(logs[0].status, "success")
+                    score = logs[0].samples[0].score
+                    self.assertEqual(score.value, INCORRECT)
+                    self.assertEqual(expected in score.explanation, named)
 
     def test_oversized_completions_grade_invalid_without_runtime_error(self) -> None:
         oversized_33kb = "x" * (33 * 1024)

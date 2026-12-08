@@ -51,3 +51,12 @@ Chosen option: **Localhost Vite BFF proxy, prompt-driven faithful `AgentRunAdapt
 - Good: Flat strict JSON Schema maximizes provider compatibility across OpenRouter's multi-endpoint routing while Zod `safeParse()` protects `src/sim/` at both proxy and client trust boundaries.
 - Neutral/trade-off: Because `AgentRunAdapter` does not inject hardcoded dodge reflexes, weak prompts will visibly walk **Pip** into hazards—by design, putting strategy quality squarely in prompt iteration and evals.
 - Bad: `configureServer` / `configurePreviewServer` is localhost-only; if public web hosting is ever brought into scope, `/api/agent/*` must move to a real backend/edge service.
+
+## Amendment (2026-12-07): reasoning off by default
+
+The default `reasoning_effort` changes from `low` to `none`, in the game and in the evals. This replaces the default in decision 5.
+
+- On `deepseek/deepseek-v4.1-flash-1017`, providers apply `low` very differently. In a live eval run with an 8,192-token output cap, 30 of 39 recorded calls took longer than the game's `15 s` timeout, and two `golden` samples used the whole cap on reasoning and returned no **Plan**.
+- With reasoning off, 1 of 200 calls took longer than `15 s`, and `red_team` and `golden` both scored `1.0`.
+- `z-ai/glm-5.3-flash` cannot turn reasoning off. It gets `low` when `none` is selected.
+- Trade-off: the model may plan less carefully. With `low` it cleared `classic-01` in 8 turns; with reasoning off it did not clear it in 40. Each result is a single run. Players can still select `minimal`, `low` or `medium`.

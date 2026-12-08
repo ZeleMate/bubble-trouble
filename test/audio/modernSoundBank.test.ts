@@ -810,4 +810,75 @@ describe("ModernSoundBank and WebAudioSink Retro <-> Modern runtime switching", 
     expect(directModernSink.getActiveProfile()).toBe("modern");
     directModernSink.dispose();
   });
+
+  it("starts an interrupted crossfade, reverb ramp, or ducking sweep from the audible value", async () => {
+    const fake = createFullFakeAudioContext("running");
+    const sink = new WebAudioSink({
+      settings: { ...DEFAULT_AUDIO_SETTINGS, profile: "retro" },
+      createAudioContext: () => fake.ctx,
+      nowMs: () => 1000,
+      setIntervalFn: () => 1,
+      clearIntervalFn: vi.fn(),
+      visibilityTarget: null,
+    });
+    await sink.unlock();
+    const playing: AudioSyncState = {
+      phase: "playing",
+      musicTrack: "act1",
+      bossPhase: 0,
+      freezeActive: false,
+      lowTime: false,
+      paused: false,
+      simSpeedMultiplier: 1,
+    };
+    sink.sync(playing, []);
+
+    // Anchors set at the current time on every gain that then ramps to a new target.
+    const rampsFromNow = () => {
+      const now = fake.ctx.currentTime;
+      return fake.getStats().gainTracks.flatMap((track) => {
+        const [anchor, ramp] = track.events.slice(-2);
+        return anchor?.kind === "set" &&
+          ramp?.kind === "linear" &&
+          anchor.time === now
+          ? [{ from: anchor.value, to: ramp.value }]
+          : [];
+      });
+    };
+
+    sink.setSettings({ ...DEFAULT_AUDIO_SETTINGS, profile: "modern" });
+    expect(rampsFromNow()).toEqual(
+      expect.arrayContaining([
+        { from: 1, to: 0 },
+        { from: 0, to: 1 },
+      ]),
+    );
+
+    // Swap back after a third of the fade: lanes are at 2/3 and 1/3, not at their targets.
+    fake.advanceTime(MUSIC_CROSSFADE_DURATION_SEC / 3);
+    sink.setSettings({ ...DEFAULT_AUDIO_SETTINGS, profile: "retro" });
+    const laneRamps = rampsFromNow().filter((r) => r.from !== 0.24);
+    expect(laneRamps).toHaveLength(2);
+    expect(laneRamps[0]?.from).toBeCloseTo(2 / 3);
+    expect(laneRamps[0]?.to).toBe(1);
+    expect(laneRamps[1]?.from).toBeCloseTo(1 / 3);
+    expect(laneRamps[1]?.to).toBe(0);
+
+    // The Modern reverb return is halfway down when the third swap turns it back up.
+    fake.advanceTime(MUSIC_CROSSFADE_DURATION_SEC / 2);
+    sink.setSettings({ ...DEFAULT_AUDIO_SETTINGS, profile: "modern" });
+    const reverbRamp = rampsFromNow().find((r) => r.to === 0.24);
+    expect(reverbRamp?.from).toBeCloseTo(0.12);
+
+    // An Agent answer that arrives halfway through the ducking sweep.
+    fake.advanceTime(1);
+    sink.sync({ ...playing, agentWaiting: true }, []);
+    const ducked = rampsFromNow()[0]?.to ?? 1;
+    expect(ducked).toBeCloseTo(0.501, 2);
+    fake.advanceTime(0.15);
+    sink.sync({ ...playing, agentWaiting: false }, []);
+    expect(rampsFromNow()).toHaveLength(1);
+    expect(rampsFromNow()[0]?.from).toBeCloseTo((1 + ducked) / 2);
+    sink.dispose();
+  });
 });

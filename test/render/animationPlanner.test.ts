@@ -848,6 +848,7 @@ describe("retro animation, bounce pip, telegraph, and VFX planner", () => {
       defeatVfx,
       DEFAULT_RENDERER_OPTIONS,
     );
+    expect(defeatScene.ammoSpawners).toEqual([]);
     expect(defeatScene.boss).toBeNull();
     expect(defeatScene.tentacles).toHaveLength(0);
 

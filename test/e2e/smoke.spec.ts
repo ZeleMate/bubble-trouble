@@ -1,0 +1,365 @@
+import { readFile } from "node:fs/promises";
+import { test as base, expect, type Page } from "@playwright/test";
+
+import {
+  CLASSIC_CAMPAIGN_LEVELS,
+  DEFAULT_AGENT_MODEL,
+  PINNED_AGENT_MODELS,
+  createInitialRunState,
+  decodeIntentRuns,
+  deserializeReplay,
+  stepSimulation,
+  verifyReplay,
+  type AgentPlan,
+  type CardinalDir,
+  type ReplayArtifact,
+  type SimEvent,
+} from "../../src/index.js";
+
+/** `main.ts` seeds each Run from `Date.now()`, so a fixed clock gives a fixed seed. */
+const FIXED_SEED = 1;
+
+/**
+ * Every test gets a page with a fixed seed, no WebGPU, and no network beyond the
+ * preview server. The test fails on any uncaught exception, console error, or
+ * request it did not mock.
+ */
+const test = base.extend<{ browserGuards: undefined }>({
+  browserGuards: [
+    async ({ page, baseURL }, use) => {
+      const problems: string[] = [];
+      page.on("pageerror", (error) => {
+        problems.push(`pageerror: ${error.message}`);
+      });
+      page.on("console", (message) => {
+        if (message.type() === "error") {
+          problems.push(`console.error: ${message.text()}`);
+        }
+      });
+      await page.route(
+        (url) =>
+          url.origin !== baseURL || url.pathname.startsWith("/api/agent/"),
+        async (route) => {
+          problems.push(`unmocked request: ${route.request().url()}`);
+          await route.abort();
+        },
+      );
+      await page.addInitScript((seed) => {
+        Date.now = () => seed;
+        // Without navigator.gpu, Three.js takes its WebGL2 fallback.
+        Object.defineProperty(Navigator.prototype, "gpu", {
+          configurable: true,
+          get: () => undefined,
+        });
+      }, FIXED_SEED);
+
+      await use(undefined);
+
+      // Let the frame in progress finish so a late error is still counted.
+      await waitForFrames(page, 2);
+      expect(problems).toEqual([]);
+    },
+    { auto: true },
+  ],
+});
+
+async function waitForFrames(page: Page, count: number): Promise<void> {
+  await page.evaluate(async (frames) => {
+    for (let i = 0; i < frames; i += 1) {
+      await new Promise(requestAnimationFrame);
+    }
+  }, count);
+}
+
+async function readScore(page: Page): Promise<number> {
+  const text = await page.getByTestId("hud-score").innerText();
+  return Number(text.replaceAll(",", ""));
+}
+
+/** Boot the app and wait until the ready countdown hands control to the player. */
+async function bootClassic01(page: Page): Promise<void> {
+  await page.goto("/");
+  await expect(page.locator('[data-shell="retro"]')).toBeVisible();
+  await expect(page.getByTestId("arena-stage")).toHaveAttribute(
+    "data-renderer",
+    "retro",
+  );
+  await expect(page.getByTestId("hud-level")).toHaveText("LV 1/12");
+  await expect(page.getByTestId("hud-level-name")).toHaveText(
+    "Tidepool Warmup",
+  );
+  await expect(page.locator('[data-banner-kind="none"]')).toBeAttached();
+}
+
+/** Hold a direction and tap push until the score rises, as a player would. */
+async function moveAndPushUntilScore(
+  page: Page,
+  key: "ArrowLeft" | "ArrowRight",
+): Promise<void> {
+  const before = await readScore(page);
+  await page.keyboard.down(key);
+  await expect
+    .poll(
+      async () => {
+        await page.keyboard.press("Space");
+        return readScore(page);
+      },
+      // Software rendering on a CI runner can drop the simulation well below real time.
+      { intervals: [100], timeout: 30_000 },
+    )
+    .toBeGreaterThan(before);
+  await page.keyboard.up(key);
+}
+
+/**
+ * Count the distinct colours on the Arena canvas. A blank or unpainted canvas has one.
+ * The read happens in a frame callback queued behind the game's own, because a WebGL
+ * drawing buffer is only readable until the frame is composited.
+ */
+async function countArenaColors(page: Page): Promise<number> {
+  return page.getByTestId("arena-stage").evaluate(async (stage) => {
+    const source = stage.querySelector("canvas");
+    if (source === null) {
+      throw new Error("The Arena stage has no canvas.");
+    }
+    const copy = document.createElement("canvas");
+    copy.width = 160;
+    copy.height = 120;
+    const context = copy.getContext("2d");
+    if (context === null) {
+      throw new Error("2D canvas context is unavailable.");
+    }
+    await new Promise<void>((resolve) => {
+      requestAnimationFrame(() => {
+        context.drawImage(source, 0, 0, copy.width, copy.height);
+        resolve();
+      });
+    });
+    const { data } = context.getImageData(0, 0, copy.width, copy.height);
+    return new Set(new Uint32Array(data.buffer)).size;
+  });
+}
+
+interface ExportedRun {
+  readonly replay: ReplayArtifact;
+  readonly events: readonly SimEvent[];
+}
+
+/**
+ * Pause and export the Run through the UI, then replay it in Node. Verification fails
+ * unless Node reproduces every state hash the browser recorded.
+ */
+async function exportAndVerifyRun(page: Page): Promise<ExportedRun> {
+  await page.getByTestId("btn-pause").click();
+  await page.getByTestId("btn-replay").click();
+  const downloading = page.waitForEvent("download");
+  await page.getByTestId("btn-export-replay").click();
+  const download = await downloading;
+
+  const parsed = deserializeReplay(
+    await readFile(await download.path(), "utf8"),
+  );
+  if (!parsed.ok) {
+    throw new Error(`Invalid Replay export: ${JSON.stringify(parsed.issues)}`);
+  }
+  const { replay } = parsed;
+  expect(replay).toMatchObject({
+    levelId: "classic-01",
+    mode: "classic",
+    seed: FIXED_SEED,
+  });
+  expect(verifyReplay(replay, CLASSIC_CAMPAIGN_LEVELS)).toMatchObject({
+    ok: true,
+    verifiedCheckpoints: replay.checkpoints.length,
+  });
+  expect(replay.expectedOutcome.score).toBe(await readScore(page));
+
+  const events: SimEvent[] = [];
+  let state = createInitialRunState(CLASSIC_CAMPAIGN_LEVELS, {
+    mode: "classic",
+    seed: replay.seed,
+  });
+  for (const intent of decodeIntentRuns(replay.inputs)) {
+    const result = stepSimulation(state, intent);
+    state = result.state;
+    events.push(...result.events);
+  }
+  return { replay, events };
+}
+
+/** Directions of the successful bubble pushes in a Run, with consecutive repeats merged. */
+function pushDirections(events: readonly SimEvent[]): CardinalDir[] {
+  const dirs: CardinalDir[] = [];
+  for (const event of events) {
+    if (event.type === "bubblePushed" && event.dir !== dirs.at(-1)) {
+      dirs.push(event.dir);
+    }
+  }
+  return dirs;
+}
+
+test("Retro boots and plays classic-01 from the keyboard", async ({ page }) => {
+  await bootClassic01(page);
+  expect(await countArenaColors(page)).toBeGreaterThan(8);
+  expect(await readScore(page)).toBe(0);
+
+  // Pip starts at (7, 10); the nearest bubble to the left is at (4, 10).
+  await moveAndPushUntilScore(page, "ArrowLeft");
+
+  const { events } = await exportAndVerifyRun(page);
+  expect(events).toContainEqual(
+    expect.objectContaining({ type: "pipMoved", dir: "left" }),
+  );
+  expect(pushDirections(events)).toEqual(["left"]);
+});
+
+test("Retro and Modern renderers swap live without resetting the Run", async ({
+  page,
+}) => {
+  // A CI runner draws Modern in software, where a frame costs time per pixel and the
+  // first one also waits for every shader to compile. Keep the canvas small and allow
+  // for the compile; the assertions are the same as on a fast machine.
+  test.slow();
+  await page.setViewportSize({ width: 640, height: 480 });
+
+  await bootClassic01(page);
+  await moveAndPushUntilScore(page, "ArrowLeft");
+  const retroScore = await readScore(page);
+
+  await page.getByTestId("setting-renderer").selectOption("modern");
+  await expect(page.locator('[data-shell="modern"]')).toBeVisible();
+  // Set once the renderer has mounted; a failed mount falls back to "retro" instead.
+  await expect(page.getByTestId("arena-stage")).toHaveAttribute(
+    "data-renderer",
+    "modern",
+  );
+  await expect(page.locator('[data-shell="retro"]')).toHaveCount(0);
+  await expect(page.getByTestId("hud-level-name")).toHaveText(
+    "Tidepool Warmup",
+  );
+  expect(await readScore(page)).toBeGreaterThanOrEqual(retroScore);
+
+  // getContext returns the existing context only when its type matches.
+  const isWebGl2 = await page
+    .getByTestId("arena-stage")
+    .locator("canvas")
+    .evaluate(
+      (canvas: HTMLCanvasElement) => canvas.getContext("webgl2") !== null,
+    );
+  expect(isWebGl2).toBe(true);
+  await expect
+    .poll(() => countArenaColors(page), { timeout: 60_000 })
+    .toBeGreaterThan(8);
+
+  // The Run is still playable in the Modern shell.
+  await moveAndPushUntilScore(page, "ArrowRight");
+  const modernScore = await readScore(page);
+
+  await page.getByTestId("setting-renderer").selectOption("retro");
+  await expect(page.locator('[data-shell="retro"]')).toBeVisible();
+  await expect(page.getByTestId("arena-stage")).toHaveAttribute(
+    "data-renderer",
+    "retro",
+  );
+  await expect(page.locator('[data-shell="modern"]')).toHaveCount(0);
+  expect(await countArenaColors(page)).toBeGreaterThan(8);
+  expect(await readScore(page)).toBeGreaterThanOrEqual(modernScore);
+
+  // One recording holds both pushes, so neither swap restarted the Run.
+  const { events } = await exportAndVerifyRun(page);
+  expect(pushDirections(events)).toEqual(["left", "right"]);
+});
+
+test("a mocked Agent Run executes its Plan and hands over to a human mid-Plan", async ({
+  page,
+}) => {
+  const scoringPlan: AgentPlan = {
+    thought: "Push the left bubble into the wall and pop it.",
+    actions: [
+      { action: "move", dir: "left", amount: 2 },
+      { action: "push", dir: "left", amount: 12 },
+      { action: "move", dir: "left", amount: 2 },
+      { action: "push", dir: "left", amount: 12 },
+    ],
+  };
+  // 480 ticks (8 s), long enough that Take Over always lands inside this Plan.
+  const longWaitPlan: AgentPlan = {
+    thought: "Hold position.",
+    actions: Array.from({ length: 16 }, () => ({
+      action: "wait" as const,
+      dir: "none" as const,
+      amount: 30,
+    })),
+  };
+  const actRequests: unknown[] = [];
+  // Holds the second Plan back so the first stays on screen while it is checked.
+  const secondPlan = Promise.withResolvers<undefined>();
+
+  await page.route("**/api/agent/health", (route) =>
+    route.fulfill({
+      json: {
+        configured: true,
+        allowlistedModels: PINNED_AGENT_MODELS,
+        sessionSpendUsd: 0,
+        sessionCapUsd: 1,
+      },
+    }),
+  );
+  await page.route("**/api/agent/act", async (route) => {
+    actRequests.push(route.request().postDataJSON());
+    const isFirst = actRequests.length === 1;
+    if (!isFirst) {
+      await secondPlan.promise;
+    }
+    await route.fulfill({
+      json: {
+        ok: true,
+        plan: isFirst ? scoringPlan : longWaitPlan,
+        costUsd: 0.00003,
+        latencyMs: 12,
+      },
+    });
+  });
+
+  await bootClassic01(page);
+  await page.getByTestId("btn-agent").click();
+  await expect(page.getByTestId("agent-health-status")).toContainText(
+    "Key: Ready",
+  );
+  await expect(page.getByTestId("agent-takeover")).toBeDisabled();
+
+  await page.getByTestId("agent-start").click();
+  await expect(page.getByTestId("agent-thought")).toHaveText(
+    scoringPlan.thought,
+  );
+  await expect(page.getByTestId("agent-plan-list").locator("li")).toHaveCount(
+    scoringPlan.actions.length,
+  );
+
+  // The second Plan is only requested once the first has been played out.
+  await expect.poll(() => actRequests.length).toBe(2);
+  await expect(page.getByTestId("agent-status")).toHaveText("Thinking…");
+  secondPlan.resolve(undefined);
+  await expect(page.getByTestId("agent-thought")).toHaveText(
+    longWaitPlan.thought,
+  );
+  await expect(page.getByTestId("agent-status")).toHaveText("Executing");
+  await expect(page.getByTestId("agent-decisions")).toHaveText("2");
+  const agentScore = await readScore(page);
+  expect(agentScore).toBeGreaterThan(0);
+
+  await page.getByTestId("agent-takeover").click();
+  await expect(page.getByTestId("agent-status")).toHaveText("Human Control");
+  await expect(page.getByTestId("agent-takeover")).toBeDisabled();
+  await moveAndPushUntilScore(page, "ArrowRight");
+
+  expect(actRequests).toHaveLength(2);
+  expect(actRequests[0]).toMatchObject({
+    model: DEFAULT_AGENT_MODEL,
+    snapshot: { mode: "classic", levelIndex: 0 },
+  });
+
+  // One recording holds the agent's push and the human's, so Take Over kept the Run.
+  const { events } = await exportAndVerifyRun(page);
+  expect(pushDirections(events)).toEqual(["left", "right"]);
+});

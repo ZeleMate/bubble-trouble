@@ -786,6 +786,19 @@ describe("Agent Run HUD state, Classic Mac drawer, and live Human Takeover", () 
     modelSel.value = "openai/gpt-6-luna";
     modelSel.dispatchEvent(new Event("change"));
     const reasonSel = mustSelect(container, '[data-testid="agent-reasoning"]');
+    const offOption = reasonSel.options[0];
+    expect(offOption?.textContent).toBe("off");
+    expect(reasonSel.value).toBe("none");
+    expect(offOption?.disabled).toBe(false);
+    // GLM cannot turn reasoning off, so the menu shows what is really sent.
+    modelSel.value = "z-ai/glm-5.3-flash";
+    modelSel.dispatchEvent(new Event("change"));
+    expect(reasonSel.value).toBe("low");
+    expect(offOption?.disabled).toBe(true);
+    modelSel.value = "openai/gpt-6-luna";
+    modelSel.dispatchEvent(new Event("change"));
+    expect(reasonSel.value).toBe("none");
+    expect(offOption?.disabled).toBe(false);
     reasonSel.value = "minimal";
     reasonSel.dispatchEvent(new Event("change"));
     mustButton(container, '[data-testid="agent-pacing-arcade"]').click();

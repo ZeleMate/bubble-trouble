@@ -176,10 +176,6 @@ function isDonePhase(phase: RunPhase): boolean {
   );
 }
 
-function isTerminalPhase(phase: RunPhase): boolean {
-  return phase === "run_won" || phase === "game_over";
-}
-
 function buildStateSummary(state: Readonly<RunState>): BridgeStateSummary {
   return {
     levelId: state.levelId,
@@ -314,6 +310,15 @@ function boundReturnedEvents(events: readonly SimEvent[]): {
   };
 }
 
+function hasNextLevel(state: Readonly<RunState>): boolean {
+  return state.levels[state.levelIndex + 1] !== undefined;
+}
+
+/**
+ * Run compiled Plan Intents until they are exhausted or the Plan no longer applies: Pip
+ * dies, the Level is cleared, or the next Level starts. A Plan sent during `level_clear`
+ * only runs down that phase, and only when there is a next Level.
+ */
 function simulateIntentSequence(
   initialState: Readonly<RunState>,
   intents: readonly Intent[],
@@ -327,13 +332,12 @@ function simulateIntentSequence(
   const collectedEvents: SimEvent[] = [];
   let executedTicks = 0;
   const startedInPlay = initialState.phase === "playing";
+  const startedInLevelClear =
+    initialState.phase === "level_clear" && hasNextLevel(initialState);
   const limit = Math.min(intents.length, maxTicks);
 
   for (let i = 0; i < limit; i += 1) {
-    if (isTerminalPhase(current.phase) || current.phase === "level_clear") {
-      break;
-    }
-    if (startedInPlay && current.phase !== "playing") {
+    if (isDonePhase(current.phase) && !startedInLevelClear) {
       break;
     }
 
@@ -345,7 +349,10 @@ function simulateIntentSequence(
       collectedEvents.push(event);
     }
 
-    if (isDonePhase(current.phase)) {
+    if (current.levelIndex !== initialState.levelIndex) {
+      break;
+    }
+    if (isDonePhase(current.phase) && !startedInLevelClear) {
       break;
     }
     if (startedInPlay && current.phase !== "playing") {
@@ -576,14 +583,19 @@ export class EvalBridgeSession {
     let executedTicks = simRun.executedTicks;
 
     const settleNonPlaying = req.settleNonPlaying ?? true;
-    if (settleNonPlaying && nextState.phase === "player_dying") {
+    const settlePhase = nextState.phase;
+    if (
+      settleNonPlaying &&
+      (settlePhase === "player_dying" ||
+        (settlePhase === "level_clear" && hasNextLevel(nextState)))
+    ) {
       const maxSettle = Math.min(
         MAX_STEP_TICKS - executedTicks,
-        nextState.rules.playerDyingTicks + 1,
+        nextState.phaseTicksRemaining + 1,
       );
       for (
         let i = 0;
-        i < maxSettle && nextState.phase === "player_dying";
+        i < maxSettle && nextState.phase === settlePhase;
         i += 1
       ) {
         const settleRes = stepSimulation(nextState, NEUTRAL_INTENT);
@@ -772,7 +784,9 @@ export class EvalBridgeSession {
       this.currentState !== null &&
       this.currentState.levelIndex !== prevLevelIndex
     ) {
+      // Execution stops on the tick the next Level starts, so all events are from the old one.
       this.recentEvents = [];
+      return;
     }
     for (const event of events) {
       if (event.type === "pipMoved") {
