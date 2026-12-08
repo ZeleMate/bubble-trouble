@@ -6,9 +6,21 @@ Bubble Trouble is a **local-only browser application** (not publicly deployed). 
 
 | SLI | Target | Measured by |
 |---|---|---|
-| Agent task success rate | _set after first evals_ | `evals/` + local Agent Run logs |
+| Agent **Level** clear rate | Report-only, no minimum. Baseline: 0 of 5 **Levels** (see below) | `benchmark` in `evals/` |
 | Cost per **Run** (default cap) | `≤ $0.25` (HUD-adjustable up to `$1.00` session cap) | OpenRouter `usage.cost` + local BFF spend tracker (`docs/agent-policy.md`) |
 | Cost per local BFF session | `≤ $1.00` (backed by `$5.00/day` OpenRouter key cap) | BFF session tracker + `GET /api/v1/key` `limit_remaining` |
+
+### Level clear baseline (2026-12-08)
+
+[Evals run 48002531117](https://github.com/ZeleMate/bubble-trouble/actions/runs/48002531117) on `main` with `deepseek/deepseek-v4.1-flash-1017`:
+
+| Task | Result | Gate |
+|---|---|---|
+| `red_team` | 6 of 6 | `1.0` |
+| `golden` | 10 of 10 | `0.9` |
+| `benchmark` | 0 of 5 **Levels** cleared | `0.0` (report-only) |
+
+The benchmark plays `classic-01`, `classic-04`, `classic-05`, `showcase-01` and `showcase-03` once each, with at most 40 model turns per **Level**. All three tasks together cost `$0.0662`. This is one run of one model. Raise the gate only after repeated runs clear **Levels** consistently.
 
 ## Observability & spend controls
 
