@@ -165,7 +165,7 @@ describe("HUD state helpers and high-score persistence", () => {
       paused: false,
       muted: false,
     });
-    expect(showcaseEdgeHud.actLabel).toBe("ACT 1");
+    expect(showcaseEdgeHud.actLabel).toBe("SHOWCASE");
     expect(showcaseEdgeHud.levelName).toBe(playingLow.levelId);
     expect(showcaseEdgeHud.timePercent).toBe(0);
     expect(showcaseEdgeHud.highScore).toBe(1250);

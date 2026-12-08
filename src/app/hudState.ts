@@ -330,7 +330,9 @@ export function deriveHudSnapshot(
     state.arena.levelTicksRemaining > 0 &&
     state.arena.levelTicksRemaining < LOW_TIME_SECONDS * tickRate;
 
-  const actNumber = state.mode === "classic" ? state.act : 1;
+  // Showcase Levels belong to no Act.
+  const actLabel =
+    state.mode === "classic" ? `ACT ${String(state.act)}` : "SHOWCASE";
   const boss = state.arena.boss;
 
   return {
@@ -347,7 +349,7 @@ export function deriveHudSnapshot(
     })),
     bonusMultiplier: state.bonusMultiplier,
     bonusMultiplierText: `x${String(state.bonusMultiplier)}`,
-    actLabel: `ACT ${String(actNumber)}`,
+    actLabel,
     levelLabel: `LV ${String(state.levelIndex + 1)}/${String(state.levels.length)}`,
     levelName,
     timeSeconds,
