@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  ARENA_HEIGHT,
+  ARENA_WIDTH,
   createInitialRunState,
   stepSimulation,
   type ClassicLevelDefinition,
@@ -8,6 +10,7 @@ import {
   type RunState,
   type SimEvent,
 } from "../../src/index.js";
+import { FAR_CORNER, arenaGrid } from "../support/arena.js";
 
 const IDLE: Intent = { move: null, push: false };
 
@@ -24,8 +27,8 @@ function makeLevel(
     name: "Enemies and Combos",
     theme: "act4_abyss",
     musicTrack: "act4",
-    width: 15,
-    height: 13,
+    width: ARENA_WIDTH,
+    height: ARENA_HEIGHT,
     grid,
     enemies,
     parSeconds: 80,
@@ -51,21 +54,7 @@ function runTicks(
 describe("Enemy AI state machines, Ink Traps, and multi-kill Bonus Multiplier combos", () => {
   it("runs all 4 Enemy AI behaviors including Crab/Jelly push telegraphs and Ink Squid 1-bounce self-trap", () => {
     const squidCorridor = makeLevel(
-      [
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        ".....#####.....",
-        ".....#..P#.....",
-        ".....#####.....",
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-      ],
+      arenaGrid(["", "", "", "", "", ".....#####", ".....#..P#", ".....#####"]),
       [{ archetype: "squid", x: 6, y: 6 }],
     );
     const squidInit = createInitialRunState([squidCorridor], {
@@ -94,21 +83,17 @@ describe("Enemy AI state machines, Ink Traps, and multi-kill Bonus Multiplier co
 
     // Test rebound self-trap when Pip steps out of the lane right after spit telegraph starts!
     const selfTrapLevel = makeLevel(
-      [
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        "......###......",
-        ".....#...#.....",
-        ".....#..P#.....",
-        ".....#...#.....",
-        "......###......",
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-      ],
+      arenaGrid([
+        "",
+        "",
+        "",
+        "",
+        "......###",
+        ".....#...#",
+        ".....#..P#",
+        ".....#...#",
+        "......###",
+      ]),
       [{ archetype: "squid", x: 6, y: 6 }],
     );
     const stInit = createInitialRunState([selfTrapLevel], {
@@ -143,21 +128,19 @@ describe("Enemy AI state machines, Ink Traps, and multi-kill Bonus Multiplier co
 
   it("telegraphs and executes Crab & Jelly bubble pushes while Crab avoids blocked Dynamite", () => {
     const pushLevelFixed = makeLevel(
-      [
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        "....#c.........",
-        "....#..........",
-        ".............P.",
-        "...............",
-        "....###........",
-        "....#d#........",
-        "....#.#........",
-        "...............",
-        "...............",
-      ],
+      arenaGrid([
+        "",
+        "",
+        "",
+        "",
+        "....#c",
+        "....#",
+        ".............P",
+        "",
+        "....###",
+        "....#d#",
+        "....#.#",
+      ]),
       [
         { archetype: "crab", x: 5, y: 10 },
         { archetype: "jelly", x: 5, y: 5 },
@@ -182,31 +165,14 @@ describe("Enemy AI state machines, Ink Traps, and multi-kill Bonus Multiplier co
   });
 
   it("scores 2-kill (2x), 3-kill (+1 step, min 2x), 4-kill (+2 steps, min 3x), and 5+-kill (5x) combos plus score 1-Ups", () => {
-    const comboLevel = makeLevel(
-      [
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        "P3.............",
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-      ],
-      [
-        { archetype: "urchin", x: 3, y: 6 },
-        { archetype: "crab", x: 5, y: 6 },
-        { archetype: "squid", x: 7, y: 6 },
-        { archetype: "jelly", x: 9, y: 6 },
-        { archetype: "jelly", x: 11, y: 6 },
-        { archetype: "jelly", x: 14, y: 12 }, // keep level active
-      ],
-    );
+    const comboLevel = makeLevel(arenaGrid(["", "", "", "", "", "", "P3"]), [
+      { archetype: "urchin", x: 3, y: 6 },
+      { archetype: "crab", x: 5, y: 6 },
+      { archetype: "squid", x: 7, y: 6 },
+      { archetype: "jelly", x: 9, y: 6 },
+      { archetype: "jelly", x: 11, y: 6 },
+      { archetype: "jelly", x: 14, y: 12 }, // keep level active
+    ]);
 
     const init = createInitialRunState([comboLevel], {
       mode: "classic",
@@ -228,27 +194,10 @@ describe("Enemy AI state machines, Ink Traps, and multi-kill Bonus Multiplier co
   });
 
   it("pops incubating Enemies for 50 points and awards extra lives at 10,000, 40,000, and every further 40,000", () => {
-    const level = makeLevel(
-      [
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        "......P........",
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-      ],
-      [
-        { archetype: "jelly", x: 7, y: 6, spawnDelayTicks: 100 },
-        { archetype: "urchin", x: 13, y: 11 },
-      ],
-    );
+    const level = makeLevel(arenaGrid(["", "", "", "", "", "", "......P"]), [
+      { archetype: "jelly", x: 7, y: 6, spawnDelayTicks: 100 },
+      { archetype: "urchin", ...FAR_CORNER },
+    ]);
     const init = createInitialRunState([level], {
       mode: "classic",
       seed: 1,

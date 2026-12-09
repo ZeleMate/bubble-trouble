@@ -81,7 +81,7 @@ export interface BouncePipOverlay {
   readonly color: string;
 }
 
-/** Planned sprite draw call with whole-pixel coordinates on the 544x480 canvas. */
+/** Planned sprite draw call with whole-pixel coordinates on the logical canvas. */
 export interface PlannedSpriteDraw {
   readonly spriteId: SpriteId;
   readonly frameIndex: number;

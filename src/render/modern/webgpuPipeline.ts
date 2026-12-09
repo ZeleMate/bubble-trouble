@@ -8,6 +8,10 @@ import { bloom } from "three/addons/tsl/display/BloomNode.js";
 import { dof } from "three/addons/tsl/display/DepthOfFieldNode.js";
 import { RenderPipeline, TSL, WebGPURenderer, type Node } from "three/webgpu";
 import type { ResolvedRendererOptions } from "../renderer.js";
+import {
+  FALLBACK_VIEWPORT_HEIGHT,
+  FALLBACK_VIEWPORT_WIDTH,
+} from "./cameraPlanner.js";
 import { resolveQualityPreset } from "./palette3d.js";
 
 const {
@@ -64,8 +68,14 @@ export async function createWebGpuRenderBackend(
   const isWebGLFallback = Boolean(
     (renderer.backend as { readonly isWebGLBackend?: boolean }).isWebGLBackend,
   );
-  const initialW = Math.max(1, container.clientWidth || 544);
-  const initialH = Math.max(1, container.clientHeight || 480);
+  const initialW = Math.max(
+    1,
+    container.clientWidth || FALLBACK_VIEWPORT_WIDTH,
+  );
+  const initialH = Math.max(
+    1,
+    container.clientHeight || FALLBACK_VIEWPORT_HEIGHT,
+  );
 
   const focusDistanceUniform = uniform(28);
   const renderPipeline = new RenderPipeline(renderer);

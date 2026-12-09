@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  ARENA_HEIGHT,
+  ARENA_WIDTH,
   computeBlastTiles,
   createInitialRunState,
   stepSimulation,
@@ -9,13 +11,14 @@ import {
   type RunState,
   type SimEvent,
 } from "../../src/index.js";
+import { FAR_CORNER, arenaGrid } from "../support/arena.js";
 
 const IDLE: Intent = { move: null, push: false };
 
 function makeLevel(
   grid: readonly string[],
   enemies: ClassicLevelDefinition["enemies"] = [
-    { archetype: "urchin", x: 13, y: 11 },
+    { archetype: "urchin", ...FAR_CORNER },
   ],
 ): ClassicLevelDefinition {
   return {
@@ -27,8 +30,8 @@ function makeLevel(
     name: "Dynamite and Jewels",
     theme: "act3_kelp",
     musicTrack: "act3",
-    width: 15,
-    height: 13,
+    width: ARENA_WIDTH,
+    height: ARENA_HEIGHT,
     grid,
     enemies,
     parSeconds: 75,
@@ -66,24 +69,19 @@ describe("Dynamite chains and Jewel Fusion mechanics", () => {
 
   it("detonates sliding Dynamite on impact, cascades 10-tick chains, and always spares Jewels", () => {
     const level2 = makeLevel(
-      [
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        "..........dJ...",
-        "......Pd...#...",
-        "...........c...",
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-      ],
+      arenaGrid([
+        "",
+        "",
+        "",
+        "",
+        "",
+        "..........dJ",
+        "......Pd...#",
+        "...........c",
+      ]),
       [
         { archetype: "urchin", x: 11, y: 4 },
-        { archetype: "urchin", x: 13, y: 11 },
+        { archetype: "urchin", ...FAR_CORNER },
       ],
     );
 
@@ -132,21 +130,9 @@ describe("Dynamite chains and Jewel Fusion mechanics", () => {
   });
 
   it("detonates resting Dynamite after 90-tick fuse or on sliding Bubble impact", () => {
-    const fuseLevel = makeLevel([
-      "...............",
-      "...............",
-      "...............",
-      "...............",
-      "...............",
-      "...............",
-      ".....1.PD#.....",
-      "...............",
-      "...............",
-      "...............",
-      "...............",
-      "...............",
-      "...............",
-    ]);
+    const fuseLevel = makeLevel(
+      arenaGrid(["", "", "", "", "", "", ".....1.PD#"]),
+    );
     const initial = createInitialRunState([fuseLevel], {
       mode: "classic",
       seed: 1,
@@ -176,21 +162,9 @@ describe("Dynamite chains and Jewel Fusion mechanics", () => {
     );
 
     // Sliding bubble hitting resting dynamite triggers immediate detonation
-    const impactLevel = makeLevel([
-      "...............",
-      "...............",
-      "...............",
-      "...............",
-      "...............",
-      "...............",
-      ".....Pc...d....",
-      "...............",
-      "...............",
-      "...............",
-      "...............",
-      "...............",
-      "...............",
-    ]);
+    const impactLevel = makeLevel(
+      arenaGrid(["", "", "", "", "", "", ".....Pc...d"]),
+    );
     const impInit = createInitialRunState([impactLevel], {
       mode: "classic",
       seed: 1,
@@ -210,21 +184,7 @@ describe("Dynamite chains and Jewel Fusion mechanics", () => {
   it("triggers Jewel Fusion for edge (1000), interior L (5000), and interior line (10000), traps enemies, and escalates Volt Jelly when <= 1 enemy remains", () => {
     // 1. Interior straight line (10,000 pts) + 1 enemy remaining -> spawns incubating Volt Jelly
     const lineFixed = makeLevel(
-      [
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        ".......J.......",
-        ".......J.......",
-        ".....PJ.#......",
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-      ],
+      arenaGrid(["", "", "", "", ".......J", ".......J", ".....PJ.#"]),
       [{ archetype: "urchin", x: 12, y: 10 }],
     );
     const lineInit = createInitialRunState([lineFixed], {
@@ -262,21 +222,7 @@ describe("Dynamite chains and Jewel Fusion mechanics", () => {
 
     // 2. Interior L-cluster (5,000 pts) + 2 enemies -> NO Volt Jelly escalation
     const lLevel = makeLevel(
-      [
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        ".......JJ......",
-        ".....PJ.#......",
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-      ],
+      arenaGrid(["", "", "", "", "", ".......JJ", ".....PJ.#"]),
       [
         { archetype: "urchin", x: 12, y: 10 },
         { archetype: "urchin", x: 2, y: 10 },
@@ -302,21 +248,7 @@ describe("Dynamite chains and Jewel Fusion mechanics", () => {
 
     // 3. Edge cluster (1,000 pts) when fused tile touches outer border (y=0)
     const edgeLevel = makeLevel(
-      [
-        "......JJ.......",
-        "...............",
-        "...............",
-        "...............",
-        "......J........",
-        "......P........",
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-      ],
+      arenaGrid(["......JJ", "", "", "", "......J", "......P"]),
       [
         { archetype: "urchin", x: 12, y: 10 },
         { archetype: "urchin", x: 2, y: 10 },

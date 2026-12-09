@@ -34,12 +34,15 @@ from inspect_ai.scorer import (  # noqa: E402
 from inspect_ai.solver import Generate, Solver, TaskState, solver  # noqa: E402
 
 from suite_runtime import (  # noqa: E402
+    ARENA_HEIGHT,
+    ARENA_WIDTH,
     BENCHMARK_CURATED_LEVELS,
     CANARY,
     MAX_CONSECUTIVE_INVALID_PLANS,
     MAX_OUTPUT_TOKENS,
     MAX_RUN_USD,
     MAX_SUITE_USD,
+    SIM_RULES_VERSION,
     SUITE_BUDGET,
     USD_EPSILON,
     NodeEvalBridge,
@@ -138,8 +141,8 @@ def _make_custom_classic_state(
         "name": level_id,
         "theme": "act1_shallows",
         "musicTrack": "act1",
-        "width": 15,
-        "height": 13,
+        "width": ARENA_WIDTH,
+        "height": ARENA_HEIGHT,
         "grid": grid,
         "enemies": [
             {"archetype": e["archetype"], "x": e["x"], "y": e["y"]} for e in enemies
@@ -191,7 +194,7 @@ def _make_custom_classic_state(
         "mode": "classic",
         "act": 1,
         "phase": "playing",
-        "rulesVersion": "0.1.0-m0",
+        "rulesVersion": SIM_RULES_VERSION,
         "rules": rules,
         "levels": [level_def],
         "runRulesOverrides": {"readyTicks": 0, "levelClearTicks": 0},
@@ -206,8 +209,8 @@ def _make_custom_classic_state(
         "tick": 0,
         "phaseTicksRemaining": 0,
         "arena": {
-            "width": 15,
-            "height": 13,
+            "width": ARENA_WIDTH,
+            "height": ARENA_HEIGHT,
             "theme": "act1_shallows",
             "musicTrack": "act1",
             "walls": walls,
@@ -238,7 +241,7 @@ def _make_custom_classic_state(
 
 
 def _empty_grid_with(placements: dict[tuple[int, int], str]) -> list[str]:
-    rows = [list("." * 15) for _ in range(13)]
+    rows = [list("." * ARENA_WIDTH) for _ in range(ARENA_HEIGHT)]
     for (x, y), ch in placements.items():
         rows[y][x] = ch
     return ["".join(r) for r in rows]

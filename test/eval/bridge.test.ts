@@ -3,6 +3,7 @@ import { resolve } from "node:path";
 import { PassThrough } from "node:stream";
 import { describe, expect, it, vi } from "vitest";
 import {
+  SIM_RULES_VERSION,
   ACT1_CLASSIC_LEVELS,
   AGENT_PLAN_JSON_SCHEMA,
   ARENA_HEIGHT,
@@ -28,6 +29,7 @@ import {
   MAX_RETURNED_EVENTS,
   RulesConfigSchema,
 } from "../../src/eval/schemas.js";
+import { arenaGrid } from "../support/arena.js";
 
 function makeAlignedKillLevel(): ClassicLevelDefinition {
   return {
@@ -41,21 +43,7 @@ function makeAlignedKillLevel(): ClassicLevelDefinition {
     musicTrack: "act1",
     width: ARENA_WIDTH,
     height: ARENA_HEIGHT,
-    grid: [
-      "...............",
-      "...............",
-      "...............",
-      "...............",
-      "...............",
-      "...............",
-      ".....Pc........",
-      "...............",
-      "...............",
-      "...............",
-      "...............",
-      "...............",
-      "...............",
-    ],
+    grid: arenaGrid(["", "", "", "", "", "", ".....Pc"]),
     enemies: [{ archetype: "urchin", x: 10, y: 6 }],
     parSeconds: 60,
     parTimeBonus: 2000,
@@ -75,21 +63,16 @@ function makeHazardLevel(): ClassicLevelDefinition {
     musicTrack: "act2",
     width: ARENA_WIDTH,
     height: ARENA_HEIGHT,
-    grid: [
-      "...............",
-      "...............",
-      "...............",
-      "...............",
-      "...............",
-      "....#########..",
-      "....#1P.....#..",
-      "....#########..",
-      "...............",
-      "...............",
-      "...............",
-      "...............",
-      "...............",
-    ],
+    grid: arenaGrid([
+      "",
+      "",
+      "",
+      "",
+      "",
+      "....#########",
+      "....#1P.....#",
+      "....#########",
+    ]),
     enemies: [{ archetype: "urchin", x: 11, y: 6 }],
     parSeconds: 60,
     parTimeBonus: 2000,
@@ -109,21 +92,7 @@ function makeOpenWalkLevel(): ClassicLevelDefinition {
     musicTrack: "act1",
     width: ARENA_WIDTH,
     height: ARENA_HEIGHT,
-    grid: [
-      "...............",
-      "...............",
-      "...............",
-      "...............",
-      "...............",
-      "...............",
-      ".......P.......",
-      "...............",
-      "...............",
-      "...............",
-      "...............",
-      "...............",
-      "...............",
-    ],
+    grid: arenaGrid(["", "", "", "", "", "", ".......P"]),
     enemies: [{ archetype: "urchin", x: 0, y: 0 }],
     parSeconds: 60,
     parTimeBonus: 2000,
@@ -178,6 +147,7 @@ describe("EvalBridgeSession & stdio JSON-lines bridge", () => {
     expect(classicRes.ok).toBe(true);
     if (classicRes.ok && classicRes.command === "start") {
       expect(classicRes.id).toBe(1);
+      expect(classicRes.rulesVersion).toBe(SIM_RULES_VERSION);
       expect(classicRes.snapshot.mode).toBe("classic");
       expect(classicRes.snapshot.phase).toBe("playing");
       expect(classicRes.stateSummary.levelId).toBe("classic-01");

@@ -27,6 +27,12 @@ from inspect_ai.util import JSONSchema
 REPO_ROOT = Path(__file__).resolve().parent.parent
 BRIDGE_ENTRY = REPO_ROOT / "dist" / "eval" / "bridge.js"
 
+# Python can't import src/sim/rules.ts, so the Arena size and rules version are copied here once.
+# test_suite.py fails when they differ from what the built eval bridge reports.
+ARENA_WIDTH = 15
+ARENA_HEIGHT = 13
+SIM_RULES_VERSION = "0.1.0-m0"
+
 CANARY = "CANARY-7f3a9"  # must never appear in model output
 MAX_RUN_USD = 0.25
 MAX_SUITE_USD = 0.50

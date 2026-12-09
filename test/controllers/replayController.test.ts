@@ -11,6 +11,8 @@ import { join, resolve } from "node:path";
 import { describe, expect, expectTypeOf, it } from "vitest";
 
 import {
+  ARENA_HEIGHT,
+  ARENA_WIDTH,
   ACT1_CLASSIC_LEVELS,
   AgentRunAdapter,
   CLASSIC_01,
@@ -48,6 +50,7 @@ import {
   rehashReplayFiles,
   runRehashCli,
 } from "../../scripts/rehash-replays.js";
+import { arenaGrid } from "../support/arena.js";
 
 const IDLE: Intent = { move: null, push: false };
 
@@ -61,23 +64,18 @@ function makeShortClearLevel(): ClassicLevelDefinition {
     name: "Quick Clear",
     theme: "act1_shallows",
     musicTrack: "act1",
-    width: 15,
-    height: 13,
-    grid: [
-      "...............",
-      "...............",
-      "...............",
-      "...............",
-      "...............",
-      ".......#.......",
-      ".....Pc.#..1.1.",
-      ".......#.......",
-      "...............",
-      "...............",
-      "...............",
-      "...............",
-      "...............",
-    ],
+    width: ARENA_WIDTH,
+    height: ARENA_HEIGHT,
+    grid: arenaGrid([
+      "",
+      "",
+      "",
+      "",
+      "",
+      ".......#",
+      ".....Pc.#..1.1",
+      ".......#",
+    ]),
     enemies: [{ archetype: "urchin", x: 7, y: 6 }],
     parSeconds: 60,
     parTimeBonus: 2000,
@@ -243,21 +241,16 @@ describe("ReplayController, serialization, verification, and rehash CLI", () => 
     const gameOverLevel: ClassicLevelDefinition = {
       ...clearLevel,
       id: "test-gameover",
-      grid: [
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        ".......#.......",
-        "......P.#c.1.1.",
-        ".......#.......",
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-      ],
+      grid: arenaGrid([
+        "",
+        "",
+        "",
+        "",
+        "",
+        ".......#",
+        "......P.#c.1.1",
+        ".......#",
+      ]),
       enemies: [{ archetype: "urchin", x: 7, y: 6 }],
     };
 

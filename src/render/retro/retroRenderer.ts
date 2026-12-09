@@ -64,7 +64,7 @@ function defaultObserveResize(
   };
 }
 
-/** 1996 Classic Mac pixel-snapped 544x480 Canvas2D implementation of Renderer. */
+/** 1996 Classic Mac pixel-snapped Canvas2D implementation of Renderer. */
 export class RetroRenderer implements Renderer {
   private readonly atlas: SpriteAtlas;
   private readonly createCanvas: () => HTMLCanvasElement;

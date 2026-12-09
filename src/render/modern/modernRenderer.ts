@@ -35,6 +35,8 @@ import {
 import {
   ARENA_WORLD_DEPTH,
   ARENA_WORLD_WIDTH,
+  FALLBACK_VIEWPORT_HEIGHT,
+  FALLBACK_VIEWPORT_WIDTH,
   CAMERA_FAR,
   CAMERA_FOV_DEG,
   CAMERA_NEAR,
@@ -277,8 +279,11 @@ export class ModernRenderer implements Renderer {
     scene.background = new Color(palette.waterBackground);
     scene.fog = new Fog(palette.fogColor, palette.fogNear, palette.fogFar);
 
-    const width = Math.max(1, container.clientWidth || 544);
-    const height = Math.max(1, container.clientHeight || 480);
+    const width = Math.max(1, container.clientWidth || FALLBACK_VIEWPORT_WIDTH);
+    const height = Math.max(
+      1,
+      container.clientHeight || FALLBACK_VIEWPORT_HEIGHT,
+    );
     const aspect = width / height;
     const camera = new PerspectiveCamera(
       CAMERA_FOV_DEG,
@@ -394,8 +399,14 @@ export class ModernRenderer implements Renderer {
     if (this.container === null) {
       return 16 / 9;
     }
-    const w = Math.max(1, this.container.clientWidth || 544);
-    const h = Math.max(1, this.container.clientHeight || 480);
+    const w = Math.max(
+      1,
+      this.container.clientWidth || FALLBACK_VIEWPORT_WIDTH,
+    );
+    const h = Math.max(
+      1,
+      this.container.clientHeight || FALLBACK_VIEWPORT_HEIGHT,
+    );
     return w / h;
   }
 
@@ -403,8 +414,14 @@ export class ModernRenderer implements Renderer {
     if (this.disposed || this.container === null || this.backend === null) {
       return;
     }
-    const w = Math.max(1, this.container.clientWidth || 544);
-    const h = Math.max(1, this.container.clientHeight || 480);
+    const w = Math.max(
+      1,
+      this.container.clientWidth || FALLBACK_VIEWPORT_WIDTH,
+    );
+    const h = Math.max(
+      1,
+      this.container.clientHeight || FALLBACK_VIEWPORT_HEIGHT,
+    );
     const preset = resolveQualityPreset(
       this.options.quality,
       this.backend.isWebGLFallback,

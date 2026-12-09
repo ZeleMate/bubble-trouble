@@ -19,6 +19,7 @@ import {
   type AudioSyncState,
 } from "../../src/audio/index.js";
 import {
+  ARENA_WIDTH,
   ACT1_CLASSIC_LEVELS,
   createInitialRunState,
   type RunState,
@@ -198,10 +199,10 @@ describe("audio settings, sync derivation, and NullAudioSink", () => {
 describe("pure audio cue, stinger, voice-cap, tempo, and ducking planners", () => {
   it("plans panning, tempo, lowTime +10% escalation, and waiting ducking", () => {
     expect(panFromArenaX(0, "retro")).toBe(0);
-    expect(panFromArenaX(14, "retro")).toBe(0);
+    expect(panFromArenaX(ARENA_WIDTH - 1, "retro")).toBe(0);
     expect(panFromArenaX(0, "modern")).toBe(-0.65);
-    expect(panFromArenaX(7, "modern")).toBe(0);
-    expect(panFromArenaX(14, "modern")).toBe(0.65);
+    expect(panFromArenaX((ARENA_WIDTH - 1) / 2, "modern")).toBe(0);
+    expect(panFromArenaX(ARENA_WIDTH - 1, "modern")).toBe(0.65);
     expect(panFromArenaX(Number.NaN, "modern")).toBe(0);
 
     expect(computeMusicTempoBpm("act1", 0, false)).toBe(116);

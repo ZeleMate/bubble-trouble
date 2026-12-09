@@ -78,6 +78,8 @@ export interface StartResponse {
   readonly ok: true;
   readonly id?: BridgeRequestId;
   readonly command: "start";
+  /** Lets the Python evals check that their copy of the rules version matches. */
+  readonly rulesVersion: string;
   readonly snapshot: ArenaSnapshot;
   readonly stateSummary: BridgeStateSummary;
   readonly promptMessages: readonly AgentChatMessage[];
@@ -489,6 +491,7 @@ export class EvalBridgeSession {
       ok: true,
       ...(req.id !== undefined ? { id: req.id } : {}),
       command: "start",
+      rulesVersion: initialState.rulesVersion,
       snapshot,
       stateSummary: buildStateSummary(initialState),
       promptMessages,

@@ -16,9 +16,10 @@ import {
   type ShowcaseLevelDefinition,
   type SimEvent,
 } from "../../src/index.js";
+import { arenaGrid } from "../support/arena.js";
 
 describe("serializeArenaSnapshot and ArenaSnapshotSchema", () => {
-  it("serializes Classic RunState into 15x13 ASCII grid and strictly numeric/enum telemetry", () => {
+  it("serializes Classic RunState into an Arena-sized ASCII grid and strictly numeric/enum telemetry", () => {
     const level: ClassicLevelDefinition = {
       schemaVersion: 1,
       mode: "classic",
@@ -30,21 +31,15 @@ describe("serializeArenaSnapshot and ArenaSnapshotSchema", () => {
       musicTrack: "act2",
       width: ARENA_WIDTH,
       height: ARENA_HEIGHT,
-      grid: [
-        "...............",
-        ".#...1.2.3...#.",
-        ".....d.D.J.....",
-        ".......c.......",
-        "...............",
-        "...............",
-        ".......P.......",
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-      ],
+      grid: arenaGrid([
+        "",
+        ".#...1.2.3...#",
+        ".....d.D.J",
+        ".......c",
+        "",
+        "",
+        ".......P",
+      ]),
       enemies: [
         { archetype: "urchin", x: 1, y: 2 },
         { archetype: "crab", x: 2, y: 2 },
@@ -189,9 +184,9 @@ describe("serializeArenaSnapshot and ArenaSnapshotSchema", () => {
 
     const snapshot = serializeArenaSnapshot(state);
     expect(ArenaSnapshotSchema.safeParse(snapshot).success).toBe(true);
-    expect(snapshot.width).toBe(15);
-    expect(snapshot.height).toBe(13);
-    expect(snapshot.asciiGrid).toHaveLength(13);
+    expect(snapshot.width).toBe(ARENA_WIDTH);
+    expect(snapshot.height).toBe(ARENA_HEIGHT);
+    expect(snapshot.asciiGrid).toHaveLength(ARENA_HEIGHT);
     for (const row of snapshot.asciiGrid) {
       expect(row).toMatch(SNAPSHOT_ASCII_ROW_REGEX);
     }
@@ -246,21 +241,7 @@ describe("serializeArenaSnapshot and ArenaSnapshotSchema", () => {
       musicTrack: "kraken",
       width: ARENA_WIDTH,
       height: ARENA_HEIGHT,
-      grid: [
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        ".......P.......",
-        "...............",
-        "...............",
-        "...............",
-      ],
+      grid: arenaGrid(["", "", "", "", "", "", "", "", "", ".......P"]),
       enemies: [{ archetype: "urchin", x: 1, y: 1 }],
       parSeconds: 90,
       parTimeBonus: 5000,

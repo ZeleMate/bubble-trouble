@@ -39,6 +39,7 @@ import {
   type RunState,
   type SimEvent,
 } from "../../src/sim/index.js";
+import { arenaGrid, wallRowWithGap } from "../support/arena.js";
 
 function mustEl(root: ParentNode, selector: string): HTMLElement {
   const el = root.querySelector(selector);
@@ -163,21 +164,7 @@ function makeMicroCrushLevel(): ClassicLevelDefinition {
     ...CLASSIC_01,
     id: "classic-01",
     name: "Micro Hit-Stop Test",
-    grid: [
-      "...............",
-      "...............",
-      "...............",
-      "...............",
-      "...............",
-      "......Pc.......",
-      "...............",
-      "...............",
-      "...............",
-      "...............",
-      "...............",
-      "...............",
-      "...............",
-    ],
+    grid: arenaGrid(["", "", "", "", "", "......Pc"]),
     enemies: [
       { archetype: "urchin", x: 10, y: 5 },
       { archetype: "urchin", x: 1, y: 1 },
@@ -1921,21 +1908,7 @@ describe("createClassicMacGameHost", () => {
       ...CLASSIC_01,
       id: "classic-01",
       name: "3x Multi-Kill Peak Hit-Stop",
-      grid: [
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        ".....Pc........",
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-      ],
+      grid: arenaGrid(["", "", "", "", "", ".....Pc"]),
       enemies: [
         { archetype: "urchin", x: 9, y: 5 },
         { archetype: "urchin", x: 10, y: 5 },
@@ -2092,16 +2065,13 @@ describe("createClassicMacGameHost", () => {
       return { host, playToFirstTrap };
     };
 
-    // Drifters spawn every Tick on Pip's row; with this seed, a Freeze lands on Pip at once.
+    // Drifters spawn every Tick, only in Pip's cell; with this seed, the first one is a Freeze.
     const freeze = await startHost({
       seed: 77,
       levels: [
         {
           ...makeMicroCrushLevel(),
-          grid: [
-            ...Array.from({ length: 12 }, () => "..............."),
-            ".......P.......",
-          ],
+          grid: arenaGrid([], [wallRowWithGap(7).replace(".", "P")]),
           enemies: [{ archetype: "urchin", x: 1, y: 1 }],
           rulesOverrides: {
             readyTicks: 0,

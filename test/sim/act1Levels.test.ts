@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  ARENA_HEIGHT,
+  ARENA_WIDTH,
   ACT1_CLASSIC_LEVELS,
   CLASSIC_01,
   CLASSIC_02,
@@ -14,6 +16,7 @@ import {
   type RunState,
   type SimEvent,
 } from "../../src/index.js";
+import { arenaGrid } from "../support/arena.js";
 
 const IDLE: Intent = { move: null, push: false };
 
@@ -29,23 +32,9 @@ function makeSimpleClassicLevel(
     name: overrides.name ?? "Test Level",
     theme: "act1_shallows",
     musicTrack: "act1",
-    width: 15,
-    height: 13,
-    grid: overrides.grid ?? [
-      "...............",
-      "...............",
-      "...............",
-      "...............",
-      "...............",
-      "...............",
-      "......Pc.......",
-      "...............",
-      "...............",
-      "...............",
-      "...............",
-      "...............",
-      "...............",
-    ],
+    width: ARENA_WIDTH,
+    height: ARENA_HEIGHT,
+    grid: overrides.grid ?? arenaGrid(["", "", "", "", "", "", "......Pc"]),
     enemies: overrides.enemies ?? [{ archetype: "urchin", x: 11, y: 6 }],
     parSeconds: overrides.parSeconds ?? 60,
     parTimeBonus: overrides.parTimeBonus ?? 2000,
@@ -135,21 +124,7 @@ describe("Act 1 Classic Levels and headless run progression", () => {
     const level1 = makeSimpleClassicLevel({
       id: "camp-1",
       order: 1,
-      grid: [
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        "......Pc.......",
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-      ],
+      grid: arenaGrid(["", "", "", "", "", "", "......Pc"]),
       enemies: [{ archetype: "urchin", x: 11, y: 6 }],
       parSeconds: 10,
       parTimeBonus: 1000,
@@ -158,21 +133,7 @@ describe("Act 1 Classic Levels and headless run progression", () => {
     const level2 = makeSimpleClassicLevel({
       id: "camp-2",
       order: 2,
-      grid: [
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        "......Pc.......",
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-      ],
+      grid: arenaGrid(["", "", "", "", "", "", "......Pc"]),
       enemies: [{ archetype: "urchin", x: 10, y: 6 }],
       parSeconds: 10,
       parTimeBonus: 2000,

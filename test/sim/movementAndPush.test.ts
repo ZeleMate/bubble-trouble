@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  ARENA_HEIGHT,
+  ARENA_WIDTH,
   createInitialRunState,
   stepSimulation,
   type ClassicLevelDefinition,
@@ -8,6 +10,7 @@ import {
   type RunState,
   type SimEvent,
 } from "../../src/index.js";
+import { FAR_CORNER, arenaGrid } from "../support/arena.js";
 
 const IDLE: Intent = { move: null, push: false };
 
@@ -24,7 +27,7 @@ function deepFreeze<T>(value: T): T {
 function makeLevel(
   grid: readonly string[],
   enemies: ClassicLevelDefinition["enemies"] = [
-    { archetype: "urchin", x: 13, y: 11 },
+    { archetype: "urchin", ...FAR_CORNER },
   ],
 ): ClassicLevelDefinition {
   return {
@@ -36,8 +39,8 @@ function makeLevel(
     name: "Move Test",
     theme: "act1_shallows",
     musicTrack: "act1",
-    width: 15,
-    height: 13,
+    width: ARENA_WIDTH,
+    height: ARENA_HEIGHT,
     grid,
     enemies,
     parSeconds: 60,
@@ -62,21 +65,7 @@ function runTicks(
 
 describe("Pip movement, corner assist, pushing, and Bounce Tiers", () => {
   it("never mutates the input RunState snapshot (copy-on-write)", () => {
-    const level = makeLevel([
-      "...............",
-      "...............",
-      "...............",
-      "...............",
-      "...............",
-      "...............",
-      "......Pc.......",
-      "...............",
-      "...............",
-      "...............",
-      "...............",
-      "...............",
-      "...............",
-    ]);
+    const level = makeLevel(arenaGrid(["", "", "", "", "", "", "......Pc"]));
     const initial = deepFreeze(
       createInitialRunState([level], {
         mode: "classic",
@@ -93,21 +82,9 @@ describe("Pip movement, corner assist, pushing, and Bounce Tiers", () => {
   });
 
   it("performs smooth corner-assist within 0.35 tiles without teleporting or clipping walls", () => {
-    const level = makeLevel([
-      "...............",
-      "...............",
-      "...............",
-      "...............",
-      "......#........",
-      "......P........",
-      ".......#.......",
-      "...............",
-      "...............",
-      "...............",
-      "...............",
-      "...............",
-      "...............",
-    ]);
+    const level = makeLevel(
+      arenaGrid(["", "", "", "", "......#", "......P", ".......#"]),
+    );
     const initial = createInitialRunState([level], {
       mode: "classic",
       seed: 1,
@@ -134,21 +111,9 @@ describe("Pip movement, corner assist, pushing, and Bounce Tiers", () => {
   });
 
   it("handles push input buffering (6 ticks), alignment tolerance (0.38), and anti-double-push cooldown (8 ticks)", () => {
-    const level = makeLevel([
-      "...............",
-      "...............",
-      "...............",
-      "...............",
-      "...............",
-      "......c........",
-      "......P........",
-      "...............",
-      "...............",
-      "...............",
-      "...............",
-      "...............",
-      "...............",
-    ]);
+    const level = makeLevel(
+      arenaGrid(["", "", "", "", "", "......c", "......P"]),
+    );
     const initial = createInitialRunState([level], {
       mode: "classic",
       seed: 2,
@@ -177,23 +142,19 @@ describe("Pip movement, corner assist, pushing, and Bounce Tiers", () => {
 
   it("applies blocked-push rules: Clear pops (+1 / +50 incubating), Bounce/Jewel emit bubblePushBlocked, Dynamite lights fuse", () => {
     const level = makeLevel(
+      arenaGrid([
+        "",
+        "",
+        "",
+        "",
+        ".......#",
+        ".......c",
+        ".....#JPd#",
+        ".......2",
+        ".......#",
+      ]),
       [
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        ".......#.......",
-        ".......c.......",
-        ".....#JPd#.....",
-        ".......2.......",
-        ".......#.......",
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-      ],
-      [
-        { archetype: "urchin", x: 13, y: 11 },
+        { archetype: "urchin", ...FAR_CORNER },
         { archetype: "crab", x: 7, y: 5, spawnDelayTicks: 120 },
       ],
     );
@@ -262,21 +223,9 @@ describe("Pip movement, corner assist, pushing, and Bounce Tiers", () => {
   });
 
   it("handles plain blocked Clear bubble pop (+1 pt)", () => {
-    const level = makeLevel([
-      "...............",
-      "...............",
-      "...............",
-      "...............",
-      "......#........",
-      "......c........",
-      "......P........",
-      "...............",
-      "...............",
-      "...............",
-      "...............",
-      "...............",
-      "...............",
-    ]);
+    const level = makeLevel(
+      arenaGrid(["", "", "", "", "......#", "......c", "......P"]),
+    );
     const initial = createInitialRunState([level], {
       mode: "classic",
       seed: 1,
@@ -296,21 +245,7 @@ describe("Pip movement, corner assist, pushing, and Bounce Tiers", () => {
   });
 
   it("decrements Bounce Tiers (0, 1, 2, 3), respects launchGraceTicks, and kills Pip on rebound", () => {
-    const level = makeLevel([
-      "...............",
-      "...............",
-      "...............",
-      "...............",
-      "...............",
-      "...............",
-      "......P3.......",
-      "...............",
-      "...............",
-      "...............",
-      "...............",
-      "...............",
-      "...............",
-    ]);
+    const level = makeLevel(arenaGrid(["", "", "", "", "", "", "......P3"]));
     const initial = createInitialRunState([level], {
       mode: "classic",
       seed: 10,
@@ -332,21 +267,7 @@ describe("Pip movement, corner assist, pushing, and Bounce Tiers", () => {
   });
 
   it("resolves head-on sliding Bubbles and perpendicular same-Tick crossings deterministically", () => {
-    const headOn2 = makeLevel([
-      "...............",
-      "...............",
-      "...............",
-      "...............",
-      "...............",
-      "...............",
-      ".....1P1.......",
-      "...............",
-      "...............",
-      "...............",
-      "...............",
-      "...............",
-      "...............",
-    ]);
+    const headOn2 = makeLevel(arenaGrid(["", "", "", "", "", "", ".....1P1"]));
     const state = createInitialRunState([headOn2], {
       mode: "classic",
       seed: 1,
@@ -366,21 +287,9 @@ describe("Pip movement, corner assist, pushing, and Bounce Tiers", () => {
       simOut.events.filter((e) => e.type === "bubbleBounced").length,
     ).toBeGreaterThanOrEqual(2);
 
-    const cross2 = makeLevel([
-      "...............",
-      "...............",
-      "...............",
-      "......1........",
-      ".....P.........",
-      ".......1.......",
-      "...............",
-      "...............",
-      "...............",
-      "...............",
-      "...............",
-      "...............",
-      "...............",
-    ]);
+    const cross2 = makeLevel(
+      arenaGrid(["", "", "", "......1", ".....P", ".......1"]),
+    );
     const cInit = createInitialRunState([cross2], {
       mode: "classic",
       seed: 1,
