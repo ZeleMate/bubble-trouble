@@ -160,6 +160,15 @@ describe("replays:record", () => {
       selectReplaySpecs(specs, ["01-tiny", "01"]).selected.map((s) => s.file),
     ).toEqual(["01-tiny-win.replay.json"]);
     expect(selectReplaySpecs(specs, ["09"]).unknown).toEqual(["09"]);
+    expect(selectReplaySpecs(specs, ["2"]).selected.map((s) => s.file)).toEqual(
+      ["02-tiny-other.replay.json"],
+    );
+    // A bare prefix must not select every Replay.
+    expect(selectReplaySpecs(specs, ["0", "", "0-"]).unknown).toEqual([
+      "0",
+      "",
+      "0-",
+    ]);
 
     expect(await runRecordCli(["09"], { outDir, specs, log })).toBe(2);
     expect(await runRecordCli(["--all"], { outDir, specs, log })).toBe(2);

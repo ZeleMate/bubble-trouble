@@ -828,9 +828,15 @@ export function selectReplaySpecs(
   const selected: ReplaySpec[] = [];
   const unknown: string[] = [];
   for (const name of names) {
-    const matches = specs.filter(
-      (spec) => spec.file.startsWith(`${name}-`) || spec.file.startsWith(name),
-    );
+    // A number names a whole Replay number ("3" or "03", never "0"); anything
+    // else is the start of a file name past the number ("03-classic").
+    const matches = /^\d+$/.test(name)
+      ? specs.filter((spec) =>
+          spec.file.startsWith(`${name.padStart(2, "0")}-`),
+        )
+      : /^\d+-./.test(name)
+        ? specs.filter((spec) => spec.file.startsWith(name))
+        : [];
     if (matches.length === 0) {
       unknown.push(name);
     }
