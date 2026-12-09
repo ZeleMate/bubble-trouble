@@ -966,7 +966,7 @@ describe("createClassicMacGameHost", () => {
     const fixtureJson = readFileSync(
       resolve(
         process.cwd(),
-        "test/fixtures/replays/03-classic-09-dynamite-cascade.replay.json",
+        "test/fixtures/replays/02-classic-01-blocked-push.replay.json",
       ),
       "utf8",
     );
@@ -2091,14 +2091,16 @@ describe("createClassicMacGameHost", () => {
     const loaded = ink.host.loadReplayJson(
       readFileSync(
         resolve(
-          "test/fixtures/replays/03-classic-09-dynamite-cascade.replay.json",
+          "test/fixtures/replays/06-classic-08-ink-squid-trap.replay.json",
         ),
         "utf8",
       ),
     );
-    expect(loaded.ok).toBe(true);
+    if (!loaded.ok) {
+      throw new Error(loaded.error);
+    }
     ink.host.setReplaySpeed(4);
-    expect(ink.playToFirstTrap(600)).toEqual({
+    expect(ink.playToFirstTrap(loaded.replay.totalTicks)).toEqual({
       source: "ink_trap",
       freezeActive: false,
     });

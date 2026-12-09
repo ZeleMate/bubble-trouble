@@ -30,7 +30,8 @@
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
     "test:e2e": "playwright test",
-    "replays:rehash": "node --import ./scripts/ts-loader.js scripts/rehash-replays.ts"
+    "replays:rehash": "node --import ./scripts/ts-loader.js scripts/rehash-replays.ts",
+    "replays:record": "node --import ./scripts/ts-loader.js scripts/record-replays.ts"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

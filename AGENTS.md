@@ -21,6 +21,8 @@ pnpm run test:e2e
 
 `test:e2e` needs a browser once per Playwright version: `pnpm exec playwright install chromium`.
 
+After changing a shipped Level or the simulation rules, re-record the golden Replays with `pnpm run replays:record` (or name some: `pnpm run replays:record 01 05`). It is not part of CI. If only the rules version changed, `pnpm run replays:rehash` is enough.
+
 
 Repo-wide hooks: `uvx pre-commit run --all-files` (or `prek run --all-files`).
 

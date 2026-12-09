@@ -29,6 +29,7 @@ import {
   MAX_RETURNED_EVENTS,
   RulesConfigSchema,
 } from "../../src/eval/schemas.js";
+import { CLASSIC_01_AGENT_PLANS } from "../fixtures/classic01AgentPlans.js";
 import { arenaGrid } from "../support/arena.js";
 
 function makeAlignedKillLevel(): ClassicLevelDefinition {
@@ -456,18 +457,6 @@ describe("EvalBridgeSession & stdio JSON-lines bridge", () => {
       }
       return res;
     };
-    const move = (dir: string, amount: number) => ({
-      action: "move",
-      dir,
-      amount,
-    });
-    const push = (dir: string) => ({ action: "push", dir, amount: 9 });
-    const clearingPlans = [
-      [move("up", 3), push("left")],
-      [move("up", 2), push("right")],
-      [move("up", 2), move("left", 1), push("left")],
-      [move("up", 1), push("up"), { action: "wait", dir: "none", amount: 30 }],
-    ].map((actions) => ({ thought: "Clear classic-01", actions }));
     const waitOne = { action: "wait", dir: "none", amount: 1 };
 
     const clearClassic01 = (
@@ -483,7 +472,7 @@ describe("EvalBridgeSession & stdio JSON-lines bridge", () => {
           ...startOptions,
         }),
       );
-      for (const plan of clearingPlans) {
+      for (const plan of CLASSIC_01_AGENT_PLANS) {
         const res = step(session, { plan, ...stepOptions });
         if (res.events.some((e) => e.type === "levelCleared")) {
           return { session, cleared: res };
@@ -522,7 +511,11 @@ describe("EvalBridgeSession & stdio JSON-lines bridge", () => {
     const crossing = step(unsettled.session, {
       plan: {
         thought: "Walk",
-        actions: Array.from({ length: 16 }, () => move("left", 30)),
+        actions: Array.from({ length: 16 }, () => ({
+          action: "move",
+          dir: "left",
+          amount: 30,
+        })),
       },
       settleNonPlaying: false,
     });
