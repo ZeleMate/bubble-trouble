@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  ARENA_HEIGHT,
+  ARENA_WIDTH,
   clampBonusMultiplier,
   createInitialRunState,
   findSafeRespawnBfs,
@@ -10,13 +12,14 @@ import {
   type RunState,
   type SimEvent,
 } from "../../src/index.js";
+import { FAR_CORNER, arenaGrid, wallRowWithGap } from "../support/arena.js";
 
 const IDLE: Intent = { move: null, push: false };
 
 function makeLevel(
   grid: readonly string[],
   enemies: ClassicLevelDefinition["enemies"] = [
-    { archetype: "urchin", x: 13, y: 11 },
+    { archetype: "urchin", ...FAR_CORNER },
   ],
   act: 1 | 2 | 3 | 4 = 1,
 ): ClassicLevelDefinition {
@@ -29,8 +32,8 @@ function makeLevel(
     name: "Edge Case Arena",
     theme: "act1_shallows",
     musicTrack: "act1",
-    width: 15,
-    height: 13,
+    width: ARENA_WIDTH,
+    height: ARENA_HEIGHT,
     grid,
     enemies,
     parSeconds: 60,
@@ -93,21 +96,7 @@ describe("Simulation edge cases and branch coverage", () => {
 
   it("handles immediate playerDyingTicks: 0 respawn, trapped-enemy push pop, and push buffer expiry", () => {
     const level = makeLevel(
-      [
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        ".....#####.....",
-        ".....#P..#.....",
-        ".....#####.....",
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-      ],
+      arenaGrid(["", "", "", "", "", ".....#####", ".....#P..#", ".....#####"]),
       [
         { archetype: "urchin", x: 7, y: 6 },
         { archetype: "crab", x: 12, y: 11, spawnDelayTicks: 3 },
@@ -141,21 +130,7 @@ describe("Simulation edge cases and branch coverage", () => {
 
   it("allows Pip to break a trapped Enemy by pushing and handles incubating Enemy de-overlap", () => {
     const trapLevel = makeLevel(
-      [
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        ".......J.......",
-        ".....PJ.#......",
-        ".......J.......",
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-      ],
+      arenaGrid(["", "", "", "", "", ".......J", ".....PJ.#", ".......J"]),
       [
         { archetype: "urchin", x: 6, y: 7 }, // 1 tile below Pip's post-push cell or at (5,5)
         { archetype: "crab", x: 12, y: 11 },
@@ -186,21 +161,9 @@ describe("Simulation edge cases and branch coverage", () => {
   });
 
   it("exercises sliding Dynamite fuse expiry, immediate chain (delay=0), blast on Pip/sliding Bubbles, and Jewel preservation", () => {
-    const level = makeLevel([
-      "...............",
-      "...............",
-      "...............",
-      "...............",
-      "...............",
-      "......c#d......",
-      ".....Pd#.......",
-      "......J........",
-      "...............",
-      "...............",
-      "...............",
-      "...............",
-      "...............",
-    ]);
+    const level = makeLevel(
+      arenaGrid(["", "", "", "", "", "......c#d", ".....Pd#", "......J"]),
+    );
 
     const init = createInitialRunState([level], {
       mode: "classic",
@@ -226,21 +189,9 @@ describe("Simulation edge cases and branch coverage", () => {
   });
 
   it("exercises lit sliding Dynamite detonation, sliding non-dynamite bubble destroyed by blast, and overlapping blasts", () => {
-    const blastSlide3 = makeLevel([
-      "...............",
-      "...............",
-      "...............",
-      "......#........",
-      "...............",
-      "......1........",
-      "....#dP........",
-      "...............",
-      "...............",
-      "...............",
-      "...............",
-      "...............",
-      "...............",
-    ]);
+    const blastSlide3 = makeLevel(
+      arenaGrid(["", "", "", "......#", "", "......1", "....#dP"]),
+    );
     const init3 = createInitialRunState([blastSlide3], {
       mode: "classic",
       seed: 1,
@@ -261,22 +212,8 @@ describe("Simulation edge cases and branch coverage", () => {
     // 1. Vertical head-on: bubble A at (6,4) moving down, bubble B at (6,5) moving up -> odd/adjacent head-on!
     // Plus perpendicular crossing: bubble C moving horizontally across (6,4)
     const crossLevel = makeLevel(
-      [
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        "......1........",
-        "....1P.........",
-        "...............",
-        "......1........",
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-      ],
-      [{ archetype: "urchin", x: 13, y: 11 }],
+      arenaGrid(["", "", "", "", "......1", "....1P", "", "......1"]),
+      [{ archetype: "urchin", ...FAR_CORNER }],
     );
     // Pip at (5,5): push (4,5) left -> hits x=0 in 20t, bounces right through (6,5)!
     // Meanwhile walk to (6,5) (12t), push (6,4) up -> hits y=0 in 20t, bounces down!
@@ -303,21 +240,19 @@ describe("Simulation edge cases and branch coverage", () => {
 
     // 2. Boxed-in enemy (0 open dirs) + Ink Squid pushing a bubble + Ink Trap expiring on 2nd wall
     const squidAndBoxLevel = makeLevel(
-      [
-        "...............",
-        ".###...........",
-        ".#.#...........",
-        ".###...........",
-        "...............",
-        ".....#####.....",
-        ".....#.c.#.....",
-        ".....#####.....",
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        "..........P....",
-      ],
+      arenaGrid([
+        "",
+        ".###",
+        ".#.#",
+        ".###",
+        "",
+        ".....#####",
+        ".....#.c.#",
+        ".....#####",
+        "",
+        "",
+        "..........P",
+      ]),
       [
         { archetype: "urchin", x: 2, y: 2 }, // 0 open dirs
         { archetype: "squid", x: 6, y: 6 }, // pushes c at (7,6) right
@@ -338,41 +273,13 @@ describe("Simulation edge cases and branch coverage", () => {
 
     // 3. Multi-act level transition (act 1 -> act 2) and 10k -> 40k -> 80k score extra lives
     const act1 = makeLevel(
-      [
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        "......Pc.......",
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-      ],
+      arenaGrid(["", "", "", "", "", "", "......Pc"]),
       [{ archetype: "urchin", x: 9, y: 6 }],
       1,
     );
     const act2 = makeLevel(
-      [
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        ".......J.......",
-        ".....PJ.#......",
-        ".......J.......",
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-      ],
-      [{ archetype: "urchin", x: 13, y: 11 }],
+      arenaGrid(["", "", "", "", "", ".......J", ".....PJ.#", ".......J"]),
+      [{ archetype: "urchin", ...FAR_CORNER }],
       2,
     );
     const multiAct = createInitialRunState([act1, act2], {
@@ -402,21 +309,9 @@ describe("Simulation edge cases and branch coverage", () => {
   });
 
   it("detonates pushed lit Dynamite mid-slide, clamps already-lit chains, expires Ink Traps on 2nd wall, and relocates blocked incubating Enemies", () => {
-    const litSlideLevel = makeLevel([
-      "...............",
-      "...............",
-      "...............",
-      "...............",
-      "...............",
-      ".....P.........",
-      "...#cd.........",
-      "...............",
-      "...............",
-      "...............",
-      "...............",
-      "...............",
-      "...............",
-    ]);
+    const litSlideLevel = makeLevel(
+      arenaGrid(["", "", "", "", "", ".....P", "...#cd"]),
+    );
     // Pip at (5,5) walks to (6,6): push d left (blocked by c at (4,6)) -> lights d (fuse 10)!
     // Wait: Pip goes to (4,5), pushes c down (blocked by #? No, open below!) -> now (4,6) is open, Pip walks to (6,6) and pushes lit d left -> explodes mid-slide!
     const litInit = createInitialRunState([litSlideLevel], {
@@ -455,21 +350,9 @@ describe("Simulation edge cases and branch coverage", () => {
     );
 
     // 2. Two lit resting dynamites where 1st blast clamps 2nd dynamite's remaining fuse
-    const clamp2 = makeLevel([
-      "...............",
-      "...............",
-      "...............",
-      "...............",
-      "...............",
-      ".....P.........",
-      ".....dd........",
-      ".....##........",
-      "...............",
-      "...............",
-      "...............",
-      "...............",
-      "...............",
-    ]);
+    const clamp2 = makeLevel(
+      arenaGrid(["", "", "", "", "", ".....P", ".....dd", ".....##"]),
+    );
     const c2Init = createInitialRunState([clamp2], {
       mode: "classic",
       seed: 1,
@@ -486,21 +369,7 @@ describe("Simulation edge cases and branch coverage", () => {
 
     // 3. Ink Trap expiring on 2nd wall
     const trapExpireLevel = makeLevel(
-      [
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        ".....##.##.....",
-        ".....#..P#.....",
-        ".....#####.....",
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-      ],
+      arenaGrid(["", "", "", "", "", ".....##.##", ".....#..P#", ".....#####"]),
       [
         { archetype: "squid", x: 6, y: 6 },
         { archetype: "urchin", x: 1, y: 1, spawnDelayTicks: 4 },
@@ -519,24 +388,10 @@ describe("Simulation edge cases and branch coverage", () => {
   });
 
   it("handles Drifter rising off the top edge, Invis pickup + expiry, and incubating Enemy relocation", () => {
-    // 1. Drifter spawns at bottom (7,12) and rises all the way past y < -0.5
+    // 1. Drifter spawns at the bottom of column 7 and rises all the way past y < -0.5
     const drifterLevel = makeLevel(
-      [
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        "P..............",
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        "#######.#######",
-      ],
-      [{ archetype: "urchin", x: 13, y: 11 }],
+      arenaGrid(["", "", "", "", "", "", "P"], [wallRowWithGap(7)]),
+      [{ archetype: "urchin", ...FAR_CORNER }],
     );
     // Find a seed that spawns "invis" at tick 1 on column 7, then collect it on one run and let it rise off top on another!
     let invisSeed: number | null = null;
@@ -594,23 +449,9 @@ describe("Simulation edge cases and branch coverage", () => {
     );
     expect(lastY).toBeLessThan(0);
 
-    // Collect invis drifter when Pip starts at (7,12) and test invisTicks decrementing!
+    // Collect invis drifter when Pip starts just above the only spawn cell and test invisTicks decrementing!
     const catchInvisLevel = makeLevel(
-      [
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        ".......P.......",
-        "#######.#######",
-      ],
+      arenaGrid([], [".......P", wallRowWithGap(7)]),
       [{ archetype: "urchin", x: 1, y: 1 }],
     );
     const catchInit = createInitialRunState([catchInvisLevel], {
@@ -639,21 +480,7 @@ describe("Simulation edge cases and branch coverage", () => {
 
     // Also test incubating enemy relocated when a resting bubble occupies its spawn tile
     const incOverlap = makeLevel(
-      [
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        ".....Pc........",
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-      ],
+      arenaGrid(["", "", "", "", "", "", ".....Pc"]),
       [{ archetype: "urchin", x: 14, y: 6, spawnDelayTicks: 50 }],
     );
     const incOInit = createInitialRunState([incOverlap], {

@@ -16,6 +16,9 @@ export const CAMERA_TRANSITION_DURATION_SEC = 0.35;
 
 export const ARENA_WORLD_WIDTH = ARENA_WIDTH + 2;
 export const ARENA_WORLD_DEPTH = ARENA_HEIGHT + 2;
+/** Viewport size used before the container has a layout: the walled Arena at 32 px a tile. */
+export const FALLBACK_VIEWPORT_WIDTH = ARENA_WORLD_WIDTH * 32;
+export const FALLBACK_VIEWPORT_HEIGHT = ARENA_WORLD_DEPTH * 32;
 const WALL_CREST_HEIGHT = 0.9;
 const FRAMING_PADDING = 1.06;
 const TRAUMA_DECAY_PER_SEC = 1.8;
@@ -67,7 +70,7 @@ export function createInitialCameraState(
   };
 }
 
-/** Convert 15x13 interior tile coordinates to right-handed Y-up world space (floor y = 0, forward +Z). */
+/** Convert interior Arena tile coordinates to right-handed Y-up world space (floor y = 0, forward +Z). */
 export function arenaTileToWorld(
   tileX: number,
   tileY: number,
@@ -212,7 +215,7 @@ export function advanceCameraState(
 }
 
 /**
- * Compute camera distance along the view ray so the entire 17x15 arena
+ * Compute camera distance along the view ray so the entire walled arena
  * fits cleanly inside both vertical and horizontal frustum for any aspect ratio.
  */
 export function computeCameraDistance(

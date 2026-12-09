@@ -16,8 +16,8 @@ import type {
   ShowcaseLevelDefinition,
 } from "../types.js";
 
-const GRID_ROW_REGEX = /^[.#c123dDJP]{15}$/;
-const CURRENT_ROW_REGEX = /^[.^v<>]{15}$/;
+const GRID_ROW_REGEX = new RegExp(`^[.#c123dDJP]{${String(ARENA_WIDTH)}}$`);
+const CURRENT_ROW_REGEX = new RegExp(`^[.^v<>]{${String(ARENA_WIDTH)}}$`);
 
 export const LevelThemeSchema = z.enum([
   "act1_shallows",

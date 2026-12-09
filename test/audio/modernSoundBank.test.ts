@@ -15,6 +15,7 @@ import {
   type AudioSyncState,
   type PlannedSfxCue,
 } from "../../src/audio/index.js";
+import { ARENA_WIDTH } from "../../src/index.js";
 
 function createFullFakeAudioContext(
   initialState: AudioContextState = "running",
@@ -502,7 +503,7 @@ describe("ModernSoundBank and WebAudioSink Retro <-> Modern runtime switching", 
         priority: "high",
         durationMs: 420,
         cooldownMs: 40,
-        pan: panFromArenaX(14, "modern"),
+        pan: panFromArenaX(ARENA_WIDTH - 1, "modern"),
         step: 0,
         variant: "super",
       },

@@ -27,35 +27,14 @@ import {
   type ShowcaseLevelDefinition,
   type SimEvent,
 } from "../../src/index.js";
+import { FAR_CORNER, arenaGrid } from "../support/arena.js";
 
 const IDLE: Intent = { move: null, push: false };
-
-function emptyGrid(rows: string[] = []): readonly string[] {
-  if (rows.length === ARENA_HEIGHT) {
-    return rows;
-  }
-  const blank = ".".repeat(ARENA_WIDTH);
-  return Array.from({ length: ARENA_HEIGHT }, (_, y) => rows[y] ?? blank);
-}
 
 function makeShowcaseLevel(
   overrides: Partial<ShowcaseLevelDefinition> = {},
 ): ShowcaseLevelDefinition {
-  const defaultGrid = emptyGrid([
-    "...............",
-    "...............",
-    "...............",
-    "...............",
-    "...............",
-    "...............",
-    "...............",
-    "...............",
-    "...............",
-    "...............",
-    "...............",
-    ".......P.......",
-    "...............",
-  ]);
+  const defaultGrid = arenaGrid([], [".......P", ""]);
   return {
     schemaVersion: 1,
     mode: "showcase",
@@ -85,11 +64,7 @@ const BOSS_PHASES: readonly [
 ] = [
   {
     phase: 1,
-    currentGrid: emptyGrid([
-      "...............",
-      ".......>.......",
-      "...............",
-    ]),
+    currentGrid: arenaGrid(["", ".......>"]),
     slamIntervalTicks: 120,
     slamPattern: "single_cardinal",
     ammoPool: ["bounce1", "dynamite_std"],
@@ -97,11 +72,7 @@ const BOSS_PHASES: readonly [
   },
   {
     phase: 2,
-    currentGrid: emptyGrid([
-      "...............",
-      ".......<.......",
-      "...............",
-    ]),
+    currentGrid: arenaGrid(["", ".......<"]),
     slamIntervalTicks: 100,
     slamPattern: "double_perpendicular",
     ammoPool: ["bounce2", "dynamite_std"],
@@ -109,15 +80,11 @@ const BOSS_PHASES: readonly [
   },
   {
     phase: 3,
-    currentGrid: emptyGrid([
-      "...............",
-      ".......^.......",
-      "...............",
-    ]),
+    currentGrid: arenaGrid(["", ".......^"]),
     slamIntervalTicks: 90,
     slamPattern: "triple_aimed",
     ammoPool: ["bounce3", "dynamite_super"],
-    minionWave: [{ archetype: "jelly", x: 13, y: 11, spawnDelayTicks: 1 }],
+    minionWave: [{ archetype: "jelly", ...FAR_CORNER, spawnDelayTicks: 1 }],
   },
 ];
 
@@ -170,20 +137,19 @@ function makeBossConfig(overrides: Partial<BossConfig> = {}): BossConfig {
 function makeBossLevel(
   overrides: Partial<ShowcaseLevelDefinition> = {},
 ): ShowcaseLevelDefinition {
-  const defaultGrid = emptyGrid([
-    "...............",
-    "...............",
-    ".....#...#.....",
-    "...............",
-    "...............",
-    "...............",
-    "...............",
-    "...............",
-    "...............",
-    "...............",
-    "...............",
-    ".......P.......",
-    "...............",
+  const defaultGrid = arenaGrid([
+    "",
+    "",
+    ".....#...#",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    ".......P",
   ]);
   return makeShowcaseLevel({
     id: "showcase-boss-test",
@@ -293,34 +259,25 @@ describe("Showcase level blueprints & Classic regression protection", () => {
     const level1 = makeShowcaseLevel({
       id: "sc-1",
       order: 1,
-      grid: emptyGrid([
-        "...............",
-        "..P.c..........",
-        "......#........",
-      ]),
-      currentGrid: emptyGrid([
-        "...............",
-        "..>>>..........",
-        "...............",
-      ]),
+      grid: arenaGrid(["", "..P.c", "......#"]),
+      currentGrid: arenaGrid(["", "..>>>"]),
       enemies: [{ archetype: "urchin", x: 5, y: 1 }],
     });
     const level2 = makeBossLevel({
       id: "sc-2",
       order: 2,
-      grid: emptyGrid([
-        "...............",
-        "...............",
-        ".......#.......",
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        ".......P.......",
-        "...............",
+      grid: arenaGrid([
+        "",
+        "",
+        ".......#",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        ".......P",
       ]),
       enemies: [{ archetype: "urchin", x: 1, y: 1 }],
     });
@@ -338,18 +295,8 @@ describe("Showcase level blueprints & Classic regression protection", () => {
     const quickLevel1 = makeShowcaseLevel({
       id: "sc-1",
       order: 1,
-      grid: emptyGrid([
-        "...............",
-        "..#..........#.",
-        "..Pc.#.........",
-        ".....#.........",
-      ]),
-      currentGrid: emptyGrid([
-        "...............",
-        "...............",
-        "..>>>..........",
-        "...............",
-      ]),
+      grid: arenaGrid(["", "..#..........#", "..Pc.#", ".....#"]),
+      currentGrid: arenaGrid(["", "", "..>>>"]),
       enemies: [{ archetype: "urchin", x: 4, y: 2 }],
     });
 
@@ -380,17 +327,9 @@ describe("Showcase level blueprints & Classic regression protection", () => {
 describe("Showcase directional Currents", () => {
   it("drifts idle swimmers, aids downstream motion, opposes upstream motion, and stops at walls", () => {
     const driftLevel = makeShowcaseLevel({
-      grid: emptyGrid([
-        "...............",
-        "...P..#........",
-        "...............",
-      ]),
-      currentGrid: emptyGrid([
-        "...............",
-        "...>>>>........",
-        "...............",
-      ]),
-      enemies: [{ archetype: "urchin", x: 13, y: 11 }],
+      grid: arenaGrid(["", "...P..#"]),
+      currentGrid: arenaGrid(["", "...>>>>"]),
+      enemies: [{ archetype: "urchin", ...FAR_CORNER }],
     });
 
     const initial = createInitialRunState([driftLevel], {
@@ -407,17 +346,9 @@ describe("Showcase directional Currents", () => {
     const downstreamStart = createInitialRunState(
       [
         makeShowcaseLevel({
-          grid: emptyGrid([
-            "...............",
-            ".......P.......",
-            "...............",
-          ]),
-          currentGrid: emptyGrid([
-            "...............",
-            ".....>>>>>>....",
-            "...............",
-          ]),
-          enemies: [{ archetype: "urchin", x: 13, y: 11 }],
+          grid: arenaGrid(["", ".......P"]),
+          currentGrid: arenaGrid(["", ".....>>>>>>"]),
+          enemies: [{ archetype: "urchin", ...FAR_CORNER }],
         }),
       ],
       { mode: "showcase", seed: 1 },
@@ -432,25 +363,18 @@ describe("Showcase directional Currents", () => {
   it("deflects sliding Bubbles 90 degrees without spending remainingBounces and ignores launch cell & 180-degree opposing currents", () => {
     // Pocket urchin in (6, 7) with walls along x=5 and x=7 so bounce-1 bubble kills it after 90-deg deflection
     const deflectLevel = makeShowcaseLevel({
-      grid: emptyGrid([
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        "..P1...........",
-        ".....#.#.......",
-        ".....#.#.......",
-        ".....#.#.......",
-        "......#........",
+      grid: arenaGrid([
+        "",
+        "",
+        "",
+        "",
+        "..P1",
+        ".....#.#",
+        ".....#.#",
+        ".....#.#",
+        "......#",
       ]),
-      currentGrid: emptyGrid([
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        "...>..v........",
-        "......v........",
-      ]),
+      currentGrid: arenaGrid(["", "", "", "", "...>..v", "......v"]),
       enemies: [{ archetype: "urchin", x: 6, y: 7 }],
     });
 
@@ -471,19 +395,9 @@ describe("Showcase directional Currents", () => {
 
     // Loop of 4 corner deflectors around (5..7, 2..4) -> hits 8 deflections -> pops as "capped"!
     const loopGrid = makeShowcaseLevel({
-      grid: emptyGrid([
-        "...............",
-        "...............",
-        "....P1.........",
-      ]),
-      currentGrid: emptyGrid([
-        "...............",
-        "...............",
-        ".....>.v.......",
-        "...............",
-        ".....^.<.......",
-      ]),
-      enemies: [{ archetype: "urchin", x: 13, y: 11 }],
+      grid: arenaGrid(["", "", "....P1"]),
+      currentGrid: arenaGrid(["", "", ".....>.v", "", ".....^.<"]),
+      enemies: [{ archetype: "urchin", ...FAR_CORNER }],
     });
 
     const loopStart = createInitialRunState([loopGrid], {
@@ -507,27 +421,8 @@ describe("Showcase directional Currents", () => {
 
   it("pushes enemies along collinear currents and across perpendicular currents safely", () => {
     const enemyCurrentLevel = makeShowcaseLevel({
-      grid: emptyGrid([
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        ".......#.......",
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        ".......P.......",
-        "...............",
-      ]),
-      currentGrid: emptyGrid([
-        "...............",
-        "...............",
-        "..>>>>.........",
-        "..vvvv.........",
-      ]),
+      grid: arenaGrid(["", "", "", "", "", ".......#"], [".......P", ""]),
+      currentGrid: arenaGrid(["", "", "..>>>>", "..vvvv"]),
       enemies: [
         { archetype: "urchin", x: 2, y: 2 },
         { archetype: "crab", x: 4, y: 3 },
@@ -552,18 +447,18 @@ describe("Showcase Abyssal Kraken boss encounter & ammo spawners", () => {
     // Kraken sits at x=6..8, y=5..7. Place c at (7, 9), P at (7, 10) so (7, 8) is open!
     // P pushes c upward -> c slides (7,9)->(7,8)->hits Kraken at (7,7) -> boss_armor!
     const armorLevel = makeBossLevel({
-      grid: emptyGrid([
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        ".......c.......",
-        ".......P.......",
+      grid: arenaGrid([
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        ".......c",
+        ".......P",
       ]),
     });
     const s1 = createInitialRunState([armorLevel], {
@@ -585,22 +480,13 @@ describe("Showcase Abyssal Kraken boss encounter & ammo spawners", () => {
     // P pushes (7, 2) UP -> '1' travels (7,2)->(7,1)->bounces at '#' (7,0)->returns (7,1)->(7,2)->(7,3)->(7,4)->Kraken (7,5)
     // while P steps right out of col 7 before '1' comes back through row 3!
     const ricochetLevel = makeBossLevel({
-      grid: emptyGrid([
-        ".......#.......",
-        "...............",
-        ".......1.......",
-        ".......P.......",
-      ]),
+      grid: arenaGrid([".......#", "", ".......1", ".......P"]),
       enemies: [{ archetype: "urchin", x: 1, y: 1 }],
       boss: makeBossConfig({
         phases: [
           {
             ...BOSS_PHASES[0],
-            currentGrid: emptyGrid([
-              "...............",
-              "...............",
-              "...............",
-            ]),
+            currentGrid: arenaGrid([]),
           },
           BOSS_PHASES[1],
           BOSS_PHASES[2],
@@ -641,18 +527,18 @@ describe("Showcase Abyssal Kraken boss encounter & ammo spawners", () => {
     // Kraken at y=5..7. Put 'd' at (7, 9) and P at (7, 10) with (7, 8) open.
     // P pushes d up -> d slides to (7, 8), impacts Kraken (7, 7) -> immediate detonation hits Kraken!
     const dynamiteLevel = makeBossLevel({
-      grid: emptyGrid([
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        ".......d.......",
-        ".......P.......",
+      grid: arenaGrid([
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        ".......d",
+        ".......P",
       ]),
     });
     const s3 = createInitialRunState([dynamiteLevel], {
@@ -671,15 +557,7 @@ describe("Showcase Abyssal Kraken boss encounter & ammo spawners", () => {
 
   it("absorbs hits while boss shieldTicks > 0 and rejects Jewel damage cleanly", () => {
     const jewelLevel = makeBossLevel({
-      grid: emptyGrid([
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        "....PJ.........",
-      ]),
+      grid: arenaGrid(["", "", "", "", "", "", "....PJ"]),
       enemies: [{ archetype: "urchin", x: 1, y: 1 }],
     });
     const jStart = createInitialRunState([jewelLevel], {
@@ -695,16 +573,7 @@ describe("Showcase Abyssal Kraken boss encounter & ammo spawners", () => {
     // Hit 1: P at (11,6) pushes (10,6) left -> hits Kraken -> shieldTicks = 60.
     // Immediately move down to (11,7) (10 ticks) and push (10,7) left -> slides into Kraken (8,7) while shieldTicks > 0!
     const shieldLevel = makeBossLevel({
-      grid: emptyGrid([
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        "..........dP...",
-        "..........d....",
-      ]),
+      grid: arenaGrid(["", "", "", "", "", "", "..........dP", "..........d"]),
       enemies: [{ archetype: "urchin", x: 1, y: 1 }],
     });
 
@@ -729,16 +598,16 @@ describe("Showcase Abyssal Kraken boss encounter & ammo spawners", () => {
     // Use double_perpendicular + triple_aimed or test directly with all 4 cardinal tiles checked,
     // by driving P onto the telegraphed lane OR starting with triple_aimed aimed at Pip's quadrant!
     const aimedLevel = makeBossLevel({
-      grid: emptyGrid([
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        ".......P.......", // South lane (7, 8..10)
+      grid: arenaGrid([
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        ".......P", // South lane (7, 8..10)
       ]),
       enemies: [{ archetype: "urchin", x: 1, y: 1 }],
       rulesOverrides: {
@@ -750,7 +619,7 @@ describe("Showcase Abyssal Kraken boss encounter & ammo spawners", () => {
         phases: [
           {
             phase: 1,
-            currentGrid: emptyGrid(),
+            currentGrid: arenaGrid(),
             slamIntervalTicks: 80,
             slamPattern: "triple_aimed",
             ammoPool: ["bounce1"],
@@ -758,7 +627,7 @@ describe("Showcase Abyssal Kraken boss encounter & ammo spawners", () => {
           },
           {
             phase: 2,
-            currentGrid: emptyGrid(),
+            currentGrid: arenaGrid(),
             slamIntervalTicks: 80,
             slamPattern: "double_perpendicular",
             ammoPool: ["bounce1"],
@@ -766,7 +635,7 @@ describe("Showcase Abyssal Kraken boss encounter & ammo spawners", () => {
           },
           {
             phase: 3,
-            currentGrid: emptyGrid(),
+            currentGrid: arenaGrid(),
             slamIntervalTicks: 80,
             slamPattern: "single_cardinal",
             ammoPool: ["bounce1"],
@@ -794,24 +663,13 @@ describe("Showcase Abyssal Kraken boss encounter & ammo spawners", () => {
     const singleSlamStart = createInitialRunState(
       [
         makeBossLevel({
-          grid: emptyGrid([
-            "...............",
-            "...............",
-            "...............",
-            "...............",
-            "...............",
-            "...............",
-            "...............",
-            "...............",
-            "...............",
-            ".......P.......",
-          ]),
+          grid: arenaGrid(["", "", "", "", "", "", "", "", "", ".......P"]),
           boss: makeBossConfig({
             slamTelegraphTicks: 60,
             phases: [
               {
                 phase: 1,
-                currentGrid: emptyGrid(),
+                currentGrid: arenaGrid(),
                 slamIntervalTicks: 80,
                 slamPattern: "single_cardinal",
                 ammoPool: ["bounce1"],
@@ -819,7 +677,7 @@ describe("Showcase Abyssal Kraken boss encounter & ammo spawners", () => {
               },
               {
                 phase: 2,
-                currentGrid: emptyGrid(),
+                currentGrid: arenaGrid(),
                 slamIntervalTicks: 80,
                 slamPattern: "double_perpendicular",
                 ammoPool: ["bounce1"],
@@ -844,20 +702,19 @@ describe("Showcase Abyssal Kraken boss encounter & ammo spawners", () => {
 
   it("spawns ammo round-robin at spawners with normal and emergency refill cadence", () => {
     const ammoLevel = makeBossLevel({
-      grid: emptyGrid([
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        "....#..........", // Occupy spawner (4,10) with rock '#' to verify round-robin skip
-        ".......P.......",
-        "...............",
+      grid: arenaGrid([
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "....#", // Occupy spawner (4,10) with rock '#' to verify round-robin skip
+        ".......P",
       ]),
       enemies: [{ archetype: "urchin", x: 1, y: 1 }],
     });
@@ -894,20 +751,19 @@ describe("Showcase Abyssal Kraken boss encounter & ammo spawners", () => {
     // Top row: '#' wall? No need! Put d at (6, 9) [left column], d at (8, 9) [right column], and d at (7, 11)?
     // Wait: if (7, 9) already blew up, (7, 11) pushed UP by P at (7, 12) slides ALL THE WAY across (7,10),(7,9),(7,8) into Kraken (7,7) cleanly!!
     const fastKillLevel = makeBossLevel({
-      grid: emptyGrid([
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        "......d.d......",
-        "......P........",
-        ".......d.......",
-        "...............",
+      grid: arenaGrid([
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "......d.d",
+        "......P",
+        ".......d",
       ]),
       enemies: [{ archetype: "urchin", x: 1, y: 1 }],
       boss: makeBossConfig({
@@ -916,17 +772,17 @@ describe("Showcase Abyssal Kraken boss encounter & ammo spawners", () => {
         phases: [
           {
             ...BOSS_PHASES[0],
-            currentGrid: emptyGrid(),
+            currentGrid: arenaGrid(),
             slamIntervalTicks: 300,
           },
           {
             ...BOSS_PHASES[1],
-            currentGrid: emptyGrid(),
+            currentGrid: arenaGrid(),
             slamIntervalTicks: 300,
           },
           {
             ...BOSS_PHASES[2],
-            currentGrid: emptyGrid(),
+            currentGrid: arenaGrid(),
             slamIntervalTicks: 300,
           },
         ],
@@ -989,22 +845,14 @@ describe("Showcase branch & edge-case coverage", () => {
     // Pip starts at (3, 3), nudges right slightly onto (3.2, 3), then steps onto vertical 'v' current
     // with wall blocking corner so applyPipCurrentDrift corner-assist & clamping execute cleanly.
     const vertLevel = makeShowcaseLevel({
-      grid: emptyGrid([
-        "...............",
-        ".......#.......",
-        "......#........",
-        "..P....#.......",
-        "...............",
-        "....#..........",
-        "...............",
-      ]),
-      currentGrid: emptyGrid([
-        "...............",
-        ".......v.......",
-        "...vvvvv.......",
-        "...vvvvv.......",
-        "...^^^^^.......",
-        "...<<<<<.......",
+      grid: arenaGrid(["", ".......#", "......#", "..P....#", "", "....#"]),
+      currentGrid: arenaGrid([
+        "",
+        ".......v",
+        "...vvvvv",
+        "...vvvvv",
+        "...^^^^^",
+        "...<<<<<",
       ]),
       enemies: [
         { archetype: "crab", x: 3, y: 2 },
@@ -1024,21 +872,9 @@ describe("Showcase branch & edge-case coverage", () => {
 
     // Verify off-center Pip corner-drift across open double-lane and corner-snap into single lane
     const offCenterCurrentLevel = makeShowcaseLevel({
-      grid: emptyGrid([
-        "...............",
-        "...............",
-        ".....#.........",
-        "....P..........",
-        "...............",
-      ]),
-      currentGrid: emptyGrid([
-        "...............",
-        "...............",
-        "....>>>........",
-        "....>>>........",
-        "...............",
-      ]),
-      enemies: [{ archetype: "urchin", x: 13, y: 11 }],
+      grid: arenaGrid(["", "", ".....#", "....P"]),
+      currentGrid: arenaGrid(["", "", "....>>>", "....>>>"]),
+      enemies: [{ archetype: "urchin", ...FAR_CORNER }],
     });
     let ocState = createInitialRunState([offCenterCurrentLevel], {
       mode: "showcase",
@@ -1053,18 +889,9 @@ describe("Showcase branch & edge-case coverage", () => {
     let ocBottom = createInitialRunState(
       [
         makeShowcaseLevel({
-          grid: emptyGrid([
-            "...............",
-            "....P..........",
-            ".....#.........",
-            "...............",
-          ]),
-          currentGrid: emptyGrid([
-            "...............",
-            "....>>>........",
-            "....>>>........",
-          ]),
-          enemies: [{ archetype: "urchin", x: 13, y: 11 }],
+          grid: arenaGrid(["", "....P", ".....#"]),
+          currentGrid: arenaGrid(["", "....>>>", "....>>>"]),
+          enemies: [{ archetype: "urchin", ...FAR_CORNER }],
         }),
       ],
       { mode: "showcase", seed: 22 },
@@ -1075,20 +902,8 @@ describe("Showcase branch & edge-case coverage", () => {
 
     // Verify enemy upstream-blocked forward clamp & vertical perpendicular stream crossing
     const enemyEdge = makeShowcaseLevel({
-      grid: emptyGrid([
-        "...............",
-        "...............",
-        ".#.............",
-        "...............",
-        ".......P.......",
-      ]),
-      currentGrid: emptyGrid([
-        "...............",
-        "...............",
-        "..<<<<<........",
-        "....>>>........",
-        "...............",
-      ]),
+      grid: arenaGrid(["", "", ".#", "", ".......P"]),
+      currentGrid: arenaGrid(["", "", "..<<<<<", "....>>>"]),
       enemies: [
         { archetype: "urchin", x: 2, y: 2 },
         { archetype: "crab", x: 5, y: 1 },
@@ -1112,23 +927,9 @@ describe("Showcase branch & edge-case coverage", () => {
     // Meanwhile Pip walks to (6, 6) and pushes Bubble B at (7, 6) UP at tick 70 so B sits moving UP in (7, 5)
     // right as A enters (7, 4), deflects DOWN, and meets B head-on!
     const exactHeadOn = makeShowcaseLevel({
-      grid: emptyGrid([
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        "..#.1P.........",
-        "...............",
-        ".......1.......",
-      ]),
-      currentGrid: emptyGrid([
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        ".......v.......",
-      ]),
-      enemies: [{ archetype: "urchin", x: 13, y: 11 }],
+      grid: arenaGrid(["", "", "", "", "..#.1P", "", ".......1"]),
+      currentGrid: arenaGrid(["", "", "", "", ".......v"]),
+      enemies: [{ archetype: "urchin", ...FAR_CORNER }],
       rulesOverrides: {
         readyTicks: 0,
         drifterSpawnTicks: 0,
@@ -1164,18 +965,15 @@ describe("Showcase branch & edge-case coverage", () => {
 
     // Verify boss InkTrap collision + occupied minionWave BFS fallback + triple_aimed + simultaneous boss hits
     const bossEdge = makeBossLevel({
-      grid: emptyGrid([
-        "...............",
-        ".....#.........",
-        ".......#.......",
-        "...............",
-        "...............",
-        "..........dP...", // (10, 5) is d, (11, 5) is P — both safe off row 6 E slam lane!
-        "...............",
-        ".........#.....",
-        "...............",
-        "...............",
-        "...............",
+      grid: arenaGrid([
+        "",
+        ".....#",
+        ".......#",
+        "",
+        "",
+        "..........dP", // (10, 5) is d, (11, 5) is P — both safe off row 6 E slam lane!
+        "",
+        ".........#",
       ]),
       enemies: [{ archetype: "squid", x: 7, y: 3 }],
       rulesOverrides: {
@@ -1190,7 +988,7 @@ describe("Showcase branch & edge-case coverage", () => {
         phases: [
           {
             phase: 1,
-            currentGrid: emptyGrid(),
+            currentGrid: arenaGrid(),
             slamIntervalTicks: 80, // idle = 80 - 60 - 12 = 8 ticks!
             slamPattern: "double_perpendicular",
             ammoPool: ["bounce1"],
@@ -1198,7 +996,7 @@ describe("Showcase branch & edge-case coverage", () => {
           },
           {
             phase: 2,
-            currentGrid: emptyGrid(),
+            currentGrid: arenaGrid(),
             slamIntervalTicks: 80,
             slamPattern: "triple_aimed",
             // Occupied spawn (5, 1) has '#' wall -> forces BFS fallback!
@@ -1207,7 +1005,7 @@ describe("Showcase branch & edge-case coverage", () => {
           },
           {
             phase: 3,
-            currentGrid: emptyGrid(),
+            currentGrid: arenaGrid(),
             slamIntervalTicks: 80,
             slamPattern: "triple_aimed",
             ammoPool: ["bounce2"],
@@ -1239,18 +1037,18 @@ describe("Showcase branch & edge-case coverage", () => {
 
     // Also test Pip/enemy/sliding-bubble blocking spawners in tickDriftersAndTimers
     const blockedSpawnersLevel = makeBossLevel({
-      grid: emptyGrid([
-        "...............",
-        "....P..........", // Pip sits on spawner (4, 1)
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        "....c.....#....", // (4, 10) occupied; (10, 10) wall
+      grid: arenaGrid([
+        "",
+        "....P", // Pip sits on spawner (4, 1)
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "....c.....#", // (4, 10) occupied; (10, 10) wall
       ]),
       enemies: [{ archetype: "urchin", x: 10, y: 1 }], // enemy sits on spawner (10, 1)
       boss: makeBossConfig({
@@ -1276,16 +1074,16 @@ describe("Showcase branch & edge-case coverage", () => {
 
     // Walk into an active Tentacle Slam lane AFTER bossSlam begins -> covers resolveCollisions Pass 5 tentacle_slam check
     const walkIntoSlam = makeBossLevel({
-      grid: emptyGrid([
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        "........P......", // (8, 8) stands 1 cell right of South slam lane (7, 8)!
+      grid: arenaGrid([
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "........P", // (8, 8) stands 1 cell right of South slam lane (7, 8)!
       ]),
       enemies: [{ archetype: "urchin", x: 1, y: 1 }],
       rulesOverrides: {
@@ -1297,7 +1095,7 @@ describe("Showcase branch & edge-case coverage", () => {
         phases: [
           {
             phase: 1,
-            currentGrid: emptyGrid(),
+            currentGrid: arenaGrid(),
             slamIntervalTicks: 80, // idle 8t -> telegraph 60t -> strike at tick 68 for 12t!
             slamPattern: "triple_aimed",
             ammoPool: ["bounce1"],
@@ -1326,25 +1124,25 @@ describe("Showcase branch & edge-case coverage", () => {
     // B (bounce1, lower entityId at y=6) at (7, 5) moving "up" meets
     // A (clear, higher entityId at y=7) at (7, 4) deflecting "right" -> "down".
     const asymHeadOnLevel = makeShowcaseLevel({
-      grid: emptyGrid([
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        ".......1.......", // B (bounce1, lower entityId) at (7, 6)
-        ".....c.........", // A (clear, higher entityId) at (5, 7)
-        ".....P.........", // P starts at (5, 8)
+      grid: arenaGrid([
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        ".......1", // B (bounce1, lower entityId) at (7, 6)
+        ".....c", // A (clear, higher entityId) at (5, 7)
+        ".....P", // P starts at (5, 8)
       ]),
-      currentGrid: emptyGrid([
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        ".....>.v.......", // A bends "up"->"right" at (5,4), then "right"->"down" at (7,4)
+      currentGrid: arenaGrid([
+        "",
+        "",
+        "",
+        "",
+        ".....>.v", // A bends "up"->"right" at (5,4), then "right"->"down" at (7,4)
       ]),
-      enemies: [{ archetype: "urchin", x: 13, y: 11 }],
+      enemies: [{ archetype: "urchin", ...FAR_CORNER }],
       rulesOverrides: {
         readyTicks: 0,
         drifterSpawnTicks: 0,
@@ -1443,23 +1241,9 @@ describe("Showcase branch & edge-case coverage", () => {
 
     // Multi-tile step (bubbleSpeed: 120 -> 2 tiles/tick) covers mid-tick current deflection
     const midTickHeadOn = makeShowcaseLevel({
-      grid: emptyGrid([
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        "..P1...........",
-        "....c..........",
-        "...............",
-      ]),
-      currentGrid: emptyGrid([
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        "....v..........",
-      ]),
-      enemies: [{ archetype: "urchin", x: 13, y: 11 }],
+      grid: arenaGrid(["", "", "", "", "..P1", "....c"]),
+      currentGrid: arenaGrid(["", "", "", "", "....v"]),
+      enemies: [{ archetype: "urchin", ...FAR_CORNER }],
       rulesOverrides: {
         readyTicks: 0,
         drifterSpawnTicks: 0,

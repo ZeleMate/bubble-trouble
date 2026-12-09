@@ -13,11 +13,10 @@ import {
   type ShowcaseLevelDefinition,
   type ShowcaseRunState,
 } from "../../src/index.js";
+import { arenaGrid } from "../support/arena.js";
 
 function makeShowcaseState(): ShowcaseRunState {
-  const emptyGrid = Array.from({ length: ARENA_HEIGHT }, (_, y) =>
-    y === 6 ? ".......P......." : "...............",
-  );
+  const grid = arenaGrid(["", "", "", "", "", "", ".......P"]);
   const currentDir: CurrentDir = "right";
   const currentRow: CurrentDir[] = Array.from(
     { length: ARENA_WIDTH },
@@ -37,11 +36,11 @@ function makeShowcaseState(): ShowcaseRunState {
     musicTrack: "kraken",
     width: ARENA_WIDTH,
     height: ARENA_HEIGHT,
-    grid: emptyGrid,
+    grid,
     enemies: [],
     parSeconds: 120,
     parTimeBonus: 5000,
-    currentGrid: Array.from({ length: ARENA_HEIGHT }, () => "..............."),
+    currentGrid: arenaGrid(),
   };
 
   const base = createInitialRunState([showcaseLevel], {

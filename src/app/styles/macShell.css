@@ -110,12 +110,17 @@
     inset -1px -1px 0 #ffffff;
 }
 
+/* --retro-canvas-w and --retro-canvas-h are set by the shell from the Arena size, in pixels without a unit. */
 .mac-arena-stage {
-  width: min(1088px, calc(100vw - 224px), calc((100vh - 116px) * 544 / 480));
+  width: min(
+    calc(var(--retro-canvas-w) * 2px),
+    calc(100vw - 224px),
+    calc((100vh - 116px) * var(--retro-canvas-w) / var(--retro-canvas-h))
+  );
   max-height: calc(100vh - 116px);
-  aspect-ratio: 544 / 480;
-  min-width: 544px;
-  min-height: 480px;
+  aspect-ratio: var(--retro-canvas-w) / var(--retro-canvas-h);
+  min-width: calc(var(--retro-canvas-w) * 1px);
+  min-height: calc(var(--retro-canvas-h) * 1px);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -124,7 +129,11 @@
 }
 
 .mac-window--agent-open .mac-arena-stage {
-  width: min(1088px, calc(100vw - 464px), calc((100vh - 116px) * 544 / 480));
+  width: min(
+    calc(var(--retro-canvas-w) * 2px),
+    calc(100vw - 464px),
+    calc((100vh - 116px) * var(--retro-canvas-w) / var(--retro-canvas-h))
+  );
 }
 
 .mac-controls-hint {
@@ -657,7 +666,11 @@
   }
 
   .mac-window--agent-open .mac-arena-stage {
-    width: min(1088px, calc(100vw - 224px), calc((100vh - 116px) * 544 / 480));
+    width: min(
+      calc(var(--retro-canvas-w) * 2px),
+      calc(100vw - 224px),
+      calc((100vh - 116px) * var(--retro-canvas-w) / var(--retro-canvas-h))
+    );
   }
 
   .mac-agent-drawer {

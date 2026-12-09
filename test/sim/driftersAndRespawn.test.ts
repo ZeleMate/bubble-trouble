@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  ARENA_HEIGHT,
+  ARENA_WIDTH,
   createInitialRunState,
   findSafeRespawnBfs,
   stepSimulation,
@@ -9,13 +11,14 @@ import {
   type RunState,
   type SimEvent,
 } from "../../src/index.js";
+import { FAR_CORNER, arenaGrid, wallRowWithGap } from "../support/arena.js";
 
 const IDLE: Intent = { move: null, push: false };
 
 function makeLevel(
   grid: readonly string[],
   enemies: ClassicLevelDefinition["enemies"] = [
-    { archetype: "urchin", x: 13, y: 11 },
+    { archetype: "urchin", ...FAR_CORNER },
   ],
 ): ClassicLevelDefinition {
   return {
@@ -27,8 +30,8 @@ function makeLevel(
     name: "Drifters and Respawn",
     theme: "act2_coral",
     musicTrack: "act2",
-    width: 15,
-    height: 13,
+    width: ARENA_WIDTH,
+    height: ARENA_HEIGHT,
     grid,
     enemies,
     parSeconds: 70,
@@ -57,21 +60,7 @@ describe("Drifters, PEARL progression, Invisibility/Freeze, BFS respawn, and err
       createInitialRunState([], { mode: "classic", seed: 1 }),
     ).toThrow(RangeError);
 
-    const level = makeLevel([
-      "...............",
-      "...............",
-      "...............",
-      "...............",
-      "...............",
-      "...............",
-      "......P........",
-      "...............",
-      "...............",
-      "...............",
-      "...............",
-      "...............",
-      "...............",
-    ]);
+    const level = makeLevel(arenaGrid(["", "", "", "", "", "", "......P"]));
 
     expect(() =>
       createInitialRunState([level], {
@@ -88,46 +77,17 @@ describe("Drifters, PEARL progression, Invisibility/Freeze, BFS respawn, and err
       }),
     ).toThrow(RangeError);
 
-    const noPip = makeLevel([
-      "...............",
-      "...............",
-      "...............",
-      "...............",
-      "...............",
-      "...............",
-      "...............",
-      "...............",
-      "...............",
-      "...............",
-      "...............",
-      "...............",
-      "...............",
-    ]);
+    const noPip = makeLevel(arenaGrid([]));
     expect(() =>
       createInitialRunState([noPip], { mode: "classic", seed: 1 }),
     ).toThrow(RangeError);
   });
 
   it("spawns Drifters deterministically, collects PEARL P-E-A-R-L for +5000/+1 life/freeze, and supports Invisibility & Freeze", () => {
-    // Constrain open column on bottom row (y=12) to x=7 only so Drifters always spawn at (7,12) right below Pip at (7,11)
-    const level = makeLevel(
-      [
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        ".......P.......",
-        "#######.#######",
-      ],
-      [{ archetype: "urchin", x: 1, y: 1 }],
-    );
+    // Constrain the open cell on the bottom row to x=7 so Drifters always spawn right below Pip
+    const level = makeLevel(arenaGrid([], [".......P", wallRowWithGap(7)]), [
+      { archetype: "urchin", x: 1, y: 1 },
+    ]);
 
     const init = createInitialRunState([level], {
       mode: "classic",
@@ -178,21 +138,7 @@ describe("Drifters, PEARL progression, Invisibility/Freeze, BFS respawn, and err
 
   it("shields Pip from Enemy touch during Invisibility and resets multiplier on death via 60-tick player_dying + BFS respawn", () => {
     const level = makeLevel(
-      [
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        ".....#####.....",
-        ".....#P..#.....",
-        ".....#####.....",
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-      ],
+      arenaGrid(["", "", "", "", "", ".....#####", ".....#P..#", ".....#####"]),
       [{ archetype: "urchin", x: 7, y: 6 }],
     );
     const init = createInitialRunState([level], {
@@ -244,24 +190,10 @@ describe("Drifters, PEARL progression, Invisibility/Freeze, BFS respawn, and err
   });
 
   it("shields Pip from Enemy contact during Invisibility while blasts remain lethal", () => {
-    // Drifters can only spawn at (7,12), directly below Pip
+    // Drifters can only spawn at x=7 on the bottom row, directly below Pip
     const invisLevel = makeLevel(
-      [
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        ".......Pd#.....",
-        "#######.#######",
-      ],
-      [{ archetype: "urchin", x: 5, y: 11 }],
+      arenaGrid([], [".......Pd#", wallRowWithGap(7)]),
+      [{ archetype: "urchin", x: 5, y: FAR_CORNER.y }],
     );
     const start = (seed: number, maxActiveDrifters: number): RunState =>
       createInitialRunState([invisLevel], {

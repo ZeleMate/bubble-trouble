@@ -58,7 +58,7 @@ export function snapNearZero(value: number, target: number): number {
   return normalizeZero(value);
 }
 
-/** Check whether integer coordinates lie inside the 15x13 playable Arena. */
+/** Check whether integer coordinates lie inside the playable Arena. */
 export function inBounds(x: number, y: number): boolean {
   return x >= 0 && x < ARENA_WIDTH && y >= 0 && y < ARENA_HEIGHT;
 }
@@ -85,7 +85,7 @@ export function isInsideBossFootprint(
   );
 }
 
-/** Convert a 15x13 ASCII currentGrid array into typed CurrentDir rows. */
+/** Convert an Arena-sized ASCII currentGrid array into typed CurrentDir rows. */
 export function parseCurrentGrid(rawGrid: readonly string[]): CurrentDir[][] {
   const grid: CurrentDir[][] = [];
   for (let y = 0; y < ARENA_HEIGHT; y += 1) {

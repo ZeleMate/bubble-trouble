@@ -14,7 +14,9 @@ import {
 
 export const MAX_RECENT_SNAPSHOT_EVENTS = 24;
 
-export const SNAPSHOT_ASCII_ROW_REGEX = /^[.#^v<>c123dDJPUCSVtiK*!@+]{15}$/;
+export const SNAPSHOT_ASCII_ROW_REGEX = new RegExp(
+  `^[.#^v<>c123dDJPUCSVtiK*!@+]{${String(ARENA_WIDTH)}}$`,
+);
 
 export const AGENT_SNAPSHOT_ASCII_LEGEND = Object.freeze({
   wall: "#",

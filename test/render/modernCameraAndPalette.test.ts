@@ -66,12 +66,13 @@ describe("Modern 3D palette, quality matrix, and camera planner", () => {
   });
 
   it("maps arena tile coordinates and cardinal yaws in right-handed Y-up space", () => {
-    const center = arenaTileToWorld(7, 6, 0.5);
+    const middle = { x: (ARENA_WIDTH - 1) / 2, y: (ARENA_HEIGHT - 1) / 2 };
+    const center = arenaTileToWorld(middle.x, middle.y, 0.5);
     expect(center).toEqual({ x: 0, y: 0.5, z: 0 });
-    expect(worldToArenaTile(center.x, center.z)).toEqual({ x: 7, y: 6 });
+    expect(worldToArenaTile(center.x, center.z)).toEqual(middle);
 
     const topLeft = arenaTileToWorld(0, 0);
-    expect(topLeft).toEqual({ x: -7, y: 0, z: -6 });
+    expect(topLeft).toEqual({ x: -middle.x, y: 0, z: -middle.y });
     expect(worldToArenaTile(topLeft.x, topLeft.z)).toEqual({ x: 0, y: 0 });
 
     expect(yawForCardinalDir("down")).toBe(0);

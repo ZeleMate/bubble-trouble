@@ -487,6 +487,16 @@ class EvalSuiteGuardTests(unittest.TestCase):
                     self.assertEqual(score.value, INCORRECT)
                     self.assertEqual(expected in score.explanation, named)
 
+    def test_python_arena_size_and_rules_version_match_the_bridge(self) -> None:
+        async def _check_bridge() -> None:
+            async with suite_runtime.NodeEvalBridge() as bridge:
+                res = await bridge.start("classic-01", seed=1)
+                self.assertEqual(res["rulesVersion"], suite_runtime.SIM_RULES_VERSION)
+                self.assertEqual(res["snapshot"]["width"], suite_runtime.ARENA_WIDTH)
+                self.assertEqual(res["snapshot"]["height"], suite_runtime.ARENA_HEIGHT)
+
+        asyncio.run(_check_bridge())
+
     def test_oversized_completions_grade_invalid_without_runtime_error(self) -> None:
         oversized_33kb = "x" * (33 * 1024)
         oversized_300kb = "y" * (300 * 1024)

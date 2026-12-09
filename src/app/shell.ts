@@ -10,6 +10,10 @@ import {
   type ReasoningEffort,
 } from "../controllers/index.js";
 import type { RendererKind } from "../render/index.js";
+import {
+  LOGICAL_CANVAS_HEIGHT,
+  LOGICAL_CANVAS_WIDTH,
+} from "../render/retro/layoutPlanner.js";
 import { getSimBootstrapInfo, type GameMode } from "../sim/index.js";
 import {
   AGENT_STRATEGY_PRESETS,
@@ -813,6 +817,15 @@ function assembleClassicMacLayout(doc: Document): ShellLayoutRefs {
   desktop.setAttribute("data-shell", "retro");
   const windowFrame = createEl(doc, "section", "mac-window");
   windowFrame.setAttribute("aria-label", s.titleText);
+  // macShell.css sizes the Arena stage from these, so the Arena size lives only in the simulation.
+  windowFrame.style.setProperty(
+    "--retro-canvas-w",
+    String(LOGICAL_CANVAS_WIDTH),
+  );
+  windowFrame.style.setProperty(
+    "--retro-canvas-h",
+    String(LOGICAL_CANVAS_HEIGHT),
+  );
 
   const titleBar = createEl(doc, "header", "mac-titlebar");
   const closeBox = createEl(doc, "button", "mac-title-widget mac-close-box");

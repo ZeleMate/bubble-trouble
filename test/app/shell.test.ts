@@ -9,6 +9,10 @@ import {
 } from "../../src/app/shell.js";
 import { MAX_REPLAY_JSON_BYTES } from "../../src/controllers/index.js";
 import {
+  LOGICAL_CANVAS_HEIGHT,
+  LOGICAL_CANVAS_WIDTH,
+} from "../../src/render/retro/layoutPlanner.js";
+import {
   ACT1_CLASSIC_LEVELS,
   SHOWCASE_LEVELS,
   createInitialRunState,
@@ -63,6 +67,14 @@ describe("Classic Mac OS 7 shell and right-hand HUD sidebar", () => {
     expect(container.contains(shell.root)).toBe(true);
     expect(shell.root.querySelector("h1")?.textContent).toBe("Tide Poppers");
     expect(shell.arenaMount.getAttribute("data-testid")).toBe("arena-stage");
+    // macShell.css sizes the Arena stage from these two values.
+    const windowFrame = mustEl(shell.root, ".mac-window");
+    expect(windowFrame.style.getPropertyValue("--retro-canvas-w")).toBe(
+      String(LOGICAL_CANVAS_WIDTH),
+    );
+    expect(windowFrame.style.getPropertyValue("--retro-canvas-h")).toBe(
+      String(LOGICAL_CANVAS_HEIGHT),
+    );
 
     const base = createInitialRunState(ACT1_CLASSIC_LEVELS, {
       mode: "classic",

@@ -11,7 +11,7 @@ export const LOGICAL_CANVAS_HEIGHT = LOGICAL_GRID_ROWS * RETRO_TILE_SIZE;
 export const MAX_INTEGER_SCALE = 3;
 const TELEPORT_SNAP_THRESHOLD_TILES = 1.5;
 
-/** Pixel-snapped top-left destination coordinates on the 544x480 logical canvas. */
+/** Pixel-snapped top-left destination coordinates on the logical canvas. */
 export interface LogicalPixelPoint {
   readonly x: number;
   readonly y: number;
@@ -51,7 +51,7 @@ export function canInterpolateStates(
 
 /**
  * Interpolate an entity's interior tile coordinate and snap to whole logical pixels
- * on the 544x480 canvas (offset by the 1-tile outer reef wall).
+ * on the logical canvas (offset by the 1-tile outer reef wall).
  */
 export function snapTilePositionToLogicalPixels(
   prevX: number | undefined,

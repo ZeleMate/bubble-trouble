@@ -30,6 +30,7 @@ import {
   createInitialRunState,
   type ClassicLevelDefinition,
 } from "../../src/sim/index.js";
+import { arenaGrid } from "../support/arena.js";
 
 function mustEl(root: ParentNode, selector: string): HTMLElement {
   const el = root.querySelector(selector);
@@ -131,21 +132,7 @@ function makeMicroCrushLevel(): ClassicLevelDefinition {
     ...CLASSIC_01,
     id: "classic-01",
     name: "Agent HUD Arena",
-    grid: [
-      "...............",
-      "...............",
-      "...............",
-      "...............",
-      "...............",
-      "......Pc.......",
-      "...............",
-      "...............",
-      "...............",
-      "...............",
-      "...............",
-      "...............",
-      "...............",
-    ],
+    grid: arenaGrid(["", "", "", "", "", "......Pc"]),
     enemies: [
       { archetype: "urchin", x: 10, y: 5 },
       { archetype: "urchin", x: 1, y: 1 },

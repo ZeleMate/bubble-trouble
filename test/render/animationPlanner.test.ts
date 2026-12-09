@@ -12,6 +12,8 @@ import {
 } from "../../src/render/retro/animationPlanner.js";
 import { RETRO_FOREGROUND_PALETTE } from "../../src/render/retro/palette.js";
 import {
+  ARENA_HEIGHT,
+  ARENA_WIDTH,
   ACT1_CLASSIC_LEVELS,
   CLASSIC_CAMPAIGN_LEVELS,
   SHOWCASE_03,
@@ -38,13 +40,13 @@ function withModifiedArena(
 }
 
 function emptyRestingGrid(): (RestingBubble | null)[][] {
-  return Array.from({ length: 13 }, () =>
-    Array.from({ length: 15 }, () => null),
+  return Array.from({ length: ARENA_HEIGHT }, () =>
+    Array.from({ length: ARENA_WIDTH }, () => null),
   );
 }
 
 describe("retro animation, bounce pip, telegraph, and VFX planner", () => {
-  it("plans full 17x15 tiles across outer reef walls, inner walls, and checkerboard floor", () => {
+  it("plans every tile of the walled Arena across outer reef walls, inner walls, and checkerboard floor", () => {
     const state = createInitialRunState(ACT1_CLASSIC_LEVELS, {
       mode: "classic",
       seed: 1,
@@ -61,7 +63,7 @@ describe("retro animation, bounce pip, telegraph, and VFX planner", () => {
       DEFAULT_RENDERER_OPTIONS,
     );
 
-    expect(scene.tiles).toHaveLength(17 * 15);
+    expect(scene.tiles).toHaveLength((ARENA_WIDTH + 2) * (ARENA_HEIGHT + 2));
     expect(scene.tiles[0]).toMatchObject({
       spriteId: "tile_wall_outer_act1_shallows",
       x: 0,

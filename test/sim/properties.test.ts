@@ -26,6 +26,7 @@ import {
   type RunState,
   type SimEvent,
 } from "../../src/index.js";
+import { arenaGrid } from "../support/arena.js";
 
 const DEFAULT_NUM_RUNS = 100;
 
@@ -65,26 +66,24 @@ const richClassicArena: ClassicLevelDefinition = {
   musicTrack: "act3",
   width: ARENA_WIDTH,
   height: ARENA_HEIGHT,
-  grid: [
-    "...............",
-    ".#..1..d..2..#.",
-    "...J.......J...",
-    "..c..#...#..3..",
-    "....D.....1....",
-    "..2...c.c...D..",
-    ".....#...#.....",
-    "..3...c.c...2..",
-    "....1..P..d....",
-    "..c..#...#..c..",
-    "...J.......3...",
-    ".#..2..d..1..#.",
-    "...............",
-  ],
+  grid: arenaGrid([
+    ".#..1..d..2..#",
+    "...J.......J",
+    "..c..#...#..3",
+    "....D.....1",
+    "..2...c.c...D",
+    ".....#...#",
+    "..3...c.c...2",
+    "....1..P..d",
+    "..c..#...#..c",
+    "...J.......3",
+    ".#..2..d..1..#",
+  ]),
   enemies: [
-    { archetype: "urchin", x: 1, y: 2 },
-    { archetype: "crab", x: 13, y: 2 },
-    { archetype: "squid", x: 1, y: 10 },
-    { archetype: "jelly", x: 13, y: 10 },
+    { archetype: "urchin", x: 1, y: 1 },
+    { archetype: "crab", x: 13, y: 1 },
+    { archetype: "squid", x: 1, y: 9 },
+    { archetype: "jelly", x: 13, y: 9 },
   ],
   parSeconds: 90,
   parTimeBonus: 3000,

@@ -17,6 +17,7 @@ import {
   type RunState,
   type SimEvent,
 } from "../../src/index.js";
+import { arenaGrid } from "../support/arena.js";
 
 function makeOpenTestLevel(overrides?: {
   readonly readyTicks?: number;
@@ -34,21 +35,7 @@ function makeOpenTestLevel(overrides?: {
     musicTrack: "act1",
     width: ARENA_WIDTH,
     height: ARENA_HEIGHT,
-    grid: [
-      "...............",
-      "...............",
-      "...............",
-      "...............",
-      "...............",
-      "...............",
-      "......cP.......",
-      "...............",
-      "...............",
-      "...............",
-      "...............",
-      "...............",
-      "...............",
-    ],
+    grid: arenaGrid(["", "", "", "", "", "", "......cP"]),
     enemies: [{ archetype: "urchin", x: 11, y: 6 }],
     parSeconds: 60,
     parTimeBonus: 2000,
@@ -187,21 +174,16 @@ describe("AgentRunAdapter", () => {
     // Corralled urchin along row y=6 (# at y=5 and y=7, # at x=12) so walking right collides
     const level: ClassicLevelDefinition = {
       ...makeOpenTestLevel(),
-      grid: [
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        ".........###...",
-        "......cP....#..",
-        ".........###...",
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-        "...............",
-      ],
+      grid: arenaGrid([
+        "",
+        "",
+        "",
+        "",
+        "",
+        ".........###",
+        "......cP....#",
+        ".........###",
+      ]),
       enemies: [{ archetype: "urchin", x: 11, y: 6 }],
     };
 

@@ -37,6 +37,8 @@ import {
   type RenderFrame,
 } from "../../src/render/renderer.js";
 import {
+  ARENA_HEIGHT,
+  ARENA_WIDTH,
   ACT1_CLASSIC_LEVELS,
   SHOWCASE_LEVELS,
   createInitialRunState,
@@ -410,9 +412,11 @@ describe("Modern 3D VFX planner and ModernRenderer", () => {
       false,
     );
     expect(highPlan.floorTiles.length + highPlan.innerWalls.length).toBe(
-      15 * 13,
+      ARENA_WIDTH * ARENA_HEIGHT,
     );
-    expect(highPlan.outerWalls).toHaveLength(17 * 15 - 15 * 13);
+    expect(highPlan.outerWalls).toHaveLength(
+      (ARENA_WIDTH + 2) * (ARENA_HEIGHT + 2) - ARENA_WIDTH * ARENA_HEIGHT,
+    );
     expect(highPlan.currents.length).toBeGreaterThan(0);
     expect(highPlan.ammoSpawners).toHaveLength(4);
     const { boss } = frame.currState.arena;
@@ -1161,7 +1165,7 @@ describe("Modern 3D VFX planner and ModernRenderer", () => {
   it("exercises ModernRenderer entity sync, bossShieldMesh disposal, instanced colors/wall caps, and mount staleness races", async () => {
     const win = new Window();
     const doc = win.document as unknown as Document;
-    const container = doc.createElement("div"); // 0x0 clientWidth/clientHeight exercises 544x480 defaults
+    const container = doc.createElement("div"); // 0x0 clientWidth/clientHeight exercises the fallback viewport size
     const captured: { scene: Scene | null } = { scene: null };
     const resizeCallbacks: (() => void)[] = [];
     const roDisconnect = vi.fn();
