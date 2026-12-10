@@ -484,7 +484,7 @@ describe("ModernSoundBank and WebAudioSink Retro <-> Modern runtime switching", 
     expect(bank.getStepCount("kraken")).toBe(64);
     expect(fake.getStats().convolverBuffers).toHaveLength(2);
 
-    // Left/center/right spatial panning mapped from arena x [0..14] -> [-0.65..+0.65]
+    // Left/center/right spatial panning mapped from arena x [0..15] -> [-0.65..+0.65]
     bank.playCue(
       {
         kind: "bubble_push",

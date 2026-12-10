@@ -74,7 +74,7 @@ export function stepSimulation(
   - `width: 16`, `height: 11` (interior playable cells; `18 × 13` rendered with 1-tile outer reef wall)
   - `walls`: Static `#` reef wall grid (`boolean[][]` or bitset)
   - `pip`: `{ x, y, facing, alive, invulnTicks, invisTicks, pushCooldownTicks, pushBufferTicks, pushBufferedDir }`
-  - `bubbles`: Resting grid cells (`0..14 × 0..12`) and active sliding `Bubble` entities (`entityId`, kind, `remainingBounces`, position, `dir`, `launchGraceTicks`, `startMultiplier`, `slideKills`, `currentDeflections`, `fuseTicksRemaining?`)
+  - `bubbles`: Resting grid cells (`0..15 × 0..10`) and active sliding `Bubble` entities (`entityId`, kind, `remainingBounces`, position, `dir`, `launchGraceTicks`, `startMultiplier`, `slideKills`, `currentDeflections`, `fuseTicksRemaining?`)
   - `enemies`: Active/incubating/trapped `Enemy` entities (`entityId`, `archetype`, `state`, position, `dir`, `stateTicks`, `cooldownTicks`, `pushTarget?`)
   - `inkTraps`: Active **Ink Trap** projectiles (`entityId`, position, `dir`, `hasBounced`, `ownerId`)
   - `drifters`: Active floating **Drifter** bonuses (`entityId`, `kind`, position, `spawnTick`)

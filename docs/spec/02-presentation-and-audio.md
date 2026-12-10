@@ -114,7 +114,7 @@ export interface AudioSyncState {
 }
 ```
 
-- **Internal `SoundBank` Seam**: Swaps `RetroSoundBank` (mono-centered chiptune/FM) ↔ `ModernSoundBank` (lush underwater pads, `StereoPannerNode.pan ∈ [-0.65, +0.65]` mapped to `x ∈ [0..14]`, procedural `ConvolverNode` reverb) with `~300 ms` music crossfade and zero external audio files.
+- **Internal `SoundBank` Seam**: Swaps `RetroSoundBank` (mono-centered chiptune/FM) ↔ `ModernSoundBank` (lush underwater pads, `StereoPannerNode.pan ∈ [-0.65, +0.65]` mapped to `x ∈ [0..15]`, procedural `ConvolverNode` reverb) with `~300 ms` music crossfade and zero external audio files.
 - **Mix Protections**: Master `DynamicsCompressorNode`, `≤ 12` concurrent SFX voices, `30–50 ms` per-event cooldown, visibility/pause auto-suspend, **Agent Run** `waiting` ducking (`-6 dB` + `1,200 Hz` low-pass sweep over `300 ms`), and SFX suppression at `> 2×` replay fast-forward.
 - **5 In-Key Loopable Motifs + Stingers** (`25 ms` poll / `100 ms` lookahead scheduler):
   1. `act1` (**Act 1** + `showcase-01`): **C Major**, `116 BPM`
