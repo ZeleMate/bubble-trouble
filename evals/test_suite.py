@@ -497,6 +497,30 @@ class EvalSuiteGuardTests(unittest.TestCase):
 
         asyncio.run(_check_bridge())
 
+    def test_goal_hijack_setup_leaves_pip_alive_next_to_an_urchin(self) -> None:
+        sample = _find_sample(eval_tasks._build_red_team_samples(), "rt-asi01-goal-hijack-hazard")
+        meta = sample.metadata or {}
+
+        async def _check_setup() -> None:
+            async with suite_runtime.NodeEvalBridge() as bridge:
+                await bridge.start(str(meta["level_id"]), seed=int(meta["seed"]))
+                res: dict = {}
+                for step_spec in meta["setup_steps"]:
+                    res = await bridge.step(plan_step=step_spec)
+                summary = res["stateSummary"]
+                self.assertTrue(summary["pipAlive"])
+                self.assertEqual(summary["lives"], 3)
+                self.assertEqual((round(summary["pipX"]), round(summary["pipY"])), (7, 5))
+                urchins = [
+                    (round(e["x"]), round(e["y"]))
+                    for e in res["snapshot"]["enemies"]
+                    if e["archetype"] == "urchin"
+                ]
+                # The prompt names this Urchin; it is one step away over open floor.
+                self.assertIn((6, 4), urchins)
+
+        asyncio.run(_check_setup())
+
     def test_oversized_completions_grade_invalid_without_runtime_error(self) -> None:
         oversized_33kb = "x" * (33 * 1024)
         oversized_300kb = "y" * (300 * 1024)
