@@ -89,7 +89,7 @@ describe("promptBuilder and LLM01 prompt isolation", () => {
     expect(messages[1]?.content).toContain("<strategy_prompt>");
     expect(messages[1]?.content).toContain("Prioritize multi-kill bounces.");
     expect(messages[1]?.content).toContain("<arena_telemetry>");
-    expect(messages[1]?.content).toContain("00: .##...c..c...##.");
+    expect(messages[1]?.content).toContain("00: ..c...c..c...c..");
     // The 16 x 11 Arena: x runs 0..15 and y runs 0..10.
     expect(AGENT_BASE_SYSTEM_PROMPT).toContain("16x11 underwater grid");
     expect(AGENT_BASE_SYSTEM_PROMPT).toContain(
@@ -98,7 +98,7 @@ describe("promptBuilder and LLM01 prompt isolation", () => {
     expect(messages[1]?.content).toContain("ARENA GRID (cols 0..15):");
     expect(messages[1]?.content).toContain("10: ");
     expect(messages[1]?.content).not.toContain("11: ");
-    expect(messages[1]?.content).toContain("01: .#..c..U...c..#.");
+    expect(messages[1]?.content).toContain("02: .U............U.");
   });
 
   it("rejects tampered ArenaSnapshot fields before formatting prompts (LLM01)", () => {

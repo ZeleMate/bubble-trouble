@@ -234,3 +234,56 @@ describe("Full 12-Level Classic Campaign (Acts 1–4)", () => {
     expect(state.levelId).toBe("classic-12");
   }, 15_000);
 });
+
+/**
+ * Acts already redrawn as dense Bubble mazes (ADR 0008). Add an Act here when its
+ * Levels are redrawn.
+ */
+const MAZE_ACTS: readonly (readonly ClassicLevelDefinition[])[] = [
+  ACT1_CLASSIC_LEVELS,
+];
+
+/** Cells reachable from Pip over open floor only, without pushing a Bubble. */
+function openFloorFromPip(grid: readonly string[]): Set<string> {
+  const startY = grid.findIndex((row) => row.includes("P"));
+  const startX = grid[startY]?.indexOf("P") ?? -1;
+  const reached = new Set([`${String(startX)},${String(startY)}`]);
+  const queue: [number, number][] = [[startX, startY]];
+  for (const [x, y] of queue) {
+    for (const [dx, dy] of [
+      [1, 0],
+      [-1, 0],
+      [0, 1],
+      [0, -1],
+    ] as const) {
+      const nx = x + dx;
+      const ny = y + dy;
+      const key = `${String(nx)},${String(ny)}`;
+      if (grid[ny]?.[nx] === "." && !reached.has(key)) {
+        reached.add(key);
+        queue.push([nx, ny]);
+      }
+    }
+  }
+  return reached;
+}
+
+describe("Dense Bubble mazes", () => {
+  for (const level of MAZE_ACTS.flat()) {
+    it(`${level.id} is a dense maze with open floor from Pip to every Enemy`, () => {
+      const cells = level.grid.join("");
+      const bubbles = cells.replace(/[.#P]/g, "").length;
+      expect(bubbles).toBeGreaterThanOrEqual(62);
+      expect(bubbles).toBeLessThanOrEqual(88);
+      expect(cells).not.toContain("#");
+
+      const reached = openFloorFromPip(level.grid);
+      for (const enemy of level.enemies) {
+        expect(
+          reached.has(`${String(enemy.x)},${String(enemy.y)}`),
+          `${enemy.archetype} at (${String(enemy.x)}, ${String(enemy.y)})`,
+        ).toBe(true);
+      }
+    });
+  }
+});

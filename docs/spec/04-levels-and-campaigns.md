@@ -120,6 +120,7 @@ Every authored and property-generated `LevelDefinition` is verified by Zod schem
 ## 3. Campaign Pacing, Par Schedule & `rulesOverrides`
 
 - **Per-Act Structure**: Each Classic **Act** follows **Teach → Twist → Act Exam**, balancing symmetric ricochet **Arenas** with asymmetric tactical layouts.
+- **Dense Bubble Mazes** ([ADR 0008](../decisions/0008-sixteen-by-eleven-arena-and-bubble-mazes.md)): Redrawn Classic **Levels** (Act 1 so far) build their rooms and corridors from **Bubbles** of any kind: `62–88` of the `176` cells, no `#` walls, and open floor from `P` to every **Enemy** spawn. Bounce **Bubbles** are the lasting walls, since a blocked push can't pop them. Acts 2–4 keep their trimmed layouts until they are redrawn.
 - **Enemy Count Curve**: Act 1 (`3 → 4 → 4`), Act 2 (`4 → 5 → 5`), Act 3 (`5 → 6 → 6`), Act 4 (`6 → 7 → 8`).
 - **Reinforcements (`spawnDelayTicks > 0`)**: None in Act 1; `1–2` incubating waves (`540–900` **Ticks**) from `classic-05` through `classic-12` and `showcase-01`/`showcase-02`.
 - **Jewel Fusion Cadence**: `3` **Jewels** on `classic-07`, `classic-09`, `showcase-02`; `4` **Jewels** on `classic-10`, `classic-12`.
@@ -140,54 +141,54 @@ Legend: `.` floor, `#` reef wall, `c` Clear (`0`), `1` Blue (`1`), `2` Purple (`
 ### Act 1 — Sunlit Shallows (`theme: "act1_shallows"`, `musicTrack: "act1"`, `parTimeBonus: 2000`)
 
 **`classic-01` — Tidepool Warmup** (`act: 1, order: 1, parSeconds: 60`)
-- Enemies (3): `urchin (7,1)`, `urchin (3,4)`, `urchin (12,4)`
+- Enemies (3): `urchin (7,4)`, `urchin (1,2)`, `urchin (14,2)`
 
 ```text
-.##...c..c...##.
-.#..c......c..#.
-.....c....c.....
-...c........c...
-......c..c......
-..c..........c..
-......c..c......
-...c........c...
+..c...c..c...c..
+.cccc.ccc.ccc.c.
 ................
-.#..c..P...c..#.
-.##...c..c...##.
+cc.ccc.cc.ccc.cc
+....c......c....
+.ccc.cccccc.ccc.
+......c..c......
+cc.cc.c.cc.cc.cc
+................
+c.ccc.c...cc.cc.
+.c..c..P..c..c..
 ```
 
 **`classic-02` — Reef Ricochet** (`act: 1, order: 2, parSeconds: 65`)
-- Enemies (4): `urchin (1,0)`, `urchin (14,0)`, `urchin (3,5)`, `urchin (12,5)`
+- Enemies (4): `urchin (0,0)`, `urchin (15,10)`, `urchin (1,5)`, `urchin (14,5)`
 
 ```text
-...#...1....#...
-..c..c....c..c..
-.#...#....#...#.
-....1......1....
-..c...c..c...c..
-.....#....#.....
-..c...c..c...c..
-....1......1....
-.#...#....#...#.
-..c..c.P..c..c..
-...#...1....#...
+...............1
+.11c11c..c11c11.
+.1............1.
+.c.1c11cc11c1.c.
+.1.c........c.1.
+.....cc.Pcc.....
+.1.c........c.1.
+.c.1c11cc11c1.c.
+.1............1.
+.11c11c..c11c11.
+1...............
 ```
 
 **`classic-03` — Shoal Crossing** (`act: 1, order: 3, parSeconds: 70`)
-- Enemies (4): `urchin (7,0)`, `urchin (0,5)`, `urchin (15,5)`, `urchin (7,3)`
+- Enemies (4): `urchin (7,0)`, `urchin (0,5)`, `urchin (15,5)`, `urchin (7,2)`
 
 ```text
-..c..1....1..c..
-..##........##..
-..#..c.c..c..#..
-....1......1....
-.c...c....c...c.
-...1...c....1...
-.c...c....c...c.
-....1......1....
-..#..c....c..#..
-..##...P....##..
-..c..1....1..c..
+.cc..11..1c..cc.
+.cc..1c..cc..c1.
+................
+c..1c..cc..c1..c
+1..cc..1c..cc..1
+................
+.c1..cc..1c..cc.
+.cc..c1..cc..1c.
+.......P........
+c..cc..1c..c1..c
+1..c1..cc..cc..1
 ```
 
 ### Act 2 — Coral Canyons (`theme: "act2_coral"`, `musicTrack: "act2"`, `parTimeBonus: 3000`)

@@ -235,7 +235,7 @@ describe("AgentPlanSchema, policy constants, and plan compilation", () => {
       seed: 1,
       rulesOverrides: { readyTicks: 0 },
     });
-    // Classic-01 Pip starts at (7, 9) with a Clear Bubble at (4, 9)
+    // Classic-01 Pip starts at (7, 10) with a Clear Bubble at (4, 10)
     const intents = compileAgentPlan({
       thought: "Step left twice then push the clear bubble left",
       actions: [

@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "rulesVersion": "0.2.0",
+  "rulesVersion": "0.2.1",
   "levelId": "classic-09",
   "mode": "classic",
   "seed": 34,
@@ -36,63 +36,63 @@
   "checkpoints": [
     {
       "tick": 0,
-      "stateHash": "1413ea4f47167b43"
+      "stateHash": "46ae626a6ac20d60"
     },
     {
       "tick": 60,
-      "stateHash": "e54c5e58ceb6f375"
+      "stateHash": "6b63878f66e7166a"
     },
     {
       "tick": 120,
-      "stateHash": "821829c874f77b20"
+      "stateHash": "98fc9c8aff60fefb"
     },
     {
       "tick": 180,
-      "stateHash": "e0c8944f0f1fa5a4"
+      "stateHash": "5897608e809f95eb"
     },
     {
       "tick": 240,
-      "stateHash": "52752513665ff1b5"
+      "stateHash": "23986dc92ca9e71e"
     },
     {
       "tick": 300,
-      "stateHash": "9b23f0fcc1a5f26f"
+      "stateHash": "3fcd0d761ad42cd2"
     },
     {
       "tick": 360,
-      "stateHash": "e5434c745141da3d"
+      "stateHash": "483bf23ee76f0eb6"
     },
     {
       "tick": 420,
-      "stateHash": "3f3e1f92148c68db"
+      "stateHash": "69a0a3d565e22816"
     },
     {
       "tick": 480,
-      "stateHash": "458192dfce79622f"
+      "stateHash": "8723d6f1425bf586"
     },
     {
       "tick": 540,
-      "stateHash": "1785ab696e774022"
+      "stateHash": "3d97cf90fefe075d"
     },
     {
       "tick": 600,
-      "stateHash": "d557568d123bd469"
+      "stateHash": "568ba982aa81c166"
     },
     {
       "tick": 660,
-      "stateHash": "888d4b410e9d233b"
+      "stateHash": "32aa170966a68b00"
     },
     {
       "tick": 720,
-      "stateHash": "37deb46dd9bebda7"
+      "stateHash": "825bb67543ab67c6"
     },
     {
       "tick": 780,
-      "stateHash": "fa715e3d89f1aedb"
+      "stateHash": "4bd9f552bf7773f0"
     },
     {
       "tick": 834,
-      "stateHash": "3d928c2f1d589bcb"
+      "stateHash": "9af32b5f3bc06608"
     }
   ],
   "expectedOutcome": {
