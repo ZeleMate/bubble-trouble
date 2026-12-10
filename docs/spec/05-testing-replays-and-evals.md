@@ -47,17 +47,22 @@ export interface ReplayArtifact {
 
 - **Self-Contained Replays**: The artifact stores no run-level rules overrides, so recording, verifying and rehashing accept none. Rules come from the `rulesVersion` defaults and the **Level**'s own `rulesOverrides`.
 - **Canonical State Hashing (`hashRunState`)**: Pure-TS synchronous 64-bit FNV-1a (`BigInt`) over a deterministic ordered walk of `RunState`, normalizing `-0` → `+0` and reading exact IEEE-754 float bits via `DataView` (zero `node:crypto` or Web Crypto imports inside `src/sim/`).
-- **Checkpoints & Drift Policy**: Checkpointed every `60` **Ticks** (`1 s`) and on terminal transitions (`level_clear`, `run_won`, `game_over`). `pnpm test` fails on any `rulesVersion` or checkpoint hash mismatch; hashes update only via an explicit `pnpm run replays:rehash` script when intentionally bumping `rulesVersion`.
+- **Checkpoints & Drift Policy**: Checkpointed every `60` **Ticks** (`1 s`) and on terminal transitions (`level_clear`, `run_won`, `game_over`). `pnpm test` fails on any `rulesVersion` or checkpoint hash mismatch; hashes update only via an explicit `pnpm run replays:rehash` script when intentionally bumping `rulesVersion`, and inputs only via `pnpm run replays:record`.
 - **Shared `ReplayController` Adapter**: Implements `InputController` for both Vitest golden regression fixtures (`test/fixtures/replays/*.replay.json`) and in-browser replay playback / bug-report JSON export.
-- **8 Golden Regression Fixtures**:
-  1. Push and multi-bounce chain (`classic-02`)
-  2. Blocked clear-pop + blocked bounce no-op (`classic-01`)
-  3. Staggered **Dynamite** cascade sparing **Jewels** (`classic-08` / `classic-09`)
-  4. **Jewel Fusion** + **Volt Jelly** escalation (`classic-07` / `classic-10`)
-  5. **PEARL** 1-Up completion + Freeze (`classic-03` / `classic-06`)
-  6. **Ink Squid** 1-bounce self-trapping **Ink Trap** (`classic-08`)
-  7. **Showcase** **Currents** + 3-phase **Abyssal Kraken** victory (`showcase-01` / `showcase-03`)
-  8. Recorded **Tactical** **Agent Run** **Replay** (`classic-01`)
+- **8 Golden Regression Fixtures**: each one proves its mechanic through **Sim Events**. Replays 01 and 03–06 end when their own **Level** is cleared, so a change to a later **Level** never breaks them. Replay 02 wins all 12 **Classic** **Levels** and Replay 07 all 3 **Showcase** **Levels**.
+
+| Replay | Starts on | Must show | Ends at |
+|---|---|---|---|
+| 01 | `classic-02` | At least 10 bounces | Level clear |
+| 02 | `classic-01` | A Clear Bubble popped by a blocked push on `classic-01`; a blocked push of a Bubble that stays; a rebound with at least 1 bounce left; all 12 Levels cleared | Run won |
+| 03 | `classic-09` | A 10-Tick chained fuse, at least 2 detonations, a Jewel surviving inside a blast, 3 Jewels left at clear | Level clear |
+| 04 | `classic-07` | Jewel Fusion that traps an Enemy and spawns a Volt Jelly (at most 1 Enemy left when it happens) | Level clear |
+| 05 | `classic-03` | PEARL completed for an extra life and a trap, and a Freeze that traps | Level clear |
+| 06 | `classic-08` | The first trapped Enemy is caught by an Ink Trap | Level clear |
+| 07 | `showcase-01` | A Current deflection, at least 3 Kraken hits, phases 2 and 3, all 3 Levels cleared | Run won |
+| 08 | `classic-01` | Level cleared with 3 lives by scripted Agent Plans | Level clear |
+
+- **Recording Golden Replays (`pnpm run replays:record [names...]`)**: records the Replays above without hand-made inputs. The simulation is pure, so `scripts/replayBot.ts` tries moves from any state and keeps the best: each decision is a small beam search over "walk, optionally wait, push" moves a few moves deep, scored by goals met, **Enemies** left, lives and time. When a line fails (a goal fails, Pip dies, or the end comes with goals unmet) the search goes back to an earlier move and tries the next one; while a goal with a steering hint stalls on the current **Level**, it looks further ahead. The table fixes the goals, not the seeds: each Replay tries a few seeds, counting up from its own, and keeps the first that meets every goal. The goals, seeds and end points live in `scripts/record-replays.ts`. Replay 03 is not searched yet, because the search can't set up the Dynamite chain on `classic-09`: the command cuts the inputs already in its file at the `classic-09` clear and checks the goals again. Replay 08 is not searched either: it plays the scripted Plans in `test/fixtures/classic01AgentPlans.ts` through the tactical `AgentRunAdapter`, and the eval bridge test plays the same Plans. With no names the command records all 8; a name is a Replay number (`03`) or the start of its file name. The same **Levels**, seeds and goals always give the same file. When a goal can't be met, the command names the Replay and the missing goal, exits with an error and leaves the old file alone. It runs on demand, not in CI: use it after changing a shipped **Level** or the rules, and `replays:rehash` when only the hashes need refreshing.
 
 ---
 

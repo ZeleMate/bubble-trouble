@@ -483,7 +483,7 @@ describe("level schema and validateLevel()", () => {
     };
     expect(getCodes(validateLevel(pinnedJewel))).toContain("UNPUSHABLE_JEWEL");
 
-    // Jewel at (5, 3) with walls on its left and above it, and the cell below walled too
+    // Jewel at (5, 3) with walls on its left and above it: Pip has nowhere to stand to push it
     const walledJewel: ClassicLevelDefinition = {
       ...CLASSIC_BASE,
       grid: withCells(threeJewels, [

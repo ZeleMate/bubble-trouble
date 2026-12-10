@@ -3,4218 +3,1293 @@
   "rulesVersion": "0.1.0-m0",
   "levelId": "classic-03",
   "mode": "classic",
-  "seed": 1,
-  "totalTicks": 30548,
+  "seed": 2,
+  "totalTicks": 17426,
   "inputs": [
     [90, null, false],
-    [31, "up", false],
-    [1, "up", true],
-    [4, "up", false],
-    [8, "right", false],
-    [12, "down", false],
-    [8, "right", false],
-    [16, null, false],
-    [4, "left", false],
-    [20, "up", false],
-    [32, "right", false],
-    [4, "down", false],
-    [4, "up", false],
-    [16, "right", false],
-    [4, "down", false],
-    [28, "up", false],
-    [16, "down", false],
-    [20, "right", false],
-    [28, "up", false],
-    [16, "left", false],
-    [8, "up", false],
-    [24, "left", false],
-    [4, "down", false],
-    [4, "up", false],
-    [16, "left", false],
-    [4, "down", false],
-    [20, "right", false],
-    [24, "up", false],
-    [4, "left", false],
-    [4, "right", false],
-    [16, "up", false],
-    [4, "left", false],
-    [4, "right", false],
-    [16, "up", false],
-    [4, "left", false],
-    [4, "right", false],
-    [16, "up", false],
-    [4, "left", false],
-    [4, "right", false],
-    [16, "up", false],
-    [64, "left", false],
-    [8, "down", false],
-    [12, "left", false],
-    [4, "up", false],
-    [20, "right", false],
-    [4, "down", false],
     [12, "up", false],
-    [16, "left", false],
-    [8, "up", false],
-    [20, null, false],
-    [4, "down", false],
-    [4, "up", false],
-    [5, "left", false],
-    [1, "up", true],
-    [8, "left", false],
+    [12, "right", false],
     [1, "right", true],
-    [4, "left", false],
-    [4, "down", false],
-    [1, "left", true],
-    [16, "left", false],
-    [16, "up", false],
-    [16, "down", false],
-    [56, "right", false],
-    [296, "down", false],
-    [4, "left", false],
-    [8, "up", false],
-    [56, "left", false],
-    [4, "down", false],
-    [28, "left", false],
-    [20, "up", false],
-    [36, "left", false],
-    [4, "down", false],
-    [4, "up", false],
-    [4, "left", false],
-    [12, "right", false],
-    [4, "down", false],
-    [4, "up", false],
-    [16, "right", false],
-    [4, "down", false],
-    [4, "up", false],
-    [12, "right", false],
-    [28, "left", false],
-    [8, "right", false],
-    [4, "up", false],
-    [8, "right", false],
-    [24, "up", false],
-    [56, "left", false],
-    [28, "right", false],
-    [56, "down", false],
-    [16, "right", false],
-    [4, "up", false],
-    [4, "down", false],
-    [16, "right", false],
-    [4, "up", false],
-    [4, "down", false],
-    [16, "right", false],
-    [4, "up", false],
-    [4, "down", false],
-    [16, "right", false],
-    [4, "up", false],
-    [4, "down", false],
-    [16, "right", false],
-    [4, "up", false],
-    [4, "down", false],
-    [16, "right", false],
-    [4, "up", false],
-    [4, "down", false],
-    [16, "right", false],
-    [4, "up", false],
-    [4, "down", false],
-    [16, "right", false],
-    [4, "up", false],
-    [4, "down", false],
-    [16, "right", false],
-    [4, "up", false],
-    [4, "down", false],
-    [16, "right", false],
-    [4, "up", false],
-    [4, "down", false],
-    [16, "right", false],
-    [4, "up", false],
-    [4, "down", false],
-    [16, "right", false],
-    [4, "up", false],
-    [4, "down", false],
-    [16, "right", false],
-    [4, "up", false],
-    [4, "down", false],
-    [16, "right", false],
-    [4, "up", false],
-    [4, "down", false],
-    [16, "right", false],
-    [4, "up", false],
-    [4, "down", false],
-    [16, "right", false],
-    [4, "up", false],
-    [4, "down", false],
-    [16, "right", false],
-    [24, "up", false],
-    [19, "down", false],
-    [1, "right", true],
-    [8, "right", false],
+    [264, null, false],
+    [23, "right", false],
     [1, "up", true],
-    [4, "down", false],
     [24, null, false],
-    [8, "down", false],
-    [28, null, false],
-    [4, "down", false],
-    [12, "left", false],
-    [2300, null, false],
-    [8, "right", false],
-    [16, "down", false],
-    [16, null, false],
-    [4, "down", false],
-    [20, null, false],
-    [4, "up", false],
-    [20, null, false],
-    [4, "down", false],
-    [20, null, false],
-    [4, "up", false],
-    [20, null, false],
-    [4, "down", false],
-    [20, null, false],
-    [4, "up", false],
-    [20, null, false],
-    [4, "down", false],
-    [20, null, false],
-    [4, "up", false],
-    [20, null, false],
-    [4, "down", false],
-    [20, null, false],
-    [4, "up", false],
-    [20, null, false],
-    [4, "down", false],
-    [20, null, false],
-    [4, "up", false],
-    [20, null, false],
-    [4, "down", false],
-    [20, null, false],
-    [4, "up", false],
-    [20, null, false],
-    [4, "down", false],
-    [20, null, false],
-    [4, "up", false],
-    [20, null, false],
-    [4, "down", false],
-    [20, null, false],
-    [4, "up", false],
-    [20, null, false],
-    [4, "down", false],
-    [20, null, false],
-    [4, "up", false],
-    [20, null, false],
-    [4, "down", false],
-    [20, null, false],
-    [4, "up", false],
-    [20, null, false],
-    [4, "down", false],
-    [20, null, false],
-    [4, "up", false],
-    [20, null, false],
-    [4, "down", false],
-    [20, null, false],
-    [4, "up", false],
-    [20, null, false],
-    [4, "down", false],
-    [20, null, false],
-    [4, "up", false],
-    [20, null, false],
-    [4, "down", false],
-    [20, null, false],
-    [4, "up", false],
-    [20, null, false],
-    [4, "down", false],
-    [20, null, false],
-    [4, "up", false],
-    [4, null, false],
-    [68, "right", false],
-    [124, "up", false],
-    [16, null, false],
-    [4, "left", false],
-    [20, null, false],
-    [4, "right", false],
-    [20, null, false],
-    [4, "left", false],
-    [4, null, false],
-    [4, "right", false],
-    [56, "up", false],
-    [16, null, false],
-    [4, "left", false],
-    [20, null, false],
-    [4, "right", false],
-    [20, null, false],
-    [4, "left", false],
-    [20, null, false],
-    [4, "right", false],
-    [20, null, false],
-    [4, "left", false],
-    [20, null, false],
-    [4, "right", false],
-    [20, null, false],
-    [4, "left", false],
-    [20, null, false],
-    [4, "right", false],
-    [20, null, false],
-    [4, "left", false],
-    [20, null, false],
-    [4, "right", false],
-    [20, null, false],
-    [4, "left", false],
-    [20, null, false],
-    [4, "right", false],
-    [20, null, false],
-    [4, "left", false],
-    [4, null, false],
-    [4, "right", false],
-    [40, "down", false],
-    [364, "up", false],
-    [16, null, false],
-    [4, "left", false],
-    [20, null, false],
-    [4, "right", false],
-    [20, null, false],
-    [4, "left", false],
-    [20, null, false],
-    [4, "right", false],
-    [20, null, false],
-    [4, "left", false],
-    [20, null, false],
-    [4, "right", false],
-    [20, null, false],
-    [4, "left", false],
-    [20, null, false],
-    [4, "right", false],
-    [20, null, false],
-    [4, "left", false],
-    [20, null, false],
-    [4, "right", false],
-    [20, null, false],
-    [4, "left", false],
-    [20, null, false],
-    [4, "right", false],
-    [20, null, false],
-    [4, "left", false],
-    [20, null, false],
-    [4, "right", false],
-    [20, null, false],
-    [4, "left", false],
-    [20, null, false],
-    [4, "right", false],
-    [20, null, false],
-    [4, "left", false],
-    [20, null, false],
-    [4, "right", false],
-    [20, null, false],
-    [4, "left", false],
-    [20, null, false],
-    [4, "right", false],
-    [20, null, false],
-    [4, "left", false],
-    [20, null, false],
-    [4, "right", false],
-    [20, null, false],
-    [4, "left", false],
-    [20, null, false],
-    [4, "right", false],
-    [20, null, false],
-    [4, "left", false],
-    [20, null, false],
-    [4, "right", false],
-    [20, null, false],
-    [4, "left", false],
-    [20, null, false],
-    [4, "right", false],
-    [20, null, false],
-    [4, "left", false],
-    [20, null, false],
-    [4, "right", false],
-    [20, null, false],
-    [4, "left", false],
-    [20, null, false],
-    [4, "right", false],
-    [20, null, false],
-    [4, "left", false],
-    [20, null, false],
-    [4, "right", false],
-    [20, null, false],
-    [4, "left", false],
-    [20, null, false],
-    [4, "right", false],
-    [20, null, false],
-    [4, "left", false],
-    [20, null, false],
-    [4, "right", false],
-    [20, null, false],
-    [4, "left", false],
-    [20, null, false],
-    [4, "right", false],
-    [20, null, false],
-    [4, "left", false],
-    [20, null, false],
-    [4, "right", false],
-    [20, null, false],
-    [4, "left", false],
-    [4, null, false],
-    [12, "left", false],
-    [8, "down", false],
-    [24, "left", false],
-    [4, "up", false],
-    [20, "left", false],
-    [16, null, false],
-    [4, "right", false],
-    [20, null, false],
-    [4, "left", false],
-    [20, null, false],
-    [4, "right", false],
-    [20, null, false],
-    [4, "left", false],
-    [20, null, false],
-    [4, "right", false],
-    [20, null, false],
-    [4, "left", false],
-    [20, null, false],
-    [4, "right", false],
-    [20, null, false],
-    [4, "left", false],
-    [20, null, false],
-    [4, "right", false],
-    [20, null, false],
-    [4, "left", false],
-    [20, null, false],
-    [4, "right", false],
-    [20, null, false],
-    [4, "left", false],
-    [20, null, false],
-    [4, "right", false],
-    [20, null, false],
-    [4, "left", false],
-    [20, null, false],
-    [4, "right", false],
-    [20, null, false],
-    [4, "left", false],
-    [20, null, false],
-    [4, "right", false],
-    [20, null, false],
-    [4, "left", false],
-    [20, null, false],
-    [4, "right", false],
-    [20, null, false],
-    [4, "left", false],
-    [20, null, false],
-    [4, "right", false],
-    [20, null, false],
-    [4, "left", false],
-    [20, null, false],
-    [4, "right", false],
-    [20, null, false],
-    [4, "left", false],
-    [20, null, false],
-    [4, "right", false],
-    [20, null, false],
-    [4, "left", false],
-    [20, null, false],
-    [4, "right", false],
-    [4, null, false],
-    [12, "right", false],
-    [8, "down", false],
-    [16, null, false],
-    [4, "up", false],
-    [20, null, false],
-    [4, "down", false],
-    [20, null, false],
-    [4, "up", false],
-    [20, null, false],
-    [4, "down", false],
-    [20, null, false],
-    [4, "up", false],
-    [20, null, false],
-    [4, "down", false],
-    [20, null, false],
-    [4, "up", false],
-    [20, null, false],
-    [4, "down", false],
-    [20, null, false],
-    [4, "up", false],
-    [20, null, false],
-    [4, "down", false],
-    [20, null, false],
-    [4, "up", false],
-    [20, null, false],
-    [4, "down", false],
-    [20, null, false],
-    [4, "up", false],
-    [20, null, false],
-    [4, "down", false],
-    [20, null, false],
-    [4, "up", false],
-    [20, null, false],
-    [4, "down", false],
-    [20, null, false],
-    [4, "up", false],
-    [20, null, false],
-    [4, "down", false],
-    [20, null, false],
-    [4, "up", false],
-    [20, null, false],
-    [4, "down", false],
-    [20, null, false],
-    [4, "up", false],
-    [20, null, false],
-    [4, "down", false],
-    [20, null, false],
-    [4, "up", false],
-    [20, null, false],
-    [4, "down", false],
-    [20, null, false],
-    [4, "up", false],
-    [20, null, false],
-    [4, "down", false],
-    [20, null, false],
-    [4, "up", false],
-    [20, null, false],
-    [4, "down", false],
-    [20, null, false],
-    [4, "up", false],
-    [4, null, false],
-    [12, "down", false],
-    [16, null, false],
-    [4, "down", false],
-    [20, null, false],
-    [4, "up", false],
-    [20, null, false],
-    [4, "down", false],
-    [20, null, false],
-    [4, "up", false],
-    [20, null, false],
-    [4, "down", false],
-    [20, null, false],
-    [4, "up", false],
-    [20, null, false],
-    [4, "down", false],
-    [20, null, false],
-    [4, "up", false],
-    [20, null, false],
-    [4, "down", false],
-    [20, null, false],
-    [4, "up", false],
-    [20, null, false],
-    [4, "down", false],
-    [20, null, false],
-    [4, "up", false],
-    [20, null, false],
-    [4, "down", false],
-    [20, null, false],
-    [4, "up", false],
-    [20, null, false],
-    [4, "down", false],
-    [20, null, false],
-    [4, "up", false],
-    [20, null, false],
-    [4, "down", false],
-    [20, null, false],
-    [4, "up", false],
-    [20, null, false],
-    [4, "down", false],
-    [20, null, false],
-    [4, "up", false],
-    [20, null, false],
-    [4, "down", false],
-    [20, null, false],
-    [4, "up", false],
-    [20, null, false],
-    [4, "down", false],
-    [20, null, false],
-    [4, "up", false],
-    [20, null, false],
-    [4, "down", false],
-    [20, null, false],
-    [4, "up", false],
-    [20, null, false],
-    [4, "down", false],
-    [20, null, false],
-    [4, "up", false],
-    [20, null, false],
-    [4, "down", false],
-    [20, null, false],
-    [4, "up", false],
-    [20, null, false],
-    [4, "down", false],
-    [20, null, false],
-    [4, "up", false],
-    [20, null, false],
-    [4, "down", false],
-    [20, null, false],
-    [4, "up", false],
-    [20, null, false],
-    [4, "down", false],
-    [20, null, false],
-    [4, "up", false],
-    [20, null, false],
-    [4, "down", false],
-    [20, null, false],
-    [4, "up", false],
-    [20, null, false],
-    [4, "down", false],
-    [20, null, false],
-    [4, "up", false],
-    [20, null, false],
-    [4, "down", false],
-    [20, null, false],
-    [4, "up", false],
-    [20, null, false],
-    [4, "down", false],
-    [20, null, false],
-    [4, "up", false],
-    [20, null, false],
-    [4, "down", false],
-    [20, null, false],
-    [4, "up", false],
-    [20, null, false],
-    [4, "down", false],
-    [20, null, false],
-    [4, "up", false],
-    [20, null, false],
-    [4, "down", false],
-    [20, null, false],
-    [4, "up", false],
-    [20, null, false],
-    [4, "down", false],
-    [20, null, false],
-    [4, "up", false],
-    [20, null, false],
-    [4, "down", false],
-    [20, null, false],
-    [4, "up", false],
-    [20, null, false],
-    [4, "down", false],
-    [20, null, false],
-    [4, "up", false],
-    [20, null, false],
-    [4, "down", false],
-    [20, null, false],
-    [4, "up", false],
-    [20, null, false],
-    [4, "down", false],
-    [20, null, false],
-    [4, "up", false],
-    [4, null, false],
-    [4, "down", false],
-    [16, "up", false],
-    [8, "right", false],
-    [16, null, false],
-    [4, "left", false],
-    [4, null, false],
-    [44, "up", false],
-    [28, "left", false],
-    [8, "down", false],
-    [4, "up", false],
-    [4, "right", false],
-    [4, "up", false],
-    [28, "left", false],
-    [8, "down", false],
-    [4, "up", false],
-    [4, "right", false],
-    [4, "up", false],
-    [28, "left", false],
-    [8, "down", false],
-    [4, "up", false],
-    [4, "right", false],
-    [4, "up", false],
-    [28, "left", false],
-    [8, "down", false],
-    [4, "up", false],
-    [4, "right", false],
-    [4, "up", false],
-    [28, "left", false],
-    [8, "down", false],
-    [4, "up", false],
-    [4, "right", false],
-    [4, "up", false],
-    [28, "left", false],
-    [8, "down", false],
-    [4, "up", false],
-    [4, "right", false],
-    [4, "up", false],
-    [28, "left", false],
-    [8, "down", false],
-    [4, "up", false],
-    [4, "right", false],
-    [4, "up", false],
-    [28, "left", false],
-    [8, "down", false],
-    [4, "up", false],
-    [4, "right", false],
-    [4, "up", false],
-    [16, "down", false],
-    [48, "left", false],
-    [20, "up", false],
-    [28, "left", false],
-    [8, "down", false],
-    [4, "up", false],
-    [4, "right", false],
-    [4, "up", false],
-    [8, "left", false],
-    [28, "up", false],
-    [44, "down", false],
-    [20, "left", false],
-    [28, "up", false],
-    [4, "right", false],
-    [16, "up", false],
-    [8, "down", false],
-    [8, "left", false],
-    [4, "down", false],
-    [4, "up", false],
-    [4, "left", false],
-    [8, "down", false],
-    [8, "up", false],
-    [12, "left", false],
-    [4, "down", false],
-    [8, "left", false],
-    [28, "up", false],
-    [4, "right", false],
-    [12, "up", false],
-    [8, "down", false],
-    [20, "left", false],
-    [28, "down", false],
-    [4, "right", false],
-    [20, "up", false],
-    [28, "left", false],
-    [16, "down", false],
-    [8, "left", false],
-    [28, "down", false],
-    [4, "right", false],
-    [20, "up", false],
-    [28, "left", false],
-    [8, "down", false],
-    [4, "up", false],
-    [8, "right", false],
-    [28, "up", false],
-    [4, "left", false],
-    [8, "up", false],
-    [8, "left", false],
-    [8, "down", false],
-    [20, "up", false],
-    [28, null, false],
-    [8, "down", false],
-    [20, "up", false],
-    [32, "left", false],
-    [4, "down", false],
-    [8, "left", false],
-    [4, "up", false],
-    [28, "left", false],
-    [4, "down", false],
-    [12, "left", false],
-    [4, "up", false],
-    [28, "left", false],
-    [8, "down", false],
-    [4, "up", false],
-    [4, "down", false],
-    [8, "up", false],
-    [28, "right", false],
-    [8, "down", false],
-    [4, "up", false],
-    [8, "right", false],
-    [28, "up", false],
-    [4, "left", false],
-    [8, "up", false],
-    [28, "left", false],
-    [8, "down", false],
-    [4, "up", false],
-    [8, "right", false],
-    [28, "down", false],
-    [4, "left", false],
-    [8, "down", false],
-    [28, "left", false],
-    [8, "up", false],
-    [4, "down", false],
-    [4, "up", false],
-    [8, "down", false],
-    [16, "left", false],
-    [24, "down", false],
-    [28, "left", false],
-    [8, "up", false],
-    [4, "down", false],
-    [4, "up", false],
-    [8, "down", false],
-    [16, "left", false],
-    [26, "up", false],
-    [1, "left", true],
-    [4, "down", false],
-    [207, null, false],
-    [8, "left", false],
-    [12, "up", false],
-    [8, "left", false],
-    [24, "up", false],
-    [2, "right", false],
-    [1, "up", true],
-    [28, "up", false],
-    [4, "left", false],
-    [22, "up", false],
-    [1, "left", true],
-    [48, "up", false],
-    [8, null, false],
-    [24, "up", false],
-    [9, "right", false],
-    [1, "right", true],
-    [8, "right", false],
-    [12, "up", false],
-    [20, "right", false],
-    [28, "down", false],
-    [4, "left", false],
-    [12, "up", false],
-    [4, "right", false],
-    [28, "down", false],
-    [4, "left", false],
-    [12, "up", false],
-    [4, "right", false],
-    [28, "down", false],
-    [8, "left", false],
-    [4, "right", false],
-    [4, "up", false],
-    [4, "right", false],
-    [28, "down", false],
-    [4, "left", false],
-    [8, "down", false],
-    [28, "left", false],
-    [8, "up", false],
-    [4, "down", false],
-    [4, "up", false],
-    [8, "down", false],
-    [12, "left", false],
-    [20, "down", false],
-    [28, "left", false],
-    [8, "up", false],
-    [4, "down", false],
-    [4, "up", false],
-    [4, "down", false],
-    [16, "left", false],
-    [44, "down", false],
-    [28, "right", false],
-    [8, "up", false],
-    [4, "down", false],
-    [4, "up", false],
-    [8, "down", false],
-    [28, "right", false],
-    [8, "up", false],
-    [4, "down", false],
-    [4, "up", false],
-    [8, "down", false],
-    [28, "right", false],
-    [8, "up", false],
-    [4, "down", false],
-    [4, "up", false],
-    [8, "down", false],
-    [28, "right", false],
-    [8, "up", false],
-    [4, "down", false],
-    [4, "up", false],
-    [8, "down", false],
-    [28, "right", false],
-    [8, "up", false],
-    [4, "down", false],
-    [4, "up", false],
-    [8, "down", false],
-    [28, "right", false],
-    [8, "up", false],
-    [4, "down", false],
-    [4, "up", false],
-    [8, "down", false],
-    [20, "right", false],
-    [52, "up", false],
-    [16, "right", false],
-    [8, "up", false],
-    [28, "right", false],
-    [8, "down", false],
-    [20, "right", false],
-    [28, "down", false],
-    [8, "left", false],
-    [4, "right", false],
-    [8, "up", false],
-    [28, "right", false],
-    [8, "down", false],
-    [4, "up", false],
-    [4, "right", false],
-    [8, "up", false],
-    [28, "right", false],
-    [4, "down", false],
-    [8, "right", false],
-    [28, "down", false],
-    [8, "left", false],
-    [12, "right", false],
-    [8, "down", false],
-    [28, "right", false],
-    [8, "up", false],
-    [4, "down", false],
-    [4, "up", false],
-    [8, "down", false],
-    [28, "right", false],
-    [8, "up", false],
-    [4, "down", false],
-    [4, "up", false],
-    [8, "down", false],
-    [28, "right", false],
-    [8, "up", false],
-    [4, "down", false],
-    [4, "up", false],
-    [8, "down", false],
-    [4, "right", false],
-    [16, "up", false],
-    [8, "right", false],
-    [24, null, false],
-    [4, "left", false],
-    [4, "right", false],
-    [4, null, false],
-    [8, "left", false],
-    [8, "right", false],
-    [24, null, false],
-    [4, "left", false],
-    [20, "down", false],
-    [28, "right", false],
-    [8, "up", false],
-    [4, "down", false],
-    [4, "up", false],
-    [8, "down", false],
-    [28, "right", false],
-    [8, "up", false],
-    [4, "down", false],
-    [4, "up", false],
-    [8, "down", false],
-    [28, "right", false],
-    [8, "up", false],
-    [4, "down", false],
-    [12, "up", false],
-    [60, "right", false],
-    [8, null, false],
-    [56, "left", false],
-    [20, "down", false],
-    [28, "right", false],
-    [8, "up", false],
-    [4, "down", false],
-    [4, "up", false],
-    [8, "down", false],
-    [28, "right", false],
-    [8, "up", false],
-    [4, "down", false],
-    [4, "up", false],
-    [8, "down", false],
-    [28, "right", false],
-    [8, "up", false],
-    [4, "down", false],
-    [4, "up", false],
-    [8, "down", false],
-    [28, "right", false],
-    [8, "up", false],
-    [4, "down", false],
-    [4, "up", false],
-    [8, "down", false],
-    [28, "right", false],
-    [8, "up", false],
-    [4, "down", false],
-    [4, "up", false],
-    [8, "down", false],
-    [28, "right", false],
-    [8, "up", false],
-    [4, "down", false],
-    [4, "up", false],
-    [8, "down", false],
-    [12, "right", false],
-    [16, "up", false],
-    [8, "right", false],
-    [24, null, false],
-    [4, "left", false],
-    [4, "right", false],
-    [4, null, false],
-    [8, "left", false],
-    [8, "right", false],
-    [28, null, false],
-    [8, "left", false],
-    [4, "right", false],
-    [4, "up", false],
-    [4, "right", false],
-    [8, null, false],
-    [4, "left", false],
-    [20, "down", false],
-    [28, "right", false],
-    [8, "up", false],
-    [4, "down", false],
-    [4, "up", false],
-    [8, "down", false],
-    [16, "right", false],
-    [16, "up", false],
-    [8, "right", false],
-    [24, null, false],
-    [4, "left", false],
-    [4, "right", false],
-    [4, null, false],
-    [8, "left", false],
-    [8, "right", false],
-    [20, null, false],
-    [60, "right", false],
-    [28, "down", false],
-    [8, "left", false],
-    [4, "right", false],
-    [4, "up", false],
-    [4, "right", false],
-    [28, "down", false],
-    [4, "left", false],
-    [16, "down", false],
-    [8, "right", false],
-    [28, "down", false],
-    [8, "left", false],
-    [4, "right", false],
-    [4, "up", false],
-    [8, "right", false],
-    [28, "down", false],
-    [8, "left", false],
-    [4, "right", false],
-    [4, "up", false],
-    [8, "right", false],
-    [28, "down", false],
-    [4, "left", false],
-    [20, "down", false],
-    [4, "left", false],
-    [4, "up", false],
-    [8, "right", false],
-    [24, null, false],
-    [4, "left", false],
-    [4, "right", false],
-    [4, null, false],
-    [8, "left", false],
-    [8, "right", false],
-    [20, null, false],
-    [4, "left", false],
-    [4, "right", false],
-    [8, "left", false],
-    [8, "right", false],
-    [20, null, false],
-    [8, "left", false],
-    [8, "right", false],
-    [4, "left", false],
-    [4, null, false],
-    [24, "up", false],
-    [44, "left", false],
-    [24, null, false],
-    [12, "left", false],
-    [28, "down", false],
-    [8, "right", false],
-    [4, "left", false],
-    [4, "up", false],
-    [4, "left", false],
-    [28, "down", false],
-    [8, "right", false],
-    [4, "left", false],
-    [4, "up", false],
-    [4, "left", false],
-    [28, "down", false],
-    [8, "right", false],
-    [4, "left", false],
-    [4, "up", false],
-    [4, "left", false],
-    [20, "down", false],
-    [4, "right", false],
-    [16, null, false],
-    [1, "down", true],
-    [20, "down", false],
-    [16, "right", false],
-    [209, null, false],
-    [8, "up", false],
-    [1, "right", true],
-    [10, "up", false],
-    [1, "up", true],
-    [8, "up", false],
-    [4, "right", false],
-    [4, "up", false],
-    [8, "right", false],
-    [28, "up", false],
-    [4, "left", false],
-    [44, "up", false],
-    [28, "right", false],
-    [8, "down", false],
-    [4, "up", false],
-    [8, "right", false],
-    [28, "up", false],
-    [4, "left", false],
-    [20, "up", false],
-    [1, "up", true],
-    [4, "down", false],
-    [24, "left", false],
-    [20, "right", false],
-    [12, "up", false],
-    [4, "down", false],
-    [12, "up", false],
-    [28, "right", false],
-    [4, "down", false],
-    [28, "up", false],
-    [32, "right", false],
-    [4, "down", false],
-    [4, "up", false],
-    [20, "right", false],
-    [4, "left", false],
-    [4, "down", false],
-    [4, "right", false],
-    [66, null, false],
-    [68, "up", false],
-    [8, "left", false],
-    [4, "up", false],
-    [40, "left", false],
-    [8, "down", false],
-    [24, null, false],
-    [4, "up", false],
-    [4, "down", false],
-    [4, null, false],
-    [8, "up", false],
-    [8, "down", false],
-    [20, null, false],
-    [12, "down", false],
-    [12, "right", false],
-    [4, null, false],
-    [4, "left", false],
-    [16, "up", false],
-    [4, "right", false],
-    [4, "left", false],
-    [12, "up", false],
-    [8, "right", false],
-    [8, "left", false],
-    [24, "up", false],
-    [8, "right", false],
-    [28, "up", false],
-    [8, "left", false],
-    [4, "right", false],
-    [4, "up", false],
-    [24, "right", false],
-    [20, "up", false],
-    [28, null, false],
-    [4, "down", false],
-    [12, "right", false],
-    [4, "up", false],
-    [8, null, false],
-    [24, "up", false],
-    [24, "right", false],
-    [8, "down", false],
-    [8, "up", false],
-    [20, "right", false],
-    [40, "down", false],
-    [20, "left", false],
-    [28, "down", false],
-    [8, "right", false],
-    [4, "left", false],
-    [4, "down", false],
-    [4, "left", false],
-    [28, "down", false],
-    [4, "right", false],
-    [12, "down", false],
-    [4, "left", false],
-    [20, "down", false],
-    [12, "left", false],
-    [28, "up", false],
-    [4, "right", false],
-    [12, "up", false],
-    [8, "down", false],
-    [28, null, false],
-    [4, "up", false],
-    [4, null, false],
-    [4, "up", false],
-    [20, "down", false],
-    [10, "right", false],
-    [1, "up", true],
-    [4, "left", false],
-    [10, "down", false],
-    [1, "right", true],
-    [4, "right", false],
-    [32, "up", false],
-    [28, "right", false],
-    [8, "down", false],
-    [4, "up", false],
-    [8, "right", false],
-    [28, "up", false],
-    [4, "left", false],
-    [8, "up", false],
-    [28, "right", false],
-    [8, "down", false],
-    [4, "up", false],
-    [8, "right", false],
-    [28, "up", false],
-    [4, "left", false],
-    [8, "up", false],
-    [24, "left", false],
-    [8, "down", false],
-    [4, "up", false],
-    [16, "down", false],
-    [4, "up", false],
-    [4, "down", false],
-    [4, "up", false],
-    [16, "down", false],
-    [4, "up", false],
-    [24, "left", false],
-    [8, "down", false],
-    [28, null, false],
-    [8, "up", false],
-    [4, "down", false],
-    [4, "left", false],
-    [8, "down", false],
-    [20, null, false],
-    [12, "down", false],
-    [28, "right", false],
-    [8, "up", false],
-    [4, "down", false],
-    [4, "up", false],
-    [8, "down", false],
-    [28, "right", false],
-    [8, "up", false],
-    [4, "down", false],
-    [4, "up", false],
-    [8, "down", false],
-    [28, "right", false],
-    [8, "up", false],
-    [4, "down", false],
-    [4, "up", false],
-    [8, "down", false],
-    [28, "right", false],
-    [8, "up", false],
-    [4, "down", false],
-    [4, "up", false],
-    [8, "down", false],
-    [28, "right", false],
-    [8, "up", false],
-    [4, "down", false],
-    [4, "up", false],
-    [8, "down", false],
-    [28, "right", false],
-    [8, "up", false],
-    [4, "down", false],
-    [12, "up", false],
-    [12, "right", false],
-    [1, "down", true],
-    [8, "right", false],
-    [4, "down", false],
-    [207, null, false],
-    [20, "left", false],
-    [1, "left", true],
-    [20, "up", false],
-    [1, "up", true],
-    [8, "right", false],
-    [1, "up", true],
-    [12, "right", false],
-    [8, "up", false],
-    [24, null, false],
-    [4, "down", false],
-    [4, "up", false],
-    [4, null, false],
-    [8, "down", false],
-    [4, "up", false],
-    [10, "right", false],
-    [1, "up", true],
-    [4, "up", false],
-    [24, "right", false],
-    [1, "up", true],
-    [4, "left", false],
-    [32, "up", false],
-    [4, "right", false],
-    [8, "down", false],
-    [24, "up", false],
-    [4, "right", false],
-    [8, null, false],
-    [4, "right", false],
-    [24, null, false],
-    [40, "left", false],
-    [8, "up", false],
-    [28, "left", false],
-    [8, "down", false],
-    [4, "up", false],
-    [12, "right", false],
-    [8, "left", false],
-    [8, "right", false],
-    [8, "left", false],
-    [8, "up", false],
-    [24, "left", false],
-    [28, "down", false],
-    [44, "left", false],
-    [16, "up", false],
-    [12, null, false],
-    [4, "right", false],
-    [20, null, false],
-    [36, "right", false],
-    [32, "up", false],
-    [28, "left", false],
-    [8, "down", false],
-    [4, "up", false],
-    [12, "right", false],
-    [8, "left", false],
-    [4, "right", false],
-    [8, null, false],
-    [12, "down", false],
-    [4, "left", false],
-    [44, "down", false],
-    [28, "left", false],
-    [8, "up", false],
-    [4, "down", false],
-    [4, "up", false],
-    [20, "down", false],
-    [28, "left", false],
-    [8, "up", false],
-    [8, null, false],
-    [20, "up", false],
-    [8, "left", false],
-    [16, "down", false],
-    [36, "left", false],
-    [20, "down", false],
-    [16, "right", false],
-    [20, "down", false],
-    [12, null, false],
-    [16, "up", false],
-    [20, "right", false],
-    [20, "down", false],
-    [8, "up", false],
-    [8, "left", false],
-    [4, "right", false],
-    [4, "up", false],
-    [4, "right", false],
-    [28, "up", false],
-    [8, "left", false],
-    [4, "right", false],
-    [4, "up", false],
-    [4, "right", false],
-    [28, "up", false],
-    [8, "left", false],
-    [4, "right", false],
-    [4, "left", false],
-    [8, "right", false],
-    [12, "up", false],
-    [28, "left", false],
-    [36, "right", false],
-    [44, "down", false],
-    [24, "right", false],
-    [4, "up", false],
-    [4, "down", false],
-    [4, "right", false],
-    [32, "up", false],
-    [8, "down", false],
-    [28, "left", false],
-    [8, "up", false],
-    [4, "down", false],
-    [4, "up", false],
-    [8, "down", false],
-    [28, "left", false],
-    [8, "up", false],
-    [4, "down", false],
-    [8, "right", false],
-    [28, "up", false],
-    [4, "left", false],
-    [32, "up", false],
-    [28, "left", false],
-    [4, "down", false],
-    [8, "right", false],
-    [32, "up", false],
-    [4, "left", false],
-    [8, "up", false],
-    [24, "left", false],
-    [4, "right", false],
-    [4, "down", false],
-    [12, "left", false],
-    [4, "up", false],
-    [28, "right", false],
-    [8, "down", false],
-    [4, "up", false],
-    [4, "down", false],
-    [20, "up", false],
-    [28, null, false],
-    [8, "down", false],
-    [4, "up", false],
-    [8, "left", false],
-    [28, "up", false],
-    [4, "right", false],
-    [8, "up", false],
-    [24, null, false],
-    [1, "up", false],
-    [1, "right", true],
-    [8, "right", false],
-    [207, null, false],
-    [8, "up", false],
-    [12, "left", false],
-    [20, "up", false],
-    [28, "left", false],
-    [4, "down", false],
-    [8, "left", false],
-    [1, "left", true],
-    [28, "up", false],
-    [4, "right", false],
-    [8, "up", false],
-    [24, "right", false],
-    [4, "down", false],
-    [5, "left", false],
-    [1, "right", true],
-    [12, "left", false],
-    [9, "up", false],
-    [1, "left", true],
-    [4, "right", false],
-    [4, "up", false],
-    [4, "right", false],
-    [12, "up", false],
-    [1, "left", true],
-    [8, "up", false],
-    [24, "right", false],
-    [4, "down", false],
-    [20, "left", false],
-    [28, "up", false],
-    [8, "right", false],
-    [4, "left", false],
-    [4, "up", false],
-    [4, "left", false],
-    [28, "up", false],
-    [8, "right", false],
-    [4, "left", false],
-    [4, "up", false],
-    [4, "left", false],
-    [28, "up", false],
-    [8, "right", false],
-    [4, "left", false],
-    [4, "up", false],
-    [4, "left", false],
-    [28, "up", false],
-    [8, "right", false],
-    [4, "left", false],
-    [4, "up", false],
-    [4, "left", false],
-    [28, "up", false],
-    [8, "right", false],
-    [4, "left", false],
-    [4, "up", false],
-    [4, "left", false],
-    [28, "up", false],
-    [8, "right", false],
-    [4, "left", false],
-    [4, "up", false],
-    [4, "left", false],
-    [28, "up", false],
-    [8, "right", false],
-    [4, "left", false],
-    [4, "up", false],
-    [4, "left", false],
-    [28, "up", false],
-    [8, "right", false],
-    [4, "left", false],
-    [4, "up", false],
-    [4, "left", false],
-    [20, "up", false],
-    [16, "right", false],
-    [20, "up", false],
-    [28, null, false],
-    [8, "down", false],
-    [3, "up", false],
-    [1, "left", true],
-    [9, "right", false],
-    [1, "up", true],
-    [4, "right", false],
-    [16, "down", false],
-    [36, "up", false],
-    [32, "right", false],
-    [28, "down", false],
-    [8, "left", false],
-    [4, "right", false],
-    [12, "up", false],
-    [8, "down", false],
-    [8, "up", false],
-    [8, "down", false],
-    [8, "right", false],
-    [28, "down", false],
-    [8, "left", false],
-    [4, "right", false],
-    [12, "up", false],
-    [8, "down", false],
-    [8, "up", false],
-    [8, "down", false],
-    [8, "right", false],
-    [28, "down", false],
-    [8, "left", false],
-    [4, "right", false],
-    [12, "up", false],
-    [20, "down", false],
-    [8, "right", false],
-    [28, "down", false],
-    [8, "left", false],
-    [4, "right", false],
-    [4, "up", false],
-    [8, "right", false],
-    [28, "down", false],
-    [8, "left", false],
-    [4, "right", false],
-    [4, "up", false],
-    [8, "right", false],
-    [28, "down", false],
-    [4, "left", false],
-    [12, "down", false],
-    [8, "left", false],
-    [24, null, false],
-    [16, "right", false],
-    [20, "down", false],
-    [28, "right", false],
-    [8, "up", false],
-    [4, "down", false],
-    [4, "up", false],
-    [8, "down", false],
-    [28, "right", false],
-    [8, "up", false],
-    [4, "down", false],
-    [4, "up", false],
-    [8, "down", false],
-    [28, "right", false],
-    [16, "up", false],
-    [4, "left", false],
-    [20, "down", false],
-    [32, "right", false],
-    [4, "up", false],
-    [8, "right", false],
-    [4, "down", false],
-    [36, "right", false],
-    [4, "up", false],
-    [8, "right", false],
-    [4, "down", false],
-    [28, "right", false],
-    [16, "up", false],
-    [32, "left", false],
-    [16, "up", false],
-    [16, "right", false],
-    [8, "up", false],
-    [28, "right", false],
-    [4, "down", false],
-    [8, "right", false],
-    [1, "right", true],
-    [4, "up", false],
-    [207, null, false],
-    [20, "right", false],
-    [1, "up", true],
-    [4, "up", false],
-    [4, "right", false],
-    [4, "up", false],
-    [12, "right", false],
-    [116, "up", false],
-    [24, "left", false],
-    [4, "down", false],
-    [4, "up", false],
-    [4, "down", false],
-    [8, "right", false],
-    [4, "up", false],
-    [12, "left", false],
-    [28, "down", false],
-    [20, "left", false],
-    [12, "up", false],
-    [1, "left", true],
-    [8, "up", false],
-    [4, "right", false],
-    [8, "down", false],
-    [1, "down", true],
-    [8, "down", false],
-    [4, "up", false],
-    [8, "right", false],
-    [28, "up", false],
-    [4, "left", false],
-    [4, "up", false],
-    [4, "right", false],
-    [8, "up", false],
-    [28, "left", false],
-    [8, "down", false],
-    [4, "up", false],
-    [12, "right", false],
-    [8, "left", false],
-    [8, "right", false],
-    [8, "left", false],
-    [8, "up", false],
-    [28, "left", false],
-    [12, "down", false],
-    [12, "up", false],
-    [28, "left", false],
-    [8, "down", false],
-    [4, "up", false],
-    [12, "right", false],
-    [8, "left", false],
-    [8, "right", false],
-    [8, "left", false],
-    [8, "up", false],
-    [28, "left", false],
-    [8, "down", false],
-    [4, "up", false],
-    [12, "right", false],
-    [8, "left", false],
-    [8, "right", false],
-    [8, "left", false],
-    [8, "up", false],
-    [28, "left", false],
-    [8, "down", false],
-    [4, "up", false],
-    [12, "right", false],
-    [8, "left", false],
-    [8, "right", false],
-    [8, "left", false],
-    [8, "up", false],
-    [24, "left", false],
-    [16, "down", false],
-    [8, "left", false],
-    [24, "down", false],
-    [4, "right", false],
-    [20, "up", false],
-    [16, "left", false],
-    [13, "down", false],
-    [1, "down", true],
-    [24, "down", false],
-    [28, "left", false],
-    [8, "up", false],
-    [4, "down", false],
-    [4, "up", false],
-    [8, "down", false],
-    [28, "left", false],
-    [8, "up", false],
-    [4, "down", false],
-    [4, "up", false],
-    [8, "down", false],
-    [28, "left", false],
-    [8, "up", false],
-    [4, "down", false],
-    [4, "up", false],
-    [8, "down", false],
-    [28, "left", false],
-    [8, "up", false],
-    [4, "down", false],
-    [4, "up", false],
-    [8, "down", false],
-    [28, "left", false],
-    [8, "up", false],
-    [4, "down", false],
-    [4, "up", false],
-    [8, "down", false],
-    [28, "left", false],
-    [8, "up", false],
-    [4, "down", false],
-    [4, "up", false],
-    [8, "down", false],
-    [28, "left", false],
-    [8, "up", false],
-    [4, "down", false],
-    [4, "up", false],
-    [8, "right", false],
-    [28, "down", false],
-    [8, "left", false],
-    [4, "right", false],
-    [8, "up", false],
-    [28, "right", false],
-    [4, "down", false],
-    [8, "right", false],
-    [28, "down", false],
-    [4, "left", false],
-    [4, "up", false],
-    [4, "right", false],
-    [8, "up", false],
-    [16, "right", false],
-    [16, "down", false],
-    [16, "right", false],
-    [56, "left", false],
-    [12, "down", false],
-    [20, "left", false],
-    [28, "up", false],
-    [8, "right", false],
-    [4, "left", false],
-    [4, "up", false],
-    [4, "left", false],
-    [28, "up", false],
-    [16, "right", false],
-    [16, "left", false],
-    [28, "up", false],
-    [16, "right", false],
-    [8, "up", false],
-    [4, "down", false],
-    [20, "left", false],
-    [28, "up", false],
-    [4, "right", false],
-    [12, "up", false],
-    [4, "left", false],
-    [28, "up", false],
-    [16, "right", false],
-    [8, "up", false],
-    [24, null, false],
-    [4, "down", false],
-    [4, "up", false],
-    [4, null, false],
-    [8, "down", false],
-    [8, "up", false],
-    [1, "left", true],
-    [4, "left", false],
-    [207, null, false],
-    [32, "up", false],
-    [12, "left", false],
-    [20, "up", false],
-    [36, "right", false],
-    [4, "down", false],
-    [8, "left", false],
-    [8, "up", false],
-    [4, "left", false],
-    [20, "up", false],
-    [4, "right", false],
-    [28, "up", false],
-    [4, "down", false],
-    [28, "up", false],
-    [4, "right", false],
-    [4, "down", false],
-    [12, "right", false],
-    [8, "down", false],
-    [2, "left", false],
-    [1, "down", true],
-    [8, "down", false],
-    [4, "left", false],
-    [4, "down", false],
-    [4, "up", false],
-    [8, "down", false],
-    [28, "left", false],
-    [8, "up", false],
-    [4, "down", false],
-    [4, "up", false],
-    [8, "down", false],
-    [28, "left", false],
-    [8, "up", false],
-    [4, "down", false],
-    [4, "up", false],
-    [8, "down", false],
-    [28, "left", false],
-    [8, "up", false],
-    [4, "down", false],
-    [4, "up", false],
-    [8, "down", false],
-    [28, "left", false],
-    [8, "up", false],
-    [4, "down", false],
-    [4, "up", false],
-    [8, "down", false],
-    [28, "left", false],
-    [8, "up", false],
-    [4, "down", false],
-    [4, "right", false],
-    [4, "down", false],
-    [8, "right", false],
-    [28, "down", false],
-    [4, "right", false],
-    [8, "down", false],
-    [4, "left", false],
-    [4, "down", false],
-    [4, "left", false],
-    [12, "down", false],
-    [24, "right", false],
-    [12, "left", false],
-    [8, "right", false],
-    [20, "down", false],
-    [4, "right", false],
-    [8, "down", false],
-    [12, null, false],
-    [16, "down", false],
-    [4, "up", false],
-    [4, "down", false],
-    [32, "up", false],
-    [8, "left", false],
-    [4, "up", false],
-    [20, "down", false],
-    [4, "right", false],
-    [4, "up", false],
-    [12, "down", false],
-    [4, "left", false],
-    [20, "up", false],
-    [12, null, false],
-    [20, "down", false],
-    [8, "up", false],
-    [12, "right", false],
-    [8, "down", false],
-    [8, "up", false],
-    [16, "right", false],
-    [16, "down", false],
-    [8, "right", false],
-    [12, "down", false],
-    [4, "right", false],
-    [16, "down", false],
-    [4, "up", false],
-    [8, "down", false],
-    [4, "right", false],
-    [28, "down", false],
-    [8, "left", false],
-    [24, "down", false],
-    [16, "right", false],
-    [12, "down", false],
-    [8, "up", false],
-    [28, "down", false],
-    [4, "up", false],
-    [4, "down", false],
-    [68, null, false],
-    [1, "down", true],
-    [8, "down", false],
-    [16, "up", false],
-    [24, "right", false],
-    [4, "down", false],
-    [12, "right", false],
-    [8, "up", false],
-    [12, "right", false],
-    [4, "down", false],
-    [12, "right", false],
-    [24, "down", false],
-    [8, "right", false],
-    [28, "up", false],
-    [4, "right", false],
-    [20, "up", false],
-    [28, "left", false],
-    [4, "down", false],
-    [8, "up", false],
-    [8, "left", false],
-    [20, "up", false],
-    [20, "right", false],
-    [8, "left", false],
-    [9, "up", false],
-    [1, "up", true],
-    [40, "up", false],
-    [12, "down", false],
-    [8, "right", false],
-    [12, "down", false],
-    [12, "up", false],
-    [4, "right", false],
-    [8, "up", false],
-    [28, "right", false],
-    [8, "down", false],
-    [8, "up", false],
-    [28, "right", false],
-    [4, "up", false],
-    [20, "right", false],
-    [4, "up", false],
-    [4, null, false],
-    [16, "right", false],
-    [28, "up", false],
-    [68, null, false],
-    [8, "right", false],
-    [68, "up", false],
-    [4, "right", false],
-    [4, "up", false],
-    [20, "right", false],
-    [4, "down", false],
-    [20, null, false],
-    [12, "right", false],
-    [3, null, false],
-    [1, "right", true],
-    [4, "up", false],
-    [4, "left", false],
-    [207, null, false],
-    [8, "left", false],
-    [36, "up", false],
-    [8, "left", false],
-    [1, "left", true],
-    [24, "up", false],
-    [4, "right", false],
-    [24, "down", false],
-    [4, "up", false],
-    [8, "right", false],
-    [4, "up", false],
-    [28, "right", false],
-    [44, "up", false],
-    [4, "down", false],
-    [8, "up", false],
-    [20, "down", false],
-    [8, "left", false],
-    [16, null, false],
-    [16, "right", false],
-    [4, "down", false],
-    [4, "right", false],
-    [8, "down", false],
-    [20, "right", false],
-    [20, "down", false],
-    [12, "up", false],
-    [4, "left", false],
-    [8, "down", false],
-    [8, "right", false],
-    [2, "down", false],
-    [1, "down", true],
-    [8, "right", false],
-    [28, "up", false],
-    [4, "left", false],
-    [8, "up", false],
-    [8, "right", false],
-    [8, "down", false],
-    [8, "up", false],
-    [12, "right", false],
-    [32, "up", false],
-    [28, "right", false],
-    [10, "down", false],
-    [1, "left", true],
-    [12, "up", false],
-    [20, "right", false],
-    [28, null, false],
-    [8, "left", false],
-    [4, "right", false],
-    [8, "up", false],
-    [28, null, false],
-    [4, "down", false],
-    [8, "right", false],
-    [24, null, false],
-    [4, "left", false],
-    [4, "right", false],
-    [4, null, false],
-    [8, "left", false],
-    [8, "right", false],
-    [24, null, false],
-    [8, "left", false],
-    [4, "right", false],
-    [12, "down", false],
-    [4, "up", false],
-    [4, "down", false],
-    [4, "up", false],
-    [4, "down", false],
-    [8, "left", false],
-    [4, "up", false],
-    [96, "left", false],
-    [16, "down", false],
-    [12, "up", false],
-    [4, "right", false],
-    [12, "up", false],
-    [4, "left", false],
-    [32, "up", false],
-    [4, "left", false],
-    [20, "up", false],
-    [20, "left", false],
-    [8, null, false],
-    [8, "down", false],
-    [4, "up", false],
-    [4, "right", false],
     [5, "up", false],
-    [1, "right", true],
-    [24, "right", false],
-    [4, "up", false],
-    [24, "down", false],
-    [20, "left", false],
-    [16, "down", false],
+    [828, null, false],
     [12, "up", false],
-    [16, "right", false],
-    [16, "left", false],
-    [28, "down", false],
-    [8, "right", false],
-    [4, "left", false],
-    [4, "up", false],
-    [4, "left", false],
-    [20, "down", false],
-    [8, "up", false],
-    [16, "right", false],
-    [4, "up", false],
-    [20, "left", false],
-    [28, "down", false],
-    [8, "right", false],
-    [4, "left", false],
-    [4, "up", false],
-    [4, "left", false],
-    [28, "down", false],
-    [8, "right", false],
-    [4, "left", false],
-    [4, "up", false],
-    [4, "left", false],
-    [28, "down", false],
-    [8, "right", false],
-    [4, "left", false],
-    [4, "up", false],
-    [4, "left", false],
-    [28, "down", false],
-    [8, "right", false],
-    [4, "left", false],
-    [4, "up", false],
-    [4, "left", false],
-    [28, "down", false],
-    [8, "right", false],
-    [4, "left", false],
-    [4, "up", false],
-    [4, "left", false],
-    [28, "down", false],
-    [8, "right", false],
-    [4, "left", false],
-    [4, "up", false],
-    [4, "left", false],
-    [28, "down", false],
-    [8, "right", false],
-    [4, "left", false],
-    [4, "right", false],
-    [8, "left", false],
-    [28, "up", false],
-    [8, "right", false],
-    [4, "left", false],
-    [4, "up", false],
-    [4, "left", false],
-    [12, "up", false],
-    [16, "right", false],
-    [32, "down", false],
-    [8, null, false],
-    [12, "down", false],
-    [28, "left", false],
-    [8, "up", false],
-    [4, "down", false],
-    [4, "up", false],
-    [8, "down", false],
     [12, "left", false],
-    [2, "up", false],
     [1, "left", true],
-    [12, "up", false],
-    [210, null, false],
-    [20, "up", false],
+    [24, null, false],
+    [25, "up", false],
     [1, "left", true],
-    [10, "right", false],
-    [1, "up", true],
-    [11, "right", false],
+    [24, null, false],
+    [13, "up", false],
     [1, "right", true],
-    [28, "up", false],
-    [4, "left", false],
-    [9, "up", false],
-    [1, "up", true],
-    [16, "up", false],
-    [20, "left", false],
-    [8, "up", false],
-    [24, "down", false],
-    [16, "left", false],
-    [14, "up", false],
+    [24, null, false],
+    [37, "up", false],
     [1, "left", true],
-    [8, null, false],
-    [1, "left", true],
-    [20, "left", false],
-    [8, "down", false],
-    [4, "up", false],
-    [4, "right", false],
-    [8, "up", false],
-    [28, "left", false],
-    [8, "down", false],
-    [4, "up", false],
-    [8, "right", false],
-    [28, "up", false],
-    [4, "left", false],
-    [8, "up", false],
-    [28, "left", false],
-    [8, "down", false],
-    [4, "up", false],
-    [8, "right", false],
-    [28, "up", false],
-    [4, "left", false],
-    [8, "up", false],
-    [28, "left", false],
-    [8, "down", false],
-    [4, "up", false],
-    [8, "right", false],
-    [28, "up", false],
-    [4, "left", false],
-    [8, "up", false],
-    [28, "left", false],
-    [8, "down", false],
-    [4, "up", false],
-    [8, "right", false],
-    [28, "up", false],
-    [4, "left", false],
-    [8, "up", false],
-    [28, "right", false],
-    [8, "down", false],
-    [4, "up", false],
-    [8, "right", false],
-    [28, "up", false],
-    [4, "left", false],
-    [8, "up", false],
-    [16, "right", false],
-    [4, "left", false],
-    [12, "up", false],
-    [6, null, false],
-    [1, "up", true],
-    [4, "right", false],
-    [4, "down", false],
-    [8, "up", false],
-    [4, "down", false],
-    [36, "up", false],
-    [28, "right", false],
-    [8, "down", false],
-    [4, "up", false],
-    [8, "right", false],
-    [28, "up", false],
-    [4, "left", false],
-    [8, "up", false],
-    [24, "right", false],
-    [4, "down", false],
-    [20, "right", false],
-    [8, "down", false],
-    [20, "up", false],
-    [8, "left", false],
-    [4, "right", false],
-    [4, "up", false],
-    [4, "right", false],
-    [207, null, false],
-    [6, "up", false],
-    [1, "up", true],
-    [16, "left", false],
-    [12, "up", false],
-    [20, "right", false],
-    [8, "down", false],
-    [44, "up", false],
-    [24, "left", false],
-    [24, "up", false],
-    [24, "right", false],
-    [8, "down", false],
-    [8, "up", false],
-    [4, "down", false],
-    [4, "up", false],
-    [24, "right", false],
-    [8, "down", false],
-    [4, "up", false],
-    [4, "left", false],
-    [8, "up", false],
-    [20, "right", false],
-    [16, "down", false],
-    [4, "right", false],
-    [4, "up", false],
-    [16, "right", false],
-    [12, "down", false],
-    [8, "up", false],
-    [8, "down", false],
-    [4, "up", false],
-    [20, "left", false],
-    [4, "up", false],
-    [8, null, false],
-    [12, "up", false],
-    [20, "right", false],
-    [4, "up", false],
-    [24, "down", false],
-    [4, "left", false],
-    [12, "up", false],
-    [4, "right", false],
-    [28, "down", false],
-    [8, "left", false],
-    [4, "right", false],
-    [4, "up", false],
-    [4, "right", false],
-    [28, "down", false],
-    [4, "left", false],
-    [8, "down", false],
-    [28, "left", false],
-    [8, "up", false],
-    [4, "down", false],
-    [4, "up", false],
-    [8, "down", false],
-    [20, "left", false],
-    [4, "down", false],
-    [4, "left", false],
-    [8, "down", false],
-    [24, "left", false],
-    [4, "up", false],
-    [4, "down", false],
-    [4, "left", false],
-    [8, "up", false],
-    [8, "down", false],
-    [28, "left", false],
-    [8, "up", false],
-    [4, "down", false],
-    [4, "up", false],
-    [8, "down", false],
-    [28, "left", false],
-    [8, "up", false],
-    [4, "down", false],
-    [4, "up", false],
-    [8, "down", false],
-    [16, "up", false],
-    [28, "left", false],
-    [8, "down", false],
-    [4, "left", false],
-    [8, "down", false],
-    [8, "up", false],
-    [4, "down", false],
-    [4, "left", false],
-    [24, "right", false],
-    [8, "down", false],
-    [24, "left", false],
-    [8, "up", false],
-    [8, "down", false],
-    [4, "up", false],
-    [24, "right", false],
-    [4, "left", false],
+    [24, null, false],
+    [13, "up", false],
     [12, "right", false],
-    [24, "down", false],
-    [3, "left", false],
     [1, "down", true],
-    [16, "down", false],
-    [8, "left", false],
-    [117, null, false]
+    [48, null, false],
+    [83, "down", false],
+    [36, "left", false],
+    [1, "left", true],
+    [912, null, false],
+    [1, "up", true],
+    [24, null, false],
+    [72, "right", false],
+    [1, "right", true],
+    [168, null, false],
+    [25, "up", false],
+    [1, "up", true],
+    [24, null, false],
+    [11, "up", false],
+    [1, "up", true],
+    [336, null, false],
+    [1, "right", true],
+    [24, null, false],
+    [12, "up", false],
+    [1, "up", true],
+    [24, null, false],
+    [25, "right", false],
+    [1, "right", true],
+    [168, null, false],
+    [25, "left", false],
+    [1, "left", true],
+    [24, null, false],
+    [13, "up", false],
+    [12, "left", false],
+    [1, "up", true],
+    [24, null, false],
+    [25, "down", false],
+    [12, "left", false],
+    [60, "down", false],
+    [24, "left", false],
+    [12, "down", false],
+    [12, "left", false],
+    [1, "left", true],
+    [24, null, false],
+    [13, "right", false],
+    [12, "up", false],
+    [12, "right", false],
+    [1, "down", true],
+    [2640, null, false],
+    [37, "up", false],
+    [72, "right", false],
+    [36, "down", false],
+    [42, null, false],
+    [1, "left", true],
+    [1152, null, false],
+    [11, "left", false],
+    [1, "left", true],
+    [5292, null, false],
+    [11, "left", false],
+    [1, "left", true],
+    [1320, null, false],
+    [24, "right", false],
+    [36, "up", false],
+    [24, "left", false],
+    [12, "down", false],
+    [12, "left", false],
+    [12, "down", false],
+    [42, null, false],
+    [1, "down", true],
+    [432, null, false],
+    [36, "up", false],
+    [1, "left", true],
+    [132, null, false],
+    [13, "down", false],
+    [36, "right", false],
+    [48, "down", false],
+    [12, "right", false],
+    [1932, null, false],
+    [12, "up", false],
+    [36, "left", false],
+    [1, "left", true],
+    [24, null, false],
+    [24, "right", false],
+    [36, "up", false],
+    [12, "right", false],
+    [12, "up", false],
+    [42, null, false],
+    [1, "left", true],
+    [12, null, false]
   ],
   "checkpoints": [
     {
       "tick": 0,
-      "stateHash": "b2879cce139af7d6"
+      "stateHash": "1962fc108c80c660"
     },
     {
       "tick": 60,
-      "stateHash": "f4550e11480c3090"
+      "stateHash": "3d77ff9152090e92"
     },
     {
       "tick": 120,
-      "stateHash": "ac9a3c3bceb52d49"
+      "stateHash": "b86b99ca0aeee70f"
     },
     {
       "tick": 180,
-      "stateHash": "82ee5f3e80599bef"
+      "stateHash": "ab4c86bee55bdb5c"
     },
     {
       "tick": 240,
-      "stateHash": "58b9e6d6ce1b1375"
+      "stateHash": "4d5fb0aab436f8e1"
     },
     {
       "tick": 300,
-      "stateHash": "947de9ac49de9d01"
+      "stateHash": "06b940c4628ac30d"
     },
     {
       "tick": 360,
-      "stateHash": "441e8a076e0539d1"
+      "stateHash": "4f1a84874f351288"
     },
     {
       "tick": 420,
-      "stateHash": "415b4824431904e1"
+      "stateHash": "3589c61485b77ccc"
     },
     {
       "tick": 480,
-      "stateHash": "f69eb18a43a702ba"
+      "stateHash": "f1cd98058d3610d1"
     },
     {
       "tick": 540,
-      "stateHash": "3c734517e81bc2a9"
+      "stateHash": "5428937fb7b732c8"
     },
     {
       "tick": 600,
-      "stateHash": "d6a6f5417cd1fa56"
+      "stateHash": "7e42830c5a794a5d"
     },
     {
       "tick": 660,
-      "stateHash": "e8b81c10f4441360"
+      "stateHash": "5d3e2a6adfd0df12"
     },
     {
       "tick": 720,
-      "stateHash": "52184c061cc93d0a"
+      "stateHash": "9837c2e491df1e47"
     },
     {
       "tick": 780,
-      "stateHash": "8efa224e9d283dad"
+      "stateHash": "bd626c841658f56d"
     },
     {
       "tick": 840,
-      "stateHash": "3b64f44f3a613d82"
+      "stateHash": "5760afa1e2645837"
     },
     {
       "tick": 900,
-      "stateHash": "615d148f8dca3203"
+      "stateHash": "bc464db977483dc9"
     },
     {
       "tick": 960,
-      "stateHash": "2f07cfdd4c6a17d5"
+      "stateHash": "7cb39e9d24609e1b"
     },
     {
       "tick": 1020,
-      "stateHash": "31bc40fcc3e14257"
+      "stateHash": "a4157d3f8ed7828c"
     },
     {
       "tick": 1080,
-      "stateHash": "b764056f9325f4e3"
+      "stateHash": "e20646d529991149"
     },
     {
       "tick": 1140,
-      "stateHash": "7ea7443229e7ff2c"
+      "stateHash": "4f9d85957a4c29d6"
     },
     {
       "tick": 1200,
-      "stateHash": "22228b21de534cd7"
+      "stateHash": "1cd82d42b653dbc5"
     },
     {
       "tick": 1260,
-      "stateHash": "dbe4d029b4b4a93a"
+      "stateHash": "5f3ee205b64301e6"
     },
     {
       "tick": 1320,
-      "stateHash": "5e3f6978e959fe9c"
+      "stateHash": "3f1b21e2da696456"
     },
     {
       "tick": 1380,
-      "stateHash": "df7db496a881b2d7"
+      "stateHash": "2d03539a3a5806a4"
     },
     {
       "tick": 1440,
-      "stateHash": "f87c236ba4308be6"
+      "stateHash": "32ab6d158e7371f4"
     },
     {
       "tick": 1500,
-      "stateHash": "c357db80aa63e01e"
+      "stateHash": "c4a7d352bca461c8"
     },
     {
       "tick": 1560,
-      "stateHash": "825e2471e294bb40"
+      "stateHash": "5634a9efb2faeab7"
     },
     {
       "tick": 1620,
-      "stateHash": "b86cc1e2f52ec562"
+      "stateHash": "d7a5f648bb138038"
     },
     {
       "tick": 1680,
-      "stateHash": "0047d7273365853d"
+      "stateHash": "09642bf19b5ecade"
     },
     {
       "tick": 1740,
-      "stateHash": "7c59c1514e238861"
+      "stateHash": "ecd1ff2ca9ae088b"
     },
     {
       "tick": 1800,
-      "stateHash": "f32eb61731b788ff"
+      "stateHash": "1ad5abd64ecddb52"
     },
     {
       "tick": 1860,
-      "stateHash": "50c26663807b60db"
+      "stateHash": "efe4283dab25f1c4"
     },
     {
       "tick": 1920,
-      "stateHash": "edd0e71b8381d266"
+      "stateHash": "5e3c02f329829406"
     },
     {
       "tick": 1980,
-      "stateHash": "4138475b70548000"
+      "stateHash": "96bc41064e61e047"
     },
     {
       "tick": 2040,
-      "stateHash": "38394fc1fbd65611"
+      "stateHash": "ebc65616bfcb459e"
     },
     {
       "tick": 2100,
-      "stateHash": "ca0a77587b8cc537"
+      "stateHash": "b6ffa44748af32c5"
     },
     {
       "tick": 2160,
-      "stateHash": "6b81d852612c05be"
+      "stateHash": "21757655e0f03a54"
     },
     {
       "tick": 2220,
-      "stateHash": "12251546ce9a914e"
+      "stateHash": "50ba9701eba35f71"
     },
     {
       "tick": 2280,
-      "stateHash": "9f735c8b5964761b"
+      "stateHash": "1a93307478ac07b0"
     },
     {
       "tick": 2340,
-      "stateHash": "f1ae83c3e89d48f5"
+      "stateHash": "02455784b6579294"
     },
     {
       "tick": 2400,
-      "stateHash": "7309e66069688329"
+      "stateHash": "f4c5d596df9245d4"
     },
     {
       "tick": 2460,
-      "stateHash": "0155751b36473bf1"
+      "stateHash": "04b40662de1a834c"
     },
     {
       "tick": 2520,
-      "stateHash": "8b85a0d86afc3bae"
+      "stateHash": "0084a6127b7a3702"
     },
     {
       "tick": 2580,
-      "stateHash": "b72fbad5414a638d"
+      "stateHash": "e736d71f6d4aecd5"
     },
     {
       "tick": 2640,
-      "stateHash": "1f0af666b5e7ad98"
+      "stateHash": "4d798fed08844a6a"
     },
     {
       "tick": 2700,
-      "stateHash": "bdb964c40b32477f"
+      "stateHash": "f8bec239cd40a7d0"
     },
     {
       "tick": 2760,
-      "stateHash": "7e5c337c8741ec75"
+      "stateHash": "265f1904b5a173ee"
     },
     {
       "tick": 2820,
-      "stateHash": "6ed1b0fda2e29d95"
+      "stateHash": "eb5a59c36cc28a2b"
     },
     {
       "tick": 2880,
-      "stateHash": "553056ed73478d3b"
+      "stateHash": "ee0d99c3fed01808"
     },
     {
       "tick": 2940,
-      "stateHash": "03a0a1b637d043b3"
+      "stateHash": "f123ef96c99731ae"
     },
     {
       "tick": 3000,
-      "stateHash": "171aaffa0464d230"
+      "stateHash": "ab40c7b96e8020fe"
     },
     {
       "tick": 3060,
-      "stateHash": "a41ab894c5668d52"
+      "stateHash": "a74e48d6ba5ac48f"
     },
     {
       "tick": 3120,
-      "stateHash": "d482614c37a01121"
+      "stateHash": "725e6a7140108d11"
     },
     {
       "tick": 3180,
-      "stateHash": "d77925f62f4d118b"
+      "stateHash": "4b1d173236debb43"
     },
     {
       "tick": 3240,
-      "stateHash": "e126d003558f369e"
+      "stateHash": "300492b0b5e6e7f0"
     },
     {
       "tick": 3300,
-      "stateHash": "14fe0fbf37c39184"
+      "stateHash": "ddfc6a12002c45f7"
     },
     {
       "tick": 3360,
-      "stateHash": "be4456ebfaa4ac04"
+      "stateHash": "b08484aae24f6923"
     },
     {
       "tick": 3420,
-      "stateHash": "e83458f8f971c468"
+      "stateHash": "cd5f845acd2b39ef"
     },
     {
       "tick": 3480,
-      "stateHash": "cf3cb152e7b6f1b3"
+      "stateHash": "d214644365136120"
     },
     {
       "tick": 3540,
-      "stateHash": "3eb0eaf4cf64a16f"
+      "stateHash": "32eccdd9a2142d0b"
     },
     {
       "tick": 3600,
-      "stateHash": "12e37e653a03620e"
+      "stateHash": "5259069073813d51"
     },
     {
       "tick": 3660,
-      "stateHash": "516383bde73b372e"
+      "stateHash": "5f23fddb1c8ac434"
     },
     {
       "tick": 3720,
-      "stateHash": "434f5bd143a0ce03"
+      "stateHash": "d8ba0f15060bd28b"
     },
     {
       "tick": 3780,
-      "stateHash": "09ad081f7698dba8"
+      "stateHash": "e0265b1a6ab7ad08"
     },
     {
       "tick": 3840,
-      "stateHash": "55d0d6b5da626302"
+      "stateHash": "8265d721e3d19f8e"
     },
     {
       "tick": 3900,
-      "stateHash": "8f34e936cb2011d6"
+      "stateHash": "8dca79f5f702d2ca"
     },
     {
       "tick": 3960,
-      "stateHash": "4578cdbb4643f34b"
+      "stateHash": "e19ac5e4a69958b2"
     },
     {
       "tick": 4020,
-      "stateHash": "5a59ffa0b8a4adca"
+      "stateHash": "3141c23c58880cd8"
     },
     {
       "tick": 4080,
-      "stateHash": "d304b33e5a112570"
+      "stateHash": "0b1d9d773c5e243f"
     },
     {
       "tick": 4140,
-      "stateHash": "0aa94bfb0c82e85c"
+      "stateHash": "c5d39573da20f58c"
     },
     {
       "tick": 4200,
-      "stateHash": "6347492c2daca9d3"
+      "stateHash": "e65eafbfa48d3e81"
     },
     {
       "tick": 4260,
-      "stateHash": "ae737c5216daaa8a"
+      "stateHash": "18349eab67d92f79"
     },
     {
       "tick": 4320,
-      "stateHash": "91544533d903876c"
+      "stateHash": "ac770d2484f34b95"
     },
     {
       "tick": 4380,
-      "stateHash": "156b2ef4659d8cfb"
+      "stateHash": "a53307bff6fb7765"
     },
     {
       "tick": 4440,
-      "stateHash": "e9e31240f566a652"
+      "stateHash": "df17970321b46cd1"
     },
     {
       "tick": 4500,
-      "stateHash": "ebe8329e5bc81242"
+      "stateHash": "f2b241eef096d170"
     },
     {
       "tick": 4560,
-      "stateHash": "9f2213d0d2078c25"
+      "stateHash": "8baae7dba2b8d9e9"
     },
     {
       "tick": 4620,
-      "stateHash": "3a079c4d618030ce"
+      "stateHash": "9ef4917cb6e7802a"
     },
     {
       "tick": 4680,
-      "stateHash": "99776d84770c0aff"
+      "stateHash": "8cae674c0ee33320"
     },
     {
       "tick": 4740,
-      "stateHash": "30c21e664921d3e5"
+      "stateHash": "9da31b42e1184ddc"
     },
     {
       "tick": 4800,
-      "stateHash": "dded053d86c66992"
+      "stateHash": "7e0514b5d24ef1e7"
     },
     {
       "tick": 4860,
-      "stateHash": "c60cf4737511ad67"
+      "stateHash": "3291e9aeb787614c"
     },
     {
       "tick": 4920,
-      "stateHash": "d17f573c46dae8a1"
+      "stateHash": "8d1bf99c05092d3c"
     },
     {
       "tick": 4980,
-      "stateHash": "664781fe6a18011e"
+      "stateHash": "820908165c37c7bb"
     },
     {
       "tick": 5040,
-      "stateHash": "a10411afed88b0d8"
+      "stateHash": "6a858ff4f6c788f5"
     },
     {
       "tick": 5100,
-      "stateHash": "8cfd633e5fda2cb6"
+      "stateHash": "660f6f2458ebce4a"
     },
     {
       "tick": 5160,
-      "stateHash": "916bc5ff98491e73"
+      "stateHash": "03f8b412aa195e89"
     },
     {
       "tick": 5220,
-      "stateHash": "53d1aaefad4c1b69"
+      "stateHash": "027a45fb7c1aaa17"
     },
     {
       "tick": 5280,
-      "stateHash": "76b03e0dcdc83d52"
+      "stateHash": "6c3921b7d601da14"
     },
     {
       "tick": 5340,
-      "stateHash": "ea8a5a08585ad3ad"
+      "stateHash": "78812d3f3fadfd5c"
     },
     {
       "tick": 5400,
-      "stateHash": "9cb93e87041283ac"
+      "stateHash": "393559b659a6e700"
     },
     {
       "tick": 5460,
-      "stateHash": "4d428cfd30b0fcc0"
+      "stateHash": "e703cb2b8380d9cd"
     },
     {
       "tick": 5520,
-      "stateHash": "5d9e386ac0a809bd"
+      "stateHash": "6e45cbf828d03f9e"
     },
     {
       "tick": 5580,
-      "stateHash": "2fe28038bd36ab91"
+      "stateHash": "e68c9a5ca2e08d4b"
     },
     {
       "tick": 5640,
-      "stateHash": "4ac4a0d0f14c28fc"
+      "stateHash": "ee818b58a4cd254a"
     },
     {
       "tick": 5700,
-      "stateHash": "e3f9196b7ef23af0"
+      "stateHash": "127664d6725bfff5"
     },
     {
       "tick": 5760,
-      "stateHash": "92573a3c58f97dcb"
+      "stateHash": "625b4d4284e9b438"
     },
     {
       "tick": 5820,
-      "stateHash": "465f4395231b75f3"
+      "stateHash": "062f02774fa403f1"
     },
     {
       "tick": 5880,
-      "stateHash": "f4d733ebf2bc5333"
+      "stateHash": "0ac652e93380dd29"
     },
     {
       "tick": 5940,
-      "stateHash": "5947975d6b9cdb4a"
+      "stateHash": "8e862418e18e8fbb"
     },
     {
       "tick": 6000,
-      "stateHash": "7c346274e7ecbc2c"
+      "stateHash": "fc8f6b41efb86a3d"
     },
     {
       "tick": 6060,
-      "stateHash": "30cbeebd5de11718"
+      "stateHash": "389c3d31e2ed205b"
     },
     {
       "tick": 6120,
-      "stateHash": "764e10b1adcff55f"
+      "stateHash": "73a3d73477701f45"
     },
     {
       "tick": 6180,
-      "stateHash": "ba36ba74174783ac"
+      "stateHash": "abf12d5624e64d38"
     },
     {
       "tick": 6240,
-      "stateHash": "4f92ad85c223f3b8"
+      "stateHash": "be3cb95b2a845c69"
     },
     {
       "tick": 6300,
-      "stateHash": "4a71bc079ea5141d"
+      "stateHash": "eefac6b8b9c426bf"
     },
     {
       "tick": 6360,
-      "stateHash": "6e5b8ffc30031c22"
+      "stateHash": "db5db907ce4acb18"
     },
     {
       "tick": 6420,
-      "stateHash": "31556f4013cca515"
+      "stateHash": "6ff321779d780b4d"
     },
     {
       "tick": 6480,
-      "stateHash": "4599725869aaa7f4"
+      "stateHash": "b3bcffcbc95c1719"
     },
     {
       "tick": 6540,
-      "stateHash": "a948eee6e6a576ca"
+      "stateHash": "7ff7d250359b3a96"
     },
     {
       "tick": 6600,
-      "stateHash": "5cec47fc5857626b"
+      "stateHash": "9e1a584cbfc462e2"
     },
     {
       "tick": 6660,
-      "stateHash": "d233be2a280b777e"
+      "stateHash": "36ca2e4a7409d6c8"
     },
     {
       "tick": 6720,
-      "stateHash": "13a8be0cb31dff45"
+      "stateHash": "212dcdbe95a1916e"
     },
     {
       "tick": 6780,
-      "stateHash": "5e2a572bac4617a6"
+      "stateHash": "178895d38caa3b3b"
     },
     {
       "tick": 6840,
-      "stateHash": "73d9b54cba91fae7"
+      "stateHash": "c5f88f9ad0657fe4"
     },
     {
       "tick": 6900,
-      "stateHash": "978cdf55553a898b"
+      "stateHash": "d4f46d023bff122a"
     },
     {
       "tick": 6960,
-      "stateHash": "56ddcf9497d7880d"
+      "stateHash": "ecb0011c2ec88091"
     },
     {
       "tick": 7020,
-      "stateHash": "f6cfc7f31fda6557"
+      "stateHash": "ecdb0b3b3f133079"
     },
     {
       "tick": 7080,
-      "stateHash": "55b15d4a1a9355c1"
+      "stateHash": "aaf53bb552410c0c"
     },
     {
       "tick": 7140,
-      "stateHash": "48a6a3dee45dd1b6"
+      "stateHash": "a40e9d28baaa68f8"
     },
     {
       "tick": 7200,
-      "stateHash": "2469f8287e418d94"
+      "stateHash": "56ecd66533bb6b31"
     },
     {
       "tick": 7260,
-      "stateHash": "894a1e4b35dd547d"
+      "stateHash": "a47f34491872ac09"
     },
     {
       "tick": 7320,
-      "stateHash": "7ec4d26df26ef921"
+      "stateHash": "7fc9fa3a281ba9d2"
     },
     {
       "tick": 7380,
-      "stateHash": "9cdc484aac8ff29e"
+      "stateHash": "ab6a2347881e010c"
     },
     {
       "tick": 7440,
-      "stateHash": "d887c0ad9c5a69a4"
+      "stateHash": "eb089fa8110ed206"
     },
     {
       "tick": 7500,
-      "stateHash": "1bcb4edd33d2949b"
+      "stateHash": "eeb627d3d517a22d"
     },
     {
       "tick": 7560,
-      "stateHash": "6273421d0be3e184"
+      "stateHash": "1335a9d9b138e109"
     },
     {
       "tick": 7620,
-      "stateHash": "b2fe0954308197da"
+      "stateHash": "6c7ad1d5bddd6b79"
     },
     {
       "tick": 7680,
-      "stateHash": "960f4ee84a9dfbe1"
+      "stateHash": "b3f24df452de9141"
     },
     {
       "tick": 7740,
-      "stateHash": "ac04174f0b0bce85"
+      "stateHash": "f4f4f99ea61c5a29"
     },
     {
       "tick": 7800,
-      "stateHash": "72de685e2b761bbb"
+      "stateHash": "37c4949a9385697c"
     },
     {
       "tick": 7860,
-      "stateHash": "963f5959ded6ed0d"
+      "stateHash": "28768e5155bb1a04"
     },
     {
       "tick": 7920,
-      "stateHash": "ce242ca3594b873a"
+      "stateHash": "15868542c1986e85"
     },
     {
       "tick": 7980,
-      "stateHash": "2ed4feb16437e924"
+      "stateHash": "e5e10a7de9d75e86"
     },
     {
       "tick": 8040,
-      "stateHash": "5c94ff863651058f"
+      "stateHash": "8c4f0a24a43f45ab"
     },
     {
       "tick": 8100,
-      "stateHash": "132226c5228c5fdc"
+      "stateHash": "9222674c6eaf3bce"
     },
     {
       "tick": 8160,
-      "stateHash": "19492de3fffb7808"
+      "stateHash": "8d9800ce5f777304"
     },
     {
       "tick": 8220,
-      "stateHash": "ff4c7833b91307e9"
+      "stateHash": "0f57cba70f10beae"
     },
     {
       "tick": 8280,
-      "stateHash": "8ab92ac12c41026b"
+      "stateHash": "6554fb70db4ed103"
     },
     {
       "tick": 8340,
-      "stateHash": "4c3dcb9c863f57fc"
+      "stateHash": "1e534aa6c266d030"
     },
     {
       "tick": 8400,
-      "stateHash": "ed9f2eac58ac492b"
+      "stateHash": "258b6b9dc0fc7cc0"
     },
     {
       "tick": 8460,
-      "stateHash": "45bab47f21e52b6d"
+      "stateHash": "210eb1b9d16649f8"
     },
     {
       "tick": 8520,
-      "stateHash": "ea16c0e04c8a82c3"
+      "stateHash": "a321ec901109f1e0"
     },
     {
       "tick": 8580,
-      "stateHash": "0bac68eb7ca5d8de"
+      "stateHash": "c835f6423239a273"
     },
     {
       "tick": 8640,
-      "stateHash": "a5768c5b13e98a1c"
+      "stateHash": "db9b89b108fcd746"
     },
     {
       "tick": 8700,
-      "stateHash": "db2f0ed9a200dbd6"
+      "stateHash": "a93e90ee666a867e"
     },
     {
       "tick": 8760,
-      "stateHash": "4ab287faf0ad1e49"
+      "stateHash": "dc1628291cc08e0c"
     },
     {
       "tick": 8820,
-      "stateHash": "594e293f5540354e"
+      "stateHash": "2fde8ecc3d5a73b3"
     },
     {
       "tick": 8880,
-      "stateHash": "4d046d9c7cd2602b"
+      "stateHash": "9695e3984507abd2"
     },
     {
       "tick": 8940,
-      "stateHash": "2f18f48b5ec29036"
+      "stateHash": "2e359016b0b15507"
     },
     {
       "tick": 9000,
-      "stateHash": "1bb4e9f29d2c8597"
+      "stateHash": "a43d9b5723953338"
     },
     {
       "tick": 9060,
-      "stateHash": "f7ea0333aa7cc877"
+      "stateHash": "9c94e52f3aa469b0"
     },
     {
       "tick": 9120,
-      "stateHash": "d31e242bd2d88e69"
+      "stateHash": "85b5266483f0f719"
     },
     {
       "tick": 9180,
-      "stateHash": "253c718d85288ddd"
+      "stateHash": "95eb4929b82a5dcd"
     },
     {
       "tick": 9240,
-      "stateHash": "624794d617fc2370"
+      "stateHash": "0ec738230bd2657f"
     },
     {
       "tick": 9300,
-      "stateHash": "d0b7c12744efa973"
+      "stateHash": "1e0af5cc3cf60fbc"
     },
     {
       "tick": 9360,
-      "stateHash": "9ff7723c1a906375"
+      "stateHash": "8cc331459c34c029"
     },
     {
       "tick": 9420,
-      "stateHash": "4882beaecbbe16a7"
+      "stateHash": "42346f8d35a09f74"
     },
     {
       "tick": 9480,
-      "stateHash": "8d2fd1869cf5e0b8"
+      "stateHash": "8e8a063c583c8276"
     },
     {
       "tick": 9540,
-      "stateHash": "67dbcc96e81b6910"
+      "stateHash": "e9589cea9d8a8ac5"
     },
     {
       "tick": 9600,
-      "stateHash": "06ea35851245697d"
+      "stateHash": "5bd5d000ef2fd671"
     },
     {
       "tick": 9660,
-      "stateHash": "29bc05eabe100eca"
+      "stateHash": "d822bf18d887c0b7"
     },
     {
       "tick": 9720,
-      "stateHash": "9baca82c70635d1d"
+      "stateHash": "f58c3a6b7510075a"
     },
     {
       "tick": 9780,
-      "stateHash": "331ac748e5d825b6"
+      "stateHash": "50d57c1f3bd00103"
     },
     {
       "tick": 9840,
-      "stateHash": "878eef576f600fb2"
+      "stateHash": "b4c2141f560aec72"
     },
     {
       "tick": 9900,
-      "stateHash": "308ffd1276573641"
+      "stateHash": "b6a4b801430a7aa9"
     },
     {
       "tick": 9960,
-      "stateHash": "6775b7716459a97a"
+      "stateHash": "771eda065f533e13"
     },
     {
       "tick": 10020,
-      "stateHash": "a2d55247f2a19e15"
+      "stateHash": "411521f7ee3539f2"
     },
     {
       "tick": 10080,
-      "stateHash": "dcc33480982e7c13"
+      "stateHash": "e87c293d27ce815e"
     },
     {
       "tick": 10140,
-      "stateHash": "d7a825f4c3e93008"
+      "stateHash": "27d758c77199f6ea"
     },
     {
       "tick": 10200,
-      "stateHash": "fbfef58705663087"
+      "stateHash": "e3d9248e17e16a9b"
     },
     {
       "tick": 10260,
-      "stateHash": "085ad16b1d5ac267"
+      "stateHash": "aad676b069b33307"
     },
     {
       "tick": 10320,
-      "stateHash": "e8c0974df9aaf78b"
+      "stateHash": "f4ee68f1b2a28bee"
     },
     {
       "tick": 10380,
-      "stateHash": "e2a6fea9954cf550"
+      "stateHash": "79aaed3db3ecb9df"
     },
     {
       "tick": 10440,
-      "stateHash": "0ce93f8481c99e56"
+      "stateHash": "16219572b5750476"
     },
     {
       "tick": 10500,
-      "stateHash": "d0de9ff749d8fd76"
+      "stateHash": "fd8dd803ebf01ab3"
     },
     {
       "tick": 10560,
-      "stateHash": "faf29878bb5e62fe"
+      "stateHash": "704ea5658f93a05c"
     },
     {
       "tick": 10620,
-      "stateHash": "4de86ca1020548e2"
+      "stateHash": "a4619fa5bec44831"
     },
     {
       "tick": 10680,
-      "stateHash": "fa56323ad9b57948"
+      "stateHash": "ac29ab845ad52f3f"
     },
     {
       "tick": 10740,
-      "stateHash": "ee97df8b020d7e0e"
+      "stateHash": "3afbc7cfc2c32101"
     },
     {
       "tick": 10800,
-      "stateHash": "78ff6b220ea92c84"
+      "stateHash": "e999778408a458de"
     },
     {
       "tick": 10860,
-      "stateHash": "cbfc9dc4209f0438"
+      "stateHash": "554eb7b700d15088"
     },
     {
       "tick": 10920,
-      "stateHash": "5971c8e6229a47c0"
+      "stateHash": "f03912c56526982c"
     },
     {
       "tick": 10980,
-      "stateHash": "f773c8ba24783d2a"
+      "stateHash": "534b1c007c169882"
     },
     {
       "tick": 11040,
-      "stateHash": "af86df78fc841fd8"
+      "stateHash": "6519c9f59bb827d5"
     },
     {
       "tick": 11100,
-      "stateHash": "41d1c72720e72055"
+      "stateHash": "4b1aabca7e280008"
     },
     {
       "tick": 11160,
-      "stateHash": "c7936ea757a2c50b"
+      "stateHash": "3684a8831cd79e27"
     },
     {
       "tick": 11220,
-      "stateHash": "6043acc4a27e8288"
+      "stateHash": "e69974ea040a9180"
     },
     {
       "tick": 11280,
-      "stateHash": "2734dbb694826007"
+      "stateHash": "2ee1e8811557df67"
     },
     {
       "tick": 11340,
-      "stateHash": "f350aad1d022ff7b"
+      "stateHash": "a7c90b9afaf69834"
     },
     {
       "tick": 11400,
-      "stateHash": "29e659fcb120be3c"
+      "stateHash": "a124a3b83e0d1fec"
     },
     {
       "tick": 11460,
-      "stateHash": "34407e5fcf6affbe"
+      "stateHash": "2a4404a6e239077a"
     },
     {
       "tick": 11520,
-      "stateHash": "ed7bd96b4dacecfa"
+      "stateHash": "d6a7c95edf6ecedf"
     },
     {
       "tick": 11580,
-      "stateHash": "7f9cf16d5588fb4d"
+      "stateHash": "30a31f4276cbf879"
     },
     {
       "tick": 11640,
-      "stateHash": "81ef793d846cc7a6"
+      "stateHash": "6c5651ddc481d9b5"
     },
     {
       "tick": 11700,
-      "stateHash": "aae6a208d00b1487"
+      "stateHash": "6c3cd6a4e6cb4c22"
     },
     {
       "tick": 11760,
-      "stateHash": "26140d2f82d3b456"
+      "stateHash": "67210869dd0a40b6"
     },
     {
       "tick": 11820,
-      "stateHash": "b1e92eb2751687a7"
+      "stateHash": "b5dfee67a148c0fd"
     },
     {
       "tick": 11880,
-      "stateHash": "0f17ac563ae241c8"
-    },
-    {
-      "tick": 11931,
-      "stateHash": "1338a03222e67aee"
+      "stateHash": "cde5afdd46719d11"
     },
     {
       "tick": 11940,
-      "stateHash": "b48018b0edf7ccb8"
+      "stateHash": "a2a5ca0e05a725a9"
     },
     {
       "tick": 12000,
-      "stateHash": "929689004673a248"
+      "stateHash": "daee27a1e623534b"
     },
     {
       "tick": 12060,
-      "stateHash": "8d9b8c425dc1ea27"
+      "stateHash": "b717dfe0a4716ebb"
     },
     {
       "tick": 12120,
-      "stateHash": "ed07a51e99e2071e"
+      "stateHash": "2986f8f0b5227210"
     },
     {
       "tick": 12180,
-      "stateHash": "a470b331616bc213"
+      "stateHash": "62ee65ee24fe57ed"
     },
     {
       "tick": 12240,
-      "stateHash": "d0fe121089d6a298"
+      "stateHash": "7777a7785045b092"
     },
     {
       "tick": 12300,
-      "stateHash": "669fd7c51477e759"
+      "stateHash": "f7f48101d1654312"
     },
     {
       "tick": 12360,
-      "stateHash": "c274ddb6d5368bdf"
+      "stateHash": "b1b022e8599a8777"
     },
     {
       "tick": 12420,
-      "stateHash": "03afec7b818b6e90"
+      "stateHash": "54a29277a3a91084"
     },
     {
       "tick": 12480,
-      "stateHash": "ec11fed638fe7be8"
+      "stateHash": "07903e836600cdf3"
     },
     {
       "tick": 12540,
-      "stateHash": "931c08d5aaad9e04"
+      "stateHash": "384984e9e3a03897"
     },
     {
       "tick": 12600,
-      "stateHash": "b74a51bc0a238017"
+      "stateHash": "5fc51385383f9685"
     },
     {
       "tick": 12660,
-      "stateHash": "7f31b42d87e78fed"
+      "stateHash": "ca5d3ff0a6498acc"
     },
     {
       "tick": 12720,
-      "stateHash": "9a5582a75844ff0f"
+      "stateHash": "ff10ca0ce4f1fe4b"
     },
     {
       "tick": 12780,
-      "stateHash": "5ef4fb84d249755e"
+      "stateHash": "f4d45c931d66544f"
     },
     {
       "tick": 12840,
-      "stateHash": "9dd52f5092fd192e"
+      "stateHash": "ddb5d001f21e624a"
     },
     {
       "tick": 12900,
-      "stateHash": "89410b8bb7f78903"
+      "stateHash": "1258f72862540811"
     },
     {
       "tick": 12960,
-      "stateHash": "ddeabfc45807036d"
+      "stateHash": "0e1bf68505f822b2"
     },
     {
       "tick": 13020,
-      "stateHash": "07456745994f371d"
+      "stateHash": "28663bedfed35e44"
     },
     {
       "tick": 13080,
-      "stateHash": "dac2d60dc0f24787"
+      "stateHash": "98245c8a119f7b2d"
     },
     {
       "tick": 13140,
-      "stateHash": "697eb75912c02cba"
+      "stateHash": "c78b1ea8134a6d87"
     },
     {
       "tick": 13200,
-      "stateHash": "cbb02d7d917e7da7"
+      "stateHash": "5b50d5875ad56e79"
     },
     {
       "tick": 13260,
-      "stateHash": "1282da765bdfa6b5"
+      "stateHash": "256978ed47c4d277"
     },
     {
       "tick": 13320,
-      "stateHash": "a086eac6eba57253"
+      "stateHash": "47a6243c522e06e0"
     },
     {
       "tick": 13380,
-      "stateHash": "59ca5d1669c07323"
+      "stateHash": "7a4c832677007ad9"
     },
     {
       "tick": 13440,
-      "stateHash": "be461a493b561f87"
+      "stateHash": "6f425f1fcc4e36c0"
     },
     {
       "tick": 13500,
-      "stateHash": "455902612f4093a6"
+      "stateHash": "4e5e76d34e3d0fad"
     },
     {
       "tick": 13560,
-      "stateHash": "a21b089ed4cbd9a6"
+      "stateHash": "02c6ad8211da08d3"
     },
     {
       "tick": 13620,
-      "stateHash": "c1794ea6acb56578"
+      "stateHash": "e08012b318d78e22"
     },
     {
       "tick": 13680,
-      "stateHash": "03638ca86b6ea4c9"
+      "stateHash": "7302678971f709bd"
     },
     {
       "tick": 13740,
-      "stateHash": "c725cc1e76c1ba1e"
+      "stateHash": "78db9f9e64c719be"
     },
     {
       "tick": 13800,
-      "stateHash": "1b70525727cafc72"
+      "stateHash": "c6b311ff210cab24"
     },
     {
       "tick": 13860,
-      "stateHash": "6858520819b0f008"
+      "stateHash": "a471131c6d823274"
     },
     {
       "tick": 13920,
-      "stateHash": "5feca3677eb1a3b2"
+      "stateHash": "5c03b45248c17be1"
     },
     {
       "tick": 13980,
-      "stateHash": "da6943ef445c3a3f"
+      "stateHash": "e2ca8590c8cd812a"
     },
     {
       "tick": 14040,
-      "stateHash": "c054a4cc43919aa2"
+      "stateHash": "8ae0b848bd9dca0c"
     },
     {
       "tick": 14100,
-      "stateHash": "86bb7576bfbb79d6"
+      "stateHash": "6d282790447811b2"
     },
     {
       "tick": 14160,
-      "stateHash": "3f775f2aac512f02"
+      "stateHash": "a3f86433514ef092"
     },
     {
       "tick": 14220,
-      "stateHash": "e06140df75672d30"
+      "stateHash": "8659c577fce5d565"
     },
     {
       "tick": 14280,
-      "stateHash": "0ea45dcb0d312745"
+      "stateHash": "0571c2a4830c9bd4"
     },
     {
       "tick": 14340,
-      "stateHash": "6c251927af6ab8a5"
+      "stateHash": "60799baa2eebe0b7"
     },
     {
       "tick": 14400,
-      "stateHash": "90c14ade16343a9d"
+      "stateHash": "8858000a543dc2ba"
     },
     {
       "tick": 14460,
-      "stateHash": "39a51ffb65363172"
+      "stateHash": "3d1301ed1379c35c"
     },
     {
       "tick": 14520,
-      "stateHash": "bcea6b98b6cff4b4"
+      "stateHash": "7657bdb737080da3"
     },
     {
       "tick": 14580,
-      "stateHash": "6004a854c64ed8c3"
+      "stateHash": "abfe161b8687bd7e"
     },
     {
       "tick": 14640,
-      "stateHash": "b8cc10ce62fa5c6a"
+      "stateHash": "0be57f7997944123"
     },
     {
       "tick": 14700,
-      "stateHash": "1f132bb3227ee702"
+      "stateHash": "b5ff03416bd3b375"
     },
     {
       "tick": 14760,
-      "stateHash": "443d026584bb3077"
+      "stateHash": "2c5c6045dfe73b0e"
     },
     {
       "tick": 14820,
-      "stateHash": "c6c993ee30372f2e"
+      "stateHash": "e4d3211daa367f71"
     },
     {
       "tick": 14880,
-      "stateHash": "07e93950318a1aa8"
+      "stateHash": "14a48aa9caa7e72e"
     },
     {
       "tick": 14940,
-      "stateHash": "7a131966b63f3fee"
+      "stateHash": "7476fe3442fd747f"
     },
     {
       "tick": 15000,
-      "stateHash": "446c7f6506a44347"
+      "stateHash": "c2e9c2b62da9cc35"
     },
     {
       "tick": 15060,
-      "stateHash": "725ef0122c8d3586"
+      "stateHash": "be8aef89e580e3ef"
     },
     {
       "tick": 15120,
-      "stateHash": "443bb6e8c9a561a2"
+      "stateHash": "4eed837945652a63"
     },
     {
       "tick": 15180,
-      "stateHash": "6cbe6293b4cd18d5"
+      "stateHash": "e912e61d7bab957c"
     },
     {
       "tick": 15240,
-      "stateHash": "d9e25b20d81ba980"
+      "stateHash": "239dd6d6c460c671"
     },
     {
       "tick": 15300,
-      "stateHash": "f1f8418d7e19e0ab"
+      "stateHash": "df9406211500a83f"
     },
     {
       "tick": 15360,
-      "stateHash": "fd06c0b82e5b3216"
+      "stateHash": "4dc835db14b37c52"
     },
     {
       "tick": 15420,
-      "stateHash": "61784883a871a9ce"
-    },
-    {
-      "tick": 15445,
-      "stateHash": "beb5483de80a6d25"
+      "stateHash": "9efd12d07671e6e4"
     },
     {
       "tick": 15480,
-      "stateHash": "73c9506831377888"
+      "stateHash": "ffd7ca3c3e05ad50"
     },
     {
       "tick": 15540,
-      "stateHash": "b4803a46e4534b92"
+      "stateHash": "67d4fdbc000a43ef"
     },
     {
       "tick": 15600,
-      "stateHash": "89defc02a2149498"
+      "stateHash": "b835c0c627d9355c"
     },
     {
       "tick": 15660,
-      "stateHash": "f8189299288a7213"
+      "stateHash": "40dd834ea3184dbe"
     },
     {
       "tick": 15720,
-      "stateHash": "992b15868b14fd5f"
+      "stateHash": "ca6979f244d8842e"
     },
     {
       "tick": 15780,
-      "stateHash": "c731bb7caa06eb87"
+      "stateHash": "d775a2c33e50d3a0"
     },
     {
       "tick": 15840,
-      "stateHash": "145911d683391217"
+      "stateHash": "a93a016a4b1c9fcf"
     },
     {
       "tick": 15900,
-      "stateHash": "e5a738c6ecc715f2"
+      "stateHash": "fd4520a53e882109"
     },
     {
       "tick": 15960,
-      "stateHash": "d063c995d5f51481"
+      "stateHash": "8a9d97ee2d941249"
     },
     {
       "tick": 16020,
-      "stateHash": "d80d42e1950b6202"
+      "stateHash": "0cfeb6796bbac7d6"
     },
     {
       "tick": 16080,
-      "stateHash": "d0b31b075f7fbdb1"
+      "stateHash": "0fb074e416f9e628"
     },
     {
       "tick": 16140,
-      "stateHash": "1b3b276191dfee67"
+      "stateHash": "b93d1c8266c0c6b5"
     },
     {
       "tick": 16200,
-      "stateHash": "e9790c0a21cf6097"
+      "stateHash": "5a587ac671bb05fd"
     },
     {
       "tick": 16260,
-      "stateHash": "1ad561d716f69bd5"
+      "stateHash": "78cfcca98c51dbb9"
     },
     {
       "tick": 16320,
-      "stateHash": "d59256908c4fb863"
+      "stateHash": "ffc3c42170818618"
     },
     {
       "tick": 16380,
-      "stateHash": "2fcd114c4e0eadb7"
+      "stateHash": "3086ff510b6239fc"
     },
     {
       "tick": 16440,
-      "stateHash": "58e087ab18902c9e"
+      "stateHash": "610a5733aa2874b4"
     },
     {
       "tick": 16500,
-      "stateHash": "aaefb492a740da6b"
+      "stateHash": "d5ce19d5a1f09df8"
     },
     {
       "tick": 16560,
-      "stateHash": "f30b4b40bca864a7"
+      "stateHash": "c85d7316712c9bf8"
     },
     {
       "tick": 16620,
-      "stateHash": "5d9914b20b21c0d0"
+      "stateHash": "578a7350becbce0b"
     },
     {
       "tick": 16680,
-      "stateHash": "6ef54bab16a3c8b2"
+      "stateHash": "e66bdd054006d025"
     },
     {
       "tick": 16740,
-      "stateHash": "6c63bb18075434eb"
+      "stateHash": "0e756d21d450b114"
     },
     {
       "tick": 16800,
-      "stateHash": "633c7725e52cb1b1"
+      "stateHash": "0ca4de680263b2a3"
     },
     {
       "tick": 16860,
-      "stateHash": "8d9654d593410b48"
+      "stateHash": "86a9982601313354"
     },
     {
       "tick": 16920,
-      "stateHash": "083bf5cd4e36c9d9"
+      "stateHash": "5019cd6b9a0bd447"
     },
     {
       "tick": 16980,
-      "stateHash": "e060f3facfa10d90"
+      "stateHash": "e1bd022e7136484a"
     },
     {
       "tick": 17040,
-      "stateHash": "bc8c0713134cfa98"
+      "stateHash": "54cc9eb43580d106"
     },
     {
       "tick": 17100,
-      "stateHash": "179178e2e86d8efd"
+      "stateHash": "90a4e644e51732c7"
     },
     {
       "tick": 17160,
-      "stateHash": "1bc78becc45a3968"
+      "stateHash": "71204117d9d17269"
     },
     {
       "tick": 17220,
-      "stateHash": "799e607447763f13"
+      "stateHash": "a7a5a4ae72fbb748"
     },
     {
       "tick": 17280,
-      "stateHash": "e3911df84f024ca9"
+      "stateHash": "bbd29e2b1f9bb668"
     },
     {
       "tick": 17340,
-      "stateHash": "961fbb699ab51f62"
+      "stateHash": "be7ce9dde775a763"
     },
     {
       "tick": 17400,
-      "stateHash": "c3b556714d819305"
+      "stateHash": "c1056b7f2d6e55a1"
     },
     {
-      "tick": 17460,
-      "stateHash": "de12246520da04f3"
-    },
-    {
-      "tick": 17520,
-      "stateHash": "8cc4f2618691596b"
-    },
-    {
-      "tick": 17580,
-      "stateHash": "df9236b017691723"
-    },
-    {
-      "tick": 17640,
-      "stateHash": "a8be609893219b9f"
-    },
-    {
-      "tick": 17700,
-      "stateHash": "f36ed560e8e56ac2"
-    },
-    {
-      "tick": 17760,
-      "stateHash": "bfeaa2a6e753e325"
-    },
-    {
-      "tick": 17766,
-      "stateHash": "b9cf2f16f51aa416"
-    },
-    {
-      "tick": 17820,
-      "stateHash": "085a6993552fd376"
-    },
-    {
-      "tick": 17880,
-      "stateHash": "3c5008bcb1d4e08f"
-    },
-    {
-      "tick": 17940,
-      "stateHash": "08dffe0b4942c40f"
-    },
-    {
-      "tick": 18000,
-      "stateHash": "036b05d7d089c53e"
-    },
-    {
-      "tick": 18060,
-      "stateHash": "accd7c633167219e"
-    },
-    {
-      "tick": 18120,
-      "stateHash": "6c012a1080ccebb8"
-    },
-    {
-      "tick": 18180,
-      "stateHash": "fc29a4707946f729"
-    },
-    {
-      "tick": 18240,
-      "stateHash": "5b4c5c81512ff21e"
-    },
-    {
-      "tick": 18300,
-      "stateHash": "d29661de7f39154b"
-    },
-    {
-      "tick": 18360,
-      "stateHash": "c0144c8c5bdc731d"
-    },
-    {
-      "tick": 18420,
-      "stateHash": "6775bd1c6f08deec"
-    },
-    {
-      "tick": 18480,
-      "stateHash": "7c79036991202f97"
-    },
-    {
-      "tick": 18540,
-      "stateHash": "3f2f2619bc36ea58"
-    },
-    {
-      "tick": 18600,
-      "stateHash": "3edeb1dc86f7aedb"
-    },
-    {
-      "tick": 18660,
-      "stateHash": "0db72d88a4d12859"
-    },
-    {
-      "tick": 18720,
-      "stateHash": "ff55c3a5a5708ecb"
-    },
-    {
-      "tick": 18780,
-      "stateHash": "ac9c248a6fcd67f5"
-    },
-    {
-      "tick": 18840,
-      "stateHash": "ad845a35c0686cba"
-    },
-    {
-      "tick": 18900,
-      "stateHash": "e6418d69bc2b52c5"
-    },
-    {
-      "tick": 18960,
-      "stateHash": "337c213220cb148c"
-    },
-    {
-      "tick": 19020,
-      "stateHash": "f197063e4d76d6bc"
-    },
-    {
-      "tick": 19080,
-      "stateHash": "dad84f9325cff742"
-    },
-    {
-      "tick": 19140,
-      "stateHash": "b51e27080af6ba3f"
-    },
-    {
-      "tick": 19200,
-      "stateHash": "1a12c0ab98de6a8f"
-    },
-    {
-      "tick": 19260,
-      "stateHash": "a6b6255e4f1cbe8a"
-    },
-    {
-      "tick": 19320,
-      "stateHash": "ae958a1d1e2c0893"
-    },
-    {
-      "tick": 19380,
-      "stateHash": "395c33488632cd13"
-    },
-    {
-      "tick": 19440,
-      "stateHash": "e1cc2f0e0d2b3d00"
-    },
-    {
-      "tick": 19500,
-      "stateHash": "b340dc0524056f68"
-    },
-    {
-      "tick": 19560,
-      "stateHash": "4277652f26ade762"
-    },
-    {
-      "tick": 19620,
-      "stateHash": "1cee96e8bec0941e"
-    },
-    {
-      "tick": 19680,
-      "stateHash": "24f41edcc26063c6"
-    },
-    {
-      "tick": 19740,
-      "stateHash": "8e05d28f8f53a951"
-    },
-    {
-      "tick": 19800,
-      "stateHash": "99670684a3a1a504"
-    },
-    {
-      "tick": 19842,
-      "stateHash": "ac260d62c552c0f2"
-    },
-    {
-      "tick": 19860,
-      "stateHash": "f41a2289a490574c"
-    },
-    {
-      "tick": 19920,
-      "stateHash": "a102c1a9718b6159"
-    },
-    {
-      "tick": 19980,
-      "stateHash": "5a2a774617956c8d"
-    },
-    {
-      "tick": 20040,
-      "stateHash": "d282190fcf168352"
-    },
-    {
-      "tick": 20100,
-      "stateHash": "93b40a8ac0ee049e"
-    },
-    {
-      "tick": 20160,
-      "stateHash": "29104e0034564564"
-    },
-    {
-      "tick": 20220,
-      "stateHash": "57d0c7d64ae87452"
-    },
-    {
-      "tick": 20280,
-      "stateHash": "20808b7c27821fe7"
-    },
-    {
-      "tick": 20340,
-      "stateHash": "8e4bb413c46570c6"
-    },
-    {
-      "tick": 20400,
-      "stateHash": "5ea6f41cc2c4055c"
-    },
-    {
-      "tick": 20460,
-      "stateHash": "311a84180846d6a2"
-    },
-    {
-      "tick": 20520,
-      "stateHash": "4b34f2d16effd7eb"
-    },
-    {
-      "tick": 20580,
-      "stateHash": "0113e75318249fc7"
-    },
-    {
-      "tick": 20640,
-      "stateHash": "61fccb1a420586dd"
-    },
-    {
-      "tick": 20700,
-      "stateHash": "5dab360e9189dc9d"
-    },
-    {
-      "tick": 20760,
-      "stateHash": "678ef6f1d510725f"
-    },
-    {
-      "tick": 20820,
-      "stateHash": "2b2075eaf3eb47b9"
-    },
-    {
-      "tick": 20880,
-      "stateHash": "7a405b4fcc33c13d"
-    },
-    {
-      "tick": 20940,
-      "stateHash": "1e075beed9fc9a31"
-    },
-    {
-      "tick": 21000,
-      "stateHash": "dee2e18bb07d10d6"
-    },
-    {
-      "tick": 21060,
-      "stateHash": "8923b45c522e48f4"
-    },
-    {
-      "tick": 21120,
-      "stateHash": "9dc6b02bae1e9e0d"
-    },
-    {
-      "tick": 21180,
-      "stateHash": "630c169f20ac12de"
-    },
-    {
-      "tick": 21240,
-      "stateHash": "7969d5aa8e5050cd"
-    },
-    {
-      "tick": 21300,
-      "stateHash": "93112193087d20e5"
-    },
-    {
-      "tick": 21360,
-      "stateHash": "966cc0815e6bf487"
-    },
-    {
-      "tick": 21420,
-      "stateHash": "b709db728a852d21"
-    },
-    {
-      "tick": 21480,
-      "stateHash": "3ba17c03769e1287"
-    },
-    {
-      "tick": 21540,
-      "stateHash": "0ba7e3815b910ebe"
-    },
-    {
-      "tick": 21600,
-      "stateHash": "1d689216b23401a3"
-    },
-    {
-      "tick": 21660,
-      "stateHash": "95cc53915af048eb"
-    },
-    {
-      "tick": 21720,
-      "stateHash": "358cf421e73b8809"
-    },
-    {
-      "tick": 21780,
-      "stateHash": "2937fbf23fc3d4dd"
-    },
-    {
-      "tick": 21782,
-      "stateHash": "2cc97e5289b3deb4"
-    },
-    {
-      "tick": 21840,
-      "stateHash": "260030c4e69b17e4"
-    },
-    {
-      "tick": 21900,
-      "stateHash": "c7c8f9c43bdbeeac"
-    },
-    {
-      "tick": 21960,
-      "stateHash": "290a1bf390e85f79"
-    },
-    {
-      "tick": 22020,
-      "stateHash": "06eda6edde98e6ad"
-    },
-    {
-      "tick": 22080,
-      "stateHash": "2c6699b86ed1e27f"
-    },
-    {
-      "tick": 22140,
-      "stateHash": "3943f10ef0ffb20e"
-    },
-    {
-      "tick": 22200,
-      "stateHash": "89aab3adb13bc6e5"
-    },
-    {
-      "tick": 22260,
-      "stateHash": "47111c0f43b7c677"
-    },
-    {
-      "tick": 22320,
-      "stateHash": "d7846e37afa6fdd2"
-    },
-    {
-      "tick": 22380,
-      "stateHash": "8aa528f3d0a770d2"
-    },
-    {
-      "tick": 22440,
-      "stateHash": "67b015ada77faa2e"
-    },
-    {
-      "tick": 22500,
-      "stateHash": "449a538789cc3b23"
-    },
-    {
-      "tick": 22560,
-      "stateHash": "4e0341b90c5d865b"
-    },
-    {
-      "tick": 22620,
-      "stateHash": "2ba41d33d814e967"
-    },
-    {
-      "tick": 22680,
-      "stateHash": "9c9fbed57d1ed125"
-    },
-    {
-      "tick": 22740,
-      "stateHash": "53077a3d08c9ab61"
-    },
-    {
-      "tick": 22800,
-      "stateHash": "571c49f34b6b7e54"
-    },
-    {
-      "tick": 22860,
-      "stateHash": "7fa2be5af9ff909f"
-    },
-    {
-      "tick": 22920,
-      "stateHash": "aa484b11ac0e079f"
-    },
-    {
-      "tick": 22980,
-      "stateHash": "1992e1f4f776dd81"
-    },
-    {
-      "tick": 23040,
-      "stateHash": "95a40c49cd1517b6"
-    },
-    {
-      "tick": 23100,
-      "stateHash": "509212a954f34b1c"
-    },
-    {
-      "tick": 23160,
-      "stateHash": "f8738de6726874dd"
-    },
-    {
-      "tick": 23220,
-      "stateHash": "7f1991d9031e1deb"
-    },
-    {
-      "tick": 23280,
-      "stateHash": "e90352d82e16f2d2"
-    },
-    {
-      "tick": 23340,
-      "stateHash": "75144050fc1130d3"
-    },
-    {
-      "tick": 23400,
-      "stateHash": "1f0992ecf445497d"
-    },
-    {
-      "tick": 23460,
-      "stateHash": "6d0b997a799a1272"
-    },
-    {
-      "tick": 23520,
-      "stateHash": "a1a3c20b26a03bc7"
-    },
-    {
-      "tick": 23580,
-      "stateHash": "628c8aa593e1a131"
-    },
-    {
-      "tick": 23640,
-      "stateHash": "9c1c956f5f55c577"
-    },
-    {
-      "tick": 23700,
-      "stateHash": "c74bfb1857036da1"
-    },
-    {
-      "tick": 23760,
-      "stateHash": "2eec0c813cc5df69"
-    },
-    {
-      "tick": 23820,
-      "stateHash": "477a91605329b2d1"
-    },
-    {
-      "tick": 23875,
-      "stateHash": "1689cf739442ed2f"
-    },
-    {
-      "tick": 23880,
-      "stateHash": "f11ec00ea6cfb2cf"
-    },
-    {
-      "tick": 23940,
-      "stateHash": "631e4de4e2047923"
-    },
-    {
-      "tick": 24000,
-      "stateHash": "2d4afbb32f2a1f71"
-    },
-    {
-      "tick": 24060,
-      "stateHash": "d2367d42a985d058"
-    },
-    {
-      "tick": 24120,
-      "stateHash": "6f566098be0f6456"
-    },
-    {
-      "tick": 24180,
-      "stateHash": "bf03600b01743299"
-    },
-    {
-      "tick": 24240,
-      "stateHash": "5d46cb5b7452c51b"
-    },
-    {
-      "tick": 24300,
-      "stateHash": "f104e14ea262e996"
-    },
-    {
-      "tick": 24360,
-      "stateHash": "be2e1b6bfc7c1dcf"
-    },
-    {
-      "tick": 24420,
-      "stateHash": "b495fd26cfefc05a"
-    },
-    {
-      "tick": 24480,
-      "stateHash": "963295781b644d1e"
-    },
-    {
-      "tick": 24540,
-      "stateHash": "ac21617bbf88f95b"
-    },
-    {
-      "tick": 24600,
-      "stateHash": "3ec8700500ae6ba3"
-    },
-    {
-      "tick": 24660,
-      "stateHash": "d1d27e66c582d2b0"
-    },
-    {
-      "tick": 24720,
-      "stateHash": "c6a2d583b8fe2c2f"
-    },
-    {
-      "tick": 24780,
-      "stateHash": "1d41ac60a37fcfdc"
-    },
-    {
-      "tick": 24840,
-      "stateHash": "d09daaec9d93075c"
-    },
-    {
-      "tick": 24900,
-      "stateHash": "7c4e3e6c6e36cafb"
-    },
-    {
-      "tick": 24960,
-      "stateHash": "d664e26da2c15d67"
-    },
-    {
-      "tick": 25020,
-      "stateHash": "5ef1a2345fccaa0b"
-    },
-    {
-      "tick": 25080,
-      "stateHash": "522f7d7f325dc16d"
-    },
-    {
-      "tick": 25140,
-      "stateHash": "99a6425a530822b7"
-    },
-    {
-      "tick": 25200,
-      "stateHash": "c763bd79367c2f6b"
-    },
-    {
-      "tick": 25260,
-      "stateHash": "68047099212ea32e"
-    },
-    {
-      "tick": 25320,
-      "stateHash": "e15fae1ddec7f787"
-    },
-    {
-      "tick": 25380,
-      "stateHash": "09eb1a6193eff19c"
-    },
-    {
-      "tick": 25440,
-      "stateHash": "95cd50ad17c58e17"
-    },
-    {
-      "tick": 25500,
-      "stateHash": "eb87a25b40e14c78"
-    },
-    {
-      "tick": 25560,
-      "stateHash": "f6a118f91dfd663e"
-    },
-    {
-      "tick": 25620,
-      "stateHash": "c94c67222d0e996f"
-    },
-    {
-      "tick": 25680,
-      "stateHash": "532b5fe3bd2fd06b"
-    },
-    {
-      "tick": 25740,
-      "stateHash": "d06956801f185af3"
-    },
-    {
-      "tick": 25800,
-      "stateHash": "88b0a95e3e029608"
-    },
-    {
-      "tick": 25860,
-      "stateHash": "ea1e2f3d79dfd1de"
-    },
-    {
-      "tick": 25920,
-      "stateHash": "b51bd966205c66e9"
-    },
-    {
-      "tick": 25980,
-      "stateHash": "0c2b3924a253cf56"
-    },
-    {
-      "tick": 26008,
-      "stateHash": "947abaf4322105c4"
-    },
-    {
-      "tick": 26040,
-      "stateHash": "9361fac7e7ff7234"
-    },
-    {
-      "tick": 26100,
-      "stateHash": "65e24097edb87e6b"
-    },
-    {
-      "tick": 26160,
-      "stateHash": "80daa7ccca3004fd"
-    },
-    {
-      "tick": 26220,
-      "stateHash": "80908dad9a504d5b"
-    },
-    {
-      "tick": 26280,
-      "stateHash": "6ccb7e0dcec31e07"
-    },
-    {
-      "tick": 26340,
-      "stateHash": "1e01035901f1a521"
-    },
-    {
-      "tick": 26400,
-      "stateHash": "7f60bf6dcbccca10"
-    },
-    {
-      "tick": 26460,
-      "stateHash": "a2df1998b3e71a70"
-    },
-    {
-      "tick": 26520,
-      "stateHash": "b49dd07b834ee63c"
-    },
-    {
-      "tick": 26580,
-      "stateHash": "45839ce2b1d2fcd9"
-    },
-    {
-      "tick": 26640,
-      "stateHash": "09b9463a6431d629"
-    },
-    {
-      "tick": 26700,
-      "stateHash": "fd232d39b5182e8c"
-    },
-    {
-      "tick": 26760,
-      "stateHash": "d3380b8b9ac8dd31"
-    },
-    {
-      "tick": 26820,
-      "stateHash": "88bbe55da36e6371"
-    },
-    {
-      "tick": 26880,
-      "stateHash": "1ae44e66cd3aa4a3"
-    },
-    {
-      "tick": 26940,
-      "stateHash": "ea890538bde4368d"
-    },
-    {
-      "tick": 27000,
-      "stateHash": "874ab2b09755ea2e"
-    },
-    {
-      "tick": 27060,
-      "stateHash": "199de775b8772253"
-    },
-    {
-      "tick": 27120,
-      "stateHash": "12bc8365f8728605"
-    },
-    {
-      "tick": 27180,
-      "stateHash": "da35ad4b9f9bdb39"
-    },
-    {
-      "tick": 27240,
-      "stateHash": "fffd3f504694a6c9"
-    },
-    {
-      "tick": 27300,
-      "stateHash": "4b2dfce3a5f655e1"
-    },
-    {
-      "tick": 27360,
-      "stateHash": "ff243773032d6bd9"
-    },
-    {
-      "tick": 27420,
-      "stateHash": "c20e900ea6e09968"
-    },
-    {
-      "tick": 27480,
-      "stateHash": "771d3031be801ec5"
-    },
-    {
-      "tick": 27540,
-      "stateHash": "8c0e768210a61874"
-    },
-    {
-      "tick": 27600,
-      "stateHash": "df85cf6e0ab5668a"
-    },
-    {
-      "tick": 27660,
-      "stateHash": "53edd30a90d93c96"
-    },
-    {
-      "tick": 27720,
-      "stateHash": "1a0f3762aaad0318"
-    },
-    {
-      "tick": 27780,
-      "stateHash": "ba100fc0ed1d239f"
-    },
-    {
-      "tick": 27840,
-      "stateHash": "bc4e01cf535759e3"
-    },
-    {
-      "tick": 27900,
-      "stateHash": "6b6855c78e38896f"
-    },
-    {
-      "tick": 27960,
-      "stateHash": "db3053614f2c82ce"
-    },
-    {
-      "tick": 28020,
-      "stateHash": "9ae916175689357e"
-    },
-    {
-      "tick": 28022,
-      "stateHash": "a47a224cabc827fc"
-    },
-    {
-      "tick": 28080,
-      "stateHash": "5a2543040edfcdac"
-    },
-    {
-      "tick": 28140,
-      "stateHash": "e6f065e0a8f5b8a4"
-    },
-    {
-      "tick": 28200,
-      "stateHash": "a111c5549463d9bd"
-    },
-    {
-      "tick": 28260,
-      "stateHash": "b247a60391d10818"
-    },
-    {
-      "tick": 28320,
-      "stateHash": "6ba8f74b9f894a3f"
-    },
-    {
-      "tick": 28380,
-      "stateHash": "239c4ae5345216fc"
-    },
-    {
-      "tick": 28440,
-      "stateHash": "688a1bede3bfaed1"
-    },
-    {
-      "tick": 28500,
-      "stateHash": "61c5a336bc5ff373"
-    },
-    {
-      "tick": 28560,
-      "stateHash": "46f7ec69e4a9f25d"
-    },
-    {
-      "tick": 28620,
-      "stateHash": "32b609cdd97955d9"
-    },
-    {
-      "tick": 28680,
-      "stateHash": "32916c183cd0f90f"
-    },
-    {
-      "tick": 28740,
-      "stateHash": "2d76760fb884731e"
-    },
-    {
-      "tick": 28800,
-      "stateHash": "ace7d871e9162249"
-    },
-    {
-      "tick": 28860,
-      "stateHash": "3965c26fe3b12b2b"
-    },
-    {
-      "tick": 28920,
-      "stateHash": "41a51d6be6a9592c"
-    },
-    {
-      "tick": 28980,
-      "stateHash": "6feb7788a10a791e"
-    },
-    {
-      "tick": 29040,
-      "stateHash": "4fde0237d6cfe4b3"
-    },
-    {
-      "tick": 29100,
-      "stateHash": "a9b10b781e734fe0"
-    },
-    {
-      "tick": 29160,
-      "stateHash": "1518a40d5d55c766"
-    },
-    {
-      "tick": 29186,
-      "stateHash": "421587af45e03207"
-    },
-    {
-      "tick": 29220,
-      "stateHash": "d40e9b980d885171"
-    },
-    {
-      "tick": 29280,
-      "stateHash": "4765c2c1a3dc8e83"
-    },
-    {
-      "tick": 29340,
-      "stateHash": "fa9b03defdc289af"
-    },
-    {
-      "tick": 29400,
-      "stateHash": "8fde30e1fd854b5c"
-    },
-    {
-      "tick": 29460,
-      "stateHash": "938d028bfcfdf62f"
-    },
-    {
-      "tick": 29520,
-      "stateHash": "3e222a32a6c7ff4b"
-    },
-    {
-      "tick": 29580,
-      "stateHash": "f256964698d95925"
-    },
-    {
-      "tick": 29640,
-      "stateHash": "3d87a43eea9c8cf8"
-    },
-    {
-      "tick": 29700,
-      "stateHash": "3466f7d27c812cad"
-    },
-    {
-      "tick": 29760,
-      "stateHash": "9e4202e2a83e508f"
-    },
-    {
-      "tick": 29820,
-      "stateHash": "c3e920e9fbf0c9d0"
-    },
-    {
-      "tick": 29880,
-      "stateHash": "d6c63d7267883540"
-    },
-    {
-      "tick": 29940,
-      "stateHash": "1e46ffd00aaafbf6"
-    },
-    {
-      "tick": 30000,
-      "stateHash": "db0d3223aa8e666a"
-    },
-    {
-      "tick": 30060,
-      "stateHash": "2c93db32088d0871"
-    },
-    {
-      "tick": 30120,
-      "stateHash": "e122e07786333566"
-    },
-    {
-      "tick": 30180,
-      "stateHash": "ce61f6556211f1c9"
-    },
-    {
-      "tick": 30240,
-      "stateHash": "8fb8ef632a250328"
-    },
-    {
-      "tick": 30300,
-      "stateHash": "117dbbe66a0844ad"
-    },
-    {
-      "tick": 30360,
-      "stateHash": "dd51efa2701e7650"
-    },
-    {
-      "tick": 30420,
-      "stateHash": "55b1aa71670880f9"
-    },
-    {
-      "tick": 30428,
-      "stateHash": "ffaa83b42b75ac27"
-    },
-    {
-      "tick": 30480,
-      "stateHash": "e1253bc81093961b"
-    },
-    {
-      "tick": 30540,
-      "stateHash": "276ad23e1a195b85"
-    },
-    {
-      "tick": 30548,
-      "stateHash": "00f35fa86a6aa0c7"
+      "tick": 17426,
+      "stateHash": "8699d218de76f0b6"
     }
   ],
   "expectedOutcome": {
-    "phase": "run_won",
-    "score": 41873,
+    "phase": "level_clear",
+    "score": 5505,
     "lives": 3
   }
 }

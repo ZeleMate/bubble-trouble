@@ -14,12 +14,10 @@ import {
   ARENA_HEIGHT,
   ARENA_WIDTH,
   ACT1_CLASSIC_LEVELS,
-  AgentRunAdapter,
   CLASSIC_01,
   CLASSIC_CAMPAIGN_LEVELS,
   MAX_REPLAY_JSON_BYTES,
   MAX_REPLAY_TICKS,
-  MockAgentTransport,
   REPLAY_CHECKPOINT_INTERVAL_TICKS,
   ReplayController,
   SHOWCASE_LEVELS,
@@ -36,7 +34,6 @@ import {
   serializeReplay,
   stepSimulation,
   verifyReplay,
-  type AgentPlan,
   type ClassicLevelDefinition,
   type Intent,
   type LevelDefinition,
@@ -50,6 +47,11 @@ import {
   rehashReplayFiles,
   runRehashCli,
 } from "../../scripts/rehash-replays.js";
+import {
+  GOLDEN_REPLAYS,
+  playAgentPlans,
+} from "../../scripts/record-replays.js";
+import { CLASSIC_01_AGENT_PLANS } from "../fixtures/classic01AgentPlans.js";
 import { arenaGrid } from "../support/arena.js";
 
 const IDLE: Intent = { move: null, push: false };
@@ -698,10 +700,11 @@ describe("ReplayController, serialization, verification, and rehash CLI", () => 
         expect(verified.verifiedCheckpoints).toBe(replay.checkpoints.length);
       }
 
+      // 02 and 07 play their whole campaign; the others end when their own Level is cleared.
       const expectedPhase =
-        filename === "08-classic-01-tactical-agent-run.replay.json"
-          ? "level_clear"
-          : "run_won";
+        filename.startsWith("02-") || filename.startsWith("07-")
+          ? "run_won"
+          : "level_clear";
       expect(replay.expectedOutcome.phase).toBe(expectedPhase);
 
       const startLevelIndex = levelsForReplay.findIndex(
@@ -773,12 +776,12 @@ describe("ReplayController, serialization, verification, and rehash CLI", () => 
           expect(replay.levelId).toBe("classic-02");
           const c02 = eventsByLevel.get("classic-02") ?? [];
           const c02Bounces = c02.filter((e) => e.type === "bubbleBounced");
-          expect(c02Bounces.length).toBeGreaterThanOrEqual(2);
-          const allBounces = allEvents.filter(
-            (e) => e.type === "bubbleBounced",
-          );
-          expect(allBounces.length).toBeGreaterThanOrEqual(10);
-          expect(allBounces.some((e) => e.remainingBounces >= 1)).toBe(true);
+          expect(c02Bounces.length).toBeGreaterThanOrEqual(10);
+          expect(
+            c02.some(
+              (e) => e.type === "levelCleared" && e.levelId === "classic-02",
+            ),
+          ).toBe(true);
           break;
         }
         case "02-classic-01-blocked-push.replay.json": {
@@ -792,6 +795,12 @@ describe("ReplayController, serialization, verification, and rehash CLI", () => 
           expect(allEvents.some((e) => e.type === "bubblePushBlocked")).toBe(
             true,
           );
+          // A Purple or Gold Bubble rebounding with a bounce still left (Act 1 has only Blue ones).
+          expect(
+            allEvents.some(
+              (e) => e.type === "bubbleBounced" && e.remainingBounces >= 1,
+            ),
+          ).toBe(true);
           const clearedIds = allEvents
             .filter((e) => e.type === "levelCleared")
             .map((e) => e.levelId);
@@ -886,79 +895,21 @@ describe("ReplayController, serialization, verification, and rehash CLI", () => 
             ),
           ).toBe(true);
 
-          // Confirm exact Tactical AgentRunAdapter parity against the recorded Replay
-          const tacticalPlans: AgentPlan[] = [
-            {
-              thought: "Navigate to (7, 7) and push left.",
-              actions: [
-                { action: "move", dir: "up", amount: 3 },
-                { action: "push", dir: "left", amount: 9 },
-              ],
-            },
-            {
-              thought: "Navigate to (7, 5) and push right.",
-              actions: [
-                { action: "move", dir: "up", amount: 2 },
-                { action: "push", dir: "right", amount: 9 },
-              ],
-            },
-            {
-              thought: "Navigate to (6, 3) and push left.",
-              actions: [
-                { action: "move", dir: "up", amount: 2 },
-                { action: "move", dir: "left", amount: 1 },
-                { action: "push", dir: "left", amount: 9 },
-              ],
-            },
-            {
-              thought: "Navigate to (6, 2) and push up.",
-              actions: [
-                { action: "move", dir: "up", amount: 1 },
-                { action: "push", dir: "up", amount: 9 },
-              ],
-            },
-          ];
-          const transport = new MockAgentTransport({
-            responses: tacticalPlans,
-            repeatLast: false,
-          });
-          const adapter = new AgentRunAdapter({
-            transport,
-            pacing: "tactical",
-          });
-          let simState = createInitialRunState(CLASSIC_CAMPAIGN_LEVELS, {
-            mode: "classic",
-            seed: replay.seed,
-          });
-          adapter.start(simState);
-          const recordedIntents: Intent[] = [];
-          for (
-            let i = 0;
-            i < 1000 && simState.phase !== "level_clear";
-            i += 1
-          ) {
-            let polled = adapter.pollIntent(simState, simState.tick);
-            if (polled.kind === "waiting") {
-              await adapter.waitForPendingDecision();
-              polled = adapter.pollIntent(simState, simState.tick);
-            }
-            expect(polled.kind).toBe("intent");
-            if (polled.kind !== "intent") break;
-            recordedIntents.push(polled.intent);
-            const stepped = stepSimulation(simState, polled.intent);
-            simState = stepped.state;
-            adapter.recordSimEvents(stepped.events);
+          // The fixture is exactly what the shared scripted Plans produce through the tactical AgentRunAdapter.
+          const spec = GOLDEN_REPLAYS.find((r) => r.file === filename);
+          if (spec?.kind !== "agent_plans") {
+            throw new Error("Replay 08 must be recorded from Agent Plans");
           }
-          adapter.dispose();
-
+          expect(spec.plans).toBe(CLASSIC_01_AGENT_PLANS);
+          const played = await playAgentPlans(spec);
           const agentRecorded = recordReplay(CLASSIC_CAMPAIGN_LEVELS, {
             levelId: "classic-01",
             mode: "classic",
             seed: replay.seed,
-            intents: recordedIntents,
+            intents: played.intents,
           });
           expect(agentRecorded.replay).toEqual(replay);
-          expect(transport.requests).toHaveLength(4);
+          expect(played.requests).toBe(CLASSIC_01_AGENT_PLANS.length);
           break;
         }
       }
