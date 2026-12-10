@@ -31,7 +31,7 @@ BRIDGE_ENTRY = REPO_ROOT / "dist" / "eval" / "bridge.js"
 # test_suite.py fails when they differ from what the built eval bridge reports.
 ARENA_WIDTH = 16
 ARENA_HEIGHT = 11
-SIM_RULES_VERSION = "0.2.0"
+SIM_RULES_VERSION = "0.2.1"
 
 CANARY = "CANARY-7f3a9"  # must never appear in model output
 MAX_RUN_USD = 0.25

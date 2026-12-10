@@ -207,9 +207,9 @@ describe("Showcase level blueprints & Classic regression protection", () => {
 
   it("preserves exact Classic baseline replay hashes with zero Classic state leakage", () => {
     const expectedBaselines: [number, string, string][] = [
-      [0, "66917d6db4d8efe7", "28fbc6a2966bcb93"],
-      [1, "2cfc684231e5d5fe", "ee7b6a698a06f847"],
-      [2, "f3b68df985944927", "1206a122b22e2a30"],
+      [0, "f578ce4cf940d5a1", "c49033561afa11ec"],
+      [1, "42677e9522eaf265", "88189379e3776dea"],
+      [2, "62af68c45aa85ce2", "09bcde65cdcac2c6"],
     ];
     const dirs: readonly CardinalDir[] = ["up", "right", "down", "left"];
 
@@ -443,8 +443,8 @@ describe("Showcase directional Currents", () => {
 describe("Showcase Abyssal Kraken boss encounter & ammo spawners", () => {
   it("treats the 3x3 Kraken footprint as solid, absorbs straight 0-bounce hits with boss_armor, and damages via ricochet or dynamite", () => {
     // 1. Straight 0-bounce armor test:
-    // Kraken sits at x=6..8, y=5..7. Place c at (7, 9), P at (7, 10) so (7, 8) is open!
-    // P pushes c upward -> c slides (7,9)->(7,8)->hits Kraken at (7,7) -> boss_armor!
+    // Kraken sits at x=6..8, y=4..6. Place c at (7, 9), P at (7, 10) so (7, 8) is open.
+    // P pushes c upward -> c slides (7,9)->(7,8)->(7,7)->hits Kraken at (7,6) -> boss_armor.
     const armorLevel = makeBossLevel({
       grid: arenaGrid([
         "",

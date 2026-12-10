@@ -47,7 +47,18 @@ function emptyRestingGrid(): (RestingBubble | null)[][] {
 
 describe("retro animation, bounce pip, telegraph, and VFX planner", () => {
   it("plans every tile of the walled Arena across outer reef walls, inner walls, and checkerboard floor", () => {
-    const state = createInitialRunState(ACT1_CLASSIC_LEVELS, {
+    // Act 1 has no inner walls any more, so give classic-01 one at cell (1, 0).
+    const [classic01] = ACT1_CLASSIC_LEVELS;
+    if (classic01 === undefined) {
+      throw new Error("classic-01 is missing");
+    }
+    const walled = {
+      ...classic01,
+      grid: classic01.grid.map((row, y) =>
+        y === 0 ? `${row[0] ?? "."}#${row.slice(2)}` : row,
+      ),
+    };
+    const state = createInitialRunState([walled], {
       mode: "classic",
       seed: 1,
     });
@@ -70,7 +81,7 @@ describe("retro animation, bounce pip, telegraph, and VFX planner", () => {
       y: 0,
     });
 
-    // classic-01 has an inner wall at cell (1, 0), drawn one tile in from the border.
+    // The inner wall at cell (1, 0) is drawn one tile in from the border.
     const innerWall = scene.tiles.find((t) => t.x === 64 && t.y === 32);
     expect(innerWall?.spriteId).toBe("tile_wall_inner_act1_shallows");
 
