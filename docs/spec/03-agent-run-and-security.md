@@ -64,7 +64,7 @@ export interface AgentTransport {
 
 `serializeArenaSnapshot(runState, recentEvents)` emits pure numeric/enum/ASCII telemetry (preventing `LLM01` prompt injection from arbitrary strings):
 
-- **Compact `15 × 13` ASCII Arena**: `#` walls, `.` floor, `P` **Pip**, `c/1/2/3` **Bubbles** by **Bounce Tier**, `d/D` **Dynamite**, `J` **Jewel**, `U/C/S/V` **Enemies** (lowercase/suffix when trapped/incubating), plus `^ v < >` **Currents** and `K` **Abyssal Kraken** on **Showcase** **Levels**.
+- **Compact `16 × 11` ASCII Arena** (`x` from `0` to `15`, `y` from `0` to `10`): `#` walls, `.` floor, `P` **Pip**, `c/1/2/3` **Bubbles** by **Bounce Tier**, `d/D` **Dynamite**, `J` **Jewel**, `U/C/S/V` **Enemies** (lowercase/suffix when trapped/incubating), plus `^ v < >` **Currents** and `K` **Abyssal Kraken** on **Showcase** **Levels**.
 - **Structured Telemetry**: Exact sub-tile positions, facings, moving **Bubbles** & **Ink Traps** with direction and `remainingBounces`, active fuse/telegraph/trapped/invuln/invis timers, **Drifters**, **PEARL** progress, **Bonus Multiplier**, score/lives, and recent factual **Sim Events** (`bubblePushBlocked`, `enemyCrushed`, `pipDied`, etc.).
 
 ---

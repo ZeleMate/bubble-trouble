@@ -235,12 +235,12 @@ describe("AgentPlanSchema, policy constants, and plan compilation", () => {
       seed: 1,
       rulesOverrides: { readyTicks: 0 },
     });
-    // Classic-01 Pip starts at (7, 10) with clear bubble at (6, 11)
+    // Classic-01 Pip starts at (7, 9) with a Clear Bubble at (4, 9)
     const intents = compileAgentPlan({
-      thought: "Step left then push clear bubble down",
+      thought: "Step left twice then push the clear bubble left",
       actions: [
-        { action: "move", dir: "left", amount: 1 },
-        { action: "push", dir: "down", amount: 1 },
+        { action: "move", dir: "left", amount: 2 },
+        { action: "push", dir: "left", amount: 1 },
       ],
     });
 
@@ -251,7 +251,7 @@ describe("AgentPlanSchema, policy constants, and plan compilation", () => {
       events.push(...step.events);
     }
 
-    expect(Math.round(state.arena.pip.x)).toBe(6);
+    expect(Math.round(state.arena.pip.x)).toBe(5);
     expect(events.some((e) => e.type === "bubblePushed")).toBe(true);
   });
 });

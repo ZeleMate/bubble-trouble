@@ -1,8 +1,8 @@
 export const SIM_TICK_RATE_HZ = 60;
-export const SIM_RULES_VERSION = "0.1.0-m0";
+export const SIM_RULES_VERSION = "0.2.0";
 
-export const ARENA_WIDTH = 15;
-export const ARENA_HEIGHT = 13;
+export const ARENA_WIDTH = 16;
+export const ARENA_HEIGHT = 11;
 
 export const INITIAL_LIVES = 3;
 export const EXTRA_LIFE_FIRST_SCORE = 10_000;

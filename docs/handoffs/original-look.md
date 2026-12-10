@@ -75,12 +75,12 @@ Not checked: the official X guide on ambrosiaarchive.com (expired certificate), 
 **The prototype** is in `prototypes/level-1-look/`. It runs the real simulation with a new level, renderer and page styling, and leaves the shipped game alone. Run `pnpm run dev`, then open `/prototypes/level-1-look/`.
 
 Worth keeping:
-- Bubbles as maze walls work with the existing rules. The level has 91 bubbles in 195 cells, passes `validateLevel()`, and a simple search bot cleared it in 3 of 3 tries (about 14 s each, so possibly too easy).
+- Bubbles as maze walls work with the existing rules. The level has 68 bubbles in 176 cells (91 in 195 before the resize), passes `validateLevel()`, and a simple search bot cleared it in 3 of 3 tries (about 14 s each, so possibly too easy).
 - Painting shapes large with gradients, sampling them down to 40 px, then dithering to fewer colours gives a convincing pre-rendered look.
 - Dropping the border and sidebar, and drawing the score strip in the canvas.
 
 Still wrong, likely most visible first:
-1. **Grid is 15 × 13**, nearly square. The original is 16 × 11 and wide.
+1. ~~**Grid is 15 × 13**, nearly square. The original is 16 × 11 and wide.~~ Fixed: the Arena is 16 × 11 ([ADR 0008](../decisions/0008-sixteen-by-eleven-arena-and-bubble-mazes.md)), and the prototype uses it.
 2. **Bubbles** leave gaps and are too smooth and clean. They need to touch and have a mottled surface.
 3. **Background** reads as separate illustrated corals on pebbles. It needs to be a dense, noisy, saturated 256 px tile that repeats.
 4. **Enemies and Pip** look like modern cartoon icons. Urchins have angry eyes, and Pip has teal fins and spikes. Aim for small rendered objects.
@@ -94,7 +94,7 @@ Still wrong, likely most visible first:
 Ask these first, because they change the size of the job.
 
 1. **Is the working interpretation above right:** everything measurable matches, all art is our own?
-2. **Change the grid to 16 × 11?** Recommended, since nothing else affects the framing as much. It changes `ARENA_WIDTH` and `ARENA_HEIGHT` for every mode, so all 15 levels, including the Showcase ones, must be redone, along with the Replays and the Agent prompt.
+2. **Change the grid to 16 × 11?** Decided: yes ([ADR 0008](../decisions/0008-sixteen-by-eleven-arena-and-bubble-mazes.md)). Recommended, since nothing else affects the framing as much. It changes `ARENA_WIDTH` and `ARENA_HEIGHT` for every mode, so all 15 levels, including the Showcase ones, must be redone, along with the Replays and the Agent prompt.
 3. **How close may the characters be?** A yellow fish and a starfish are common ideas, but the specific designs are not ours. Pip is currently a puffer.
 4. **May image files be used?** Hand-made or generated PNG art would probably get closer than code-drawn sprites. `SheetSpriteAtlas` was built for this, but the app does not load a manifest today, and it is fixed to 32 px tiles.
 5. **Where do the controls go?** Mode, Render, Replay, Agent Run and Settings have no place in the original's frame. Suggestion: a slim menu bar outside the 4:3 frame, with panels that open beside it.

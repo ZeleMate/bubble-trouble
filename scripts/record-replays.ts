@@ -371,14 +371,13 @@ export const GOLDEN_REPLAYS: readonly ReplaySpec[] = [
     ],
   },
   {
-    // The search can't set up the chain on this Level yet, so this Replay is
-    // the old one cut at the classic-09 clear.
-    kind: "trim_existing",
+    kind: "search",
     file: "03-classic-09-dynamite-cascade.replay.json",
     levels: C,
     mode: "classic",
     levelId: "classic-09",
     seed: 34,
+    endAt: "level_clear",
     goals: [
       {
         ...eventGoal(

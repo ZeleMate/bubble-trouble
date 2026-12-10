@@ -81,8 +81,8 @@ describe("Modern 3D palette, quality matrix, and camera planner", () => {
     expect(yawForCardinalDir("left")).toBeCloseTo(-Math.PI / 2);
   });
 
-  it("frames the full 17x15 arena within NDC bounds at 62° diorama and 85° overhead across aspect ratios", () => {
-    const aspects = [16 / 9, 544 / 480, 0.85, Number.NaN];
+  it("frames the full 18x13 arena within NDC bounds at 62° diorama and 85° overhead across aspect ratios", () => {
+    const aspects = [16 / 9, 576 / 416, 0.85, Number.NaN];
     for (const aspect of aspects) {
       const safeAspect =
         Number.isFinite(aspect) && aspect > 0.25 ? aspect : 16 / 9;

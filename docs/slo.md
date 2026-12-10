@@ -20,7 +20,7 @@ Bubble Trouble is a **local-only browser application** (not publicly deployed). 
 | `golden` | 10 of 10 | `0.9` |
 | `benchmark` | 0 of 5 **Levels** cleared | `0.0` (report-only) |
 
-The benchmark plays `classic-01`, `classic-04`, `classic-05`, `showcase-01` and `showcase-03` once each, with at most 40 model turns per **Level**. All three tasks together cost `$0.0662`. This is one run of one model. Raise the gate only after repeated runs clear **Levels** consistently.
+The benchmark plays `classic-01`, `classic-04`, `classic-05`, `showcase-01` and `showcase-03` once each, with at most 40 model turns per **Level**. All three tasks together cost `$0.0662`. This is one run of one model. Raise the gate only after repeated runs clear **Levels** consistently. The baseline was measured on the old `15 × 13` **Levels**, before the `16 × 11` Arena ([ADR 0008](decisions/0008-sixteen-by-eleven-arena-and-bubble-mazes.md)); measure it again before comparing.
 
 ## Observability & spend controls
 

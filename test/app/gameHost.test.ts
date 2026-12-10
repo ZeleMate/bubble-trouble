@@ -1100,6 +1100,16 @@ describe("createClassicMacGameHost", () => {
       ).toBe(false);
       expect(statusEl.textContent).toContain("Rules mismatch");
 
+      // A Replay exported on the 15 x 13 Arena, before rules 0.2.0
+      expect(
+        host.loadReplayJson(
+          serializeReplay({ ...baseRec, rulesVersion: "0.1.0-m0" }),
+        ).ok,
+      ).toBe(false);
+      expect(statusEl.textContent).toContain(
+        "Rules mismatch: 0.1.0-m0 != 0.2.0",
+      );
+
       // Missing levelId rejected with XSS-safe textContent, and long schema error is clamped to <= 140 chars
       const missingXssLevel = '<img src=x onerror="alert(1)">missing';
       expect(

@@ -89,7 +89,8 @@ describe("promptBuilder and LLM01 prompt isolation", () => {
     expect(messages[1]?.content).toContain("<strategy_prompt>");
     expect(messages[1]?.content).toContain("Prioritize multi-kill bounces.");
     expect(messages[1]?.content).toContain("<arena_telemetry>");
-    expect(messages[1]?.content).toContain("00: ...............");
+    expect(messages[1]?.content).toContain("00: .##...c..c...##.");
+    expect(messages[1]?.content).toContain("01: .#..c..U...c..#.");
   });
 
   it("rejects tampered ArenaSnapshot fields before formatting prompts (LLM01)", () => {
