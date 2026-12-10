@@ -363,7 +363,7 @@ describe("EvalBridgeSession & stdio JSON-lines bridge", () => {
           thought:
             "Move up, launch dynamite into upper dynamite, step into blast",
           actions: [
-            { action: "move", dir: "up", amount: 2 },
+            { action: "move", dir: "up", amount: 3 },
             { action: "push", dir: "up", amount: 1 },
             { action: "move", dir: "up", amount: 1 },
             { action: "wait", dir: "none", amount: 20 },

@@ -120,7 +120,7 @@ Every authored and property-generated `LevelDefinition` is verified by Zod schem
 ## 3. Campaign Pacing, Par Schedule & `rulesOverrides`
 
 - **Per-Act Structure**: Each Classic **Act** follows **Teach → Twist → Act Exam**, balancing symmetric ricochet **Arenas** with asymmetric tactical layouts.
-- **Dense Bubble Mazes** ([ADR 0008](../decisions/0008-sixteen-by-eleven-arena-and-bubble-mazes.md)): Redrawn Classic **Levels** (Act 1 so far) build their rooms and corridors from **Bubbles** of any kind: `62–88` of the `176` cells, no `#` walls, and open floor from `P` to every **Enemy** spawn. Bounce **Bubbles** are the lasting walls, since a blocked push can't pop them. Acts 2–4 keep their trimmed layouts until they are redrawn.
+- **Dense Bubble Mazes** ([ADR 0008](../decisions/0008-sixteen-by-eleven-arena-and-bubble-mazes.md)): Redrawn Classic **Levels** (Acts 1 and 2 so far) build their rooms and corridors from **Bubbles** of any kind: `62–88` of the `176` cells, no `#` walls, and open floor from `P` to every **Enemy** spawn. Bounce **Bubbles** are the lasting walls, since a blocked push can't pop them. Acts 3 and 4 keep their trimmed layouts until they are redrawn.
 - **Enemy Count Curve**: Act 1 (`3 → 4 → 4`), Act 2 (`4 → 5 → 5`), Act 3 (`5 → 6 → 6`), Act 4 (`6 → 7 → 8`).
 - **Reinforcements (`spawnDelayTicks > 0`)**: None in Act 1; `1–2` incubating waves (`540–900` **Ticks**) from `classic-05` through `classic-12` and `showcase-01`/`showcase-02`.
 - **Jewel Fusion Cadence**: `3` **Jewels** on `classic-07`, `classic-09`, `showcase-02`; `4` **Jewels** on `classic-10`, `classic-12`.
@@ -197,51 +197,51 @@ c..cc..1c..c1..c
 - Enemies (4): `urchin (0,0)`, `urchin (15,0)`, `crab (4,5)`, `crab (11,5)`
 
 ```text
-..###..2...###..
-..c....c.....c..
-....1..#...1....
-.##...c..c...##.
-....c..2...c....
-..#..........#..
-....c..2...c....
-.##...c..c...##.
-....1..#...1....
-..c....P.....c..
-..###..2...###..
+..c..........c..
+c.c..2.cc.2..c.c
+..1..c.cc.c..1..
+c.c..c....c..c.c
+..c..1.2..1..c..
+c.c..cc..cc..c.c
+..c..c..2.c..c..
+c.c..1....1..c.c
+..1..c.cc.c..1..
+c.c..c.P..c..c.c
+c....c1..1c....c
 ```
 
 **`classic-05` — Powder Keg Reef** (`act: 2, order: 2, parSeconds: 75`)
-- Enemies (5): `urchin (5,0)`, `urchin (13,1)`, `crab (2,4)`, `crab (13,6)`, `crab (7,1) @600t`
+- Enemies (5): `urchin (2,0)`, `urchin (13,0)`, `crab (1,6)`, `crab (14,6)`, `crab (7,3) @600t`
 
 ```text
-.###..c..1..##..
-.#....d.......#.
-...c..#...2.c...
-..1....c.....c..
-....d..d...1....
-.##..#....#.##..
-....c..d...2....
-..c..#....#..1..
-...2.....c..c...
-.#.....P......#.
-..##..c..1..###.
+....c..11..c....
+.1...c.c.c.c.1.c
+ccc.c.c.c.c..cc.
+..c..........c..
+.c.c.2.d...2.c..
+..cc1.c.c.1.ccc.
+....c..d..c.....
+..c..........c..
+cc.c.c...c.c...c
+cc..c.c.c.c.c.c.
+c.c.c..P..c..c.c
 ```
 
 **`classic-06` — Pincer Citadel** (`act: 2, order: 3, parSeconds: 80`)
 - Enemies (5): `urchin (8,0)`, `crab (0,3)`, `crab (15,3)`, `crab (7,4)`, `crab (7,6) @720t`
 
 ```text
-.#..c..2...c..#.
-.#..###..###..#.
-...1..d..d..1...
-..c..........c..
-..#..2....2..#..
-.....c....c.....
-..#..d....d..#..
-..c..........c..
-...1..##.#..1...
-.#..c..P...c..#.
-.#.....2......#.
+.c.c........c.c.
+.c2c.c2..2c.c2c.
+.c....c..c....c.
+.cdc..cccc..cdc.
+....c.c..c.c....
+c..............c
+....c.c..c.c....
+.cdc..cccc..cdc.
+.c....c..c....c.
+.c2c.c2..2c.c2c.
+..c....P.....c..
 ```
 
 ### Act 3 — Kelp Trenches (`theme: "act3_kelp"`, `musicTrack: "act3"`, `parTimeBonus: 4000`)
