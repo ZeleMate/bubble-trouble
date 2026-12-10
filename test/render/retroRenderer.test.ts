@@ -72,12 +72,12 @@ function createSpy2dContext(withImageData = true) {
 }
 
 describe("RetroRenderer and createRenderer seam", () => {
-  it("mounts into DOM, snaps logical canvas 544x480, scales integer/fit, draws sprites & scanlines, and disposes cleanly", async () => {
+  it("mounts into DOM, snaps logical canvas 576x416, scales integer/fit, draws sprites & scanlines, and disposes cleanly", async () => {
     const win = new Window();
     const doc = win.document;
     const container = doc.createElement("div") as unknown as HTMLElement;
     Object.defineProperty(container, "clientWidth", {
-      value: 1120,
+      value: 1200,
       configurable: true,
     });
     Object.defineProperty(container, "clientHeight", {
@@ -109,11 +109,11 @@ describe("RetroRenderer and createRenderer seam", () => {
 
     const mountedCanvas = container.querySelector("canvas");
     expect(mountedCanvas).not.toBeNull();
-    expect(mountedCanvas?.width).toBe(544);
-    expect(mountedCanvas?.height).toBe(480);
+    expect(mountedCanvas?.width).toBe(576);
+    expect(mountedCanvas?.height).toBe(416);
     expect(mountedCanvas?.style.imageRendering).toBe("pixelated");
-    expect(mountedCanvas?.style.width).toBe("1088px");
-    expect(mountedCanvas?.style.height).toBe("960px");
+    expect(mountedCanvas?.style.width).toBe("1152px");
+    expect(mountedCanvas?.style.height).toBe("832px");
 
     const base = createInitialRunState(ACT1_CLASSIC_LEVELS, {
       mode: "classic",
@@ -183,7 +183,7 @@ describe("RetroRenderer and createRenderer seam", () => {
     renderer.render(frame);
     expect(spy.calls.clearRect).toBe(1);
     expect(spy.calls.putImageData).toBe(1);
-    expect(spy.calls.drawImage).toBeGreaterThan(17 * 15);
+    expect(spy.calls.drawImage).toBeGreaterThan(18 * 13);
     expect(spy.calls.scale).toBeGreaterThan(0);
     expect(spy.calls.strokeRect).toBeGreaterThan(0);
 
@@ -193,22 +193,22 @@ describe("RetroRenderer and createRenderer seam", () => {
       scanlines: true,
       retroScaling: "fit",
     });
-    // 240 scanline rows added on re-render of lastFrame
+    // One scanline every other row of the 416 px canvas: 208 rows
     expect(spy.calls.fillRect - fillBeforeScanlines).toBeGreaterThanOrEqual(
-      240,
+      208,
     );
 
     Object.defineProperty(container, "clientWidth", {
-      value: 816,
+      value: 864,
       configurable: true,
     });
     Object.defineProperty(container, "clientHeight", {
-      value: 720,
+      value: 624,
       configurable: true,
     });
     resizeRef.cb?.();
-    expect(mountedCanvas?.style.width).toBe("816px");
-    expect(mountedCanvas?.style.height).toBe("720px");
+    expect(mountedCanvas?.style.width).toBe("864px");
+    expect(mountedCanvas?.style.height).toBe("624px");
 
     renderer.dispose();
     expect(disconnectSpy).toHaveBeenCalledTimes(1);

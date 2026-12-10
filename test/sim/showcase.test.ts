@@ -92,7 +92,7 @@ function makeBossConfig(overrides: Partial<BossConfig> = {}): BossConfig {
   return {
     kind: "abyssal_kraken",
     anchorX: 6,
-    anchorY: 5,
+    anchorY: 4,
     width: 3,
     height: 3,
     maxHp: 3,
@@ -100,31 +100,31 @@ function makeBossConfig(overrides: Partial<BossConfig> = {}): BossConfig {
     slamTelegraphTicks: 60,
     slamLanes: {
       N: [
+        { x: 7, y: 1 },
         { x: 7, y: 2 },
         { x: 7, y: 3 },
-        { x: 7, y: 4 },
       ],
       S: [
+        { x: 7, y: 7 },
         { x: 7, y: 8 },
         { x: 7, y: 9 },
-        { x: 7, y: 10 },
       ],
       W: [
-        { x: 3, y: 6 },
-        { x: 4, y: 6 },
-        { x: 5, y: 6 },
+        { x: 3, y: 5 },
+        { x: 4, y: 5 },
+        { x: 5, y: 5 },
       ],
       E: [
-        { x: 9, y: 6 },
-        { x: 10, y: 6 },
-        { x: 11, y: 6 },
+        { x: 9, y: 5 },
+        { x: 10, y: 5 },
+        { x: 11, y: 5 },
       ],
     },
     ammoSpawners: [
       { x: 4, y: 2 },
       { x: 10, y: 2 },
-      { x: 4, y: 10 },
-      { x: 10, y: 10 },
+      { x: 4, y: 8 },
+      { x: 10, y: 8 },
     ],
     minActiveAmmo: 4,
     refillIntervalTicks: 180,
@@ -141,7 +141,6 @@ function makeBossLevel(
     "",
     "",
     ".....#...#",
-    "",
     "",
     "",
     "",
@@ -208,9 +207,9 @@ describe("Showcase level blueprints & Classic regression protection", () => {
 
   it("preserves exact Classic baseline replay hashes with zero Classic state leakage", () => {
     const expectedBaselines: [number, string, string][] = [
-      [0, "01feda3dc2cf8297", "37023ab64b738a00"],
-      [1, "531ad00cce7634c3", "1eda97fe3748dffa"],
-      [2, "db828e974dcbd533", "8fa1465488dd4b4d"],
+      [0, "66917d6db4d8efe7", "28fbc6a2966bcb93"],
+      [1, "2cfc684231e5d5fe", "ee7b6a698a06f847"],
+      [2, "f3b68df985944927", "1206a122b22e2a30"],
     ];
     const dirs: readonly CardinalDir[] = ["up", "right", "down", "left"];
 
@@ -711,9 +710,8 @@ describe("Showcase Abyssal Kraken boss encounter & ammo spawners", () => {
         "",
         "",
         "",
+        "....#", // Occupy spawner (4,8) with rock '#' to verify round-robin skip
         "",
-        "",
-        "....#", // Occupy spawner (4,10) with rock '#' to verify round-robin skip
         ".......P",
       ]),
       enemies: [{ archetype: "urchin", x: 1, y: 1 }],
@@ -729,31 +727,15 @@ describe("Showcase Abyssal Kraken boss encounter & ammo spawners", () => {
     );
     expect(spawned.length).toBeGreaterThanOrEqual(2);
     for (const ev of spawned) {
-      expect(`${String(ev.x)},${String(ev.y)}`).not.toBe("4,10");
+      expect(`${String(ev.x)},${String(ev.y)}`).not.toBe("4,8");
     }
   });
 
   it("defeats Kraken on the 3rd hit, eliminates remaining minions, wins the Showcase run, and verifies Replay round-trip", () => {
-    // Space 3 dynamites cleanly on West (4,6), South (7,9), East (10,6) — all with 1 empty cell gap before Kraken
-    // so sliding impact detonates ONLY that dynamite!
-    // Even simpler: vertical line below Kraken!
-    // Kraken is y=5..7. Let P start at (7, 10) with d at (7, 9).
-    // Wait: why walk far when P can push:
-    // Hit 1: d at (6, 9) pushed up -> impacts (6, 7) from (6, 8)
-    // Wait out 10-tick shield
-    // Hit 2: d at (10, 6)? No, all along row 9 is fast? Wait: if (6, 9), (8, 9), (10, 9)? (8,9) is safe from (6,8) blast!
-    // Let's trace: (6, 9) pushed UP -> impacts Kraken at (6, 7) while standing at (6, 8).
-    // Blast radius 1 around (6, 8) covers (6,7), (6,9), (5,8), (7,8) -> (8, 9) is UNTOUCHED!
-    // Then what about Hit 3? Put d at (10, 6) pushed LEFT by P, or put a 3rd d at (6, 2) pushed DOWN!
-    // Or put Hit 1 at (6, 9) [walk up], Hit 2 at (8, 9) [walk down-right-up], Hit 3 at (10, 5)?
-    // Even cleaner: P at (6, 10) walks UP to push (6, 9), wait: let's put (6, 9) d, (8, 9) d, and bounce '1' at (7, 2) under '#' at (7, 1) -> no walking all the way around!
-    // Wait: why not just use 3 dynamites pushed vertically?
-    // Top row: '#' wall? No need! Put d at (6, 9) [left column], d at (8, 9) [right column], and d at (7, 11)?
-    // Wait: if (7, 9) already blew up, (7, 11) pushed UP by P at (7, 12) slides ALL THE WAY across (7,10),(7,9),(7,8) into Kraken (7,7) cleanly!!
+    // The Kraken fills rows 3-5. Dynamite at (6, 7) and (8, 7) is pushed up into its
+    // bottom edge, and the one at (7, 9) slides up the cleared middle column.
     const fastKillLevel = makeBossLevel({
       grid: arenaGrid([
-        "",
-        "",
         "",
         "",
         "",
@@ -766,7 +748,31 @@ describe("Showcase Abyssal Kraken boss encounter & ammo spawners", () => {
         ".......d",
       ]),
       enemies: [{ archetype: "urchin", x: 1, y: 1 }],
+      // One row higher than the shipped Kraken, so three Dynamite fit below it.
       boss: makeBossConfig({
+        anchorY: 3,
+        slamLanes: {
+          N: [
+            { x: 7, y: 0 },
+            { x: 7, y: 1 },
+            { x: 7, y: 2 },
+          ],
+          S: [
+            { x: 7, y: 6 },
+            { x: 7, y: 7 },
+            { x: 7, y: 8 },
+          ],
+          W: [
+            { x: 3, y: 4 },
+            { x: 4, y: 4 },
+            { x: 5, y: 4 },
+          ],
+          E: [
+            { x: 9, y: 4 },
+            { x: 10, y: 4 },
+            { x: 11, y: 4 },
+          ],
+        },
         shieldTicks: 60,
         slamTelegraphTicks: 60,
         phases: [
@@ -790,18 +796,18 @@ describe("Showcase Abyssal Kraken boss encounter & ammo spawners", () => {
     });
 
     const inputs: Intent[] = [];
-    // Hit 1: P at (6,10) pushes (6,9) UP in 1 tick, waits 70t idle for detonation & 60t shield expiry
+    // Hit 1: P at (6,8) pushes (6,7) UP in 1 tick, waits 70t idle for detonation & 60t shield expiry
     inputs.push({ move: "up", push: true });
     for (let i = 0; i < 70; i += 1) inputs.push(IDLE);
-    // Pip is at (6,10); walk right 2 tiles (24 ticks at 5 tiles/s) -> exact (8,10)
+    // Pip is at (6,8); walk right 2 tiles (24 ticks at 5 tiles/s) -> exact (8,8)
     for (let i = 0; i < 24; i += 1) inputs.push({ move: "right", push: false });
-    // Hit 2: push (8,9) UP in 1 tick, wait 70t idle for detonation & 60t shield expiry
+    // Hit 2: push (8,7) UP in 1 tick, wait 70t idle for detonation & 60t shield expiry
     inputs.push({ move: "up", push: true });
     for (let i = 0; i < 70; i += 1) inputs.push(IDLE);
-    // Pip is at (8,10); walk down 2 tiles (24 ticks) -> (8,12), left 1 tile (12 ticks) -> (7,12)
+    // Pip is at (8,8); walk down 2 tiles (24 ticks) -> (8,10), left 1 tile (12 ticks) -> (7,10)
     for (let i = 0; i < 24; i += 1) inputs.push({ move: "down", push: false });
     for (let i = 0; i < 12; i += 1) inputs.push({ move: "left", push: false });
-    // Hit 3: push (7,11) UP -> slides (7,10)->(7,9)->(7,8) into Kraken (7,7) -> Phase 3 defeat!
+    // Hit 3: push (7,9) UP -> slides (7,8)->(7,7)->(7,6) into Kraken (7,5) -> Phase 3 defeat!
     inputs.push({ move: "up", push: true });
     for (let i = 0; i < 30 + DEFAULT_RULES_CONFIG.levelClearTicks; i += 1) {
       inputs.push(IDLE);
@@ -966,16 +972,15 @@ describe("Showcase branch & edge-case coverage", () => {
     // Verify boss InkTrap collision + occupied minionWave BFS fallback + triple_aimed + simultaneous boss hits
     const bossEdge = makeBossLevel({
       grid: arenaGrid([
-        "",
         ".....#",
         ".......#",
         "",
         "",
-        "..........dP", // (10, 5) is d, (11, 5) is P — both safe off row 6 E slam lane!
+        "..........dP", // (10, 4) is d, (11, 4) is P — both safe off the row 5 E slam lane!
         "",
         ".........#",
       ]),
-      enemies: [{ archetype: "squid", x: 7, y: 3 }],
+      enemies: [{ archetype: "squid", x: 7, y: 2 }],
       rulesOverrides: {
         readyTicks: 0,
         drifterSpawnTicks: 0,
@@ -984,7 +989,7 @@ describe("Showcase branch & edge-case coverage", () => {
       boss: makeBossConfig({
         shieldTicks: 60,
         slamTelegraphTicks: 60,
-        ammoSpawners: [{ x: 13, y: 1 }],
+        ammoSpawners: [{ x: 13, y: 0 }],
         phases: [
           {
             phase: 1,
@@ -999,8 +1004,8 @@ describe("Showcase branch & edge-case coverage", () => {
             currentGrid: arenaGrid(),
             slamIntervalTicks: 80,
             slamPattern: "triple_aimed",
-            // Occupied spawn (5, 1) has '#' wall -> forces BFS fallback!
-            minionWave: [{ archetype: "crab", x: 5, y: 1, spawnDelayTicks: 0 }],
+            // Occupied spawn (5, 0) has '#' wall -> forces BFS fallback!
+            minionWave: [{ archetype: "crab", x: 5, y: 0, spawnDelayTicks: 0 }],
             ammoPool: ["bounce1"],
           },
           {
@@ -1027,7 +1032,7 @@ describe("Showcase branch & edge-case coverage", () => {
     expect(bEvents.some((e) => e.type === "bossTelegraph")).toBe(true);
     expect(bEvents.some((e) => e.type === "bossSlam")).toBe(true);
 
-    // Push dynamite at (10, 5) LEFT across open (9, 5) -> immediate detonation against Kraken (8, 5)!
+    // Push dynamite at (10, 4) LEFT across open (9, 4) -> immediate detonation against Kraken (8, 4)!
     const pushLeft = stepMany(bState, 12, { move: "left", push: true });
     const waitPhase2 = stepMany(pushLeft.state, 80, IDLE);
     bEvents.push(...pushLeft.events, ...waitPhase2.events);

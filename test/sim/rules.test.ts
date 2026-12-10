@@ -18,9 +18,9 @@ import {
 describe("rules configuration", () => {
   it("locks all canonical 60 Hz constants and reconciled playerDyingTicks", () => {
     expect(SIM_TICK_RATE_HZ).toBe(60);
-    expect(SIM_RULES_VERSION).toBe("0.1.0-m0");
-    expect(ARENA_WIDTH).toBe(15);
-    expect(ARENA_HEIGHT).toBe(13);
+    expect(SIM_RULES_VERSION).toBe("0.2.0");
+    expect(ARENA_WIDTH).toBe(16);
+    expect(ARENA_HEIGHT).toBe(11);
     expect(INITIAL_LIVES).toBe(3);
     expect(EXTRA_LIFE_FIRST_SCORE).toBe(10_000);
     expect(EXTRA_LIFE_SECOND_SCORE).toBe(40_000);

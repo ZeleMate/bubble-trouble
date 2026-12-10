@@ -42,8 +42,8 @@ export interface Renderer {
 
 ## 2. 1996 Classic Mac Retro Stack (`src/render/retro/`)
 
-- **Logical Canvas & Scaling**: `32 × 32` px tiles over the `17 × 15` rendered grid (`15 × 13` interior + 1-tile outer reef wall) → **`544 × 480` px** logical canvas. Uses `imageSmoothingEnabled = false`, `image-rendering: pixelated`, integer CSS zoom (`1×` / `2×` / `3×`) by default, optional `fit` scaling, and optional scanline overlay (off by default).
-- **Logical-Pixel Snapping**: Interpolates entity coordinates using `RenderFrame.alpha`, then snaps (`Math.round`) to whole logical pixels on the `544 × 480` canvas (zero mixels).
+- **Logical Canvas & Scaling**: `32 × 32` px tiles over the `18 × 13` rendered grid (`16 × 11` interior + 1-tile outer reef wall) → **`576 × 416` px** logical canvas. Uses `imageSmoothingEnabled = false`, `image-rendering: pixelated`, integer CSS zoom (`1×` / `2×` / `3×`) by default, optional `fit` scaling, and optional scanline overlay (off by default).
+- **Logical-Pixel Snapping**: Interpolates entity coordinates using `RenderFrame.alpha`, then snaps (`Math.round`) to whole logical pixels on the `576 × 416` canvas (zero mixels).
 - **Classic Mac OS 7 Shell (`src/app/`)**: Muted desktop backdrop, 1 px-beveled window with horizontal pinstripe title bar (*Tide Poppers*) and cosmetic widgets, `144–160` px right-hand HUD sidebar (Score, High Score, **Pip** lives, **P-E-A-R-L**, **Bonus Multiplier**, **Act**/**Level**, Time Bonus bar, Mute/Settings), plus a collapsible Classic Mac utility palette for **Agent Run** and **Replay** controls. End-of-**Level** banners avoid obscuring the center **Arena** lane.
 - **Local Fonts (`public/fonts/`)**: Bundled SIL OFL 1.1 `.woff2` fonts — **Pixelify Sans** (window titles/headings) and **Silkscreen** (crisp pixel HUD counters) — with clean system monospace fallback and zero external CDN requests.
 
@@ -114,7 +114,7 @@ export interface AudioSyncState {
 }
 ```
 
-- **Internal `SoundBank` Seam**: Swaps `RetroSoundBank` (mono-centered chiptune/FM) ↔ `ModernSoundBank` (lush underwater pads, `StereoPannerNode.pan ∈ [-0.65, +0.65]` mapped to `x ∈ [0..14]`, procedural `ConvolverNode` reverb) with `~300 ms` music crossfade and zero external audio files.
+- **Internal `SoundBank` Seam**: Swaps `RetroSoundBank` (mono-centered chiptune/FM) ↔ `ModernSoundBank` (lush underwater pads, `StereoPannerNode.pan ∈ [-0.65, +0.65]` mapped to `x ∈ [0..15]`, procedural `ConvolverNode` reverb) with `~300 ms` music crossfade and zero external audio files.
 - **Mix Protections**: Master `DynamicsCompressorNode`, `≤ 12` concurrent SFX voices, `30–50 ms` per-event cooldown, visibility/pause auto-suspend, **Agent Run** `waiting` ducking (`-6 dB` + `1,200 Hz` low-pass sweep over `300 ms`), and SFX suppression at `> 2×` replay fast-forward.
 - **5 In-Key Loopable Motifs + Stingers** (`25 ms` poll / `100 ms` lookahead scheduler):
   1. `act1` (**Act 1** + `showcase-01`): **C Major**, `116 BPM`

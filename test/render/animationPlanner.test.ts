@@ -70,11 +70,12 @@ describe("retro animation, bounce pip, telegraph, and VFX planner", () => {
       y: 0,
     });
 
-    const innerWall = scene.tiles.find((t) => t.x === 64 && t.y === 64);
+    // classic-01 has an inner wall at cell (1, 0), drawn one tile in from the border.
+    const innerWall = scene.tiles.find((t) => t.x === 64 && t.y === 32);
     expect(innerWall?.spriteId).toBe("tile_wall_inner_act1_shallows");
 
     const floorA = scene.tiles.find((t) => t.x === 32 && t.y === 32);
-    const floorB = scene.tiles.find((t) => t.x === 64 && t.y === 32);
+    const floorB = scene.tiles.find((t) => t.x === 32 && t.y === 64);
     expect(floorA?.spriteId).toBe("tile_floor_act1_shallows");
     expect(floorA?.frameIndex).toBe(0);
     expect(floorB?.frameIndex).toBe(1);

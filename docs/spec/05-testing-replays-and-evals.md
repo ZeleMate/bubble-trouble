@@ -47,7 +47,7 @@ export interface ReplayArtifact {
 
 - **Self-Contained Replays**: The artifact stores no run-level rules overrides, so recording, verifying and rehashing accept none. Rules come from the `rulesVersion` defaults and the **Level**'s own `rulesOverrides`.
 - **Canonical State Hashing (`hashRunState`)**: Pure-TS synchronous 64-bit FNV-1a (`BigInt`) over a deterministic ordered walk of `RunState`, normalizing `-0` → `+0` and reading exact IEEE-754 float bits via `DataView` (zero `node:crypto` or Web Crypto imports inside `src/sim/`).
-- **Checkpoints & Drift Policy**: Checkpointed every `60` **Ticks** (`1 s`) and on terminal transitions (`level_clear`, `run_won`, `game_over`). `pnpm test` fails on any `rulesVersion` or checkpoint hash mismatch; hashes update only via an explicit `pnpm run replays:rehash` script when intentionally bumping `rulesVersion`, and inputs only via `pnpm run replays:record`.
+- **Checkpoints & Drift Policy**: Checkpointed every `60` **Ticks** (`1 s`) and on terminal transitions (`level_clear`, `run_won`, `game_over`). `pnpm test` fails on any `rulesVersion` or checkpoint hash mismatch; hashes update only via an explicit `pnpm run replays:rehash` script when intentionally bumping `rulesVersion`, and inputs only via `pnpm run replays:record`. `rulesVersion` is `0.2.0` since the `16 × 11` Arena; every change to a shipped **Level** raises its last number (`0.2.1`, `0.2.2`, …), so a **Replay** exported before the change fails with "Rules mismatch" rather than a hash error.
 - **Shared `ReplayController` Adapter**: Implements `InputController` for both Vitest golden regression fixtures (`test/fixtures/replays/*.replay.json`) and in-browser replay playback / bug-report JSON export.
 - **8 Golden Regression Fixtures**: each one proves its mechanic through **Sim Events**. Replays 01 and 03–06 end when their own **Level** is cleared, so a change to a later **Level** never breaks them. Replay 02 wins all 12 **Classic** **Levels** and Replay 07 all 3 **Showcase** **Levels**.
 
@@ -71,7 +71,7 @@ export interface ReplayArtifact {
 Executed on every PR (`numRuns: 100`, overridable via `FC_NUM_RUNS` for deeper local soak) across 5 invariant families:
 
 1. **Bitwise Determinism**: Identical `(level, seed, intentStream)` yields identical final `RunState`, `SimEvent[]`, and **Replay** round-trip hashes.
-2. **Spatial & Grid Integrity**: **Pip**, **Enemies**, and resting **Bubbles** never leave `15 × 13` bounds or overlap `#` walls; no two resting **Bubbles** share a cell; zero `NaN`/`Infinity` values anywhere in `RunState`.
+2. **Spatial & Grid Integrity**: **Pip**, **Enemies**, and resting **Bubbles** never leave `16 × 11` bounds or overlap `#` walls; no two resting **Bubbles** share a cell; zero `NaN`/`Infinity` values anywhere in `RunState`.
 3. **Termination & Conservation**: Every sliding **Bubble** terminates (monotonically decreasing `remainingBounces`, `≤ 8` **Current** deflections); **Dynamite** blasts never destroy **Jewels**; `tick` strictly increments; `entityId`s remain unique.
 4. **Level Validator Soundness**: Any generated `LevelDefinition` accepted by `validateLevel()` survives `N` random **Ticks** without throwing or violating invariants.
 5. **Untrusted Output Resilience (`LLM10`)**: Arbitrary `fc.anything()` and malformed JSON strings passed to `AgentPlanSchema.safeParse()` never throw and degrade cleanly to neutral `wait`.

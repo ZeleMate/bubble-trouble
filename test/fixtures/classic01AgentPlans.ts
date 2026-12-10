@@ -7,32 +7,24 @@ import type { AgentPlan } from "../../src/index.js";
  */
 export const CLASSIC_01_AGENT_PLANS: readonly AgentPlan[] = [
   {
-    thought: "Navigate to (7, 7) and push left.",
+    thought: "Walk to (3, 4) and push the Bubble above up.",
     actions: [
-      { action: "move", dir: "up", amount: 3 },
-      { action: "push", dir: "left", amount: 9 },
-    ],
-  },
-  {
-    thought: "Navigate to (7, 5) and push right.",
-    actions: [
-      { action: "move", dir: "up", amount: 2 },
-      { action: "push", dir: "right", amount: 9 },
-    ],
-  },
-  {
-    thought: "Navigate to (6, 3) and push left.",
-    actions: [
-      { action: "move", dir: "up", amount: 2 },
-      { action: "move", dir: "left", amount: 1 },
-      { action: "push", dir: "left", amount: 9 },
-    ],
-  },
-  {
-    thought: "Navigate to (6, 2) and push up.",
-    actions: [
+      { action: "move", dir: "up", amount: 4 },
+      { action: "move", dir: "left", amount: 2 },
       { action: "move", dir: "up", amount: 1 },
+      { action: "move", dir: "left", amount: 2 },
       { action: "push", dir: "up", amount: 9 },
+      { action: "wait", dir: "none", amount: 30 },
+    ],
+  },
+  {
+    thought: "Walk to (8, 6) and push the Bubble on the right.",
+    actions: [
+      { action: "move", dir: "down", amount: 1 },
+      { action: "move", dir: "right", amount: 4 },
+      { action: "move", dir: "down", amount: 1 },
+      { action: "move", dir: "right", amount: 1 },
+      { action: "push", dir: "right", amount: 9 },
       { action: "wait", dir: "none", amount: 30 },
     ],
   },

@@ -16,11 +16,11 @@ import {
 } from "../../src/sim/index.js";
 
 describe("retro layout planner and pixel snapping", () => {
-  it("defines 544x480 logical dimensions (17x15 tiles at 32 px)", () => {
-    expect(LOGICAL_CANVAS_WIDTH).toBe(544);
-    expect(LOGICAL_CANVAS_HEIGHT).toBe(480);
+  it("defines 576x416 logical dimensions (18x13 tiles at 32 px)", () => {
+    expect(LOGICAL_CANVAS_WIDTH).toBe(576);
+    expect(LOGICAL_CANVAS_HEIGHT).toBe(416);
     expect(interiorCellToLogicalPixels(0, 0)).toEqual({ x: 32, y: 32 });
-    expect(interiorCellToLogicalPixels(14, 12)).toEqual({ x: 480, y: 416 });
+    expect(interiorCellToLogicalPixels(15, 10)).toEqual({ x: 512, y: 352 });
   });
 
   it("clamps alpha and guards interpolation across level changes, respawns, and backward ticks", () => {
@@ -70,29 +70,29 @@ describe("retro layout planner and pixel snapping", () => {
 
   it("computes 1x, 2x, 3x integer and fit display sizes", () => {
     expect(computeCanvasDisplaySize(0, 0, "integer")).toEqual({
-      width: 544,
-      height: 480,
+      width: 576,
+      height: 416,
       scale: 1,
     });
     expect(computeCanvasDisplaySize(700, 600, "integer")).toEqual({
-      width: 544,
-      height: 480,
+      width: 576,
+      height: 416,
       scale: 1,
     });
     expect(computeCanvasDisplaySize(1200, 1000, "integer")).toEqual({
-      width: 1088,
-      height: 960,
+      width: 1152,
+      height: 832,
       scale: 2,
     });
     expect(computeCanvasDisplaySize(3000, 2000, "integer")).toEqual({
-      width: 1632,
-      height: 1440,
+      width: 1728,
+      height: 1248,
       scale: 3,
     });
 
-    const fit = computeCanvasDisplaySize(816, 800, "fit");
-    expect(fit.width).toBe(816);
-    expect(fit.height).toBe(720);
+    const fit = computeCanvasDisplaySize(864, 800, "fit");
+    expect(fit.width).toBe(864);
+    expect(fit.height).toBe(624);
     expect(fit.scale).toBeCloseTo(1.5, 5);
   });
 });

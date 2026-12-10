@@ -71,10 +71,10 @@ export function stepSimulation(
 - **`tick`**: Monotonic global **Run** **Tick** counter
 - **`phaseTicksRemaining`**: Countdown for `ready`, `player_dying`, and `level_clear` transitions
 - **`arena`**: `ArenaState` containing:
-  - `width: 15`, `height: 13` (interior playable cells; `17 × 15` rendered with 1-tile outer reef wall)
+  - `width: 16`, `height: 11` (interior playable cells; `18 × 13` rendered with 1-tile outer reef wall)
   - `walls`: Static `#` reef wall grid (`boolean[][]` or bitset)
   - `pip`: `{ x, y, facing, alive, invulnTicks, invisTicks, pushCooldownTicks, pushBufferTicks, pushBufferedDir }`
-  - `bubbles`: Resting grid cells (`0..14 × 0..12`) and active sliding `Bubble` entities (`entityId`, kind, `remainingBounces`, position, `dir`, `launchGraceTicks`, `startMultiplier`, `slideKills`, `currentDeflections`, `fuseTicksRemaining?`)
+  - `bubbles`: Resting grid cells (`0..15 × 0..10`) and active sliding `Bubble` entities (`entityId`, kind, `remainingBounces`, position, `dir`, `launchGraceTicks`, `startMultiplier`, `slideKills`, `currentDeflections`, `fuseTicksRemaining?`)
   - `enemies`: Active/incubating/trapped `Enemy` entities (`entityId`, `archetype`, `state`, position, `dir`, `stateTicks`, `cooldownTicks`, `pushTarget?`)
   - `inkTraps`: Active **Ink Trap** projectiles (`entityId`, position, `dir`, `hasBounced`, `ownerId`)
   - `drifters`: Active floating **Drifter** bonuses (`entityId`, `kind`, position, `spawnTick`)
@@ -107,7 +107,7 @@ Constants validated in [Specify clean-room classic gameplay mechanics, original 
 | Parameter | Locked Value | Notes |
 |---|---|---|
 | `tickRateHz` | `60` | Fixed `dt = 1/60` s |
-| `pipSpeed` | `5.0` tiles/s | Controllable in `15 × 13` lanes and fair against `12.0` rebounds |
+| `pipSpeed` | `5.0` tiles/s | Controllable in `16 × 11` lanes and fair against `12.0` rebounds |
 | `bubbleSpeed` | `12.0` tiles/s | ~51–61 **Tick** round-trip reaction window |
 | `urchinSpeed` / `crabSpeed` / `squidSpeed` / `jellySpeed` | `2.2` / `3.2` / `4.0` / `4.8` tiles/s | `enemySpeedScale: 1.0` |
 | `inkTrapSpeed` / `drifterSpeed` | `6.0` / `1.8` tiles/s | Single-bounce trap shot / rising bonus bubble |

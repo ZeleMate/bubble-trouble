@@ -1,1295 +1,923 @@
 {
   "schemaVersion": 1,
-  "rulesVersion": "0.1.0-m0",
+  "rulesVersion": "0.2.0",
   "levelId": "classic-03",
   "mode": "classic",
   "seed": 2,
-  "totalTicks": 17426,
+  "totalTicks": 11834,
   "inputs": [
-    [90, null, false],
+    [162, null, false],
+    [12, "left", false],
+    [24, null, false],
+    [12, "left", false],
+    [12, null, false],
+    [12, "left", false],
+    [12, null, false],
+    [12, "down", false],
+    [240, null, false],
+    [12, "left", false],
+    [204, null, false],
+    [12, "right", false],
+    [48, null, false],
     [12, "up", false],
     [12, "right", false],
-    [1, "right", true],
-    [264, null, false],
-    [23, "right", false],
-    [1, "up", true],
-    [24, null, false],
-    [5, "up", false],
-    [828, null, false],
+    [12, null, false],
+    [12, "left", false],
     [12, "up", false],
     [12, "left", false],
-    [1, "left", true],
-    [24, null, false],
-    [25, "up", false],
-    [1, "left", true],
-    [24, null, false],
+    [12, "up", false],
+    [12, "left", false],
+    [582, null, false],
+    [24, "left", false],
+    [12, "up", false],
+    [1, "right", true],
+    [48, null, false],
     [13, "up", false],
+    [12, "right", false],
+    [1, "up", true],
+    [720, null, false],
+    [11, "up", false],
+    [12, null, false],
+    [12, "left", false],
+    [12, null, false],
+    [12, "up", false],
+    [12, null, false],
+    [12, "up", false],
+    [108, null, false],
+    [12, "up", false],
+    [12, null, false],
+    [12, "up", false],
+    [636, null, false],
+    [12, "down", false],
+    [252, null, false],
+    [12, "up", false],
+    [2220, null, false],
+    [36, "down", false],
+    [36, "right", false],
     [1, "right", true],
     [24, null, false],
-    [37, "up", false],
-    [1, "left", true],
+    [13, "down", false],
+    [12, "left", false],
+    [36, "down", false],
+    [12, "left", false],
+    [36, "down", false],
+    [18, null, false],
+    [1, "right", true],
+    [3984, null, false],
+    [23, "right", false],
+    [1, "right", true],
+    [48, null, false],
+    [11, "right", false],
+    [1, "right", true],
     [24, null, false],
     [13, "up", false],
     [12, "right", false],
-    [1, "down", true],
+    [1, "up", true],
+    [72, null, false],
+    [11, "up", false],
+    [12, "left", false],
+    [1, "up", true],
     [48, null, false],
-    [83, "down", false],
+    [24, "down", false],
     [36, "left", false],
     [1, "left", true],
-    [912, null, false],
+    [96, null, false],
+    [36, "right", false],
+    [24, "up", false],
     [1, "up", true],
-    [24, null, false],
+    [96, null, false],
+    [12, "left", false],
+    [12, "up", false],
+    [1, "right", true],
+    [264, null, false],
+    [12, "down", false],
+    [12, "right", false],
+    [12, "down", false],
     [72, "right", false],
-    [1, "right", true],
-    [168, null, false],
-    [25, "up", false],
+    [42, null, false],
     [1, "up", true],
+    [648, null, false],
+    [1, "down", true],
     [24, null, false],
-    [11, "up", false],
-    [1, "up", true],
-    [336, null, false],
-    [1, "right", true],
+    [1, "down", true],
     [24, null, false],
     [12, "up", false],
     [1, "up", true],
     [24, null, false],
     [25, "right", false],
-    [1, "right", true],
-    [168, null, false],
-    [25, "left", false],
-    [1, "left", true],
-    [24, null, false],
-    [13, "up", false],
-    [12, "left", false],
-    [1, "up", true],
-    [24, null, false],
-    [25, "down", false],
-    [12, "left", false],
-    [60, "down", false],
-    [24, "left", false],
-    [12, "down", false],
-    [12, "left", false],
-    [1, "left", true],
-    [24, null, false],
-    [13, "right", false],
     [12, "up", false],
     [12, "right", false],
-    [1, "down", true],
-    [2640, null, false],
-    [37, "up", false],
-    [72, "right", false],
-    [36, "down", false],
-    [42, null, false],
-    [1, "left", true],
-    [1152, null, false],
-    [11, "left", false],
-    [1, "left", true],
-    [5292, null, false],
-    [11, "left", false],
-    [1, "left", true],
-    [1320, null, false],
-    [24, "right", false],
-    [36, "up", false],
+    [30, null, false],
+    [12, "up", false],
     [24, "left", false],
-    [12, "down", false],
-    [12, "left", false],
-    [12, "down", false],
-    [42, null, false],
-    [1, "down", true],
-    [432, null, false],
-    [36, "up", false],
-    [1, "left", true],
-    [132, null, false],
-    [13, "down", false],
-    [36, "right", false],
-    [48, "down", false],
-    [12, "right", false],
-    [1932, null, false],
+    [12, "up", false],
+    [24, "left", false],
     [12, "up", false],
     [36, "left", false],
     [1, "left", true],
-    [24, null, false],
-    [24, "right", false],
-    [36, "up", false],
-    [12, "right", false],
-    [12, "up", false],
-    [42, null, false],
-    [1, "left", true],
-    [12, null, false]
+    [16, null, false]
   ],
   "checkpoints": [
     {
       "tick": 0,
-      "stateHash": "1962fc108c80c660"
+      "stateHash": "9ddf7c5e72ba2f83"
     },
     {
       "tick": 60,
-      "stateHash": "3d77ff9152090e92"
+      "stateHash": "de3c667c39d456d1"
     },
     {
       "tick": 120,
-      "stateHash": "b86b99ca0aeee70f"
+      "stateHash": "b9a56e07c3ec9757"
     },
     {
       "tick": 180,
-      "stateHash": "ab4c86bee55bdb5c"
+      "stateHash": "61eeed70172d42cd"
     },
     {
       "tick": 240,
-      "stateHash": "4d5fb0aab436f8e1"
+      "stateHash": "39601b69b33a1074"
     },
     {
       "tick": 300,
-      "stateHash": "06b940c4628ac30d"
+      "stateHash": "0fa51887d240e378"
     },
     {
       "tick": 360,
-      "stateHash": "4f1a84874f351288"
+      "stateHash": "0b54ef08d47e3f46"
     },
     {
       "tick": 420,
-      "stateHash": "3589c61485b77ccc"
+      "stateHash": "dd5807b6bb5ce1c9"
     },
     {
       "tick": 480,
-      "stateHash": "f1cd98058d3610d1"
+      "stateHash": "f9890f82e48eb87e"
     },
     {
       "tick": 540,
-      "stateHash": "5428937fb7b732c8"
+      "stateHash": "696b17bbf3cf7d32"
     },
     {
       "tick": 600,
-      "stateHash": "7e42830c5a794a5d"
+      "stateHash": "102e050239686acf"
     },
     {
       "tick": 660,
-      "stateHash": "5d3e2a6adfd0df12"
+      "stateHash": "b15eb9eb30c3c5bc"
     },
     {
       "tick": 720,
-      "stateHash": "9837c2e491df1e47"
+      "stateHash": "3fef1faa8ebeb17b"
     },
     {
       "tick": 780,
-      "stateHash": "bd626c841658f56d"
+      "stateHash": "e8b1bf6579a1badf"
     },
     {
       "tick": 840,
-      "stateHash": "5760afa1e2645837"
+      "stateHash": "fce33661c5bfe964"
     },
     {
       "tick": 900,
-      "stateHash": "bc464db977483dc9"
+      "stateHash": "b8e85e66ae653403"
     },
     {
       "tick": 960,
-      "stateHash": "7cb39e9d24609e1b"
+      "stateHash": "f182877abce9db03"
     },
     {
       "tick": 1020,
-      "stateHash": "a4157d3f8ed7828c"
+      "stateHash": "1bee289c9bb9afe5"
     },
     {
       "tick": 1080,
-      "stateHash": "e20646d529991149"
+      "stateHash": "102c0ba7a910de5d"
     },
     {
       "tick": 1140,
-      "stateHash": "4f9d85957a4c29d6"
+      "stateHash": "889a1a345421d647"
     },
     {
       "tick": 1200,
-      "stateHash": "1cd82d42b653dbc5"
+      "stateHash": "2254de6cbf813c3a"
     },
     {
       "tick": 1260,
-      "stateHash": "5f3ee205b64301e6"
+      "stateHash": "ee30db196643dcfe"
     },
     {
       "tick": 1320,
-      "stateHash": "3f1b21e2da696456"
+      "stateHash": "cdee1b8fbf55f682"
     },
     {
       "tick": 1380,
-      "stateHash": "2d03539a3a5806a4"
+      "stateHash": "5adbd1465d07139f"
     },
     {
       "tick": 1440,
-      "stateHash": "32ab6d158e7371f4"
+      "stateHash": "073705a89d6c43b3"
     },
     {
       "tick": 1500,
-      "stateHash": "c4a7d352bca461c8"
+      "stateHash": "a04db466366417dc"
     },
     {
       "tick": 1560,
-      "stateHash": "5634a9efb2faeab7"
+      "stateHash": "cd694ab7625b8417"
     },
     {
       "tick": 1620,
-      "stateHash": "d7a5f648bb138038"
+      "stateHash": "27078ad0d6cd7bba"
     },
     {
       "tick": 1680,
-      "stateHash": "09642bf19b5ecade"
+      "stateHash": "53074de0018a8380"
     },
     {
       "tick": 1740,
-      "stateHash": "ecd1ff2ca9ae088b"
+      "stateHash": "93372aca3c656901"
     },
     {
       "tick": 1800,
-      "stateHash": "1ad5abd64ecddb52"
+      "stateHash": "8fe4e3852b905414"
     },
     {
       "tick": 1860,
-      "stateHash": "efe4283dab25f1c4"
+      "stateHash": "7bbadf8d5d7af25a"
     },
     {
       "tick": 1920,
-      "stateHash": "5e3c02f329829406"
+      "stateHash": "1f2aec53e06e593c"
     },
     {
       "tick": 1980,
-      "stateHash": "96bc41064e61e047"
+      "stateHash": "816a491d03c79ceb"
     },
     {
       "tick": 2040,
-      "stateHash": "ebc65616bfcb459e"
+      "stateHash": "303b4574dc634b7f"
     },
     {
       "tick": 2100,
-      "stateHash": "b6ffa44748af32c5"
+      "stateHash": "0fa067dee247f66d"
     },
     {
       "tick": 2160,
-      "stateHash": "21757655e0f03a54"
+      "stateHash": "8c99c5d1cabed3a8"
     },
     {
       "tick": 2220,
-      "stateHash": "50ba9701eba35f71"
+      "stateHash": "b32e8ed80585f03e"
     },
     {
       "tick": 2280,
-      "stateHash": "1a93307478ac07b0"
+      "stateHash": "29a51c86f72569b3"
     },
     {
       "tick": 2340,
-      "stateHash": "02455784b6579294"
+      "stateHash": "867a3d595e87b899"
     },
     {
       "tick": 2400,
-      "stateHash": "f4c5d596df9245d4"
+      "stateHash": "f87450b265fb0196"
     },
     {
       "tick": 2460,
-      "stateHash": "04b40662de1a834c"
+      "stateHash": "7ae4093342d3cb04"
     },
     {
       "tick": 2520,
-      "stateHash": "0084a6127b7a3702"
+      "stateHash": "b147b9970d7f2ac7"
     },
     {
       "tick": 2580,
-      "stateHash": "e736d71f6d4aecd5"
+      "stateHash": "27e4b10859d1a637"
     },
     {
       "tick": 2640,
-      "stateHash": "4d798fed08844a6a"
+      "stateHash": "5de877962c70c442"
     },
     {
       "tick": 2700,
-      "stateHash": "f8bec239cd40a7d0"
+      "stateHash": "e0a15612bf031192"
     },
     {
       "tick": 2760,
-      "stateHash": "265f1904b5a173ee"
+      "stateHash": "0e38a5386b5f74bd"
     },
     {
       "tick": 2820,
-      "stateHash": "eb5a59c36cc28a2b"
+      "stateHash": "a8959b8a57e051ee"
     },
     {
       "tick": 2880,
-      "stateHash": "ee0d99c3fed01808"
+      "stateHash": "ea3748a9c57142f0"
     },
     {
       "tick": 2940,
-      "stateHash": "f123ef96c99731ae"
+      "stateHash": "9d29ab78d2149c8d"
     },
     {
       "tick": 3000,
-      "stateHash": "ab40c7b96e8020fe"
+      "stateHash": "542f71094bde5499"
     },
     {
       "tick": 3060,
-      "stateHash": "a74e48d6ba5ac48f"
+      "stateHash": "a9e38ca2b9ce68e5"
     },
     {
       "tick": 3120,
-      "stateHash": "725e6a7140108d11"
+      "stateHash": "cda1ad4c0e8e30ee"
     },
     {
       "tick": 3180,
-      "stateHash": "4b1d173236debb43"
+      "stateHash": "0036071318c1795f"
     },
     {
       "tick": 3240,
-      "stateHash": "300492b0b5e6e7f0"
+      "stateHash": "be9efaf28d27073d"
     },
     {
       "tick": 3300,
-      "stateHash": "ddfc6a12002c45f7"
+      "stateHash": "acd08336b3cd7dec"
     },
     {
       "tick": 3360,
-      "stateHash": "b08484aae24f6923"
+      "stateHash": "f76fd45bc9446393"
     },
     {
       "tick": 3420,
-      "stateHash": "cd5f845acd2b39ef"
+      "stateHash": "e78a35060bdb5ed5"
     },
     {
       "tick": 3480,
-      "stateHash": "d214644365136120"
+      "stateHash": "ab1d5f85dd282c10"
     },
     {
       "tick": 3540,
-      "stateHash": "32eccdd9a2142d0b"
+      "stateHash": "da698f7cf44a63f7"
     },
     {
       "tick": 3600,
-      "stateHash": "5259069073813d51"
+      "stateHash": "67d6954e354a04eb"
     },
     {
       "tick": 3660,
-      "stateHash": "5f23fddb1c8ac434"
+      "stateHash": "4ed4e80d855c06be"
     },
     {
       "tick": 3720,
-      "stateHash": "d8ba0f15060bd28b"
+      "stateHash": "e97076148152bf98"
     },
     {
       "tick": 3780,
-      "stateHash": "e0265b1a6ab7ad08"
+      "stateHash": "754dc4e2f045b846"
     },
     {
       "tick": 3840,
-      "stateHash": "8265d721e3d19f8e"
+      "stateHash": "f056c14b373db9c3"
     },
     {
       "tick": 3900,
-      "stateHash": "8dca79f5f702d2ca"
+      "stateHash": "508cfd4018b3aabe"
     },
     {
       "tick": 3960,
-      "stateHash": "e19ac5e4a69958b2"
+      "stateHash": "f39cc2ac42e7a623"
     },
     {
       "tick": 4020,
-      "stateHash": "3141c23c58880cd8"
+      "stateHash": "7d603e0d3a54f6bd"
     },
     {
       "tick": 4080,
-      "stateHash": "0b1d9d773c5e243f"
+      "stateHash": "6ead841829ff870e"
     },
     {
       "tick": 4140,
-      "stateHash": "c5d39573da20f58c"
+      "stateHash": "b238864f68ff1b1e"
     },
     {
       "tick": 4200,
-      "stateHash": "e65eafbfa48d3e81"
+      "stateHash": "96be72d7c36889eb"
     },
     {
       "tick": 4260,
-      "stateHash": "18349eab67d92f79"
+      "stateHash": "07fc945feb72525a"
     },
     {
       "tick": 4320,
-      "stateHash": "ac770d2484f34b95"
+      "stateHash": "d7bb7ecfe17ae4ba"
     },
     {
       "tick": 4380,
-      "stateHash": "a53307bff6fb7765"
+      "stateHash": "7e0469bc0df8438c"
     },
     {
       "tick": 4440,
-      "stateHash": "df17970321b46cd1"
+      "stateHash": "b5c103ef99f12ef1"
     },
     {
       "tick": 4500,
-      "stateHash": "f2b241eef096d170"
+      "stateHash": "de554a97c1e03241"
     },
     {
       "tick": 4560,
-      "stateHash": "8baae7dba2b8d9e9"
+      "stateHash": "2b76df498dcc791a"
     },
     {
       "tick": 4620,
-      "stateHash": "9ef4917cb6e7802a"
+      "stateHash": "4a768106cf48e188"
     },
     {
       "tick": 4680,
-      "stateHash": "8cae674c0ee33320"
+      "stateHash": "d9d342496220078b"
     },
     {
       "tick": 4740,
-      "stateHash": "9da31b42e1184ddc"
+      "stateHash": "e18a5fd5efc690fb"
     },
     {
       "tick": 4800,
-      "stateHash": "7e0514b5d24ef1e7"
+      "stateHash": "42803381a0c7e849"
     },
     {
       "tick": 4860,
-      "stateHash": "3291e9aeb787614c"
+      "stateHash": "0c1a8f7fb1e2f9f5"
     },
     {
       "tick": 4920,
-      "stateHash": "8d1bf99c05092d3c"
+      "stateHash": "426762af5e9ad427"
     },
     {
       "tick": 4980,
-      "stateHash": "820908165c37c7bb"
+      "stateHash": "29021ced9d36fd27"
     },
     {
       "tick": 5040,
-      "stateHash": "6a858ff4f6c788f5"
+      "stateHash": "27d5486f41c8d5c7"
     },
     {
       "tick": 5100,
-      "stateHash": "660f6f2458ebce4a"
+      "stateHash": "e0c39e5476be1062"
     },
     {
       "tick": 5160,
-      "stateHash": "03f8b412aa195e89"
+      "stateHash": "86d663ff1698db19"
     },
     {
       "tick": 5220,
-      "stateHash": "027a45fb7c1aaa17"
+      "stateHash": "bd65d758bb1357d5"
     },
     {
       "tick": 5280,
-      "stateHash": "6c3921b7d601da14"
+      "stateHash": "db9e99df203b0a34"
     },
     {
       "tick": 5340,
-      "stateHash": "78812d3f3fadfd5c"
+      "stateHash": "678fbbda446e2017"
     },
     {
       "tick": 5400,
-      "stateHash": "393559b659a6e700"
+      "stateHash": "6d3007839198de73"
     },
     {
       "tick": 5460,
-      "stateHash": "e703cb2b8380d9cd"
+      "stateHash": "73f23228dc2f989b"
     },
     {
       "tick": 5520,
-      "stateHash": "6e45cbf828d03f9e"
+      "stateHash": "e1a5d5a0dd98cecb"
     },
     {
       "tick": 5580,
-      "stateHash": "e68c9a5ca2e08d4b"
+      "stateHash": "3bf28c7619bfd08d"
     },
     {
       "tick": 5640,
-      "stateHash": "ee818b58a4cd254a"
+      "stateHash": "0860781b79ec1ed5"
     },
     {
       "tick": 5700,
-      "stateHash": "127664d6725bfff5"
+      "stateHash": "3a0da71552a14293"
     },
     {
       "tick": 5760,
-      "stateHash": "625b4d4284e9b438"
+      "stateHash": "f1b11efa544c39e9"
     },
     {
       "tick": 5820,
-      "stateHash": "062f02774fa403f1"
+      "stateHash": "51ab6b7af7a31e69"
     },
     {
       "tick": 5880,
-      "stateHash": "0ac652e93380dd29"
+      "stateHash": "b87ccaa70b766290"
     },
     {
       "tick": 5940,
-      "stateHash": "8e862418e18e8fbb"
+      "stateHash": "4105fbd0b3a00aa2"
     },
     {
       "tick": 6000,
-      "stateHash": "fc8f6b41efb86a3d"
+      "stateHash": "ddac950763349aeb"
     },
     {
       "tick": 6060,
-      "stateHash": "389c3d31e2ed205b"
+      "stateHash": "62e7683844c2bf34"
     },
     {
       "tick": 6120,
-      "stateHash": "73a3d73477701f45"
+      "stateHash": "35ed4d12e3ea818f"
     },
     {
       "tick": 6180,
-      "stateHash": "abf12d5624e64d38"
+      "stateHash": "e0be7c47d68b36ae"
     },
     {
       "tick": 6240,
-      "stateHash": "be3cb95b2a845c69"
+      "stateHash": "82b3b73c9e98786f"
     },
     {
       "tick": 6300,
-      "stateHash": "eefac6b8b9c426bf"
+      "stateHash": "595de4b33ae54fbb"
     },
     {
       "tick": 6360,
-      "stateHash": "db5db907ce4acb18"
+      "stateHash": "3814e2b24808017a"
     },
     {
       "tick": 6420,
-      "stateHash": "6ff321779d780b4d"
+      "stateHash": "f05080fd2f1a5c05"
     },
     {
       "tick": 6480,
-      "stateHash": "b3bcffcbc95c1719"
+      "stateHash": "36bdddb650c83c78"
     },
     {
       "tick": 6540,
-      "stateHash": "7ff7d250359b3a96"
+      "stateHash": "59c4b7b169c5fd5d"
     },
     {
       "tick": 6600,
-      "stateHash": "9e1a584cbfc462e2"
+      "stateHash": "22118654fdc36429"
     },
     {
       "tick": 6660,
-      "stateHash": "36ca2e4a7409d6c8"
+      "stateHash": "eb188d41a6ccf786"
     },
     {
       "tick": 6720,
-      "stateHash": "212dcdbe95a1916e"
+      "stateHash": "867e5c7598657646"
     },
     {
       "tick": 6780,
-      "stateHash": "178895d38caa3b3b"
+      "stateHash": "797a30212d92c2a6"
     },
     {
       "tick": 6840,
-      "stateHash": "c5f88f9ad0657fe4"
+      "stateHash": "1fe7c1324c284dde"
     },
     {
       "tick": 6900,
-      "stateHash": "d4f46d023bff122a"
+      "stateHash": "1da87c89f0d16e7d"
     },
     {
       "tick": 6960,
-      "stateHash": "ecb0011c2ec88091"
+      "stateHash": "87202b6ddbe53c1e"
     },
     {
       "tick": 7020,
-      "stateHash": "ecdb0b3b3f133079"
+      "stateHash": "3e4f395aee6f87b6"
     },
     {
       "tick": 7080,
-      "stateHash": "aaf53bb552410c0c"
+      "stateHash": "205acc783a7a5860"
     },
     {
       "tick": 7140,
-      "stateHash": "a40e9d28baaa68f8"
+      "stateHash": "6620916eda820ee9"
     },
     {
       "tick": 7200,
-      "stateHash": "56ecd66533bb6b31"
+      "stateHash": "36864e69c389cc49"
     },
     {
       "tick": 7260,
-      "stateHash": "a47f34491872ac09"
+      "stateHash": "5c10a0d3e372e030"
     },
     {
       "tick": 7320,
-      "stateHash": "7fc9fa3a281ba9d2"
+      "stateHash": "e5c54bd5c350fe20"
     },
     {
       "tick": 7380,
-      "stateHash": "ab6a2347881e010c"
+      "stateHash": "d7238cb1cf939fb5"
     },
     {
       "tick": 7440,
-      "stateHash": "eb089fa8110ed206"
+      "stateHash": "462ed0d3f6f88a02"
     },
     {
       "tick": 7500,
-      "stateHash": "eeb627d3d517a22d"
+      "stateHash": "62cff52b03a9e8b3"
     },
     {
       "tick": 7560,
-      "stateHash": "1335a9d9b138e109"
+      "stateHash": "0f2d2cdc2b00ad51"
     },
     {
       "tick": 7620,
-      "stateHash": "6c7ad1d5bddd6b79"
+      "stateHash": "55a66bda422a5444"
     },
     {
       "tick": 7680,
-      "stateHash": "b3f24df452de9141"
+      "stateHash": "53cdb93e6ae61e1f"
     },
     {
       "tick": 7740,
-      "stateHash": "f4f4f99ea61c5a29"
+      "stateHash": "4858211e8fc98037"
     },
     {
       "tick": 7800,
-      "stateHash": "37c4949a9385697c"
+      "stateHash": "83d3e96295807251"
     },
     {
       "tick": 7860,
-      "stateHash": "28768e5155bb1a04"
+      "stateHash": "4c752f0d21ef2677"
     },
     {
       "tick": 7920,
-      "stateHash": "15868542c1986e85"
+      "stateHash": "e9f2095575dfd130"
     },
     {
       "tick": 7980,
-      "stateHash": "e5e10a7de9d75e86"
+      "stateHash": "05cbab32793ca7c2"
     },
     {
       "tick": 8040,
-      "stateHash": "8c4f0a24a43f45ab"
+      "stateHash": "0ef89933dd47b4a0"
     },
     {
       "tick": 8100,
-      "stateHash": "9222674c6eaf3bce"
+      "stateHash": "3ec254a02c5e4612"
     },
     {
       "tick": 8160,
-      "stateHash": "8d9800ce5f777304"
+      "stateHash": "6e560e58d989e810"
     },
     {
       "tick": 8220,
-      "stateHash": "0f57cba70f10beae"
+      "stateHash": "521098881d9f1078"
     },
     {
       "tick": 8280,
-      "stateHash": "6554fb70db4ed103"
+      "stateHash": "ab7b3a0056bca31e"
     },
     {
       "tick": 8340,
-      "stateHash": "1e534aa6c266d030"
+      "stateHash": "fa1d89320f672c30"
     },
     {
       "tick": 8400,
-      "stateHash": "258b6b9dc0fc7cc0"
+      "stateHash": "d07db49c8af46153"
     },
     {
       "tick": 8460,
-      "stateHash": "210eb1b9d16649f8"
+      "stateHash": "b2a5d627625c7e9f"
     },
     {
       "tick": 8520,
-      "stateHash": "a321ec901109f1e0"
+      "stateHash": "3c251247b5fc969d"
     },
     {
       "tick": 8580,
-      "stateHash": "c835f6423239a273"
+      "stateHash": "a14306a172d49629"
     },
     {
       "tick": 8640,
-      "stateHash": "db9b89b108fcd746"
+      "stateHash": "b219f79c351a02ec"
     },
     {
       "tick": 8700,
-      "stateHash": "a93e90ee666a867e"
+      "stateHash": "5c09fe33a422f486"
     },
     {
       "tick": 8760,
-      "stateHash": "dc1628291cc08e0c"
+      "stateHash": "06da04bdc668b927"
     },
     {
       "tick": 8820,
-      "stateHash": "2fde8ecc3d5a73b3"
+      "stateHash": "68cfc6342fc9dce4"
     },
     {
       "tick": 8880,
-      "stateHash": "9695e3984507abd2"
+      "stateHash": "f90d364115f3e6dc"
     },
     {
       "tick": 8940,
-      "stateHash": "2e359016b0b15507"
+      "stateHash": "b108835ccac64a01"
     },
     {
       "tick": 9000,
-      "stateHash": "a43d9b5723953338"
+      "stateHash": "f70127bb9006b9bb"
     },
     {
       "tick": 9060,
-      "stateHash": "9c94e52f3aa469b0"
+      "stateHash": "a175a011fad50c1c"
     },
     {
       "tick": 9120,
-      "stateHash": "85b5266483f0f719"
+      "stateHash": "b0ace56b62d44c62"
     },
     {
       "tick": 9180,
-      "stateHash": "95eb4929b82a5dcd"
+      "stateHash": "ee67adafb336e669"
     },
     {
       "tick": 9240,
-      "stateHash": "0ec738230bd2657f"
+      "stateHash": "6620ca7501a709a9"
     },
     {
       "tick": 9300,
-      "stateHash": "1e0af5cc3cf60fbc"
+      "stateHash": "16f398a90e7d4e02"
     },
     {
       "tick": 9360,
-      "stateHash": "8cc331459c34c029"
+      "stateHash": "0b20efd3a27b00d4"
     },
     {
       "tick": 9420,
-      "stateHash": "42346f8d35a09f74"
+      "stateHash": "594185c979a8158e"
     },
     {
       "tick": 9480,
-      "stateHash": "8e8a063c583c8276"
+      "stateHash": "bb9432ae22a7049f"
     },
     {
       "tick": 9540,
-      "stateHash": "e9589cea9d8a8ac5"
+      "stateHash": "1a5e7afb28ebd8cc"
     },
     {
       "tick": 9600,
-      "stateHash": "5bd5d000ef2fd671"
+      "stateHash": "1b15eab42fba37d5"
     },
     {
       "tick": 9660,
-      "stateHash": "d822bf18d887c0b7"
+      "stateHash": "b09b243d9e99021a"
     },
     {
       "tick": 9720,
-      "stateHash": "f58c3a6b7510075a"
+      "stateHash": "cc82840cecb0a9f5"
     },
     {
       "tick": 9780,
-      "stateHash": "50d57c1f3bd00103"
+      "stateHash": "5024d0224fb3b81d"
     },
     {
       "tick": 9840,
-      "stateHash": "b4c2141f560aec72"
+      "stateHash": "82c67e4d73f1df04"
     },
     {
       "tick": 9900,
-      "stateHash": "b6a4b801430a7aa9"
+      "stateHash": "443bcf3ad0ca55fb"
     },
     {
       "tick": 9960,
-      "stateHash": "771eda065f533e13"
+      "stateHash": "ab9c6188be6486f0"
     },
     {
       "tick": 10020,
-      "stateHash": "411521f7ee3539f2"
+      "stateHash": "6a090e1d77bb5e32"
     },
     {
       "tick": 10080,
-      "stateHash": "e87c293d27ce815e"
+      "stateHash": "95425b53adb6d3b4"
     },
     {
       "tick": 10140,
-      "stateHash": "27d758c77199f6ea"
+      "stateHash": "bfa88a8d755ea1b8"
     },
     {
       "tick": 10200,
-      "stateHash": "e3d9248e17e16a9b"
+      "stateHash": "e9d1296d8d610837"
     },
     {
       "tick": 10260,
-      "stateHash": "aad676b069b33307"
+      "stateHash": "e7d0b5854e198cb2"
     },
     {
       "tick": 10320,
-      "stateHash": "f4ee68f1b2a28bee"
+      "stateHash": "3e7980835aafea22"
     },
     {
       "tick": 10380,
-      "stateHash": "79aaed3db3ecb9df"
+      "stateHash": "3addbf11ec269863"
     },
     {
       "tick": 10440,
-      "stateHash": "16219572b5750476"
+      "stateHash": "7faf68a2ee045bac"
     },
     {
       "tick": 10500,
-      "stateHash": "fd8dd803ebf01ab3"
+      "stateHash": "ae13f470c94c7bb2"
     },
     {
       "tick": 10560,
-      "stateHash": "704ea5658f93a05c"
+      "stateHash": "8981a0eaa8793dc1"
     },
     {
       "tick": 10620,
-      "stateHash": "a4619fa5bec44831"
+      "stateHash": "c4d173da14d8b73e"
     },
     {
       "tick": 10680,
-      "stateHash": "ac29ab845ad52f3f"
+      "stateHash": "9c364d1d65668830"
     },
     {
       "tick": 10740,
-      "stateHash": "3afbc7cfc2c32101"
+      "stateHash": "4e5771e56f7145cb"
     },
     {
       "tick": 10800,
-      "stateHash": "e999778408a458de"
+      "stateHash": "57d60f3985601927"
     },
     {
       "tick": 10860,
-      "stateHash": "554eb7b700d15088"
+      "stateHash": "123c71dc8c09e0f4"
     },
     {
       "tick": 10920,
-      "stateHash": "f03912c56526982c"
+      "stateHash": "b439f0ef44944e5a"
     },
     {
       "tick": 10980,
-      "stateHash": "534b1c007c169882"
+      "stateHash": "a766384a4c10678a"
     },
     {
       "tick": 11040,
-      "stateHash": "6519c9f59bb827d5"
+      "stateHash": "4025ea804299f521"
     },
     {
       "tick": 11100,
-      "stateHash": "4b1aabca7e280008"
+      "stateHash": "6988b6bd1478d155"
     },
     {
       "tick": 11160,
-      "stateHash": "3684a8831cd79e27"
+      "stateHash": "cd8d2183d66ce580"
     },
     {
       "tick": 11220,
-      "stateHash": "e69974ea040a9180"
+      "stateHash": "f7b401b90d90e056"
     },
     {
       "tick": 11280,
-      "stateHash": "2ee1e8811557df67"
+      "stateHash": "bdc289731274c2f3"
     },
     {
       "tick": 11340,
-      "stateHash": "a7c90b9afaf69834"
+      "stateHash": "24732bd632507563"
     },
     {
       "tick": 11400,
-      "stateHash": "a124a3b83e0d1fec"
+      "stateHash": "3f2c1fc85570bfdf"
     },
     {
       "tick": 11460,
-      "stateHash": "2a4404a6e239077a"
+      "stateHash": "9cef2f4ad1c40358"
     },
     {
       "tick": 11520,
-      "stateHash": "d6a7c95edf6ecedf"
+      "stateHash": "0623fdf47c5a31ee"
     },
     {
       "tick": 11580,
-      "stateHash": "30a31f4276cbf879"
+      "stateHash": "8e2da80a4de8faf1"
     },
     {
       "tick": 11640,
-      "stateHash": "6c5651ddc481d9b5"
+      "stateHash": "044d4620f6629f62"
     },
     {
       "tick": 11700,
-      "stateHash": "6c3cd6a4e6cb4c22"
+      "stateHash": "0846e0398c860c86"
     },
     {
       "tick": 11760,
-      "stateHash": "67210869dd0a40b6"
+      "stateHash": "c55f613883e3c377"
     },
     {
       "tick": 11820,
-      "stateHash": "b5dfee67a148c0fd"
+      "stateHash": "6645f0b46dc4a091"
     },
     {
-      "tick": 11880,
-      "stateHash": "cde5afdd46719d11"
-    },
-    {
-      "tick": 11940,
-      "stateHash": "a2a5ca0e05a725a9"
-    },
-    {
-      "tick": 12000,
-      "stateHash": "daee27a1e623534b"
-    },
-    {
-      "tick": 12060,
-      "stateHash": "b717dfe0a4716ebb"
-    },
-    {
-      "tick": 12120,
-      "stateHash": "2986f8f0b5227210"
-    },
-    {
-      "tick": 12180,
-      "stateHash": "62ee65ee24fe57ed"
-    },
-    {
-      "tick": 12240,
-      "stateHash": "7777a7785045b092"
-    },
-    {
-      "tick": 12300,
-      "stateHash": "f7f48101d1654312"
-    },
-    {
-      "tick": 12360,
-      "stateHash": "b1b022e8599a8777"
-    },
-    {
-      "tick": 12420,
-      "stateHash": "54a29277a3a91084"
-    },
-    {
-      "tick": 12480,
-      "stateHash": "07903e836600cdf3"
-    },
-    {
-      "tick": 12540,
-      "stateHash": "384984e9e3a03897"
-    },
-    {
-      "tick": 12600,
-      "stateHash": "5fc51385383f9685"
-    },
-    {
-      "tick": 12660,
-      "stateHash": "ca5d3ff0a6498acc"
-    },
-    {
-      "tick": 12720,
-      "stateHash": "ff10ca0ce4f1fe4b"
-    },
-    {
-      "tick": 12780,
-      "stateHash": "f4d45c931d66544f"
-    },
-    {
-      "tick": 12840,
-      "stateHash": "ddb5d001f21e624a"
-    },
-    {
-      "tick": 12900,
-      "stateHash": "1258f72862540811"
-    },
-    {
-      "tick": 12960,
-      "stateHash": "0e1bf68505f822b2"
-    },
-    {
-      "tick": 13020,
-      "stateHash": "28663bedfed35e44"
-    },
-    {
-      "tick": 13080,
-      "stateHash": "98245c8a119f7b2d"
-    },
-    {
-      "tick": 13140,
-      "stateHash": "c78b1ea8134a6d87"
-    },
-    {
-      "tick": 13200,
-      "stateHash": "5b50d5875ad56e79"
-    },
-    {
-      "tick": 13260,
-      "stateHash": "256978ed47c4d277"
-    },
-    {
-      "tick": 13320,
-      "stateHash": "47a6243c522e06e0"
-    },
-    {
-      "tick": 13380,
-      "stateHash": "7a4c832677007ad9"
-    },
-    {
-      "tick": 13440,
-      "stateHash": "6f425f1fcc4e36c0"
-    },
-    {
-      "tick": 13500,
-      "stateHash": "4e5e76d34e3d0fad"
-    },
-    {
-      "tick": 13560,
-      "stateHash": "02c6ad8211da08d3"
-    },
-    {
-      "tick": 13620,
-      "stateHash": "e08012b318d78e22"
-    },
-    {
-      "tick": 13680,
-      "stateHash": "7302678971f709bd"
-    },
-    {
-      "tick": 13740,
-      "stateHash": "78db9f9e64c719be"
-    },
-    {
-      "tick": 13800,
-      "stateHash": "c6b311ff210cab24"
-    },
-    {
-      "tick": 13860,
-      "stateHash": "a471131c6d823274"
-    },
-    {
-      "tick": 13920,
-      "stateHash": "5c03b45248c17be1"
-    },
-    {
-      "tick": 13980,
-      "stateHash": "e2ca8590c8cd812a"
-    },
-    {
-      "tick": 14040,
-      "stateHash": "8ae0b848bd9dca0c"
-    },
-    {
-      "tick": 14100,
-      "stateHash": "6d282790447811b2"
-    },
-    {
-      "tick": 14160,
-      "stateHash": "a3f86433514ef092"
-    },
-    {
-      "tick": 14220,
-      "stateHash": "8659c577fce5d565"
-    },
-    {
-      "tick": 14280,
-      "stateHash": "0571c2a4830c9bd4"
-    },
-    {
-      "tick": 14340,
-      "stateHash": "60799baa2eebe0b7"
-    },
-    {
-      "tick": 14400,
-      "stateHash": "8858000a543dc2ba"
-    },
-    {
-      "tick": 14460,
-      "stateHash": "3d1301ed1379c35c"
-    },
-    {
-      "tick": 14520,
-      "stateHash": "7657bdb737080da3"
-    },
-    {
-      "tick": 14580,
-      "stateHash": "abfe161b8687bd7e"
-    },
-    {
-      "tick": 14640,
-      "stateHash": "0be57f7997944123"
-    },
-    {
-      "tick": 14700,
-      "stateHash": "b5ff03416bd3b375"
-    },
-    {
-      "tick": 14760,
-      "stateHash": "2c5c6045dfe73b0e"
-    },
-    {
-      "tick": 14820,
-      "stateHash": "e4d3211daa367f71"
-    },
-    {
-      "tick": 14880,
-      "stateHash": "14a48aa9caa7e72e"
-    },
-    {
-      "tick": 14940,
-      "stateHash": "7476fe3442fd747f"
-    },
-    {
-      "tick": 15000,
-      "stateHash": "c2e9c2b62da9cc35"
-    },
-    {
-      "tick": 15060,
-      "stateHash": "be8aef89e580e3ef"
-    },
-    {
-      "tick": 15120,
-      "stateHash": "4eed837945652a63"
-    },
-    {
-      "tick": 15180,
-      "stateHash": "e912e61d7bab957c"
-    },
-    {
-      "tick": 15240,
-      "stateHash": "239dd6d6c460c671"
-    },
-    {
-      "tick": 15300,
-      "stateHash": "df9406211500a83f"
-    },
-    {
-      "tick": 15360,
-      "stateHash": "4dc835db14b37c52"
-    },
-    {
-      "tick": 15420,
-      "stateHash": "9efd12d07671e6e4"
-    },
-    {
-      "tick": 15480,
-      "stateHash": "ffd7ca3c3e05ad50"
-    },
-    {
-      "tick": 15540,
-      "stateHash": "67d4fdbc000a43ef"
-    },
-    {
-      "tick": 15600,
-      "stateHash": "b835c0c627d9355c"
-    },
-    {
-      "tick": 15660,
-      "stateHash": "40dd834ea3184dbe"
-    },
-    {
-      "tick": 15720,
-      "stateHash": "ca6979f244d8842e"
-    },
-    {
-      "tick": 15780,
-      "stateHash": "d775a2c33e50d3a0"
-    },
-    {
-      "tick": 15840,
-      "stateHash": "a93a016a4b1c9fcf"
-    },
-    {
-      "tick": 15900,
-      "stateHash": "fd4520a53e882109"
-    },
-    {
-      "tick": 15960,
-      "stateHash": "8a9d97ee2d941249"
-    },
-    {
-      "tick": 16020,
-      "stateHash": "0cfeb6796bbac7d6"
-    },
-    {
-      "tick": 16080,
-      "stateHash": "0fb074e416f9e628"
-    },
-    {
-      "tick": 16140,
-      "stateHash": "b93d1c8266c0c6b5"
-    },
-    {
-      "tick": 16200,
-      "stateHash": "5a587ac671bb05fd"
-    },
-    {
-      "tick": 16260,
-      "stateHash": "78cfcca98c51dbb9"
-    },
-    {
-      "tick": 16320,
-      "stateHash": "ffc3c42170818618"
-    },
-    {
-      "tick": 16380,
-      "stateHash": "3086ff510b6239fc"
-    },
-    {
-      "tick": 16440,
-      "stateHash": "610a5733aa2874b4"
-    },
-    {
-      "tick": 16500,
-      "stateHash": "d5ce19d5a1f09df8"
-    },
-    {
-      "tick": 16560,
-      "stateHash": "c85d7316712c9bf8"
-    },
-    {
-      "tick": 16620,
-      "stateHash": "578a7350becbce0b"
-    },
-    {
-      "tick": 16680,
-      "stateHash": "e66bdd054006d025"
-    },
-    {
-      "tick": 16740,
-      "stateHash": "0e756d21d450b114"
-    },
-    {
-      "tick": 16800,
-      "stateHash": "0ca4de680263b2a3"
-    },
-    {
-      "tick": 16860,
-      "stateHash": "86a9982601313354"
-    },
-    {
-      "tick": 16920,
-      "stateHash": "5019cd6b9a0bd447"
-    },
-    {
-      "tick": 16980,
-      "stateHash": "e1bd022e7136484a"
-    },
-    {
-      "tick": 17040,
-      "stateHash": "54cc9eb43580d106"
-    },
-    {
-      "tick": 17100,
-      "stateHash": "90a4e644e51732c7"
-    },
-    {
-      "tick": 17160,
-      "stateHash": "71204117d9d17269"
-    },
-    {
-      "tick": 17220,
-      "stateHash": "a7a5a4ae72fbb748"
-    },
-    {
-      "tick": 17280,
-      "stateHash": "bbd29e2b1f9bb668"
-    },
-    {
-      "tick": 17340,
-      "stateHash": "be7ce9dde775a763"
-    },
-    {
-      "tick": 17400,
-      "stateHash": "c1056b7f2d6e55a1"
-    },
-    {
-      "tick": 17426,
-      "stateHash": "8699d218de76f0b6"
+      "tick": 11834,
+      "stateHash": "c3a71dde71587e38"
     }
   ],
   "expectedOutcome": {
     "phase": "level_clear",
-    "score": 5505,
-    "lives": 3
+    "score": 5402,
+    "lives": 4
   }
 }

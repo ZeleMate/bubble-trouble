@@ -112,6 +112,11 @@ const ALTERNATIVES_PER_FRAME = 3;
 const MAX_BACKTRACKS = 400;
 /** The furthest one failure sends the search back, in Macros. */
 const MAX_JUMP = 16;
+/**
+ * Decisions one seed may take before the recorder moves on to the next seed;
+ * a seed that needs more has usually spent what its goals needed.
+ */
+const MAX_DECISIONS = 1_500;
 
 function cellKey(x: number, y: number): number {
   return y * ARENA_WIDTH + x;
@@ -591,6 +596,7 @@ export function playForGoals(spec: BotSpec): BotResult {
   // Repeated failures go back further each time, up to MAX_JUMP Macros, so a
   // mistake made several Macros earlier can still be undone.
   let jump = 1;
+  let decisions = 0;
   let bestGoalScore = -Infinity;
   let stalledMacros = 0;
   let metGoals = 0;
@@ -682,6 +688,14 @@ export function playForGoals(spec: BotSpec): BotResult {
           SEARCH_DEPTH + 2 * Math.floor(stalledMacros / STALL_MACROS),
         )
       : SEARCH_DEPTH;
+    decisions += 1;
+    if (decisions > MAX_DECISIONS) {
+      return {
+        ok: false,
+        reason: `gave up after ${String(MAX_DECISIONS)} decisions`,
+        unmetGoals: unmet(),
+      };
+    }
     const ranked = rankMacros(spec, node, depthLimit);
     const first = ranked[0];
     if (first === undefined) {
