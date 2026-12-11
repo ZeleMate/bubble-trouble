@@ -347,7 +347,7 @@ export const GOLDEN_REPLAYS: readonly ReplaySpec[] = [
     levels: C,
     mode: "classic",
     levelId: "classic-01",
-    seed: 1,
+    seed: 2,
     endAt: "run_won",
     maxTicks: 120_000,
     goals: [
@@ -376,7 +376,7 @@ export const GOLDEN_REPLAYS: readonly ReplaySpec[] = [
     levels: C,
     mode: "classic",
     levelId: "classic-09",
-    seed: 34,
+    seed: 1,
     endAt: "level_clear",
     goals: [
       {
@@ -426,7 +426,7 @@ export const GOLDEN_REPLAYS: readonly ReplaySpec[] = [
     levels: C,
     mode: "classic",
     levelId: "classic-07",
-    seed: 82,
+    seed: 5,
     endAt: "level_clear",
     goals: [
       eventGoal(
@@ -446,8 +446,16 @@ export const GOLDEN_REPLAYS: readonly ReplaySpec[] = [
             ? 1
             : -1;
         },
-        // Draw the three Jewels together, counted in pushes.
-        shape: (state) => -40_000 * pushesToFuseJewels(state),
+        // Draw the three Jewels together, counted in pushes, and get down to one
+        // Enemy: the search gives no credit for Enemies while a goal is owed.
+        shape: (state) =>
+          -40_000 * pushesToFuseJewels(state) -
+          10_000 *
+            Math.max(
+              0,
+              state.arena.enemies.filter((e) => e.state !== "eliminated")
+                .length - 1,
+            ),
       },
     ],
   },
@@ -501,7 +509,7 @@ export const GOLDEN_REPLAYS: readonly ReplaySpec[] = [
     levels: C,
     mode: "classic",
     levelId: "classic-08",
-    seed: 23,
+    seed: 1,
     endAt: "level_clear",
     goals: [
       {

@@ -120,7 +120,7 @@ Every authored and property-generated `LevelDefinition` is verified by Zod schem
 ## 3. Campaign Pacing, Par Schedule & `rulesOverrides`
 
 - **Per-Act Structure**: Each Classic **Act** follows **Teach → Twist → Act Exam**, balancing symmetric ricochet **Arenas** with asymmetric tactical layouts.
-- **Dense Bubble Mazes** ([ADR 0008](../decisions/0008-sixteen-by-eleven-arena-and-bubble-mazes.md)): Redrawn Classic **Levels** (Acts 1 and 2 so far) build their rooms and corridors from **Bubbles** of any kind: `62–88` of the `176` cells, no `#` walls, and open floor from `P` to every **Enemy** spawn. Bounce **Bubbles** are the lasting walls, since a blocked push can't pop them. Acts 3 and 4 keep their trimmed layouts until they are redrawn.
+- **Dense Bubble Mazes** ([ADR 0008](../decisions/0008-sixteen-by-eleven-arena-and-bubble-mazes.md)): Redrawn Classic **Levels** (Acts 1 to 3 so far) build their rooms and corridors from **Bubbles** of any kind: `62–88` of the `176` cells, no `#` walls, and open floor from `P` to every **Enemy** spawn. Bounce **Bubbles** are the lasting walls, since a blocked push can't pop them. Act 4 keeps its trimmed layouts until it is redrawn.
 - **Enemy Count Curve**: Act 1 (`3 → 4 → 4`), Act 2 (`4 → 5 → 5`), Act 3 (`5 → 6 → 6`), Act 4 (`6 → 7 → 8`).
 - **Reinforcements (`spawnDelayTicks > 0`)**: None in Act 1; `1–2` incubating waves (`540–900` **Ticks**) from `classic-05` through `classic-12` and `showcase-01`/`showcase-02`.
 - **Jewel Fusion Cadence**: `3` **Jewels** on `classic-07`, `classic-09`, `showcase-02`; `4` **Jewels** on `classic-10`, `classic-12`.
@@ -247,54 +247,54 @@ c..............c
 ### Act 3 — Kelp Trenches (`theme: "act3_kelp"`, `musicTrack: "act3"`, `parTimeBonus: 4000`)
 
 **`classic-07` — Emerald Vault** (`act: 3, order: 1, parSeconds: 75`, 3 **Jewels**)
-- Enemies (5): `urchin (7,0)`, `urchin (1,5)`, `crab (14,5)`, `squid (14,2)`, `crab (1,2) @660t`
+- Enemies (5): `urchin (6,0)`, `urchin (0,5)`, `crab (15,5)`, `squid (10,0)`, `crab (9,6) @660t`
 
 ```text
-..c..#....#..c..
-..J..1....1..J..
-..#..........#..
-....c..3...c....
-.#..2......2..#.
-....c..J...c....
-.#..1......1..#.
-....c..3...c....
-..#..........#..
-..c....P.....c..
-.....#....#.....
+c...c..cc...c..c
+..c.cc.11.cc....
+.cc...........c.
+.c..Jcccc13.c.cc
+.cc......ccc.cc.
+..c....J.....c..
+.cc.ccc......cc.
+cc.c.31ccccJ..c.
+.c...........cc.
+....cc.11.cc.c..
+c..c..Pcc..c...c
 ```
 
 **`classic-08` — Inky Switchback** (`act: 3, order: 2, parSeconds: 80`)
-- Enemies (6): `urchin (7,0)`, `crab (1,3)`, `crab (14,7)`, `squid (10,0)`, `squid (2,8)`, `squid (7,2) @780t`
+- Enemies (6): `urchin (7,1)`, `crab (0,1)`, `crab (1,7)`, `squid (14,1)`, `squid (10,4)`, `squid (15,7) @780t`
 
 ```text
-.###..1....c..#.
-...c..#...2...#.
-.1...d...#..3...
-...##....c..##..
-.c....D....1..c.
-...#..2...#.....
-.c..1....D....c.
-..##..c....##...
-...3..#...d...1.
-.#...2...#..P...
-.#..c....1..###.
+.cc...c.cc....c.
+....c...........
+cc.cc2c.cdcc3...
+1ccc.ccccc.c2...
+........c.......
+...cccc...ccc2cc
+...1D.cccccc..cc
+..........c.....
+ccc.2ccdc...c...
+cccccccc.cc13...
+1....P..........
 ```
 
 **`classic-09` — Sunken Reliquary** (`act: 3, order: 3, parSeconds: 85`, 3 **Jewels**)
-- Enemies (6): `crab (0,1)`, `crab (15,1)`, `squid (5,4)`, `squid (10,4)`, `crab (0,6) @540t`, `squid (15,6) @900t`
+- Enemies (6): `crab (0,4)`, `crab (15,4)`, `squid (3,2)`, `squid (12,2)`, `crab (0,6) @540t`, `squid (15,6) @900t`
 
 ```text
-.#..c..3...c..#.
-...1..dd....1...
-.##.#..J...#.##.
-..c...2..2...c..
-...#........#...
-..J..D.c..D..J..
-...#........#...
-..c...2..c...c..
-.##.#......#.##.
-...1...P....1...
-.#..c..3...c..#.
+cccc........cccc
+.cc..c.Jc.c..cc.
+......cddc......
+.c..ccc..ccc..c.
+..c...cccc...c..
+.cDcJ..33..JcDc.
+..c...cccc...c..
+.c..cc....cc..c.
+.....c.cc.c.....
+.cc..1....1..cc.
+cccc...P....cccc
 ```
 
 ### Act 4 — Abyssal Reef (`theme: "act4_abyss"`, `musicTrack: "act4"`, `parTimeBonus: 5000`)

@@ -242,6 +242,7 @@ describe("Full 12-Level Classic Campaign (Acts 1–4)", () => {
 const MAZE_ACTS: readonly (readonly ClassicLevelDefinition[])[] = [
   ACT1_CLASSIC_LEVELS,
   ACT2_CLASSIC_LEVELS,
+  ACT3_CLASSIC_LEVELS,
 ];
 
 /** Cells reachable from Pip over open floor only, without pushing a Bubble. */

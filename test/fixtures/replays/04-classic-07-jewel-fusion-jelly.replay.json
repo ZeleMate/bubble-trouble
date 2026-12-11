@@ -1,172 +1,124 @@
 {
   "schemaVersion": 1,
-  "rulesVersion": "0.2.2",
+  "rulesVersion": "0.2.3",
   "levelId": "classic-07",
   "mode": "classic",
-  "seed": 83,
-  "totalTicks": 1363,
+  "seed": 5,
+  "totalTicks": 859,
   "inputs": [
     [90, null, false],
-    [12, "up", false],
-    [12, "left", false],
-    [36, "up", false],
-    [1, "right", true],
-    [24, null, false],
-    [13, "down", false],
-    [48, "right", false],
+    [24, "up", false],
+    [60, "right", false],
     [1, "up", true],
     [24, null, false],
-    [35, "up", false],
+    [23, "up", false],
     [12, "left", false],
-    [12, "up", false],
-    [1, "right", true],
-    [24, null, false],
-    [73, "left", false],
-    [12, "down", false],
-    [24, "left", false],
-    [24, "up", false],
-    [1, "right", true],
-    [24, null, false],
-    [23, "right", false],
-    [12, "up", false],
-    [12, "right", false],
-    [1, "down", true],
-    [204, null, false],
-    [11, "down", false],
-    [42, null, false],
-    [1, "right", true],
-    [24, null, false],
-    [13, "left", false],
-    [12, "down", false],
-    [1, "right", true],
-    [24, null, false],
-    [13, "down", false],
-    [24, "right", false],
-    [1, "down", true],
-    [24, null, false],
-    [11, "down", false],
-    [12, "right", false],
-    [1, "up", true],
-    [24, null, false],
-    [73, "right", false],
-    [12, "up", false],
-    [24, "right", false],
-    [24, "up", false],
     [1, "left", true],
     [24, null, false],
-    [25, "down", false],
-    [12, "left", false],
-    [24, "down", false],
+    [13, "up", false],
+    [24, "left", false],
+    [12, "up", false],
+    [24, "left", false],
+    [12, "down", false],
     [1, "right", true],
     [24, null, false],
     [13, "up", false],
     [36, "left", false],
+    [12, "up", false],
+    [1, "up", true],
+    [24, null, false],
+    [11, "up", false],
+    [12, "right", false],
+    [1, "down", true],
+    [24, null, false],
+    [23, "down", false],
+    [36, "right", false],
+    [1, "up", true],
+    [24, null, false],
+    [49, "left", false],
     [12, "down", false],
-    [60, "left", false],
-    [1, "left", true],
-    [4, null, false]
+    [1, "right", true],
+    [24, null, false],
+    [47, "right", false],
+    [12, "down", false],
+    [48, "right", false],
+    [12, "down", false],
+    [24, "right", false],
+    [1, "right", true],
+    [24, null, false],
+    [11, "right", false],
+    [1, "up", true],
+    [6, null, false]
   ],
   "checkpoints": [
     {
       "tick": 0,
-      "stateHash": "da62d939f2f2865b"
+      "stateHash": "ffe19c72674810c0"
     },
     {
       "tick": 60,
-      "stateHash": "2a601b51a8621455"
+      "stateHash": "187fe833db731296"
     },
     {
       "tick": 120,
-      "stateHash": "87bade1a0329a76e"
+      "stateHash": "10ba6f1020c2f47e"
     },
     {
       "tick": 180,
-      "stateHash": "ae0e93552b64d1a4"
+      "stateHash": "cbedd613ca457651"
     },
     {
       "tick": 240,
-      "stateHash": "c409c6510989183c"
+      "stateHash": "1981a7c2b516b2cd"
     },
     {
       "tick": 300,
-      "stateHash": "7d5d76566d8b386a"
+      "stateHash": "ec041aa51f0629b6"
     },
     {
       "tick": 360,
-      "stateHash": "b5a5319d5ddd6795"
+      "stateHash": "e5b7c6a1f0a1c6db"
     },
     {
       "tick": 420,
-      "stateHash": "66a53eda8d4ea100"
+      "stateHash": "4e6b3790ab7bb21e"
     },
     {
       "tick": 480,
-      "stateHash": "cf692948a9f7447f"
+      "stateHash": "57fb3714968a2fcf"
     },
     {
       "tick": 540,
-      "stateHash": "b21f99f2d10aed55"
+      "stateHash": "6dbd64d33e39844a"
     },
     {
       "tick": 600,
-      "stateHash": "f182f45d54be6275"
+      "stateHash": "d83f973a11c4e7c6"
     },
     {
       "tick": 660,
-      "stateHash": "f287f491e6489cd3"
+      "stateHash": "2f594cb516ccb50a"
     },
     {
       "tick": 720,
-      "stateHash": "89b113b706451494"
+      "stateHash": "90bff60eae100ef7"
     },
     {
       "tick": 780,
-      "stateHash": "87185da23dae9203"
+      "stateHash": "3a753061ffea3eae"
     },
     {
       "tick": 840,
-      "stateHash": "3fa411be46e3f6d1"
+      "stateHash": "d41ed94a353d830d"
     },
     {
-      "tick": 900,
-      "stateHash": "d04564cf109e20b3"
-    },
-    {
-      "tick": 960,
-      "stateHash": "ac02a4eb71cc753d"
-    },
-    {
-      "tick": 1020,
-      "stateHash": "1796c518d25f6755"
-    },
-    {
-      "tick": 1080,
-      "stateHash": "ef6626288c1915c7"
-    },
-    {
-      "tick": 1140,
-      "stateHash": "b4a726004554af4b"
-    },
-    {
-      "tick": 1200,
-      "stateHash": "9fc0aad9f7779495"
-    },
-    {
-      "tick": 1260,
-      "stateHash": "0b3cd0a946c892a1"
-    },
-    {
-      "tick": 1320,
-      "stateHash": "dadb3516c3cf5a24"
-    },
-    {
-      "tick": 1363,
-      "stateHash": "1b156a4f3123ae17"
+      "tick": 859,
+      "stateHash": "ffcdb83d8973b7cc"
     }
   ],
   "expectedOutcome": {
     "phase": "level_clear",
-    "score": 9319,
-    "lives": 3
+    "score": 14617,
+    "lives": 4
   }
 }
