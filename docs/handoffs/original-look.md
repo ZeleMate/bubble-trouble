@@ -70,7 +70,7 @@ Not checked: the official X guide on ambrosiaarchive.com (expired certificate), 
 
 ## Where we are
 
-**The shipped game** (`main`) is far off: 20 bubbles on level 1, small see-through bubbles, dark two-tone floor, teal wall blocks and a Mac OS 7 window with a grey sidebar. The code follows `docs/spec/02` and `04`. The spec chose that look and nobody compared the result with the original.
+**The shipped game** (`main`) now has the `16 × 11` Arena and dense Bubble mazes across all 12 Classic Levels ([ADR 0008](../decisions/0008-sixteen-by-eleven-arena-and-bubble-mazes.md), issue `#64`), but visually it is still far off: small see-through bubbles, dark two-tone floor, Mac OS 7 window chrome with a grey sidebar, and cartoon sprites. The presentation code follows `docs/spec/02`, where nobody compared the result with the original.
 
 **The prototype** is in `prototypes/level-1-look/`. It runs the real simulation with a new level, renderer and page styling, and leaves the shipped game alone. Run `pnpm run dev`, then open `/prototypes/level-1-look/`.
 
@@ -79,15 +79,15 @@ Worth keeping:
 - Painting shapes large with gradients, sampling them down to 40 px, then dithering to fewer colours gives a convincing pre-rendered look.
 - Dropping the border and sidebar, and drawing the score strip in the canvas.
 
-Still wrong, likely most visible first:
-1. ~~**Grid is 15 × 13**, nearly square. The original is 16 × 11 and wide.~~ Fixed: the Arena is 16 × 11 ([ADR 0008](../decisions/0008-sixteen-by-eleven-arena-and-bubble-mazes.md)), and the prototype uses it.
+Still wrong (grid and Level density are done; visual presentation remains):
+1. ~~**Grid is 15 × 13**, nearly square. The original is 16 × 11 and wide.~~ Fixed: the Arena is 16 × 11 ([ADR 0008](../decisions/0008-sixteen-by-eleven-arena-and-bubble-mazes.md)), and all 12 Classic Levels are redrawn as dense Bubble mazes (62–88 Bubbles, no `#` walls).
 2. **Bubbles** leave gaps and are too smooth and clean. They need to touch and have a mottled surface.
 3. **Background** reads as separate illustrated corals on pebbles. It needs to be a dense, noisy, saturated 256 px tile that repeats.
 4. **Enemies and Pip** look like modern cartoon icons. Urchins have angry eyes, and Pip has teal fins and spikes. Aim for small rendered objects.
-5. **HUD lettering** is too thin and regular.
+5. **HUD lettering** is too thin and regular, and the Retro frame still has the Mac border and grey sidebar instead of an in-canvas 640 × 480 layout with the score strip at the bottom.
 6. **Effects are missing:** star scatter, coloured score pop-ups, enemies visible inside bubbles.
 7. **No title screen** in this style.
-8. Only level 1 sprites exist. Crab, squid, jelly, dynamite, purple and gold bubbles, blasts, Freeze and Invisibility still use the old art.
+8. Only level 1 sprites exist in the prototype. Crab, squid, jelly, dynamite, purple and gold bubbles, blasts, Freeze and Invisibility still use the old art.
 
 ## Decisions for the owner
 
@@ -105,8 +105,8 @@ Ask these first, because they change the size of the job.
 2. Perfect **one still frame** in the prototype: 16 × 11 grid, bubbles, one background, Pip, one enemy, HUD. Show the owner and repeat until they say it matches. Do not roll out before that.
 3. Add the remaining sprites and one background tile per Act (the original has at least six), and check them on a contact sheet.
 4. Update `docs/spec/01`, `02` and `04`, and record the direction in a new ADR.
-5. Move it into the real Retro renderer and shell.
-6. Change the grid, redo the levels Act by Act, tune difficulty, and re-record Replays.
+5. Move it into the real Retro renderer and shell (including the 40 px tiles / 640 × 480 in-canvas frame and bottom HUD strip).
+6. ~~Change the grid, redo the levels Act by Act, and re-record Replays.~~ Done (`#64`, `0.2.0`–`0.2.4`); tune difficulty if needed once the new visuals land.
 7. Delete the prototype.
 
 Steps 4 to 6 should be separate PRs.

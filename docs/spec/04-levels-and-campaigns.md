@@ -120,7 +120,7 @@ Every authored and property-generated `LevelDefinition` is verified by Zod schem
 ## 3. Campaign Pacing, Par Schedule & `rulesOverrides`
 
 - **Per-Act Structure**: Each Classic **Act** follows **Teach → Twist → Act Exam**, balancing symmetric ricochet **Arenas** with asymmetric tactical layouts.
-- **Dense Bubble Mazes** ([ADR 0008](../decisions/0008-sixteen-by-eleven-arena-and-bubble-mazes.md)): Redrawn Classic **Levels** (Acts 1 to 3 so far) build their rooms and corridors from **Bubbles** of any kind: `62–88` of the `176` cells, no `#` walls, and open floor from `P` to every **Enemy** spawn. Bounce **Bubbles** are the lasting walls, since a blocked push can't pop them. Act 4 keeps its trimmed layouts until it is redrawn.
+- **Dense Bubble Mazes** ([ADR 0008](../decisions/0008-sixteen-by-eleven-arena-and-bubble-mazes.md)): All 12 Classic **Levels** (Acts 1 to 4) build their rooms and corridors from **Bubbles** of any kind: `62–88` of the `176` cells, no `#` walls, and open floor from `P` to every **Enemy** spawn. Bounce **Bubbles** are the lasting walls, since a blocked push can't pop them.
 - **Enemy Count Curve**: Act 1 (`3 → 4 → 4`), Act 2 (`4 → 5 → 5`), Act 3 (`5 → 6 → 6`), Act 4 (`6 → 7 → 8`).
 - **Reinforcements (`spawnDelayTicks > 0`)**: None in Act 1; `1–2` incubating waves (`540–900` **Ticks**) from `classic-05` through `classic-12` and `showcase-01`/`showcase-02`.
 - **Jewel Fusion Cadence**: `3` **Jewels** on `classic-07`, `classic-09`, `showcase-02`; `4` **Jewels** on `classic-10`, `classic-12`.
@@ -300,54 +300,54 @@ cccc...P....cccc
 ### Act 4 — Abyssal Reef (`theme: "act4_abyss"`, `musicTrack: "act4"`, `parTimeBonus: 5000`)
 
 **`classic-10` — Spark Spiral** (`act: 4, order: 1, parSeconds: 80`, 4 **Jewels**)
-- Enemies (6): `urchin (7,0)`, `crab (0,2)`, `crab (15,8)`, `squid (14,1)`, `jelly (1,7)`, `jelly (14,3) @720t`
+- Enemies (6): `urchin (7,0)`, `crab (0,4)`, `crab (15,7)`, `squid (14,2)`, `jelly (4,2)`, `jelly (12,8) @720t`
 
 ```text
-..c..1....2..c..
-..#..J.#....##..
-..#....c...J....
-....2..d...1....
-.c..#......#..c.
-....c..3...c....
-.c..#......#..c.
-....1..d...2....
-....J..c.....#..
-..##...#...J.#..
-..c..2.P..1..c..
+..c..c1..2c..c..
+.cc..ccc.cc..cc.
+.c....c...c.....
+.c.J.cc2..cc.cc.
+.c.........J..c.
+.c.cc.c3d.cc..c.
+.c...J..d.....c.
+.c.cc...1c.J.c..
+......c.......c.
+.cc..c....cc.cc.
+..c..2.P.1...c..
 ```
 
 **`classic-11` — Maelstrom Columns** (`act: 4, order: 2, parSeconds: 85`)
-- Enemies (7): `crab (0,1)`, `squid (14,1)`, `squid (1,7)`, `jelly (7,1)`, `jelly (14,6)`, `crab (2,4) @540t`, `jelly (14,3) @840t`
+- Enemies (7): `crab (0,1)`, `squid (12,0)`, `squid (0,6)`, `jelly (5,1)`, `jelly (9,5)`, `crab (4,5) @540t`, `jelly (14,2) @840t`
 
 ```text
-.#..c..3...1..#.
-...2..#...#..c..
-.c..d....2...d..
-..#...c...#..1..
-...1..D...c...3.
-.#..c..#...2..#.
-.3...c...D..1...
-..1..#...c...#..
-..d...2....d..c.
-..c..#...#..2...
-.#..1..P...c..#.
+.cc.cc.3...c.ccc
+.cc...c..cc...c.
+..cd....c..dc...
+c..2..c.......1c
+.c..cD....cc1...
+..c..c.c3....c..
+...c......Dc..3.
+cc......cc..c..c
+...cd..2..c.dc..
+.c...c..c....cc.
+cc..1..P..1..ccc
 ```
 
 **`classic-12` — Crown of the Abyss** (`act: 4, order: 3, parSeconds: 90`, 4 **Jewels**)
-- Enemies (8): `urchin (8,0)`, `crab (0,2)`, `crab (15,2)`, `squid (4,4)`, `squid (11,4)`, `jelly (7,5)`, `jelly (0,8) @600t`, `jelly (15,8) @900t`
+- Enemies (8): `urchin (8,1)`, `crab (0,3)`, `crab (15,3)`, `squid (1,5)`, `squid (14,5)`, `jelly (7,1)`, `jelly (0,8) @600t`, `jelly (15,8) @900t`
 
 ```text
-.#..c..3...c..#.
-..J..1.#..1..J..
-..#..d....d..#..
-.c..2..D...2..c.
-...#..c..c..#...
-..1..3....3..1..
-...#..c..c..#...
-.c..2..D...2..c.
-..#..........#..
-..J..c.P..c..J..
-.#..c..1...c..#.
+ccc.c..33..c.ccc
+.cJ.1c....c1.Jc.
+..c..cd..dc..c..
+.c.2.cc..cc.2.c.
+.....cD..Dc.....
+c.....c..3.....c
+..cc..c..c..cc..
+.c..c......c..c.
+...c..c..c..c...
+..J..cc..cc..J..
+.cc.1..P..1.cc..
 ```
 
 ---

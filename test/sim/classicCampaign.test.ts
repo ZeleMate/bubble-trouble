@@ -235,15 +235,7 @@ describe("Full 12-Level Classic Campaign (Acts 1–4)", () => {
   }, 15_000);
 });
 
-/**
- * Acts already redrawn as dense Bubble mazes (ADR 0008). Add an Act here when its
- * Levels are redrawn.
- */
-const MAZE_ACTS: readonly (readonly ClassicLevelDefinition[])[] = [
-  ACT1_CLASSIC_LEVELS,
-  ACT2_CLASSIC_LEVELS,
-  ACT3_CLASSIC_LEVELS,
-];
+/** Every Classic Level is a dense Bubble maze (ADR 0008). */
 
 /** Cells reachable from Pip over open floor only, without pushing a Bubble. */
 function openFloorFromPip(grid: readonly string[]): Set<string> {
@@ -271,7 +263,7 @@ function openFloorFromPip(grid: readonly string[]): Set<string> {
 }
 
 describe("Dense Bubble mazes", () => {
-  for (const level of MAZE_ACTS.flat()) {
+  for (const level of CLASSIC_CAMPAIGN_LEVELS) {
     it(`${level.id} is a dense maze with open floor from Pip to every Enemy`, () => {
       const cells = level.grid.join("");
       const bubbles = cells.replace(/[.#P]/g, "").length;
