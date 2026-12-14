@@ -1101,14 +1101,20 @@ describe("createClassicMacGameHost", () => {
       expect(statusEl.textContent).toContain("Rules mismatch");
 
       // Replays exported before the 16 x 11 Arena (0.1.0-m0) and before each Act of mazes (0.2.x)
-      for (const oldVersion of ["0.1.0-m0", "0.2.0", "0.2.1", "0.2.2"]) {
+      for (const oldVersion of [
+        "0.1.0-m0",
+        "0.2.0",
+        "0.2.1",
+        "0.2.2",
+        "0.2.3",
+      ]) {
         expect(
           host.loadReplayJson(
             serializeReplay({ ...baseRec, rulesVersion: oldVersion }),
           ).ok,
         ).toBe(false);
         expect(statusEl.textContent).toContain(
-          `Rules mismatch: ${oldVersion} != 0.2.3`,
+          `Rules mismatch: ${oldVersion} != 0.2.4`,
         );
       }
 
