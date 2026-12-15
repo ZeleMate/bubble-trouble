@@ -198,6 +198,30 @@ function pushDirections(events: readonly SimEvent[]): CardinalDir[] {
   return dirs;
 }
 
+async function countHudStripColors(page: Page): Promise<number> {
+  return page.getByTestId("arena-stage").evaluate(async (stage) => {
+    const source = stage.querySelector("canvas");
+    if (source === null) {
+      throw new Error("The Arena stage has no canvas.");
+    }
+    const copy = document.createElement("canvas");
+    copy.width = 640;
+    copy.height = 40;
+    const context = copy.getContext("2d");
+    if (context === null) {
+      throw new Error("2D canvas context is unavailable.");
+    }
+    await new Promise<void>((resolve) => {
+      requestAnimationFrame(() => {
+        context.drawImage(source, 0, 440, 640, 40, 0, 0, 640, 40);
+        resolve();
+      });
+    });
+    const { data } = context.getImageData(0, 0, 640, 40);
+    return new Set(new Uint32Array(data.buffer)).size;
+  });
+}
+
 test("Retro boots and plays classic-01 from the keyboard", async ({ page }) => {
   await bootClassic01(page);
   const retroCanvasDims = await page
@@ -209,6 +233,7 @@ test("Retro boots and plays classic-01 from the keyboard", async ({ page }) => {
     }));
   expect(retroCanvasDims).toEqual({ width: 640, height: 480 });
   expect(await countArenaColors(page)).toBeGreaterThan(8);
+  expect(await countHudStripColors(page)).toBeGreaterThan(8);
   expect(await readScore(page)).toBe(0);
 
   // Pip starts at (7, 10); the nearest bubble to the left is at (4, 10).
