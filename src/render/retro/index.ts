@@ -7,4 +7,5 @@ export * from "./proceduralAtlas.js";
 export * from "./sheetAtlas.js";
 export * from "./layoutPlanner.js";
 export * from "./animationPlanner.js";
+export * from "./retroHud.js";
 export * from "./retroRenderer.js";

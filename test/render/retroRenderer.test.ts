@@ -26,7 +26,6 @@ function createSpy2dContext(withImageData = true) {
     scale: 0,
     setLineDash: 0,
     putImageData: 0,
-    texts: [] as string[],
     rects: [] as (readonly [number, number, number, number])[],
     drawDestRects: [] as (readonly [number, number, number, number])[],
   };
@@ -56,9 +55,8 @@ function createSpy2dContext(withImageData = true) {
     strokeRect: vi.fn(() => {
       calls.strokeRect += 1;
     }),
-    fillText: vi.fn((text: string) => {
+    fillText: vi.fn(() => {
       calls.fillText += 1;
-      calls.texts.push(text);
     }),
     setLineDash: vi.fn(() => {
       calls.setLineDash += 1;
@@ -210,7 +208,9 @@ describe("RetroRenderer and createRenderer seam", () => {
 
       renderer.render(frame);
       expect(spy.calls.clearRect).toBe(1);
-      expect(spy.calls.putImageData).toBe(2);
+      // 1 atlas + 1 seabed + HUD buffers (Pip icon, compact 'x', '3', 6 score digits, P-E-A-R-L, time '6','0')
+      const initialUploads = spy.calls.putImageData;
+      expect(initialUploads).toBeGreaterThan(2);
       expect(spy.calls.drawDestRects.slice(0, 6)).toEqual([
         [0, 0, 256, 256],
         [256, 0, 256, 256],
@@ -219,14 +219,21 @@ describe("RetroRenderer and createRenderer seam", () => {
         [256, 256, 256, 224],
         [512, 256, 128, 224],
       ]);
-      // Floor tiles are NOT overdrawn per 40x40 cell; only the 6 seabed tiles + sprites draw.
-      expect(spy.calls.drawImage).toBeLessThan(120);
+      // Floor tiles are NOT overdrawn per 40x40 cell; seabed + playfield sprites + HUD glyph/icon draws.
+      expect(spy.calls.drawImage).toBeLessThan(140);
       expect(spy.calls.scale).toBeGreaterThan(0);
       expect(spy.calls.strokeRect).toBeGreaterThan(0);
+      expect(spy.calls.rects).toContainEqual([0, 439, 640, 1]);
       expect(spy.calls.rects).toContainEqual([0, 440, 640, 1]);
+      expect(spy.calls.rects).toContainEqual([0, 441, 640, 1]);
+      expect(spy.calls.rects).toContainEqual([0, 442, 640, 1]);
       expect(spy.calls.rects).toContainEqual([0, 440, 640, 40]);
-      expect(spy.calls.fillText).toBeGreaterThan(0);
-      expect(spy.calls.texts).toContain("PIP x3");
+      // HUD strip is pixel-rendered via drawImage, never ctx.fillText.
+      expect(spy.calls.fillText).toBe(0);
+      const hudDraws = spy.calls.drawDestRects.filter(([, dy]) => dy >= 440);
+      expect(hudDraws.length).toBeGreaterThanOrEqual(16);
+      // Mini 3D Pip icon (28x28) sits at the left of the HUD strip.
+      expect(hudDraws).toContainEqual([12, 446, 28, 28]);
 
       const fillBeforeScanlines = spy.calls.fillRect;
       renderer.setOptions({
@@ -234,8 +241,8 @@ describe("RetroRenderer and createRenderer seam", () => {
         scanlines: true,
         retroScaling: "fit",
       });
-      // Cached PixelBuffers (atlas + seabed) do not re-upload on re-render of the same theme.
-      expect(spy.calls.putImageData).toBe(2);
+      // Cached PixelBuffers (atlas + seabed + HUD glyphs/icons) do not re-upload on re-render.
+      expect(spy.calls.putImageData).toBe(initialUploads);
       // One scanline every other row of the 480 px canvas: 240 rows
       expect(spy.calls.fillRect - fillBeforeScanlines).toBeGreaterThanOrEqual(
         240,
@@ -620,9 +627,16 @@ describe("RetroRenderer and createRenderer seam", () => {
       expect(spy.calls.drawImage).toBeGreaterThan(0);
       expect(spy.calls.fillRect).toBeGreaterThan(0);
       expect(spy.calls.strokeRect).toBeGreaterThan(0);
-      expect(spy.calls.texts).toContain("BOSS 2/3");
-      expect(spy.calls.texts).toContain("x3");
-      expect(spy.calls.texts).toContain("5s");
+      expect(spy.calls.fillText).toBe(0);
+      const bossHudDraws = spy.calls.drawDestRects
+        .slice(drawsBeforeVolcanic)
+        .filter(([, dy]) => dy >= 440);
+      // Includes mini 3D Kraken icon (26x26) + 3 HP orbs (14x14) + multiplier + low-time digit
+      expect(bossHudDraws).toContainEqual([524, 447, 26, 26]);
+      expect(bossHudDraws).toContainEqual([556, 453, 14, 14]);
+      expect(bossHudDraws).toContainEqual([574, 453, 14, 14]);
+      expect(bossHudDraws).toContainEqual([592, 453, 14, 14]);
+      expect(bossHudDraws).toContainEqual([472, 452, 14, 20]);
 
       renderer.dispose();
     } finally {
