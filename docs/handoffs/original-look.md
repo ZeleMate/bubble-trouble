@@ -72,7 +72,7 @@ Not checked: the official X guide on ambrosiaarchive.com (expired certificate), 
 
 **The shipped game** (`main`) now has the `16 × 11` Arena and dense Bubble mazes across all 12 Classic Levels ([ADR 0008](../decisions/0008-sixteen-by-eleven-arena-and-bubble-mazes.md), issue `#64`), but visually it is still far off: small see-through bubbles, dark two-tone floor, Mac OS 7 window chrome with a grey sidebar, and cartoon sprites. The presentation code follows `docs/spec/02`, where nobody compared the result with the original.
 
-**The prototype** is in `prototypes/level-1-look/`. It runs the real simulation with a new level, renderer and page styling, and leaves the shipped game alone. Run `pnpm run dev`, then open `/prototypes/level-1-look/`.
+**The prototype** (`prototypes/level-1-look/`) was a throwaway page that ran the real simulation with a denser level, renderer and page styling, and was removed after ADR 0008 shipped; its findings are summarized below.
 
 Worth keeping:
 - Bubbles as maze walls work with the existing rules. The level has 68 bubbles in 176 cells (91 in 195 before the resize), passes `validateLevel()`, and a simple search bot cleared it in 3 of 3 tries (about 14 s each, so possibly too easy).
@@ -107,7 +107,7 @@ Ask these first, because they change the size of the job.
 4. Update `docs/spec/01`, `02` and `04`, and record the direction in a new ADR.
 5. Move it into the real Retro renderer and shell (including the 40 px tiles / 640 × 480 in-canvas frame and bottom HUD strip).
 6. ~~Change the grid, redo the levels Act by Act, and re-record Replays.~~ Done (`#64`, `0.2.0`–`0.2.4`); tune difficulty if needed once the new visuals land.
-7. Delete the prototype.
+7. ~~Delete the prototype.~~ Done.
 
 Steps 4 to 6 should be separate PRs.
 
