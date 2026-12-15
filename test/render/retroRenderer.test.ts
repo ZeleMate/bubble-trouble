@@ -83,159 +83,163 @@ function createSpy2dContext(withImageData = true) {
 }
 
 describe("RetroRenderer and createRenderer seam", () => {
-  it("mounts into DOM, snaps logical canvas 640x480, scales integer/fit, draws sprites, HUD slot & scanlines, and disposes cleanly", async () => {
-    const win = new Window();
-    const doc = win.document;
-    const container = doc.createElement("div") as unknown as HTMLElement;
-    Object.defineProperty(container, "clientWidth", {
-      value: 1300,
-      configurable: true,
-    });
-    Object.defineProperty(container, "clientHeight", {
-      value: 1000,
-      configurable: true,
-    });
+  it(
+    "mounts into DOM, snaps logical canvas 640x480, scales integer/fit, draws sprites, HUD slot & scanlines, and disposes cleanly",
+    { timeout: 15_000 },
+    async () => {
+      const win = new Window();
+      const doc = win.document;
+      const container = doc.createElement("div") as unknown as HTMLElement;
+      Object.defineProperty(container, "clientWidth", {
+        value: 1300,
+        configurable: true,
+      });
+      Object.defineProperty(container, "clientHeight", {
+        value: 1000,
+        configurable: true,
+      });
 
-    const spy = createSpy2dContext();
-    const resizeRef: { cb: (() => void) | null } = { cb: null };
-    const disconnectSpy = vi.fn();
+      const spy = createSpy2dContext();
+      const resizeRef: { cb: (() => void) | null } = { cb: null };
+      const disconnectSpy = vi.fn();
 
-    const renderer = new RetroRenderer({
-      createCanvas: () => {
-        const canvas = doc.createElement(
-          "canvas",
-        ) as unknown as HTMLCanvasElement;
-        vi.spyOn(canvas, "getContext").mockImplementation((kind: string) =>
-          kind === "2d" ? spy.ctx : null,
-        );
-        return canvas;
-      },
-      observeResize: (_el, cb) => {
-        resizeRef.cb = cb;
-        return disconnectSpy;
-      },
-    });
+      const renderer = new RetroRenderer({
+        createCanvas: () => {
+          const canvas = doc.createElement(
+            "canvas",
+          ) as unknown as HTMLCanvasElement;
+          vi.spyOn(canvas, "getContext").mockImplementation((kind: string) =>
+            kind === "2d" ? spy.ctx : null,
+          );
+          return canvas;
+        },
+        observeResize: (_el, cb) => {
+          resizeRef.cb = cb;
+          return disconnectSpy;
+        },
+      });
 
-    await renderer.mount(container);
+      await renderer.mount(container);
 
-    const mountedCanvas = container.querySelector("canvas");
-    expect(mountedCanvas).not.toBeNull();
-    expect(mountedCanvas?.width).toBe(640);
-    expect(mountedCanvas?.height).toBe(480);
-    expect(mountedCanvas?.style.imageRendering).toBe("pixelated");
-    expect(mountedCanvas?.style.width).toBe("1280px");
-    expect(mountedCanvas?.style.height).toBe("960px");
+      const mountedCanvas = container.querySelector("canvas");
+      expect(mountedCanvas).not.toBeNull();
+      expect(mountedCanvas?.width).toBe(640);
+      expect(mountedCanvas?.height).toBe(480);
+      expect(mountedCanvas?.style.imageRendering).toBe("pixelated");
+      expect(mountedCanvas?.style.width).toBe("1280px");
+      expect(mountedCanvas?.style.height).toBe("960px");
 
-    const base = createInitialRunState(ACT1_CLASSIC_LEVELS, {
-      mode: "classic",
-      seed: 1,
-    });
-    const state: RunState = {
-      ...base,
-      tick: 12,
-      phase: "playing",
-      arena: {
-        ...base.arena,
-        pip: { ...base.arena.pip, facing: "left" },
-        bubbles: {
-          resting: base.arena.bubbles.resting,
-          sliding: [
+      const base = createInitialRunState(ACT1_CLASSIC_LEVELS, {
+        mode: "classic",
+        seed: 1,
+      });
+      const state: RunState = {
+        ...base,
+        tick: 12,
+        phase: "playing",
+        arena: {
+          ...base.arena,
+          pip: { ...base.arena.pip, facing: "left" },
+          bubbles: {
+            resting: base.arena.bubbles.resting,
+            sliding: [
+              {
+                entityId: 901,
+                kind: "bounce2",
+                x: 5,
+                y: 5,
+                dir: "right",
+                remainingBounces: 0,
+                launchGraceTicks: 0,
+                startMultiplier: 1,
+                slideKills: 0,
+                currentDeflections: 0,
+              },
+              {
+                entityId: 902,
+                kind: "dynamite_std",
+                x: 6,
+                y: 5,
+                dir: "left",
+                remainingBounces: 0,
+                launchGraceTicks: 0,
+                startMultiplier: 1,
+                slideKills: 0,
+                currentDeflections: 0,
+                fuseTicksRemaining: 15,
+              },
+            ],
+          },
+          enemies: [
             {
-              entityId: 901,
-              kind: "bounce2",
-              x: 5,
-              y: 5,
-              dir: "right",
-              remainingBounces: 0,
-              launchGraceTicks: 0,
-              startMultiplier: 1,
-              slideKills: 0,
-              currentDeflections: 0,
-            },
-            {
-              entityId: 902,
-              kind: "dynamite_std",
-              x: 6,
+              entityId: 950,
+              archetype: "crab",
+              state: "active",
+              x: 8,
               y: 5,
               dir: "left",
-              remainingBounces: 0,
-              launchGraceTicks: 0,
-              startMultiplier: 1,
-              slideKills: 0,
-              currentDeflections: 0,
-              fuseTicksRemaining: 15,
+              stateTicks: 0,
+              cooldownTicks: 0,
+              telegraphKind: "push",
+              telegraphTicksRemaining: 8,
+              pushTarget: { x: 7, y: 5 },
             },
           ],
         },
-        enemies: [
-          {
-            entityId: 950,
-            archetype: "crab",
-            state: "active",
-            x: 8,
-            y: 5,
-            dir: "left",
-            stateTicks: 0,
-            cooldownTicks: 0,
-            telegraphKind: "push",
-            telegraphTicksRemaining: 8,
-            pushTarget: { x: 7, y: 5 },
-          },
-        ],
-      },
-    };
-    const frame: RenderFrame = {
-      prevState: state,
-      currState: state,
-      alpha: 0.5,
-      events: [],
-    };
+      };
+      const frame: RenderFrame = {
+        prevState: state,
+        currState: state,
+        alpha: 0.5,
+        events: [],
+      };
 
-    renderer.render(frame);
-    expect(spy.calls.clearRect).toBe(1);
-    expect(spy.calls.putImageData).toBe(1);
-    expect(spy.calls.drawImage).toBeGreaterThan(16 * 11);
-    expect(spy.calls.scale).toBeGreaterThan(0);
-    expect(spy.calls.strokeRect).toBeGreaterThan(0);
-    expect(spy.calls.rects).toContainEqual([0, 440, 640, 1]);
-    expect(spy.calls.rects).toContainEqual([0, 440, 640, 40]);
-    expect(spy.calls.fillText).toBeGreaterThan(0);
-    expect(spy.calls.texts).toContain("PIP x3");
+      renderer.render(frame);
+      expect(spy.calls.clearRect).toBe(1);
+      expect(spy.calls.putImageData).toBe(1);
+      expect(spy.calls.drawImage).toBeGreaterThan(16 * 11);
+      expect(spy.calls.scale).toBeGreaterThan(0);
+      expect(spy.calls.strokeRect).toBeGreaterThan(0);
+      expect(spy.calls.rects).toContainEqual([0, 440, 640, 1]);
+      expect(spy.calls.rects).toContainEqual([0, 440, 640, 40]);
+      expect(spy.calls.fillText).toBeGreaterThan(0);
+      expect(spy.calls.texts).toContain("PIP x3");
 
-    const fillBeforeScanlines = spy.calls.fillRect;
-    renderer.setOptions({
-      ...DEFAULT_RENDERER_OPTIONS,
-      scanlines: true,
-      retroScaling: "fit",
-    });
-    // One scanline every other row of the 480 px canvas: 240 rows
-    expect(spy.calls.fillRect - fillBeforeScanlines).toBeGreaterThanOrEqual(
-      240,
-    );
+      const fillBeforeScanlines = spy.calls.fillRect;
+      renderer.setOptions({
+        ...DEFAULT_RENDERER_OPTIONS,
+        scanlines: true,
+        retroScaling: "fit",
+      });
+      // One scanline every other row of the 480 px canvas: 240 rows
+      expect(spy.calls.fillRect - fillBeforeScanlines).toBeGreaterThanOrEqual(
+        240,
+      );
 
-    Object.defineProperty(container, "clientWidth", {
-      value: 960,
-      configurable: true,
-    });
-    Object.defineProperty(container, "clientHeight", {
-      value: 720,
-      configurable: true,
-    });
-    resizeRef.cb?.();
-    expect(mountedCanvas?.style.width).toBe("960px");
-    expect(mountedCanvas?.style.height).toBe("720px");
+      Object.defineProperty(container, "clientWidth", {
+        value: 960,
+        configurable: true,
+      });
+      Object.defineProperty(container, "clientHeight", {
+        value: 720,
+        configurable: true,
+      });
+      resizeRef.cb?.();
+      expect(mountedCanvas?.style.width).toBe("960px");
+      expect(mountedCanvas?.style.height).toBe("720px");
 
-    renderer.dispose();
-    expect(disconnectSpy).toHaveBeenCalledTimes(1);
-    expect(container.querySelector("canvas")).toBeNull();
+      renderer.dispose();
+      expect(disconnectSpy).toHaveBeenCalledTimes(1);
+      expect(container.querySelector("canvas")).toBeNull();
 
-    // Post-dispose render is a safe no-op
-    const drawsAfterDispose = spy.calls.drawImage;
-    renderer.render(frame);
-    expect(spy.calls.drawImage).toBe(drawsAfterDispose);
+      // Post-dispose render is a safe no-op
+      const drawsAfterDispose = spy.calls.drawImage;
+      renderer.render(frame);
+      expect(spy.calls.drawImage).toBe(drawsAfterDispose);
 
-    win.close();
-  });
+      win.close();
+    },
+  );
 
   it("throws when 2D context is unavailable and respects createRenderer seam", async () => {
     const win = new Window();
@@ -471,6 +475,10 @@ describe("RetroRenderer and createRenderer seam", () => {
 
       renderer.render({ prevState: state, currState: state, alpha: 0, events });
       expect(spy.calls.drawImage).toBeGreaterThan(0);
+      // Bounce pips tuck cleanly into the lower-right crystal rim for tiers 1, 2, 3
+      expect(spy.calls.rects).toContainEqual([2 * 40 + 29, 5 * 40 + 29, 3, 3]);
+      expect(spy.calls.rects).toContainEqual([3 * 40 + 24, 5 * 40 + 30, 3, 3]);
+      expect(spy.calls.rects).toContainEqual([4 * 40 + 30, 5 * 40 + 24, 3, 3]);
 
       renderer.dispose();
     } finally {

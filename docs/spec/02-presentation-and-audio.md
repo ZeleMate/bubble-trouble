@@ -60,13 +60,13 @@ Standardized across Ticket `#13`, Ticket `#14`, and Ticket `#19`:
 | `showcase_biolum` | `showcase-02` | Inherits `act4_abyss` (`#101730` / `#172142`) + `#38F2D6` bioluminescent cyan floor glints | `#3D3466` / `#38F2D6` |
 | `showcase_volcanic` | `showcase-03` | `#1C161B` / `#261D22` | `#592622` / `#FF7838` fissure glow |
 
-- **Invariant Colorblind-Safe Foregrounds**: **Pip** `#FFD23F` + brass `#C47B2B`, **Clear** `#E8F7FF`, **Blue (1)** `#3FA9F5`, **Purple (2)** `#B66CFF`, **Gold (3)** `#FFBE2E`, **Dynamite** `#FF3B30` / `#FFF066`, **Jewel** `#38F2D6` / `#FFFFFF`.
-- **Readability & Telegraphs** (locked in `#10`): Sliding Bounce **Bubbles** decrement live geometric pips (`3 -> 2 -> 1 -> hollow ring`); blocked pushes on Bounce/**Jewel** trigger a cosmetic nudge + glint; **Pinch Crab**/**Volt Jelly** telegraphs show directional indicator + target-tile highlight; lit **Dynamite** shows pulsing `3 × 3` / `13`-tile star floor outlines in final `30` **Ticks**.
+- **Invariant Colorblind-Safe Foregrounds**: **Pip** `#FFD23F` + brass `#C47B2B`, **Clear** `#E8F7FF` (marbled `#E2E4FF` / `#8A90D4` / `#464C96`), **Sapphire (1)** `#2C7EFF`, **Magenta (2)** `#F238A8`, **Gold (3)** `#FFBE2E`, **Dynamite** `#FF3B30` / `#FF2E9A` / `#FFF066`, **Jewel** `#32F0A8` / `#FFFFFF`.
+- **Readability & Telegraphs** (locked in `#10`, refined in `#88`): Sliding Bounce **Bubbles** decrement compact lower-right corner crystal micro-glints (`3 -> 2 -> 1 -> hollow corner ring`) with zero centered googly-eye dots; blocked pushes on Bounce/**Jewel** trigger a cosmetic nudge + glint; **Pinch Crab**/**Volt Jelly** telegraphs show directional indicator + target-tile highlight; lit **Dynamite** shows pulsing `3 × 3` / `13`-tile star floor outlines in final `30` **Ticks**.
 
 ### `SpriteAtlas` Seam & ~`56`-ID Manifest
 
 - **Interface**: `tileSize` (`40`), `getFrame(spriteId, frameIndex) -> { source, sx, sy, sw, sh }`, `getFrameCount(spriteId)`. Horizontal-flip mirroring handled in `RetroRenderer`.
-- **`ProceduralSpriteAtlas` (Default)**: Boot-baked `40 × 40` (`120 × 120` for **Abyssal Kraken**) palette-indexed pixel recipes with 1 px dark outlines, 2 px shadows, and Bayer-dithered floor/wall tiles (zero external binaries required).
+- **`ProceduralSpriteAtlas` (Default)**: Boot-baked 1996 Ray Dream / Bryce 3D supersampled (`160 × 160 → 40 × 40`, `240 × 240 → 120 × 120` **Abyssal Kraken**) Phong/PBR sprites with 3-point lighting, multi-octave marbled fBm bump mapping, metallic chrome & translucent Fresnel glass shaders, soft contact shadows, Bayer-dithered floor/wall tiles, and zero flat 2D cartoon ink outlines.
 - **`SheetSpriteAtlas` (Optional Override)**: Zod-validated `/assets/sprites/manifest.json` (`{ schemaVersion: 1, tileSize: 40, sheets, sprites }`) with per-`SpriteId` fallback to `ProceduralSpriteAtlas`.
 - **`SpriteId` Manifest (~`56` IDs, ~`140` frames)**:
   - **Pip**: `pip_idle` (2f), `pip_swim_h` (4f), `pip_swim_up` (4f), `pip_swim_down` (4f), `pip_push_h` (2f), `pip_push_up` (2f), `pip_push_down` (2f), `pip_dying` (4f)
