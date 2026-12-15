@@ -6,6 +6,7 @@ import {
   blitBuffer,
   createPixelBuffer,
   drawLine,
+  drawPattern,
   fillEllipse,
   fillRect,
   getPixel,
@@ -32,7 +33,10 @@ describe("pixel surface primitives and ProceduralSpriteAtlas", () => {
     expect(getPixel(buf, 3, 3)[3]).toBe(255);
 
     fillEllipse(buf, 4, 4, 0, 1, [255, 255, 255, 255]);
+    fillEllipse(buf, 4, 4, 2, 2, [255, 255, 255, 255]);
     strokeEllipse(buf, 4, 4, 0, 1, 1, [255, 255, 255, 255]);
+    strokeEllipse(buf, 4, 4, 3, 3, 1, [255, 255, 255, 255]);
+    drawPattern(buf, 0, 0, 1, ["X.", ".X"], { X: [200, 200, 200, 255] });
     drawLine(buf, 0, 0, 7, 7, [10, 20, 30, 255]);
     drawLine(buf, 7, 2, 0, 2, [10, 20, 30, 255]);
     applyOutlineAndShadow(buf, [1, 2, 3, 255], [4, 5, 6, 120]);
@@ -257,5 +261,109 @@ describe("pixel surface primitives and ProceduralSpriteAtlas", () => {
     expect(extractPixels("crab_move_v", 1)).not.toBe(
       extractPixels("crab_move_h", 1),
     );
+  });
+
+  it("renders 3D marbled bubbles, glossy crystal bounce marbles, wide emerald jewel, and distinct directional sprites without black cartoon outlines", () => {
+    const atlas = new ProceduralSpriteAtlas();
+    const unDithered = new ProceduralSpriteAtlas({ ditherStrength: 0 });
+    expect(unDithered.tileSize).toBe(40);
+
+    const extract = (id: (typeof SPRITE_IDS)[number], frame = 0) => {
+      const f = atlas.getFrame(id, frame);
+      if (!isPixelBuffer(f.source)) {
+        throw new Error(`Expected PixelBuffer for ${id}`);
+      }
+      return f;
+    };
+
+    // Clear bubble spans 39-40 px, has brighter upper-left specular than lower-right underside,
+    // non-uniform marbled interior, and zero heavy #0B1020 cartoon outline.
+    const clear = extract("bubble_clear", 0);
+    if (isPixelBuffer(clear.source)) {
+      let minX = clear.sw;
+      let maxX = -1;
+      let outlineCount = 0;
+      const interiorColors = new Set<string>();
+      for (let y = 0; y < clear.sh; y += 1) {
+        for (let x = 0; x < clear.sw; x += 1) {
+          const [r, g, b, a] = getPixel(
+            clear.source,
+            clear.sx + x,
+            clear.sy + y,
+          );
+          if (a > 0) {
+            minX = Math.min(minX, x);
+            maxX = Math.max(maxX, x);
+            if (r === 11 && g === 16 && b === 32 && a === 255) {
+              outlineCount += 1;
+            }
+            if ((x - 20) ** 2 + (y - 20) ** 2 <= 100) {
+              interiorColors.add(`${String(r)},${String(g)},${String(b)}`);
+            }
+          }
+        }
+      }
+      expect(maxX - minX + 1).toBeGreaterThanOrEqual(39);
+      expect(outlineCount).toBe(0);
+      expect(interiorColors.size).toBeGreaterThan(15);
+
+      const upperLeft = getPixel(clear.source, clear.sx + 12, clear.sy + 12);
+      const lowerRight = getPixel(clear.source, clear.sx + 28, clear.sy + 28);
+      expect(upperLeft[0] + upperLeft[1] + upperLeft[2]).toBeGreaterThan(
+        lowerRight[0] + lowerRight[1] + lowerRight[2],
+      );
+    }
+
+    // Crystal bounce marbles: distinct sapphire, magenta, gold with bright glossy center (no black dot)
+    const b1 = extract("bubble_bounce_1", 0);
+    const b2 = extract("bubble_bounce_2", 0);
+    const b3 = extract("bubble_bounce_3", 0);
+    if (
+      isPixelBuffer(b1.source) &&
+      isPixelBuffer(b2.source) &&
+      isPixelBuffer(b3.source)
+    ) {
+      const c1 = getPixel(b1.source, b1.sx + 20, b1.sy + 20);
+      const c2 = getPixel(b2.source, b2.sx + 20, b2.sy + 20);
+      const c3 = getPixel(b3.source, b3.sx + 20, b3.sy + 20);
+      expect(c1[2]).toBeGreaterThan(c1[0]); // Sapphire blue-dominant
+      expect(c2[0]).toBeGreaterThan(c2[1]); // Hot magenta R > G
+      expect(c2[2]).toBeGreaterThan(c2[1]); // Hot magenta B > G
+      expect(c3[0]).toBeGreaterThan(c3[2]); // Vivid gold R > B
+      expect(c1[0] + c1[1] + c1[2]).toBeGreaterThan(180);
+    }
+
+    // Distinct directional Pip views, Dynamite std vs super, Kraken phases, and Jewel animation frames
+    const sig = (id: (typeof SPRITE_IDS)[number], frame = 0): string => {
+      const f = extract(id, frame);
+      if (!isPixelBuffer(f.source)) {
+        return "";
+      }
+      const vals: number[] = [];
+      for (let y = f.sy; y < f.sy + f.sh; y += 1) {
+        for (let x = f.sx; x < f.sx + f.sw; x += 1) {
+          vals.push(...getPixel(f.source, x, y));
+        }
+      }
+      return vals.join(",");
+    };
+
+    expect(
+      new Set([
+        sig("pip_idle"),
+        sig("pip_swim_h"),
+        sig("pip_swim_up"),
+        sig("pip_swim_down"),
+      ]).size,
+    ).toBe(4);
+    expect(sig("dynamite_std_idle")).not.toBe(sig("dynamite_super_idle"));
+    expect(sig("jewel", 0)).not.toBe(sig("jewel", 2));
+    expect(
+      new Set([
+        sig("kraken_phase1"),
+        sig("kraken_phase2"),
+        sig("kraken_phase3"),
+      ]).size,
+    ).toBe(3);
   });
 });

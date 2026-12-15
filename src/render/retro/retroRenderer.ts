@@ -395,33 +395,31 @@ export class RetroRenderer implements Renderer {
     ctx.save();
     if (pips.mode === "hollow_ring") {
       ctx.strokeStyle = pips.color;
-      ctx.lineWidth = 2;
-      ctx.strokeRect(x + 14, y + 14, 12, 12);
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(x + 29, y + 29, 6, 6);
       ctx.restore();
       return;
     }
 
     const offsets: readonly (readonly [number, number])[] =
       pips.count === 1
-        ? [[18, 18]]
+        ? [[30, 30]]
         : pips.count === 2
           ? [
-              [13, 18],
-              [23, 18],
+              [25, 31],
+              [31, 26],
             ]
           : [
-              [18, 13],
-              [13, 22],
-              [23, 22],
+              [21, 31],
+              [27, 29],
+              [31, 24],
             ];
 
     for (const [ox, oy] of offsets) {
-      ctx.fillStyle = RETRO_FOREGROUND_PALETTE.outline;
-      ctx.fillRect(x + ox - 1, y + oy - 1, 6, 6);
       ctx.fillStyle = pips.color;
-      ctx.fillRect(x + ox, y + oy, 4, 4);
+      ctx.fillRect(x + ox, y + oy, 3, 3);
       ctx.fillStyle = RETRO_FOREGROUND_PALETTE.pipDotFill;
-      ctx.fillRect(x + ox + 1, y + oy + 1, 2, 2);
+      ctx.fillRect(x + ox + 1, y + oy + 1, 1, 1);
     }
     ctx.restore();
   }
