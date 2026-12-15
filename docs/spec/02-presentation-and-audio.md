@@ -47,18 +47,18 @@ export interface Renderer {
 - **Borderless Retro Shell (`src/app/`)**: Dark arcade viewport wrapping the borderless `4:3` (`640 × 480`) canvas in a slim external utility bar (**Mode**, **Render**, **Pause**, **Mute**, **New Run**, **Replay**, **Agent Run**, **Settings**), external collapsible drawers (**Settings**, **Replay**, **Agent Run**), and visually hidden screen-reader-synced `data-testid` HUD readouts mirroring the in-canvas `640 × 40` px bottom HUD slot. End-of-**Level** banners avoid obscuring the center **Arena** lane.
 - **Local Fonts (`public/fonts/`)**: Bundled SIL OFL 1.1 `.woff2` fonts — **Pixelify Sans** (window titles/headings) and **Silkscreen** (crisp pixel HUD counters) — with clean system monospace fallback and zero external CDN requests.
 
-### Curated 256-Color-Era Palettes (6 Reconciled Themes)
+### Curated 256-Color-Era Palettes & Seamless `256 × 256` Seabed Themes (6 Reconciled Themes)
 
-Standardized across Ticket `#13`, Ticket `#14`, and Ticket `#19`:
+Standardized across Ticket `#13`, Ticket `#14`, Ticket `#19`, and `#89`: Retro tiles a periodic toroidal `256 × 256` per-pixel fractal & 3D-shaded seabed across the full `640 × 480` logical canvas (continuing heavily darkened underneath the `40 px` bottom HUD strip):
 
-| Theme ID | Usage | Floor Primary / Alt | Wall Base / Highlight |
-|---|---|---|---|
-| `act1_shallows` | Act 1 (`classic-01..03`), `showcase-01` | `#144B5E` / `#195C72` | `#2E8B8B` / `#76D7C4` |
-| `act2_coral` | Act 2 (`classic-04..06`) | `#28294A` / `#32345C` | `#9E4758` / `#E88B84` |
-| `act3_kelp` | Act 3 (`classic-07..09`) | `#0E3330` / `#14423C` | `#2B6B4F` / `#6FBF73` |
-| `act4_abyss` | Act 4 (`classic-10..12`) | `#101730` / `#172142` | `#3D3466` / `#8A7CE0` |
-| `showcase_biolum` | `showcase-02` | Inherits `act4_abyss` (`#101730` / `#172142`) + `#38F2D6` bioluminescent cyan floor glints | `#3D3466` / `#38F2D6` |
-| `showcase_volcanic` | `showcase-03` | `#1C161B` / `#261D22` | `#592622` / `#FF7838` fissure glow |
+| Theme ID | Usage | Seabed Motif (`256 × 256` Seamless) | Floor Primary / Alt | Wall Base / Highlight |
+|---|---|---|---|---|
+| `act1_shallows` | Act 1 (`classic-01..03`), `showcase-01` | Dark teal fractal reef, 3D rust-red 5-armed starfish, pale olive sea sponges | `#144B5E` / `#195C72` | `#2E8B8B` / `#76D7C4` |
+| `act2_coral` | Act 2 (`classic-04..06`) | Turbulent crimson/ember volcanic stone, dark-maroon starburst crevices, mossy olive coral tufts | `#4E0B16` / `#6A1420` | `#9E4758` / `#E88B84` |
+| `act3_kelp` | Act 3 (`classic-07..09`) | Diagonal pink-magenta/purple wave streaks & dark-maroon multi-tentacled reef silhouettes | `#3B114A` / `#521A66` | `#6E2A70` / `#D27AD8` |
+| `act4_abyss` | Act 4 (`classic-10..12`) | Cobalt/sapphire/cerulean 3D sphere-reef with deep dark-navy AO crevices | `#101730` / `#172142` | `#3D3466` / `#8A7CE0` |
+| `showcase_biolum` | `showcase-02` | Sapphire reef packed with dark-navy fish skeletons, spiky urchins & `#38F2D6` cyan glow | `#101730` / `#172142` | `#3D3466` / `#38F2D6` |
+| `showcase_volcanic` | `showcase-03` | Electric ultramarine fractal water caustics contrasting with the 3D **Abyssal Kraken** | `#0B1C6E` / `#132D9E` | `#592622` / `#FF7838` fissure glow |
 
 - **Invariant Colorblind-Safe Foregrounds**: **Pip** `#FFD23F` + brass `#C47B2B`, **Clear** `#E8F7FF` (marbled `#E2E4FF` / `#8A90D4` / `#464C96`), **Sapphire (1)** `#2C7EFF`, **Magenta (2)** `#F238A8`, **Gold (3)** `#FFBE2E`, **Dynamite** `#FF3B30` / `#FF2E9A` / `#FFF066`, **Jewel** `#32F0A8` / `#FFFFFF`.
 - **Readability & Telegraphs** (locked in `#10`, refined in `#88`): Sliding Bounce **Bubbles** decrement compact lower-right corner crystal micro-glints (`3 -> 2 -> 1 -> hollow corner ring`) with zero centered googly-eye dots; blocked pushes on Bounce/**Jewel** trigger a cosmetic nudge + glint; **Pinch Crab**/**Volt Jelly** telegraphs show directional indicator + target-tile highlight; lit **Dynamite** shows pulsing `3 × 3` / `13`-tile star floor outlines in final `30` **Ticks**.

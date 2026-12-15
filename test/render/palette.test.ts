@@ -25,6 +25,12 @@ describe("retro palette planner", () => {
       expect(palette).toEqual(THEME_PALETTES[theme]);
       expect(palette.floorPrimary).toMatch(/^#[0-9A-F]{6}$/);
       expect(palette.floorAlt).toMatch(/^#[0-9A-F]{6}$/);
+      expect(palette.seabed.crevice).toMatch(/^#[0-9A-F]{6}$/);
+      expect(palette.seabed.base).toMatch(/^#[0-9A-F]{6}$/);
+      expect(palette.seabed.mid).toMatch(/^#[0-9A-F]{6}$/);
+      expect(palette.seabed.highlight).toMatch(/^#[0-9A-F]{6}$/);
+      expect(palette.seabed.accentPrimary).toMatch(/^#[0-9A-F]{6}$/);
+      expect(palette.seabed.accentSecondary).toMatch(/^#[0-9A-F]{6}$/);
     }
 
     const abyss = getThemePalette("act4_abyss");

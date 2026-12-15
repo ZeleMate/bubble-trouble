@@ -28,6 +28,7 @@ function createSpy2dContext(withImageData = true) {
     putImageData: 0,
     texts: [] as string[],
     rects: [] as (readonly [number, number, number, number])[],
+    drawDestRects: [] as (readonly [number, number, number, number])[],
   };
 
   const ctx = {
@@ -62,9 +63,22 @@ function createSpy2dContext(withImageData = true) {
     setLineDash: vi.fn(() => {
       calls.setLineDash += 1;
     }),
-    drawImage: vi.fn(() => {
-      calls.drawImage += 1;
-    }),
+    drawImage: vi.fn(
+      (
+        _source: unknown,
+        _sx: number,
+        _sy: number,
+        _sw: number,
+        _sh: number,
+        dx: number,
+        dy: number,
+        dw: number,
+        dh: number,
+      ) => {
+        calls.drawImage += 1;
+        calls.drawDestRects.push([dx, dy, dw, dh]);
+      },
+    ),
     ...(withImageData
       ? {
           createImageData: vi.fn((w: number, h: number) => ({
@@ -196,8 +210,17 @@ describe("RetroRenderer and createRenderer seam", () => {
 
       renderer.render(frame);
       expect(spy.calls.clearRect).toBe(1);
-      expect(spy.calls.putImageData).toBe(1);
-      expect(spy.calls.drawImage).toBeGreaterThan(16 * 11);
+      expect(spy.calls.putImageData).toBe(2);
+      expect(spy.calls.drawDestRects.slice(0, 6)).toEqual([
+        [0, 0, 256, 256],
+        [256, 0, 256, 256],
+        [512, 0, 128, 256],
+        [0, 256, 256, 224],
+        [256, 256, 256, 224],
+        [512, 256, 128, 224],
+      ]);
+      // Floor tiles are NOT overdrawn per 40x40 cell; only the 6 seabed tiles + sprites draw.
+      expect(spy.calls.drawImage).toBeLessThan(120);
       expect(spy.calls.scale).toBeGreaterThan(0);
       expect(spy.calls.strokeRect).toBeGreaterThan(0);
       expect(spy.calls.rects).toContainEqual([0, 440, 640, 1]);
@@ -211,6 +234,8 @@ describe("RetroRenderer and createRenderer seam", () => {
         scanlines: true,
         retroScaling: "fit",
       });
+      // Cached PixelBuffers (atlas + seabed) do not re-upload on re-render of the same theme.
+      expect(spy.calls.putImageData).toBe(2);
       // One scanline every other row of the 480 px canvas: 240 rows
       expect(spy.calls.fillRect - fillBeforeScanlines).toBeGreaterThanOrEqual(
         240,
@@ -504,18 +529,32 @@ describe("RetroRenderer and createRenderer seam", () => {
       });
       await renderer.mount(container);
 
-      // Render showcase-02 (bioluminescent theme + currents)
+      // Render showcase-02 (bioluminescent theme + currents + inner walls)
       const biolumState = createInitialRunState(SHOWCASE_LEVELS, {
         mode: "showcase",
         seed: 2,
         startLevelIndex: 1,
       });
+      spy.calls.drawDestRects.length = 0;
       renderer.render({
         prevState: biolumState,
         currState: { ...biolumState, tick: 4, phase: "playing" },
         alpha: 0,
         events: [],
       });
+      expect(spy.calls.drawDestRects.slice(0, 6)).toEqual([
+        [0, 0, 256, 256],
+        [256, 0, 256, 256],
+        [512, 0, 128, 256],
+        [0, 256, 256, 224],
+        [256, 256, 256, 224],
+        [512, 256, 128, 224],
+      ]);
+      // Inner walls from showcase-02 are still drawn atop the seamless seabed.
+      const hasInnerWallDraw = spy.calls.drawDestRects
+        .slice(6)
+        .some(([, , w, h]) => w === 40 && h === 40);
+      expect(hasInnerWallDraw).toBe(true);
 
       // Render showcase-03 (volcanic theme + 96x96 Kraken + shield + hurt flash + slam)
       const bossBase = createInitialRunState(SHOWCASE_LEVELS, {
@@ -563,7 +602,21 @@ describe("RetroRenderer and createRenderer seam", () => {
           },
         ],
       };
+      const drawsBeforeVolcanic = spy.calls.drawDestRects.length;
       renderer.render(frame);
+      expect(
+        spy.calls.drawDestRects.slice(
+          drawsBeforeVolcanic,
+          drawsBeforeVolcanic + 6,
+        ),
+      ).toEqual([
+        [0, 0, 256, 256],
+        [256, 0, 256, 256],
+        [512, 0, 128, 256],
+        [0, 256, 256, 224],
+        [256, 256, 256, 224],
+        [512, 256, 128, 224],
+      ]);
       expect(spy.calls.drawImage).toBeGreaterThan(0);
       expect(spy.calls.fillRect).toBeGreaterThan(0);
       expect(spy.calls.strokeRect).toBeGreaterThan(0);

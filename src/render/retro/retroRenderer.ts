@@ -2,6 +2,7 @@ import {
   PEARL_LETTERS,
   SIM_TICK_RATE_HZ,
   type CardinalDir,
+  type LevelTheme,
   type RunState,
 } from "../../sim/index.js";
 import {
@@ -26,17 +27,16 @@ import {
   HUD_DIVIDER_Y,
   LOGICAL_CANVAS_HEIGHT,
   LOGICAL_CANVAS_WIDTH,
-  LOGICAL_GRID_COLS,
   RETRO_HUD_HEIGHT,
   RETRO_PLAYFIELD_WIDTH,
   computeCanvasDisplaySize,
 } from "./layoutPlanner.js";
 import { RETRO_FOREGROUND_PALETTE } from "./palette.js";
 import { ProceduralSpriteAtlas } from "./proceduralAtlas.js";
+import { SEABED_TILE_SIZE, getSeabedTile } from "./seabedBackgrounds.js";
 import {
   KRAKEN_SPRITE_SIZE,
   RETRO_TILE_SIZE,
-  getThemeTileSpriteId,
   isPixelBuffer,
   type PixelBuffer,
   type SpriteAtlas,
@@ -53,7 +53,7 @@ const HUD_TIME_COL_WIDTH = 64;
 const HUD_BOSS_COL_WIDTH = 104;
 const HUD_DIVIDER_CORE_TOP_COLOR = "#5CFF9D";
 const HUD_UNCOLLECTED_PEARL_COLOR = "#8FA3C7";
-const HUD_SCRIM_COLOR = "rgba(5, 10, 22, 0.78)";
+const HUD_SCRIM_COLOR = "rgba(4, 8, 20, 0.80)";
 const HUD_DIVIDER_HALO_COLOR = "rgba(56, 242, 214, 0.32)";
 
 /** Optional dependency injection hooks for RetroRenderer testing and custom hosts. */
@@ -236,6 +236,21 @@ export class RetroRenderer implements Renderer {
     return fallback;
   }
 
+  private drawSeabedBackground(
+    ctx: CanvasRenderingContext2D,
+    theme: LevelTheme,
+  ): void {
+    const seabed = getSeabedTile(theme);
+    const drawable = this.resolveDrawableSource(seabed);
+    for (let y = 0; y < LOGICAL_CANVAS_HEIGHT; y += SEABED_TILE_SIZE) {
+      const drawH = Math.min(SEABED_TILE_SIZE, LOGICAL_CANVAS_HEIGHT - y);
+      for (let x = 0; x < LOGICAL_CANVAS_WIDTH; x += SEABED_TILE_SIZE) {
+        const drawW = Math.min(SEABED_TILE_SIZE, LOGICAL_CANVAS_WIDTH - x);
+        ctx.drawImage(drawable, 0, 0, drawW, drawH, x, y, drawW, drawH);
+      }
+    }
+  }
+
   private drawScene(frame: RenderFrame, vfxState: RetroVfxState): void {
     const ctx = this.ctx;
     if (ctx === null) {
@@ -245,10 +260,14 @@ export class RetroRenderer implements Renderer {
     ctx.imageSmoothingEnabled = false;
     ctx.clearRect(0, 0, LOGICAL_CANVAS_WIDTH, LOGICAL_CANVAS_HEIGHT);
 
+    this.drawSeabedBackground(ctx, frame.currState.arena.theme);
+
     const scene = planRetroScene(frame, vfxState, this.options);
 
     for (const tile of scene.tiles) {
-      this.drawPlannedSprite(ctx, tile);
+      if (!tile.spriteId.startsWith("tile_floor_")) {
+        this.drawPlannedSprite(ctx, tile);
+      }
     }
 
     for (const current of scene.currents) {
@@ -516,18 +535,6 @@ export class RetroRenderer implements Renderer {
     ctx: CanvasRenderingContext2D,
     state: Readonly<RunState>,
   ): void {
-    const floorId = getThemeTileSpriteId(state.arena.theme, "floor");
-    for (let col = 0; col < LOGICAL_GRID_COLS; col += 1) {
-      this.drawPlannedSprite(ctx, {
-        spriteId: floorId,
-        frameIndex: (col + 1) % 2,
-        x: col * RETRO_TILE_SIZE,
-        y: HUD_DIVIDER_Y,
-        flipX: false,
-        alpha: 1,
-      });
-    }
-
     ctx.save();
     ctx.fillStyle = HUD_SCRIM_COLOR;
     ctx.fillRect(0, HUD_DIVIDER_Y, RETRO_PLAYFIELD_WIDTH, RETRO_HUD_HEIGHT);
