@@ -67,7 +67,7 @@ describe("pixel surface primitives and ProceduralSpriteAtlas", () => {
 
   it("bakes all canonical SpriteIds with valid sheet coordinates and non-empty pixels", () => {
     const atlas = new ProceduralSpriteAtlas();
-    expect(atlas.tileSize).toBe(32);
+    expect(atlas.tileSize).toBe(40);
 
     for (const id of SPRITE_IDS) {
       const def = SPRITE_DEFINITIONS[id];
@@ -102,6 +102,29 @@ describe("pixel surface primitives and ProceduralSpriteAtlas", () => {
     expect(atlas.getFrame("pip_swim_h", -1)).toEqual(
       atlas.getFrame("pip_swim_h", 3),
     );
+
+    // Bubble sprites span at least 36 px across the 40x40 tile for flush maze walls
+    const clearBubble = atlas.getFrame("bubble_clear", 0);
+    expect(isPixelBuffer(clearBubble.source)).toBe(true);
+    if (isPixelBuffer(clearBubble.source)) {
+      let minX = clearBubble.sw;
+      let maxX = -1;
+      for (let y = 0; y < clearBubble.sh; y += 1) {
+        for (let x = 0; x < clearBubble.sw; x += 1) {
+          if (
+            getPixel(
+              clearBubble.source,
+              clearBubble.sx + x,
+              clearBubble.sy + y,
+            )[3] > 0
+          ) {
+            minX = Math.min(minX, x);
+            maxX = Math.max(maxX, x);
+          }
+        }
+      }
+      expect(maxX - minX + 1).toBeGreaterThanOrEqual(36);
+    }
   });
 
   it("bakes distinct Bayer-dithered theme tiles and bioluminescent/volcanic floor glints", () => {
@@ -113,8 +136,8 @@ describe("pixel surface primitives and ProceduralSpriteAtlas", () => {
 
     if (isPixelBuffer(biolumFloor.source) && isPixelBuffer(abyssFloor.source)) {
       let diffs = 0;
-      for (let y = 0; y < 32; y += 1) {
-        for (let x = 0; x < 32; x += 1) {
+      for (let y = 0; y < 40; y += 1) {
+        for (let x = 0; x < 40; x += 1) {
           const pA = getPixel(
             biolumFloor.source,
             biolumFloor.sx + x,

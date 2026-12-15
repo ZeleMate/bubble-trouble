@@ -2,11 +2,15 @@ import type { CardinalDir, RunState } from "../../sim/index.js";
 import { ARENA_HEIGHT, ARENA_WIDTH } from "../../sim/index.js";
 import { RETRO_TILE_SIZE } from "./spriteManifest.js";
 
-export const OUTER_WALL_THICKNESS_TILES = 1;
+export const OUTER_WALL_THICKNESS_TILES = 0;
 export const LOGICAL_GRID_COLS = ARENA_WIDTH + OUTER_WALL_THICKNESS_TILES * 2;
 export const LOGICAL_GRID_ROWS = ARENA_HEIGHT + OUTER_WALL_THICKNESS_TILES * 2;
-export const LOGICAL_CANVAS_WIDTH = LOGICAL_GRID_COLS * RETRO_TILE_SIZE;
-export const LOGICAL_CANVAS_HEIGHT = LOGICAL_GRID_ROWS * RETRO_TILE_SIZE;
+export const RETRO_PLAYFIELD_WIDTH = LOGICAL_GRID_COLS * RETRO_TILE_SIZE;
+export const RETRO_PLAYFIELD_HEIGHT = LOGICAL_GRID_ROWS * RETRO_TILE_SIZE;
+export const RETRO_HUD_HEIGHT = 40;
+export const HUD_DIVIDER_Y = RETRO_PLAYFIELD_HEIGHT;
+export const LOGICAL_CANVAS_WIDTH = RETRO_PLAYFIELD_WIDTH;
+export const LOGICAL_CANVAS_HEIGHT = RETRO_PLAYFIELD_HEIGHT + RETRO_HUD_HEIGHT;
 
 export const MAX_INTEGER_SCALE = 3;
 const TELEPORT_SNAP_THRESHOLD_TILES = 1.5;
@@ -51,7 +55,7 @@ export function canInterpolateStates(
 
 /**
  * Interpolate an entity's interior tile coordinate and snap to whole logical pixels
- * on the logical canvas (offset by the 1-tile outer reef wall).
+ * on the borderless 640×440 playfield (OUTER_WALL_THICKNESS_TILES = 0).
  */
 export function snapTilePositionToLogicalPixels(
   prevX: number | undefined,
@@ -82,7 +86,7 @@ export function snapTilePositionToLogicalPixels(
   };
 }
 
-/** Convert an integer interior cell (or outer wall offset) to logical pixel top-left. */
+/** Convert an integer interior cell ((0,0)->{0,0}, (15,10)->{600,400}) to logical pixel top-left. */
 export function interiorCellToLogicalPixels(
   cellX: number,
   cellY: number,

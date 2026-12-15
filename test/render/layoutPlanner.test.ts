@@ -1,8 +1,13 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  HUD_DIVIDER_Y,
   LOGICAL_CANVAS_HEIGHT,
   LOGICAL_CANVAS_WIDTH,
+  OUTER_WALL_THICKNESS_TILES,
+  RETRO_HUD_HEIGHT,
+  RETRO_PLAYFIELD_HEIGHT,
+  RETRO_PLAYFIELD_WIDTH,
   canInterpolateStates,
   clampAlpha,
   computeCanvasDisplaySize,
@@ -16,11 +21,16 @@ import {
 } from "../../src/sim/index.js";
 
 describe("retro layout planner and pixel snapping", () => {
-  it("defines 576x416 logical dimensions (18x13 tiles at 32 px)", () => {
-    expect(LOGICAL_CANVAS_WIDTH).toBe(576);
-    expect(LOGICAL_CANVAS_HEIGHT).toBe(416);
-    expect(interiorCellToLogicalPixels(0, 0)).toEqual({ x: 32, y: 32 });
-    expect(interiorCellToLogicalPixels(15, 10)).toEqual({ x: 512, y: 352 });
+  it("defines 640x480 logical dimensions (16x11 borderless playfield at 40 px + 40 px HUD slot)", () => {
+    expect(OUTER_WALL_THICKNESS_TILES).toBe(0);
+    expect(RETRO_PLAYFIELD_WIDTH).toBe(640);
+    expect(RETRO_PLAYFIELD_HEIGHT).toBe(440);
+    expect(RETRO_HUD_HEIGHT).toBe(40);
+    expect(HUD_DIVIDER_Y).toBe(440);
+    expect(LOGICAL_CANVAS_WIDTH).toBe(640);
+    expect(LOGICAL_CANVAS_HEIGHT).toBe(480);
+    expect(interiorCellToLogicalPixels(0, 0)).toEqual({ x: 0, y: 0 });
+    expect(interiorCellToLogicalPixels(15, 10)).toEqual({ x: 600, y: 400 });
   });
 
   it("clamps alpha and guards interpolation across level changes, respawns, and backward ticks", () => {
@@ -51,14 +61,14 @@ describe("retro layout planner and pixel snapping", () => {
     const mid = snapTilePositionToLogicalPixels(2, 3, 2.5, 3, 0.5, true);
     expect(Number.isInteger(mid.x)).toBe(true);
     expect(Number.isInteger(mid.y)).toBe(true);
-    // (2.25 + 1) * 32 = 104, (3 + 1) * 32 = 128
-    expect(mid).toEqual({ x: 104, y: 128 });
+    // 2.25 * 40 = 90, 3 * 40 = 120
+    expect(mid).toEqual({ x: 90, y: 120 });
 
     const rounded = snapTilePositionToLogicalPixels(0, 0, 0.05, 0, 0.5, true);
-    expect(rounded).toEqual({ x: 33, y: 32 });
+    expect(rounded).toEqual({ x: 1, y: 0 });
 
     const teleport = snapTilePositionToLogicalPixels(1, 1, 7, 10, 0.5, true);
-    expect(teleport).toEqual({ x: (7 + 1) * 32, y: (10 + 1) * 32 });
+    expect(teleport).toEqual({ x: 7 * 40, y: 10 * 40 });
   });
 
   it("computes integer pixel direction offsets", () => {
@@ -70,29 +80,29 @@ describe("retro layout planner and pixel snapping", () => {
 
   it("computes 1x, 2x, 3x integer and fit display sizes", () => {
     expect(computeCanvasDisplaySize(0, 0, "integer")).toEqual({
-      width: 576,
-      height: 416,
+      width: 640,
+      height: 480,
       scale: 1,
     });
-    expect(computeCanvasDisplaySize(700, 600, "integer")).toEqual({
-      width: 576,
-      height: 416,
+    expect(computeCanvasDisplaySize(800, 600, "integer")).toEqual({
+      width: 640,
+      height: 480,
       scale: 1,
     });
-    expect(computeCanvasDisplaySize(1200, 1000, "integer")).toEqual({
-      width: 1152,
-      height: 832,
+    expect(computeCanvasDisplaySize(1300, 1000, "integer")).toEqual({
+      width: 1280,
+      height: 960,
       scale: 2,
     });
     expect(computeCanvasDisplaySize(3000, 2000, "integer")).toEqual({
-      width: 1728,
-      height: 1248,
+      width: 1920,
+      height: 1440,
       scale: 3,
     });
 
-    const fit = computeCanvasDisplaySize(864, 800, "fit");
-    expect(fit.width).toBe(864);
-    expect(fit.height).toBe(624);
+    const fit = computeCanvasDisplaySize(960, 800, "fit");
+    expect(fit.width).toBe(960);
+    expect(fit.height).toBe(720);
     expect(fit.scale).toBeCloseTo(1.5, 5);
   });
 });

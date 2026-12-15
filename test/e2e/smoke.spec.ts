@@ -200,6 +200,14 @@ function pushDirections(events: readonly SimEvent[]): CardinalDir[] {
 
 test("Retro boots and plays classic-01 from the keyboard", async ({ page }) => {
   await bootClassic01(page);
+  const retroCanvasDims = await page
+    .getByTestId("arena-stage")
+    .locator("canvas")
+    .evaluate((canvas: HTMLCanvasElement) => ({
+      width: canvas.width,
+      height: canvas.height,
+    }));
+  expect(retroCanvasDims).toEqual({ width: 640, height: 480 });
   expect(await countArenaColors(page)).toBeGreaterThan(8);
   expect(await readScore(page)).toBe(0);
 
