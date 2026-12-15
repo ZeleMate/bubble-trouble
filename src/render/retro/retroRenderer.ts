@@ -43,6 +43,19 @@ import {
   type SpriteSource,
 } from "./spriteManifest.js";
 
+const HUD_LOW_TIME_SECONDS = 15;
+const HUD_PADDING_X = 14;
+const HUD_TEXT_BASELINE_Y = HUD_DIVIDER_Y + 21;
+const HUD_SCORE_X = 114;
+const HUD_PEARL_START_X = 286;
+const HUD_PEARL_STEP_X = 17;
+const HUD_TIME_COL_WIDTH = 64;
+const HUD_BOSS_COL_WIDTH = 104;
+const HUD_DIVIDER_CORE_TOP_COLOR = "#5CFF9D";
+const HUD_UNCOLLECTED_PEARL_COLOR = "#8FA3C7";
+const HUD_SCRIM_COLOR = "rgba(5, 10, 22, 0.78)";
+const HUD_DIVIDER_HALO_COLOR = "rgba(56, 242, 214, 0.32)";
+
 /** Optional dependency injection hooks for RetroRenderer testing and custom hosts. */
 export interface RetroRendererConfig {
   readonly atlas?: SpriteAtlas;
@@ -516,41 +529,52 @@ export class RetroRenderer implements Renderer {
     }
 
     ctx.save();
-    ctx.fillStyle = "rgba(5, 10, 22, 0.78)";
+    ctx.fillStyle = HUD_SCRIM_COLOR;
     ctx.fillRect(0, HUD_DIVIDER_Y, RETRO_PLAYFIELD_WIDTH, RETRO_HUD_HEIGHT);
 
     // 1–2 px glowing lime-green/cyan horizontal rule at y = 440
-    ctx.fillStyle = "rgba(56, 242, 214, 0.32)";
+    ctx.fillStyle = HUD_DIVIDER_HALO_COLOR;
     ctx.fillRect(0, HUD_DIVIDER_Y - 1, LOGICAL_CANVAS_WIDTH, 1);
     ctx.fillRect(0, HUD_DIVIDER_Y + 2, LOGICAL_CANVAS_WIDTH, 1);
-    ctx.fillStyle = "#5CFF9D";
+    ctx.fillStyle = HUD_DIVIDER_CORE_TOP_COLOR;
     ctx.fillRect(0, HUD_DIVIDER_Y, LOGICAL_CANVAS_WIDTH, 1);
-    ctx.fillStyle = "#38F2D6";
+    ctx.fillStyle = RETRO_FOREGROUND_PALETTE.freezeCyan;
     ctx.fillRect(0, HUD_DIVIDER_Y + 1, LOGICAL_CANVAS_WIDTH, 1);
 
     if (typeof ctx.fillText === "function") {
-      const textY = HUD_DIVIDER_Y + 21;
       ctx.font = 'bold 16px "Silkscreen", monospace';
       ctx.textBaseline = "middle";
 
       ctx.textAlign = "left";
-      ctx.fillStyle = "#FFD23F";
-      ctx.fillText(`PIP x${String(state.lives)}`, 14, textY);
+      ctx.fillStyle = RETRO_FOREGROUND_PALETTE.pipPrimary;
+      ctx.fillText(
+        `PIP x${String(state.lives)}`,
+        HUD_PADDING_X,
+        HUD_TEXT_BASELINE_Y,
+      );
 
-      ctx.fillStyle = "#E8F7FF";
-      ctx.fillText(state.score.toLocaleString("en-US"), 114, textY);
+      ctx.fillStyle = RETRO_FOREGROUND_PALETTE.bubbleClear;
+      ctx.fillText(
+        state.score.toLocaleString("en-US"),
+        HUD_SCORE_X,
+        HUD_TEXT_BASELINE_Y,
+      );
 
       ctx.textAlign = "center";
-      const pearlStartX = 286;
-      const pearlStep = 17;
       for (let i = 0; i < PEARL_LETTERS.length; i += 1) {
         const letter = PEARL_LETTERS[i];
         if (letter === undefined) {
           continue;
         }
         const collected = state.pearlProgress.includes(letter);
-        ctx.fillStyle = collected ? "#FFD23F" : "#8FA3C7";
-        ctx.fillText(letter, pearlStartX + i * pearlStep, textY);
+        ctx.fillStyle = collected
+          ? RETRO_FOREGROUND_PALETTE.pearlGold
+          : HUD_UNCOLLECTED_PEARL_COLOR;
+        ctx.fillText(
+          letter,
+          HUD_PEARL_START_X + i * HUD_PEARL_STEP_X,
+          HUD_TEXT_BASELINE_Y,
+        );
       }
 
       ctx.textAlign = "right";
@@ -558,25 +582,32 @@ export class RetroRenderer implements Renderer {
         0,
         Math.ceil(state.arena.levelTicksRemaining / SIM_TICK_RATE_HZ),
       );
-      let rightX = LOGICAL_CANVAS_WIDTH - 14;
-      ctx.fillStyle = timeSeconds < 15 ? "#FF4D4D" : "#E8F7FF";
-      ctx.fillText(`${String(timeSeconds)}s`, rightX, textY);
-      rightX -= 64;
+      let rightX = LOGICAL_CANVAS_WIDTH - HUD_PADDING_X;
+      ctx.fillStyle =
+        timeSeconds < HUD_LOW_TIME_SECONDS
+          ? RETRO_FOREGROUND_PALETTE.telegraphDanger
+          : RETRO_FOREGROUND_PALETTE.bubbleClear;
+      ctx.fillText(`${String(timeSeconds)}s`, rightX, HUD_TEXT_BASELINE_Y);
+      rightX -= HUD_TIME_COL_WIDTH;
 
       const boss = state.arena.boss;
       if (boss !== undefined && boss.hp > 0) {
-        ctx.fillStyle = "#FF7838";
+        ctx.fillStyle = RETRO_FOREGROUND_PALETTE.krakenGlow;
         ctx.fillText(
           `BOSS ${String(boss.hp)}/${String(boss.maxHp)}`,
           rightX,
-          textY,
+          HUD_TEXT_BASELINE_Y,
         );
-        rightX -= 104;
+        rightX -= HUD_BOSS_COL_WIDTH;
       }
 
       if (state.bonusMultiplier > 1) {
-        ctx.fillStyle = "#38F2D6";
-        ctx.fillText(`x${String(state.bonusMultiplier)}`, rightX, textY);
+        ctx.fillStyle = RETRO_FOREGROUND_PALETTE.freezeCyan;
+        ctx.fillText(
+          `x${String(state.bonusMultiplier)}`,
+          rightX,
+          HUD_TEXT_BASELINE_Y,
+        );
       }
     }
 

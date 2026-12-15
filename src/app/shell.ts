@@ -869,17 +869,31 @@ function assembleClassicMacLayout(doc: Document): ShellLayoutRefs {
   // Visually hidden, screen-reader- and E2E-synced HUD readouts mirroring the canvas HUD strip.
   const srHud = createEl(doc, "section", "retro-sr-hud");
   srHud.setAttribute("aria-label", "Game HUD");
-  const timePanel = createEl(doc, "div", "mac-hud-panel");
-  timePanel.append(s.timeValueEl, s.timeTrack);
-  srHud.append(
-    s.scoreEl,
-    s.highScoreEl,
-    s.livesEl,
-    s.bonusEl,
-    s.pearlStrip,
+  const wrapSrField = (label: string, valueEl: HTMLElement): HTMLElement => {
+    const field = createEl(doc, "div", "mac-hud-panel");
+    field.append(createEl(doc, "span", "mac-hud-label", label), valueEl);
+    return field;
+  };
+  const stageSrPanel = createEl(doc, "div", "mac-hud-panel");
+  stageSrPanel.append(
+    createEl(doc, "span", "mac-hud-label", "STAGE"),
     s.actEl,
     s.levelEl,
     s.levelNameEl,
+  );
+  const timePanel = createEl(doc, "div", "mac-hud-panel");
+  timePanel.append(
+    createEl(doc, "span", "mac-hud-label", "TIME BONUS"),
+    s.timeValueEl,
+    s.timeTrack,
+  );
+  srHud.append(
+    wrapSrField("SCORE", s.scoreEl),
+    wrapSrField("HIGH SCORE", s.highScoreEl),
+    wrapSrField("PIP LIVES", s.livesEl),
+    wrapSrField("BONUS", s.bonusEl),
+    wrapSrField("P-E-A-R-L", s.pearlStrip),
+    stageSrPanel,
     s.bossPanel,
     timePanel,
   );

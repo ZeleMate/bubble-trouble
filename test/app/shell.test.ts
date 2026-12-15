@@ -75,9 +75,13 @@ describe("Borderless Retro shell and slim outer utility bar", () => {
 
     const utilityBar = mustEl(container, '[data-testid="retro-utility-bar"]');
     expect(utilityBar.contains(shell.arenaMount)).toBe(false);
-    expect(
-      mustEl(container, ".retro-sr-hud").textContent.length,
-    ).toBeGreaterThan(0);
+    const srHudText = mustEl(container, ".retro-sr-hud").textContent;
+    expect(srHudText).toContain("SCORE");
+    expect(srHudText).toContain("HIGH SCORE");
+    expect(srHudText).toContain("PIP LIVES");
+    expect(srHudText).toContain("BONUS");
+    expect(srHudText).toContain("P-E-A-R-L");
+    expect(srHudText).toContain("TIME BONUS");
 
     // macShell.css sizes the Arena stage from these two values (640x480).
     const retroFrame = mustEl(shell.root, '[data-testid="retro-frame"]');
