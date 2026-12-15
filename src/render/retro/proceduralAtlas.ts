@@ -51,17 +51,26 @@ function paintFloorTile(theme: LevelTheme, frame: number): PixelBuffer {
   const alt = hexToRgba(palette.floorAlt);
   const buf = createPixelBuffer(RETRO_TILE_SIZE, RETRO_TILE_SIZE);
 
-  applyBayerDither(buf, 0, 0, 32, 32, primary, alt, frame === 0 ? 0.3 : 0.5);
+  applyBayerDither(
+    buf,
+    0,
+    0,
+    RETRO_TILE_SIZE,
+    RETRO_TILE_SIZE,
+    primary,
+    alt,
+    frame === 0 ? 0.3 : 0.5,
+  );
 
   const speck = hexToRgba(palette.wallShadow, 110);
-  const offset = frame * 7;
-  fillRect(buf, (5 + offset) % 28, 6, 2, 2, speck);
-  fillRect(buf, (20 + offset) % 28, 22, 2, 1, speck);
+  const offset = frame * 9;
+  fillRect(buf, (6 + offset) % 36, 7, 2, 2, speck);
+  fillRect(buf, (25 + offset) % 36, 28, 3, 2, speck);
 
   if (palette.floorGlint !== null) {
     const glint = hexToRgba(palette.floorGlint, frame === 0 ? 185 : 230);
-    fillRect(buf, frame === 0 ? 9 : 21, 10, 2, 2, glint);
-    fillRect(buf, frame === 0 ? 22 : 11, 24, 1, 2, glint);
+    fillRect(buf, frame === 0 ? 11 : 26, 12, 2, 2, glint);
+    fillRect(buf, frame === 0 ? 28 : 14, 30, 2, 2, glint);
   }
   return buf;
 }
@@ -77,24 +86,33 @@ function paintWallTile(
   const buf = createPixelBuffer(RETRO_TILE_SIZE, RETRO_TILE_SIZE);
 
   if (kind === "wall_outer") {
-    applyBayerDither(buf, 0, 0, 32, 32, base, shadow, 0.25);
-    fillRect(buf, 0, 0, 32, 3, highlight);
-    fillRect(buf, 0, 0, 3, 32, highlight);
-    fillRect(buf, 0, 29, 32, 3, shadow);
-    fillRect(buf, 29, 0, 3, 32, shadow);
-    fillRect(buf, 5, 6, 22, 2, hexToRgba(palette.wallHighlight, 130));
-    fillRect(buf, 6, 15, 20, 2, shadow);
-    fillRect(buf, 15, 8, 2, 16, shadow);
+    applyBayerDither(
+      buf,
+      0,
+      0,
+      RETRO_TILE_SIZE,
+      RETRO_TILE_SIZE,
+      base,
+      shadow,
+      0.25,
+    );
+    fillRect(buf, 0, 0, RETRO_TILE_SIZE, 4, highlight);
+    fillRect(buf, 0, 0, 4, RETRO_TILE_SIZE, highlight);
+    fillRect(buf, 0, 36, RETRO_TILE_SIZE, 4, shadow);
+    fillRect(buf, 36, 0, 4, RETRO_TILE_SIZE, shadow);
+    fillRect(buf, 6, 8, 28, 2, hexToRgba(palette.wallHighlight, 130));
+    fillRect(buf, 8, 19, 24, 2, shadow);
+    fillRect(buf, 19, 10, 2, 20, shadow);
     return buf;
   }
 
-  applyBayerDither(buf, 2, 2, 28, 28, base, shadow, 0.3);
-  fillRect(buf, 2, 2, 28, 2, highlight);
-  fillRect(buf, 2, 2, 2, 28, highlight);
-  fillRect(buf, 2, 28, 28, 2, shadow);
-  fillRect(buf, 28, 2, 2, 28, shadow);
-  fillEllipse(buf, 16, 15, 6, 5, highlight);
-  fillEllipse(buf, 16, 15, 4, 3, base);
+  applyBayerDither(buf, 2, 2, 36, 36, base, shadow, 0.3);
+  fillRect(buf, 2, 2, 36, 3, highlight);
+  fillRect(buf, 2, 2, 3, 36, highlight);
+  fillRect(buf, 2, 35, 36, 3, shadow);
+  fillRect(buf, 35, 2, 3, 36, shadow);
+  fillEllipse(buf, 20, 19, 8, 6, highlight);
+  fillEllipse(buf, 20, 19, 5, 4, base);
   applyOutlineAndShadow(buf, OUTLINE, SHADOW);
   return buf;
 }
@@ -107,51 +125,51 @@ function paintPipSprite(spriteId: SpriteId, frame: number): PixelBuffer {
   const dark = OUTLINE;
 
   if (spriteId === "pip_dying") {
-    const radius = Math.max(3, 10 - frame * 2);
-    fillEllipse(buf, 16, 16, radius, radius, frame % 2 === 0 ? gold : trim);
-    drawLine(buf, 10 + frame, 10, 22 - frame, 22, dark);
-    drawLine(buf, 22 - frame, 10, 10 + frame, 22, dark);
+    const radius = Math.max(4, 13 - frame * 2);
+    fillEllipse(buf, 20, 20, radius, radius, frame % 2 === 0 ? gold : trim);
+    drawLine(buf, 12 + frame, 12, 28 - frame, 28, dark);
+    drawLine(buf, 28 - frame, 12, 12 + frame, 28, dark);
     return finishActorSprite(buf);
   }
 
   const bob = frame % 2 === 0 ? 0 : -1;
-  const rx = spriteId.startsWith("pip_push") ? 11 : 10;
-  const ry = spriteId.startsWith("pip_push") ? 9 : 10;
+  const rx = spriteId.startsWith("pip_push") ? 14 : 13;
+  const ry = spriteId.startsWith("pip_push") ? 11 : 13;
 
   // Tail & dorsal fins
   if (spriteId === "pip_swim_up" || spriteId === "pip_push_up") {
-    fillRect(buf, 13, 25 + bob, 6, 3, trim);
+    fillRect(buf, 16, 31 + bob, 8, 4, trim);
   } else if (spriteId === "pip_swim_down" || spriteId === "pip_push_down") {
-    fillRect(buf, 13, 4 + bob, 6, 3, trim);
+    fillRect(buf, 16, 5 + bob, 8, 4, trim);
   } else {
     const finSpread = frame % 2 === 0 ? 0 : 1;
-    fillRect(buf, 3, 13 + bob - finSpread, 4, 6 + finSpread, trim);
+    fillRect(buf, 3, 16 + bob - finSpread, 5, 8 + finSpread, trim);
   }
 
-  fillEllipse(buf, 16, 16 + bob, rx, ry, gold);
-  fillEllipse(buf, 16, 19 + bob, rx - 3, ry - 5, trim);
-  fillRect(buf, 11, 10 + bob, 4, 2, WHITE);
+  fillEllipse(buf, 20, 20 + bob, rx, ry, gold);
+  fillEllipse(buf, 20, 24 + bob, rx - 4, ry - 6, trim);
+  fillRect(buf, 14, 12 + bob, 5, 3, WHITE);
 
   // Subtle puffer spines
-  fillRect(buf, 15, 4 + bob, 2, 2, trim);
-  fillRect(buf, 15, 26 + bob, 2, 2, trim);
+  fillRect(buf, 19, 5 + bob, 2, 3, trim);
+  fillRect(buf, 19, 32 + bob, 2, 3, trim);
 
   if (spriteId === "pip_swim_up" || spriteId === "pip_push_up") {
-    fillRect(buf, 10, 9 + bob, 3, 3, WHITE);
-    fillRect(buf, 19, 9 + bob, 3, 3, WHITE);
-    fillRect(buf, 11, 9 + bob, 2, 2, dark);
-    fillRect(buf, 20, 9 + bob, 2, 2, dark);
+    fillRect(buf, 12, 11 + bob, 4, 4, WHITE);
+    fillRect(buf, 24, 11 + bob, 4, 4, WHITE);
+    fillRect(buf, 13, 11 + bob, 3, 3, dark);
+    fillRect(buf, 25, 11 + bob, 3, 3, dark);
   } else if (spriteId === "pip_swim_down" || spriteId === "pip_push_down") {
-    fillRect(buf, 10, 17 + bob, 3, 3, WHITE);
-    fillRect(buf, 19, 17 + bob, 3, 3, WHITE);
-    fillRect(buf, 11, 18 + bob, 2, 2, dark);
-    fillRect(buf, 20, 18 + bob, 2, 2, dark);
+    fillRect(buf, 12, 21 + bob, 4, 4, WHITE);
+    fillRect(buf, 24, 21 + bob, 4, 4, WHITE);
+    fillRect(buf, 13, 22 + bob, 3, 3, dark);
+    fillRect(buf, 25, 22 + bob, 3, 3, dark);
   } else {
-    fillRect(buf, 18, 12 + bob, 4, 4, WHITE);
-    fillRect(buf, 20, 13 + bob, 2, 2, dark);
-    fillRect(buf, 21, 17 + bob, 3, 2, cheek);
+    fillRect(buf, 22, 15 + bob, 5, 5, WHITE);
+    fillRect(buf, 25, 16 + bob, 3, 3, dark);
+    fillRect(buf, 26, 21 + bob, 4, 3, cheek);
     if (spriteId === "pip_push_h") {
-      fillRect(buf, 25, 13 + bob, 3, 6, trim);
+      fillRect(buf, 31, 16 + bob, 4, 8, trim);
     }
   }
 
@@ -161,34 +179,34 @@ function paintPipSprite(spriteId: SpriteId, frame: number): PixelBuffer {
 function paintTrappedShell(buf: PixelBuffer, frame: number): void {
   const shellRim = hexToRgba(RETRO_FOREGROUND_PALETTE.trappedShell, 210);
   const shellFill = hexToRgba(RETRO_FOREGROUND_PALETTE.bubbleClear, 75);
-  fillEllipse(buf, 16, 16, 12, 12, shellFill);
-  strokeEllipse(buf, 16, 16, 12, 12, 2, shellRim);
-  fillRect(buf, 9 + frame, 8, 3, 2, WHITE);
+  fillEllipse(buf, 20, 20, 16, 16, shellFill);
+  strokeEllipse(buf, 20, 20, 16, 16, 2, shellRim);
+  fillRect(buf, 11 + frame, 10, 4, 2, WHITE);
 }
 
 function paintEnemySprite(spriteId: SpriteId, frame: number): PixelBuffer {
   const buf = createPixelBuffer(RETRO_TILE_SIZE, RETRO_TILE_SIZE);
 
   if (spriteId === "enemy_incubating") {
-    const r = 5 + frame * 2;
+    const r = 6 + frame * 3;
     fillEllipse(
       buf,
-      16,
-      16,
+      20,
+      20,
       r,
       r,
       hexToRgba(RETRO_FOREGROUND_PALETTE.incubatingShell, 190),
     );
-    strokeEllipse(buf, 16, 16, r, r, 1.5, WHITE);
+    strokeEllipse(buf, 20, 20, r, r, 2, WHITE);
     return finishActorSprite(buf);
   }
 
   if (spriteId === "ink_trap") {
     const core = hexToRgba(RETRO_FOREGROUND_PALETTE.inkTrapCore);
     const ring = hexToRgba(RETRO_FOREGROUND_PALETTE.inkTrapPrimary);
-    fillEllipse(buf, 16, 16, 7, 7, ring);
-    fillEllipse(buf, 16, 16, 4, 4, core);
-    fillRect(buf, 13 + frame * 3, 12, 2, 2, WHITE);
+    fillEllipse(buf, 20, 20, 9, 9, ring);
+    fillEllipse(buf, 20, 20, 5, 5, core);
+    fillRect(buf, 16 + frame * 4, 15, 3, 2, WHITE);
     return finishActorSprite(buf);
   }
 
@@ -198,95 +216,95 @@ function paintEnemySprite(spriteId: SpriteId, frame: number): PixelBuffer {
   if (spriteId.startsWith("urchin_")) {
     const body = hexToRgba(RETRO_FOREGROUND_PALETTE.urchinPrimary);
     const deep = hexToRgba(RETRO_FOREGROUND_PALETTE.urchinDeep);
-    const spikeReach = 10 + (frame % 2);
+    const spikeReach = 13 + (frame % 2);
     for (let i = 0; i < 8; i += 1) {
       const ang = (i * Math.PI) / 4 + (frame * Math.PI) / 16;
       drawLine(
         buf,
-        16,
-        16,
-        16 + Math.cos(ang) * spikeReach,
-        16 + Math.sin(ang) * spikeReach,
+        20,
+        20,
+        20 + Math.cos(ang) * spikeReach,
+        20 + Math.sin(ang) * spikeReach,
         deep,
       );
     }
-    fillEllipse(buf, 16, 16, 7, 7, body);
-    fillRect(buf, 12, 14, 2, 3, WHITE);
-    fillRect(buf, 18, 14, 2, 3, WHITE);
-    fillRect(buf, 13, 15, 1, 2, OUTLINE);
-    fillRect(buf, 19, 15, 1, 2, OUTLINE);
+    fillEllipse(buf, 20, 20, 9, 9, body);
+    fillRect(buf, 15, 17, 3, 4, WHITE);
+    fillRect(buf, 22, 17, 3, 4, WHITE);
+    fillRect(buf, 16, 18, 2, 3, OUTLINE);
+    fillRect(buf, 23, 18, 2, 3, OUTLINE);
   } else if (spriteId.startsWith("crab_")) {
     const body = hexToRgba(RETRO_FOREGROUND_PALETTE.crabPrimary);
     const deep = hexToRgba(RETRO_FOREGROUND_PALETTE.crabDeep);
     const legShift = frame % 2 === 0 ? 0 : 2;
     if (spriteId === "crab_move_v") {
-      fillRect(buf, 6, 15 + legShift, 3, 6, deep);
-      fillRect(buf, 23, 17 - legShift, 3, 6, deep);
-      fillEllipse(buf, 16, 17 + bob, 8, 8, body);
-      fillRect(buf, 8, 7 + (frame % 2), 4, 5, body);
-      fillRect(buf, 20, 7 + ((frame + 1) % 2), 4, 5, body);
+      fillRect(buf, 7, 19 + legShift, 4, 8, deep);
+      fillRect(buf, 29, 21 - legShift, 4, 8, deep);
+      fillEllipse(buf, 20, 21 + bob, 10, 10, body);
+      fillRect(buf, 10, 9 + (frame % 2), 5, 6, body);
+      fillRect(buf, 25, 9 + ((frame + 1) % 2), 5, 6, body);
     } else {
-      fillRect(buf, 5, 18 + legShift, 3, 5, deep);
-      fillRect(buf, 24, 20 - legShift, 3, 5, deep);
-      fillEllipse(buf, 16, 17 + bob, 9, 7, body);
-      const clawY = spriteId === "crab_telegraph" ? 6 - frame : 9 + bob;
-      fillRect(buf, 6, clawY, 4, 5, body);
-      fillRect(buf, 22, clawY, 4, 5, body);
+      fillRect(buf, 6, 22 + legShift, 4, 6, deep);
+      fillRect(buf, 30, 24 - legShift, 4, 6, deep);
+      fillEllipse(buf, 20, 21 + bob, 11, 9, body);
+      const clawY = spriteId === "crab_telegraph" ? 7 - frame : 11 + bob;
+      fillRect(buf, 7, clawY, 5, 6, body);
+      fillRect(buf, 28, clawY, 5, 6, body);
     }
-    fillRect(buf, 12, 14 + bob, 2, 3, WHITE);
-    fillRect(buf, 18, 14 + bob, 2, 3, WHITE);
-    fillRect(buf, 13, 15 + bob, 1, 2, OUTLINE);
-    fillRect(buf, 19, 15 + bob, 1, 2, OUTLINE);
+    fillRect(buf, 15, 17 + bob, 3, 4, WHITE);
+    fillRect(buf, 22, 17 + bob, 3, 4, WHITE);
+    fillRect(buf, 16, 18 + bob, 2, 3, OUTLINE);
+    fillRect(buf, 23, 18 + bob, 2, 3, OUTLINE);
   } else if (spriteId.startsWith("squid_")) {
     const body = hexToRgba(RETRO_FOREGROUND_PALETTE.squidPrimary);
     const deep = hexToRgba(RETRO_FOREGROUND_PALETTE.squidDeep);
-    fillEllipse(buf, 16, 13 + bob, 8, 8, body);
-    const tentacleShift = frame % 2 === 0 ? 0 : 2;
-    fillRect(buf, 10, 20 + tentacleShift, 2, 6, deep);
-    fillRect(buf, 15, 21 - tentacleShift, 2, 6, deep);
-    fillRect(buf, 20, 20 + tentacleShift, 2, 6, deep);
-    fillRect(buf, 12, 12 + bob, 3, 3, WHITE);
-    fillRect(buf, 18, 12 + bob, 3, 3, WHITE);
+    fillEllipse(buf, 20, 16 + bob, 10, 10, body);
+    const tentacleShift = frame % 2 === 0 ? 0 : 3;
+    fillRect(buf, 12, 25 + tentacleShift, 3, 8, deep);
+    fillRect(buf, 19, 26 - tentacleShift, 3, 8, deep);
+    fillRect(buf, 25, 25 + tentacleShift, 3, 8, deep);
+    fillRect(buf, 15, 15 + bob, 4, 4, WHITE);
+    fillRect(buf, 22, 15 + bob, 4, 4, WHITE);
     if (spriteId === "squid_spit_telegraph") {
       fillEllipse(
         buf,
-        16,
-        19,
-        3,
-        3,
+        20,
+        24,
+        4,
+        4,
         hexToRgba(RETRO_FOREGROUND_PALETTE.inkTrapPrimary),
       );
     } else if (spriteId === "squid_push_telegraph") {
       fillRect(
         buf,
-        11,
-        7,
-        10,
-        2,
+        14,
+        8,
+        12,
+        3,
         hexToRgba(RETRO_FOREGROUND_PALETTE.telegraphWarn),
       );
     }
   } else {
     const body = hexToRgba(RETRO_FOREGROUND_PALETTE.jellyPrimary);
     const deep = hexToRgba(RETRO_FOREGROUND_PALETTE.jellyDeep);
-    fillEllipse(buf, 16, 13 + bob, 9, 7, body);
-    fillRect(buf, 9, 15 + bob, 14, 3, deep);
-    const wave = frame % 2 === 0 ? 1 : -1;
-    drawLine(buf, 11, 18, 10 + wave, 26, body);
-    drawLine(buf, 16, 18, 16 - wave, 27, body);
-    drawLine(buf, 21, 18, 22 + wave, 26, body);
+    fillEllipse(buf, 20, 16 + bob, 11, 9, body);
+    fillRect(buf, 11, 19 + bob, 18, 4, deep);
+    const wave = frame % 2 === 0 ? 2 : -2;
+    drawLine(buf, 13, 23, 12 + wave, 33, body);
+    drawLine(buf, 20, 23, 20 - wave, 34, body);
+    drawLine(buf, 27, 23, 28 + wave, 33, body);
     if (spriteId === "jelly_telegraph") {
       fillRect(
         buf,
-        13,
+        16,
+        9,
         8,
-        6,
-        2,
+        3,
         hexToRgba(RETRO_FOREGROUND_PALETTE.telegraphWarn),
       );
     }
-    fillRect(buf, 12, 11 + bob, 2, 3, WHITE);
-    fillRect(buf, 18, 11 + bob, 2, 3, WHITE);
+    fillRect(buf, 15, 14 + bob, 3, 4, WHITE);
+    fillRect(buf, 22, 14 + bob, 3, 4, WHITE);
   }
 
   if (trapped) {
@@ -301,10 +319,10 @@ function paintBubbleSprite(spriteId: SpriteId, frame: number): PixelBuffer {
   if (spriteId === "bubble_clear") {
     const fill = hexToRgba(RETRO_FOREGROUND_PALETTE.bubbleClear, 150);
     const rim = hexToRgba(RETRO_FOREGROUND_PALETTE.bubbleClearHighlight);
-    fillEllipse(buf, 16, 16, 11, 11, fill);
-    strokeEllipse(buf, 16, 16, 11, 11, 2, rim);
-    fillRect(buf, 9, 9, 4, 2, WHITE);
-    fillRect(buf, 8, 11, 2, 3, WHITE);
+    fillEllipse(buf, 20, 20, 18, 18, fill);
+    strokeEllipse(buf, 20, 20, 18, 18, 2, rim);
+    fillRect(buf, 11, 10, 5, 2, WHITE);
+    fillRect(buf, 10, 12, 2, 4, WHITE);
     return finishActorSprite(buf);
   }
 
@@ -326,31 +344,31 @@ function paintBubbleSprite(spriteId: SpriteId, frame: number): PixelBuffer {
           ? hexToRgba(RETRO_FOREGROUND_PALETTE.bubbleBounce2Deep)
           : hexToRgba(RETRO_FOREGROUND_PALETTE.bubbleBounce3Deep);
 
-    fillEllipse(buf, 16, 16, 11, 11, primary);
-    strokeEllipse(buf, 16, 16, 11, 11, 2, deep);
-    fillEllipse(buf, 16, 16, 7, 7, hexToRgba("#0B1020", 110));
-    fillRect(buf, 9, 9, 4, 2, WHITE);
+    fillEllipse(buf, 20, 20, 18, 18, primary);
+    strokeEllipse(buf, 20, 20, 18, 18, 2, deep);
+    fillEllipse(buf, 20, 20, 10, 10, hexToRgba("#0B1020", 110));
+    fillRect(buf, 11, 10, 5, 2, WHITE);
     return finishActorSprite(buf);
   }
 
   if (spriteId === "jewel") {
     const primary = hexToRgba(RETRO_FOREGROUND_PALETTE.jewelPrimary);
     const deep = hexToRgba(RETRO_FOREGROUND_PALETTE.jewelDeep);
-    for (let dy = -10; dy <= 10; dy += 1) {
-      const halfW = Math.max(1, 10 - Math.abs(dy));
+    for (let dy = -13; dy <= 13; dy += 1) {
+      const halfW = Math.max(2, 13 - Math.abs(dy));
       fillRect(
         buf,
-        16 - halfW,
-        16 + dy,
+        20 - halfW,
+        20 + dy,
         halfW * 2 + 1,
         1,
         dy > 0 ? deep : primary,
       );
     }
-    fillRect(buf, 12, 11, 8, 6, WHITE);
-    fillRect(buf, 13, 12, 6, 4, primary);
-    const glintX = 10 + ((frame * 4) % 12);
-    fillRect(buf, glintX, 8 + (frame % 2) * 3, 2, 2, WHITE);
+    fillRect(buf, 15, 14, 10, 8, WHITE);
+    fillRect(buf, 16, 15, 8, 6, primary);
+    const glintX = 12 + ((frame * 5) % 16);
+    fillRect(buf, glintX, 10 + (frame % 2) * 3, 2, 2, WHITE);
     return finishActorSprite(buf);
   }
 
@@ -364,18 +382,18 @@ function paintBubbleSprite(spriteId: SpriteId, frame: number): PixelBuffer {
   const dark = hexToRgba(RETRO_FOREGROUND_PALETTE.dynamiteDark);
   const spark = hexToRgba(RETRO_FOREGROUND_PALETTE.dynamiteSpark);
 
-  fillRect(buf, 8, 10, 16, 14, body);
-  fillRect(buf, 12, 10, 3, 14, dark);
-  fillRect(buf, 18, 10, 3, 14, dark);
-  fillRect(buf, 7, 14, 18, 4, WHITE);
+  fillRect(buf, 10, 13, 20, 17, body);
+  fillRect(buf, 15, 13, 4, 17, dark);
+  fillRect(buf, 22, 13, 4, 17, dark);
+  fillRect(buf, 9, 18, 22, 4, WHITE);
   if (isSuper) {
-    fillRect(buf, 14, 12, 4, 8, spark);
+    fillRect(buf, 18, 15, 4, 10, spark);
   }
-  drawLine(buf, 16, 10, 19, 6, WHITE);
+  drawLine(buf, 20, 13, 24, 7, WHITE);
   if (isLit) {
-    const sparkSize = 2 + (frame % 2);
-    fillRect(buf, 18 + (frame % 2), 4, sparkSize, sparkSize, spark);
-    fillRect(buf, 21, 5 - (frame % 2), 2, 2, WHITE);
+    const sparkSize = 3 + (frame % 2);
+    fillRect(buf, 23 + (frame % 2), 5, sparkSize, sparkSize, spark);
+    fillRect(buf, 27, 6 - (frame % 2), 2, 2, WHITE);
   }
   return finishActorSprite(buf);
 }
@@ -388,17 +406,17 @@ function paintDrifterSprite(spriteId: SpriteId, frame: number): PixelBuffer {
     const cyan = hexToRgba(RETRO_FOREGROUND_PALETTE.freezeCyan);
     fillEllipse(
       buf,
-      16,
-      16,
-      10,
-      10,
+      20,
+      20,
+      13,
+      13,
       hexToRgba(RETRO_FOREGROUND_PALETTE.bubbleBounce1, 180),
     );
-    strokeEllipse(buf, 16, 16, 10, 10, 2, cyan);
-    drawLine(buf, 16, 9, 16, 23, WHITE);
-    drawLine(buf, 9, 16, 23, 16, WHITE);
-    drawLine(buf, 11 + shimmer, 11, 21 - shimmer, 21, cyan);
-    drawLine(buf, 21 - shimmer, 11, 11 + shimmer, 21, cyan);
+    strokeEllipse(buf, 20, 20, 13, 13, 2, cyan);
+    drawLine(buf, 20, 11, 20, 29, WHITE);
+    drawLine(buf, 11, 20, 29, 20, WHITE);
+    drawLine(buf, 14 + shimmer, 14, 26 - shimmer, 26, cyan);
+    drawLine(buf, 26 - shimmer, 14, 14 + shimmer, 26, cyan);
     return finishActorSprite(buf);
   }
 
@@ -406,26 +424,26 @@ function paintDrifterSprite(spriteId: SpriteId, frame: number): PixelBuffer {
     const violet = hexToRgba(RETRO_FOREGROUND_PALETTE.invisViolet);
     fillEllipse(
       buf,
-      16,
-      16,
-      10,
-      10,
+      20,
+      20,
+      13,
+      13,
       hexToRgba(RETRO_FOREGROUND_PALETTE.squidDeep, 180),
     );
-    strokeEllipse(buf, 16, 16, 10, 10, 2, violet);
-    strokeEllipse(buf, 16, 16, 5 + shimmer, 5 + shimmer, 1.5, WHITE);
+    strokeEllipse(buf, 20, 20, 13, 13, 2, violet);
+    strokeEllipse(buf, 20, 20, 7 + shimmer, 7 + shimmer, 2, WHITE);
     return finishActorSprite(buf);
   }
 
   const letterChar = spriteId.slice(-1).toUpperCase() as PearlLetter;
   const gold = hexToRgba(RETRO_FOREGROUND_PALETTE.pearlGold);
   const trim = hexToRgba(RETRO_FOREGROUND_PALETTE.pipTrim);
-  fillEllipse(buf, 16, 16, 10, 10, gold);
-  strokeEllipse(buf, 16, 16, 10, 10, 2, trim);
-  drawPattern(buf, 11, 11, 2, PEARL_GLYPHS[letterChar], {
+  fillEllipse(buf, 20, 20, 13, 13, gold);
+  strokeEllipse(buf, 20, 20, 13, 13, 2, trim);
+  drawPattern(buf, 15, 15, 2, PEARL_GLYPHS[letterChar], {
     X: OUTLINE,
   });
-  fillRect(buf, 9 + shimmer, 8, 2, 2, WHITE);
+  fillRect(buf, 12 + shimmer, 10, 2, 2, WHITE);
   return finishActorSprite(buf);
 }
 
@@ -446,24 +464,24 @@ function paintShowcaseOrVfxSprite(
 
     if (spriteId === "kraken_shield") {
       const cyan = hexToRgba(RETRO_FOREGROUND_PALETTE.freezeCyan, 190);
-      strokeEllipse(buf, 48, 48, 42 - frame * 2, 42 - frame * 2, 3, cyan);
+      strokeEllipse(buf, 60, 60, 52 - frame * 3, 52 - frame * 3, 4, cyan);
       return buf;
     }
 
-    const pulse = (frame % 2) * 2;
-    fillEllipse(buf, 48, 44 + pulse, 32, 26, body);
-    fillEllipse(buf, 48, 38 + pulse, 24, 18, armor);
+    const pulse = (frame % 2) * 3;
+    fillEllipse(buf, 60, 55 + pulse, 40, 32, body);
+    fillEllipse(buf, 60, 48 + pulse, 30, 22, armor);
     for (let t = 0; t < 4; t += 1) {
-      const tx = 20 + t * 18;
-      fillRect(buf, tx, 64, 8, 20 + ((frame + t) % 2) * 4, body);
+      const tx = 25 + t * 22;
+      fillRect(buf, tx, 80, 10, 26 + ((frame + t) % 2) * 5, body);
     }
-    fillRect(buf, 34, 42 + pulse, 8, 6, glow);
-    fillRect(buf, 54, 42 + pulse, 8, 6, glow);
+    fillRect(buf, 42, 52 + pulse, 10, 8, glow);
+    fillRect(buf, 68, 52 + pulse, 10, 8, glow);
     if (spriteId === "kraken_phase2" || spriteId === "kraken_phase3") {
-      drawLine(buf, 34, 24, 46, 36, OUTLINE);
+      drawLine(buf, 42, 30, 58, 45, OUTLINE);
     }
     if (spriteId === "kraken_phase3") {
-      drawLine(buf, 62, 24, 50, 36, glow);
+      drawLine(buf, 78, 30, 62, 45, glow);
     }
     applyOutlineAndShadow(buf, OUTLINE, SHADOW);
     return buf;
@@ -473,43 +491,43 @@ function paintShowcaseOrVfxSprite(
 
   if (spriteId.startsWith("current_")) {
     const arrow = hexToRgba(RETRO_FOREGROUND_PALETTE.currentArrow, 180);
-    const shift = (frame * 5) % 16;
+    const shift = (frame * 6) % 20;
     if (spriteId === "current_n" || spriteId === "current_s") {
       const dir = spriteId === "current_n" ? -1 : 1;
-      const cy = ((16 + dir * shift + 24) % 24) + 4;
-      drawLine(buf, 10, cy - dir * 4, 16, cy, arrow);
-      drawLine(buf, 22, cy - dir * 4, 16, cy, arrow);
+      const cy = ((20 + dir * shift + 30) % 30) + 5;
+      drawLine(buf, 12, cy - dir * 5, 20, cy, arrow);
+      drawLine(buf, 28, cy - dir * 5, 20, cy, arrow);
     } else {
       const dir = spriteId === "current_w" ? -1 : 1;
-      const cx = ((16 + dir * shift + 24) % 24) + 4;
-      drawLine(buf, cx - dir * 4, 10, cx, 16, arrow);
-      drawLine(buf, cx - dir * 4, 22, cx, 16, arrow);
+      const cx = ((20 + dir * shift + 30) % 30) + 5;
+      drawLine(buf, cx - dir * 5, 12, cx, 20, arrow);
+      drawLine(buf, cx - dir * 5, 28, cx, 20, arrow);
     }
     return buf;
   }
 
   if (spriteId === "ammo_spawner") {
     const rim = hexToRgba(RETRO_FOREGROUND_PALETTE.krakenGlow);
-    strokeEllipse(buf, 16, 16, 10, 10, 2, rim);
-    fillEllipse(buf, 16, 16, 4 + frame, 4 + frame, WHITE);
+    strokeEllipse(buf, 20, 20, 13, 13, 3, rim);
+    fillEllipse(buf, 20, 20, 5 + frame, 5 + frame, WHITE);
     return buf;
   }
 
   if (spriteId === "kraken_tentacle_telegraph") {
     const warn = hexToRgba(RETRO_FOREGROUND_PALETTE.telegraphWarn, 200);
-    strokeEllipse(buf, 16, 16, 11 - frame * 2, 11 - frame * 2, 2, warn);
+    strokeEllipse(buf, 20, 20, 14 - frame * 2, 14 - frame * 2, 2, warn);
     return buf;
   }
 
   if (spriteId === "kraken_tentacle_slam") {
     const body = hexToRgba(RETRO_FOREGROUND_PALETTE.krakenBody);
-    fillEllipse(buf, 16, 16, 11 - frame, 11 - frame, body);
+    fillEllipse(buf, 20, 20, 14 - frame, 14 - frame, body);
     return finishActorSprite(buf);
   }
 
   if (spriteId === "vfx_pop") {
     const ring = hexToRgba(RETRO_FOREGROUND_PALETTE.bubbleClearHighlight);
-    strokeEllipse(buf, 16, 16, 5 + frame * 3, 5 + frame * 3, 2, ring);
+    strokeEllipse(buf, 20, 20, 6 + frame * 4, 6 + frame * 4, 2, ring);
     return buf;
   }
 
@@ -517,23 +535,23 @@ function paintShowcaseOrVfxSprite(
     const core = hexToRgba(RETRO_FOREGROUND_PALETTE.blastCore);
     const mid = hexToRgba(RETRO_FOREGROUND_PALETTE.blastMid);
     const outer = hexToRgba(RETRO_FOREGROUND_PALETTE.blastOuter);
-    const radius = Math.max(4, 14 - frame * 2);
-    fillEllipse(buf, 16, 16, radius, radius, outer);
+    const radius = Math.max(5, 17 - frame * 3);
+    fillEllipse(buf, 20, 20, radius, radius, outer);
     fillEllipse(
       buf,
-      16,
-      16,
-      Math.max(2, radius - 3),
-      Math.max(2, radius - 3),
+      20,
+      20,
+      Math.max(3, radius - 4),
+      Math.max(3, radius - 4),
       mid,
     );
     if (spriteId === "vfx_blast_core") {
       fillEllipse(
         buf,
-        16,
-        16,
-        Math.max(1, radius - 6),
-        Math.max(1, radius - 6),
+        20,
+        20,
+        Math.max(2, radius - 8),
+        Math.max(2, radius - 8),
         core,
       );
     }
@@ -542,17 +560,17 @@ function paintShowcaseOrVfxSprite(
 
   if (spriteId === "vfx_jewel_fusion") {
     const jewel = hexToRgba(RETRO_FOREGROUND_PALETTE.jewelPrimary);
-    const span = 6 + frame * 2;
-    drawLine(buf, 16 - span, 16, 16 + span, 16, WHITE);
-    drawLine(buf, 16, 16 - span, 16, 16 + span, WHITE);
-    strokeEllipse(buf, 16, 16, span, span, 2, jewel);
+    const span = 8 + frame * 3;
+    drawLine(buf, 20 - span, 20, 20 + span, 20, WHITE);
+    drawLine(buf, 20, 20 - span, 20, 20 + span, WHITE);
+    strokeEllipse(buf, 20, 20, span, span, 2, jewel);
     return buf;
   }
 
   // vfx_push_glint
   const spark = hexToRgba(RETRO_FOREGROUND_PALETTE.telegraphWarn);
-  fillRect(buf, 14 - frame, 10, 4 + frame * 2, 12, spark);
-  fillRect(buf, 10, 14 - frame, 12, 4 + frame * 2, WHITE);
+  fillRect(buf, 17 - frame, 12, 6 + frame * 2, 16, spark);
+  fillRect(buf, 12, 17 - frame, 16, 6 + frame * 2, WHITE);
   return buf;
 }
 
@@ -612,7 +630,7 @@ export class ProceduralSpriteAtlas implements SpriteAtlas {
   private readonly slots = new Map<SpriteId, readonly PackedSlot[]>();
 
   constructor() {
-    const sheetWidth = 512;
+    const sheetWidth = 600;
     const rawFrames: {
       readonly spriteId: SpriteId;
       readonly frameIdx: number;

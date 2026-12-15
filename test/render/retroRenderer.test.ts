@@ -22,9 +22,12 @@ function createSpy2dContext(withImageData = true) {
     clearRect: 0,
     fillRect: 0,
     strokeRect: 0,
+    fillText: 0,
     scale: 0,
     setLineDash: 0,
     putImageData: 0,
+    texts: [] as string[],
+    rects: [] as (readonly [number, number, number, number])[],
   };
 
   const ctx = {
@@ -33,6 +36,9 @@ function createSpy2dContext(withImageData = true) {
     fillStyle: "",
     strokeStyle: "",
     lineWidth: 1,
+    font: "",
+    textAlign: "left",
+    textBaseline: "alphabetic",
     save: vi.fn(),
     restore: vi.fn(),
     translate: vi.fn(),
@@ -42,11 +48,16 @@ function createSpy2dContext(withImageData = true) {
     clearRect: vi.fn(() => {
       calls.clearRect += 1;
     }),
-    fillRect: vi.fn(() => {
+    fillRect: vi.fn((x: number, y: number, w: number, h: number) => {
       calls.fillRect += 1;
+      calls.rects.push([x, y, w, h]);
     }),
     strokeRect: vi.fn(() => {
       calls.strokeRect += 1;
+    }),
+    fillText: vi.fn((text: string) => {
+      calls.fillText += 1;
+      calls.texts.push(text);
     }),
     setLineDash: vi.fn(() => {
       calls.setLineDash += 1;
@@ -72,12 +83,12 @@ function createSpy2dContext(withImageData = true) {
 }
 
 describe("RetroRenderer and createRenderer seam", () => {
-  it("mounts into DOM, snaps logical canvas 576x416, scales integer/fit, draws sprites & scanlines, and disposes cleanly", async () => {
+  it("mounts into DOM, snaps logical canvas 640x480, scales integer/fit, draws sprites, HUD slot & scanlines, and disposes cleanly", async () => {
     const win = new Window();
     const doc = win.document;
     const container = doc.createElement("div") as unknown as HTMLElement;
     Object.defineProperty(container, "clientWidth", {
-      value: 1200,
+      value: 1300,
       configurable: true,
     });
     Object.defineProperty(container, "clientHeight", {
@@ -109,11 +120,11 @@ describe("RetroRenderer and createRenderer seam", () => {
 
     const mountedCanvas = container.querySelector("canvas");
     expect(mountedCanvas).not.toBeNull();
-    expect(mountedCanvas?.width).toBe(576);
-    expect(mountedCanvas?.height).toBe(416);
+    expect(mountedCanvas?.width).toBe(640);
+    expect(mountedCanvas?.height).toBe(480);
     expect(mountedCanvas?.style.imageRendering).toBe("pixelated");
-    expect(mountedCanvas?.style.width).toBe("1152px");
-    expect(mountedCanvas?.style.height).toBe("832px");
+    expect(mountedCanvas?.style.width).toBe("1280px");
+    expect(mountedCanvas?.style.height).toBe("960px");
 
     const base = createInitialRunState(ACT1_CLASSIC_LEVELS, {
       mode: "classic",
@@ -183,9 +194,13 @@ describe("RetroRenderer and createRenderer seam", () => {
     renderer.render(frame);
     expect(spy.calls.clearRect).toBe(1);
     expect(spy.calls.putImageData).toBe(1);
-    expect(spy.calls.drawImage).toBeGreaterThan(18 * 13);
+    expect(spy.calls.drawImage).toBeGreaterThan(16 * 11);
     expect(spy.calls.scale).toBeGreaterThan(0);
     expect(spy.calls.strokeRect).toBeGreaterThan(0);
+    expect(spy.calls.rects).toContainEqual([0, 440, 640, 1]);
+    expect(spy.calls.rects).toContainEqual([0, 440, 640, 40]);
+    expect(spy.calls.fillText).toBeGreaterThan(0);
+    expect(spy.calls.texts).toContain("PIP x3");
 
     const fillBeforeScanlines = spy.calls.fillRect;
     renderer.setOptions({
@@ -193,22 +208,22 @@ describe("RetroRenderer and createRenderer seam", () => {
       scanlines: true,
       retroScaling: "fit",
     });
-    // One scanline every other row of the 416 px canvas: 208 rows
+    // One scanline every other row of the 480 px canvas: 240 rows
     expect(spy.calls.fillRect - fillBeforeScanlines).toBeGreaterThanOrEqual(
-      208,
+      240,
     );
 
     Object.defineProperty(container, "clientWidth", {
-      value: 864,
+      value: 960,
       configurable: true,
     });
     Object.defineProperty(container, "clientHeight", {
-      value: 624,
+      value: 720,
       configurable: true,
     });
     resizeRef.cb?.();
-    expect(mountedCanvas?.style.width).toBe("864px");
-    expect(mountedCanvas?.style.height).toBe("624px");
+    expect(mountedCanvas?.style.width).toBe("960px");
+    expect(mountedCanvas?.style.height).toBe("720px");
 
     renderer.dispose();
     expect(disconnectSpy).toHaveBeenCalledTimes(1);
@@ -288,14 +303,14 @@ describe("RetroRenderer and createRenderer seam", () => {
       const { atlas } = SheetSpriteAtlas.fromManifest(
         {
           schemaVersion: 1,
-          tileSize: 32,
+          tileSize: 40,
           sheets: {
-            custom: { src: "/assets/custom.png", width: 64, height: 64 },
+            custom: { src: "/assets/custom.png", width: 80, height: 80 },
           },
           sprites: {
             bubble_clear: {
               sheet: "custom",
-              frames: [{ sx: 0, sy: 0, sw: 32, sh: 32 }],
+              frames: [{ sx: 0, sy: 0, sw: 40, sh: 40 }],
             },
           },
         },
@@ -507,8 +522,11 @@ describe("RetroRenderer and createRenderer seam", () => {
         ...bossBase,
         tick: 24,
         phase: "playing",
+        bonusMultiplier: 3,
+        pearlProgress: ["P", "A"],
         arena: {
           ...bossBase.arena,
+          levelTicksRemaining: 5 * 60,
           boss: {
             ...bossBase.arena.boss,
             hp: 2,
@@ -541,6 +559,9 @@ describe("RetroRenderer and createRenderer seam", () => {
       expect(spy.calls.drawImage).toBeGreaterThan(0);
       expect(spy.calls.fillRect).toBeGreaterThan(0);
       expect(spy.calls.strokeRect).toBeGreaterThan(0);
+      expect(spy.calls.texts).toContain("BOSS 2/3");
+      expect(spy.calls.texts).toContain("x3");
+      expect(spy.calls.texts).toContain("5s");
 
       renderer.dispose();
     } finally {

@@ -51,8 +51,8 @@ function mustInput(root: ParentNode, selector: string): HTMLInputElement {
   return el;
 }
 
-describe("Classic Mac OS 7 shell and right-hand HUD sidebar", () => {
-  it("renders title bar, arena mount, right-hand HUD counters, P-E-A-R-L chips, and non-obscuring banners", () => {
+describe("Borderless Retro shell and slim outer utility bar", () => {
+  it("renders slim utility bar, borderless 640x480 frame, screen-reader-synced HUD counters, P-E-A-R-L chips, and non-obscuring banners", () => {
     const container = document.createElement("div");
     const callbacks = {
       onTogglePause: vi.fn(),
@@ -67,14 +67,32 @@ describe("Classic Mac OS 7 shell and right-hand HUD sidebar", () => {
     expect(container.contains(shell.root)).toBe(true);
     expect(shell.root.querySelector("h1")?.textContent).toBe("Tide Poppers");
     expect(shell.arenaMount.getAttribute("data-testid")).toBe("arena-stage");
-    // macShell.css sizes the Arena stage from these two values.
-    const windowFrame = mustEl(shell.root, ".mac-window");
-    expect(windowFrame.style.getPropertyValue("--retro-canvas-w")).toBe(
+    expect(container.querySelector(".mac-window")).toBeNull();
+    expect(container.querySelector(".mac-sidebar")).toBeNull();
+    expect(container.querySelector(".mac-titlebar")).toBeNull();
+    expect(container.querySelector(".mac-close-box")).toBeNull();
+    expect(container.querySelector(".mac-zoom-box")).toBeNull();
+
+    const utilityBar = mustEl(container, '[data-testid="retro-utility-bar"]');
+    expect(utilityBar.contains(shell.arenaMount)).toBe(false);
+    const srHudText = mustEl(container, ".retro-sr-hud").textContent;
+    expect(srHudText).toContain("SCORE");
+    expect(srHudText).toContain("HIGH SCORE");
+    expect(srHudText).toContain("PIP LIVES");
+    expect(srHudText).toContain("BONUS");
+    expect(srHudText).toContain("P-E-A-R-L");
+    expect(srHudText).toContain("TIME BONUS");
+
+    // macShell.css sizes the Arena stage from these two values (640x480).
+    const retroFrame = mustEl(shell.root, '[data-testid="retro-frame"]');
+    expect(retroFrame.style.getPropertyValue("--retro-canvas-w")).toBe(
       String(LOGICAL_CANVAS_WIDTH),
     );
-    expect(windowFrame.style.getPropertyValue("--retro-canvas-h")).toBe(
+    expect(retroFrame.style.getPropertyValue("--retro-canvas-h")).toBe(
       String(LOGICAL_CANVAS_HEIGHT),
     );
+    expect(LOGICAL_CANVAS_WIDTH).toBe(640);
+    expect(LOGICAL_CANVAS_HEIGHT).toBe(480);
 
     const base = createInitialRunState(ACT1_CLASSIC_LEVELS, {
       mode: "classic",
@@ -160,12 +178,11 @@ describe("Classic Mac OS 7 shell and right-hand HUD sidebar", () => {
     mustEl(container, '[data-testid="btn-pause"]').click();
     muteBtn.click();
     mustEl(container, '[data-testid="btn-restart"]').click();
-    mustEl(container, ".mac-close-box").click();
     mustEl(container, ".mac-banner-action").click();
 
     expect(callbacks.onTogglePause).toHaveBeenCalledTimes(1);
     expect(callbacks.onToggleMute).toHaveBeenCalledTimes(1);
-    expect(callbacks.onRestartRun).toHaveBeenCalledTimes(2);
+    expect(callbacks.onRestartRun).toHaveBeenCalledTimes(1);
     expect(callbacks.onBannerAction).toHaveBeenCalledTimes(1);
 
     shell.dispose();
@@ -189,7 +206,6 @@ describe("Classic Mac OS 7 shell and right-hand HUD sidebar", () => {
 
     const drawer = mustEl(container, '[data-testid="settings-drawer"]');
     const settingsBtn = mustEl(container, '[data-testid="btn-settings"]');
-    const zoomBox = mustEl(container, ".mac-zoom-box");
 
     expect(shell.isSettingsOpen()).toBe(false);
     expect(drawer.className).toContain("mac-settings-drawer--hidden");
@@ -198,7 +214,7 @@ describe("Classic Mac OS 7 shell and right-hand HUD sidebar", () => {
     expect(shell.isSettingsOpen()).toBe(true);
     expect(drawer.className).not.toContain("mac-settings-drawer--hidden");
 
-    zoomBox.click();
+    settingsBtn.click();
     expect(shell.isSettingsOpen()).toBe(false);
 
     const scaling = mustSelect(container, '[data-testid="setting-scaling"]');
@@ -241,11 +257,11 @@ describe("Classic Mac OS 7 shell and right-hand HUD sidebar", () => {
     sfxVol.value = "70";
     sfxVol.dispatchEvent(new Event("input"));
 
-    // Clicking the arena returns focus from any focused sidebar control
+    // Clicking the arena returns focus from any focused utility control
     document.body.append(container);
     musicVol.focus();
     expect(document.activeElement).toBe(musicVol);
-    mustEl(container, ".mac-arena-bevel").dispatchEvent(
+    mustEl(container, '[data-testid="retro-frame"]').dispatchEvent(
       new Event("pointerdown"),
     );
     expect(document.activeElement).not.toBe(musicVol);
@@ -455,6 +471,7 @@ describe("Classic Mac OS 7 shell and right-hand HUD sidebar", () => {
     expect(shell.isReplayOpen()).toBe(true);
     expect(shell.isSettingsOpen()).toBe(true);
     expect(shell.isAgentDrawerOpen()).toBe(true);
+    expect(shell.root.className).toContain("retro-shell--agent-open");
 
     shell.setReplayOpen(false);
     expect(shell.isReplayOpen()).toBe(false);

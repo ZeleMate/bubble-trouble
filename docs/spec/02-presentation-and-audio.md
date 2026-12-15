@@ -35,16 +35,16 @@ export interface Renderer {
 ### Decoupling & Host-Side Hit-Stop
 
 - **Independent Toggles**: **Mode** (`classic` vs. `showcase`) and **Renderer** (`retro` vs. `modern`) switch independently at any moment, including mid-**Run** during human or **Agent Run** play. `createRenderer("modern")` dynamically `import()`s Three.js so `Retro` mode pays zero 3D bundle cost. `dispose()` tears down all GPU resources before mounting the replacement **Adapter**.
-- **Outer Shell Transformation**: Toggling `Retro` ↔ `Modern` swaps both the in-**Arena** `Renderer`, the outer HTML shell (1996 Classic Mac OS 7 window ↔ full-bleed glassmorphic 3D HUD), and the `AudioSink` `SoundBank` profile (`retro` ↔ `modern`).
+- **Outer Shell Transformation**: Toggling `Retro` ↔ `Modern` swaps both the in-**Arena** `Renderer`, the outer HTML shell (borderless `640 × 480` Retro arcade frame with a slim external utility bar ↔ full-bleed glassmorphic 3D HUD), and the `AudioSink` `SoundBank` profile (`retro` ↔ `modern`).
 - **Host-Side Hit-Stop (`src/app/`)**: Reconciled in Ticket `#19` — `src/app/` pauses simulation **Tick** stepping while keeping rendering alive for **`2` Frames** on normal enemy crush / standard **Dynamite** detonation in both eras, escalating to **`4` Frames** in `Modern` on peak spectacle events (`3+` multi-kill, Super **Dynamite**, **Jewel Fusion**, **Abyssal Kraken** phase break). Disabled under `prefers-reduced-motion` and replay fast-forward (`> 1×`), leaving `src/sim/` 100% deterministic.
 
 ---
 
 ## 2. 1996 Classic Mac Retro Stack (`src/render/retro/`)
 
-- **Logical Canvas & Scaling**: `32 × 32` px tiles over the `18 × 13` rendered grid (`16 × 11` interior + 1-tile outer reef wall) → **`576 × 416` px** logical canvas. Uses `imageSmoothingEnabled = false`, `image-rendering: pixelated`, integer CSS zoom (`1×` / `2×` / `3×`) by default, optional `fit` scaling, and optional scanline overlay (off by default).
-- **Logical-Pixel Snapping**: Interpolates entity coordinates using `RenderFrame.alpha`, then snaps (`Math.round`) to whole logical pixels on the `576 × 416` canvas (zero mixels).
-- **Classic Mac OS 7 Shell (`src/app/`)**: Muted desktop backdrop, 1 px-beveled window with horizontal pinstripe title bar (*Tide Poppers*) and cosmetic widgets, `144–160` px right-hand HUD sidebar (Score, High Score, **Pip** lives, **P-E-A-R-L**, **Bonus Multiplier**, **Act**/**Level**, Time Bonus bar, Mute/Settings), plus a collapsible Classic Mac utility palette for **Agent Run** and **Replay** controls. End-of-**Level** banners avoid obscuring the center **Arena** lane.
+- **Logical Canvas & Scaling**: `40 × 40` px tiles over the borderless `16 × 11` grid (`OUTER_WALL_THICKNESS_TILES = 0`) → `640 × 440` px playfield + `40` px bottom HUD slot below a `1–2` px glowing lime-green/cyan horizontal rule at `y = 440` → **`640 × 480` px** logical canvas. Uses `imageSmoothingEnabled = false`, `image-rendering: pixelated`, integer CSS zoom (`1×` / `2×` / `3×`) by default, optional `fit` scaling, and optional scanline overlay (off by default).
+- **Logical-Pixel Snapping**: Interpolates entity coordinates using `RenderFrame.alpha`, then snaps (`Math.round`) to whole logical pixels on the `640 × 480` canvas (zero mixels), with edge **Bubbles** sitting flush against the playfield perimeter.
+- **Borderless Retro Shell (`src/app/`)**: Dark arcade viewport wrapping the borderless `4:3` (`640 × 480`) canvas in a slim external utility bar (**Mode**, **Render**, **Pause**, **Mute**, **New Run**, **Replay**, **Agent Run**, **Settings**), external collapsible drawers (**Settings**, **Replay**, **Agent Run**), and visually hidden screen-reader-synced `data-testid` HUD readouts mirroring the in-canvas `640 × 40` px bottom HUD slot. End-of-**Level** banners avoid obscuring the center **Arena** lane.
 - **Local Fonts (`public/fonts/`)**: Bundled SIL OFL 1.1 `.woff2` fonts — **Pixelify Sans** (window titles/headings) and **Silkscreen** (crisp pixel HUD counters) — with clean system monospace fallback and zero external CDN requests.
 
 ### Curated 256-Color-Era Palettes (6 Reconciled Themes)
@@ -65,15 +65,15 @@ Standardized across Ticket `#13`, Ticket `#14`, and Ticket `#19`:
 
 ### `SpriteAtlas` Seam & ~`56`-ID Manifest
 
-- **Interface**: `tileSize` (`32`), `getFrame(spriteId, frameIndex) -> { source, sx, sy, sw, sh }`, `getFrameCount(spriteId)`. Horizontal-flip mirroring handled in `RetroRenderer`.
-- **`ProceduralSpriteAtlas` (Default)**: Boot-baked `32 × 32` (`96 × 96` for **Abyssal Kraken**) palette-indexed pixel recipes with 1 px dark outlines, 2 px shadows, and Bayer-dithered floor/wall tiles (zero external binaries required).
-- **`SheetSpriteAtlas` (Optional Override)**: Zod-validated `/assets/sprites/manifest.json` (`{ schemaVersion: 1, tileSize: 32, sheets, sprites }`) with per-`SpriteId` fallback to `ProceduralSpriteAtlas`.
+- **Interface**: `tileSize` (`40`), `getFrame(spriteId, frameIndex) -> { source, sx, sy, sw, sh }`, `getFrameCount(spriteId)`. Horizontal-flip mirroring handled in `RetroRenderer`.
+- **`ProceduralSpriteAtlas` (Default)**: Boot-baked `40 × 40` (`120 × 120` for **Abyssal Kraken**) palette-indexed pixel recipes with 1 px dark outlines, 2 px shadows, and Bayer-dithered floor/wall tiles (zero external binaries required).
+- **`SheetSpriteAtlas` (Optional Override)**: Zod-validated `/assets/sprites/manifest.json` (`{ schemaVersion: 1, tileSize: 40, sheets, sprites }`) with per-`SpriteId` fallback to `ProceduralSpriteAtlas`.
 - **`SpriteId` Manifest (~`56` IDs, ~`140` frames)**:
   - **Pip**: `pip_idle` (2f), `pip_swim_h` (4f), `pip_swim_up` (4f), `pip_swim_down` (4f), `pip_push_h` (2f), `pip_push_up` (2f), `pip_push_down` (2f), `pip_dying` (4f)
   - **Enemies & Ink Trap**: `urchin_move` (4f), `urchin_trapped` (2f), `crab_move_h` (4f), `crab_move_v` (4f), `crab_telegraph` (2f), `crab_trapped` (2f), `squid_move` (4f), `squid_push_telegraph` (2f), `squid_spit_telegraph` (2f), `squid_trapped` (2f), `jelly_move` (4f), `jelly_telegraph` (2f), `jelly_trapped` (2f), `enemy_incubating` (3f), `ink_trap` (2f)
   - **Bubbles**: `bubble_clear` (1f), `bubble_bounce_1` (1f), `bubble_bounce_2` (1f), `bubble_bounce_3` (1f), `dynamite_std_idle` (1f), `dynamite_std_fuse` (4f), `dynamite_super_idle` (1f), `dynamite_super_fuse` (4f), `jewel` (4f)
   - **Drifters**: `drifter_pearl_p/e/a/r/l` (2f each), `drifter_freeze` (2f), `drifter_invis` (2f)
-  - **Tiles (across 6 themes), Showcase & VFX**: `tile_floor_<theme>` (2f), `tile_wall_outer_<theme>` (1f), `tile_wall_inner_<theme>` (1f), `current_n/e/s/w` (4f), `ammo_spawner` (2f), `96 × 96` `kraken_phase1/2/3` (4f each), `96 × 96` `kraken_shield` (2f), `kraken_tentacle_telegraph` (2f), `kraken_tentacle_slam` (3f), `vfx_pop` (4f), `vfx_blast_core` (4f), `vfx_blast_arm` (4f), `vfx_jewel_fusion` (4f), `vfx_push_glint` (2f)
+  - **Tiles (across 6 themes), Showcase & VFX**: `tile_floor_<theme>` (2f), `tile_wall_outer_<theme>` (1f), `tile_wall_inner_<theme>` (1f), `current_n/e/s/w` (4f), `ammo_spawner` (2f), `120 × 120` `kraken_phase1/2/3` (4f each), `120 × 120` `kraken_shield` (2f), `kraken_tentacle_telegraph` (2f), `kraken_tentacle_slam` (3f), `vfx_pop` (4f), `vfx_blast_core` (4f), `vfx_blast_arm` (4f), `vfx_jewel_fusion` (4f), `vfx_push_glint` (2f)
 
 ---
 

@@ -46,7 +46,7 @@ function emptyRestingGrid(): (RestingBubble | null)[][] {
 }
 
 describe("retro animation, bounce pip, telegraph, and VFX planner", () => {
-  it("plans every tile of the walled Arena across outer reef walls, inner walls, and checkerboard floor", () => {
+  it("plans every tile of the borderless 16x11 Arena across inner walls and checkerboard floor", () => {
     // Act 1 has no inner walls any more, so give classic-01 one at cell (1, 0).
     const [classic01] = ACT1_CLASSIC_LEVELS;
     if (classic01 === undefined) {
@@ -74,19 +74,20 @@ describe("retro animation, bounce pip, telegraph, and VFX planner", () => {
       DEFAULT_RENDERER_OPTIONS,
     );
 
-    expect(scene.tiles).toHaveLength((ARENA_WIDTH + 2) * (ARENA_HEIGHT + 2));
+    expect(scene.tiles).toHaveLength(ARENA_WIDTH * ARENA_HEIGHT);
     expect(scene.tiles[0]).toMatchObject({
-      spriteId: "tile_wall_outer_act1_shallows",
+      spriteId: "tile_floor_act1_shallows",
       x: 0,
       y: 0,
+      frameIndex: 0,
     });
 
-    // The inner wall at cell (1, 0) is drawn one tile in from the border.
-    const innerWall = scene.tiles.find((t) => t.x === 64 && t.y === 32);
+    // The inner wall at cell (1, 0) sits directly at x=40, y=0 (zero outer wall border).
+    const innerWall = scene.tiles.find((t) => t.x === 40 && t.y === 0);
     expect(innerWall?.spriteId).toBe("tile_wall_inner_act1_shallows");
 
-    const floorA = scene.tiles.find((t) => t.x === 32 && t.y === 32);
-    const floorB = scene.tiles.find((t) => t.x === 32 && t.y === 64);
+    const floorA = scene.tiles.find((t) => t.x === 0 && t.y === 0);
+    const floorB = scene.tiles.find((t) => t.x === 0 && t.y === 40);
     expect(floorA?.spriteId).toBe("tile_floor_act1_shallows");
     expect(floorA?.frameIndex).toBe(0);
     expect(floorB?.frameIndex).toBe(1);
@@ -305,7 +306,7 @@ describe("retro animation, bounce pip, telegraph, and VFX planner", () => {
       "crab_move_v",
       "jelly_telegraph",
     ]);
-    expect(normalScene.enemies[3]?.x).toBe((9 + 1) * 32 + 1);
+    expect(normalScene.enemies[3]?.x).toBe(9 * 40 + 1);
     expect(
       normalScene.floorHighlights.some((h) => h.kind === "push_target"),
     ).toBe(true);
@@ -336,7 +337,7 @@ describe("retro animation, bounce pip, telegraph, and VFX planner", () => {
       reducedOpts,
     );
     expect(reducedScene.enemies[3]?.trappedWarningRing).toBe(true);
-    expect(reducedScene.enemies[3]?.x).toBe((9 + 1) * 32);
+    expect(reducedScene.enemies[3]?.x).toBe(9 * 40);
   });
 
   it("plans Pip movement, pushing, dying, invis/invuln, and reduced-motion status rings", () => {
@@ -905,8 +906,8 @@ describe("retro animation, bounce pip, telegraph, and VFX planner", () => {
     );
     // Kraken sits at x=6..8, y=5..7 so only (5, 6) highlights before stopping at shell
     expect(spitHighlights).toHaveLength(1);
-    expect(spitHighlights[0]?.x).toBe((5 + 1) * 32);
-    expect(spitHighlights[0]?.y).toBe((6 + 1) * 32);
+    expect(spitHighlights[0]?.x).toBe(5 * 40);
+    expect(spitHighlights[0]?.y).toBe(6 * 40);
   });
 
   it("plans Act 2–4 themes, crab_move_v orientation, and late-campaign enemies/bubbles cleanly", () => {

@@ -81,7 +81,7 @@ describe("sprite manifest and Zod schema validation", () => {
   it("rejects unsafe top-level manifests and falls back per-sprite for invalid overrides", () => {
     const badTop = parseSpriteManifest({
       schemaVersion: 2,
-      tileSize: 32,
+      tileSize: 40,
       sheets: {},
       sprites: {},
     });
@@ -94,11 +94,11 @@ describe("sprite manifest and Zod schema validation", () => {
 
     const badSrc = parseSpriteManifest({
       schemaVersion: 1,
-      tileSize: 32,
+      tileSize: 40,
       sheets: {
-        bad1: { src: "https://evil.example/a.png", width: 64, height: 64 },
-        bad2: { src: "//evil.example/a.png", width: 64, height: 64 },
-        bad3: { src: "/assets/../secret.png", width: 64, height: 64 },
+        bad1: { src: "https://evil.example/a.png", width: 80, height: 80 },
+        bad2: { src: "//evil.example/a.png", width: 80, height: 80 },
+        bad3: { src: "/assets/../secret.png", width: 80, height: 80 },
       },
       sprites: {},
     });
@@ -106,41 +106,41 @@ describe("sprite manifest and Zod schema validation", () => {
 
     const mixed = parseSpriteManifest({
       schemaVersion: 1,
-      tileSize: 32,
+      tileSize: 40,
       sheets: {
-        main: { src: "/assets/sprites/main.png", width: 128, height: 64 },
+        main: { src: "/assets/sprites/main.png", width: 160, height: 80 },
       },
       sprites: {
         pip_idle: {
           sheet: "main",
           frames: [
-            { sx: 0, sy: 0, sw: 32, sh: 32 },
-            { sx: 32, sy: 0, sw: 32, sh: 32 },
+            { sx: 0, sy: 0, sw: 40, sh: 40 },
+            { sx: 40, sy: 0, sw: 40, sh: 40 },
           ],
         },
         unknown_actor: {
           sheet: "main",
-          frames: [{ sx: 0, sy: 0, sw: 32, sh: 32 }],
+          frames: [{ sx: 0, sy: 0, sw: 40, sh: 40 }],
         },
         bubble_clear: "not-an-object",
         urchin_move: {
           sheet: "toString",
           frames: [
-            { sx: 0, sy: 0, sw: 32, sh: 32 },
-            { sx: 32, sy: 0, sw: 32, sh: 32 },
-            { sx: 64, sy: 0, sw: 32, sh: 32 },
-            { sx: 96, sy: 0, sw: 32, sh: 32 },
+            { sx: 0, sy: 0, sw: 40, sh: 40 },
+            { sx: 40, sy: 0, sw: 40, sh: 40 },
+            { sx: 80, sy: 0, sw: 40, sh: 40 },
+            { sx: 120, sy: 0, sw: 40, sh: 40 },
           ],
         },
         crab_trapped: {
           sheet: "main",
-          frames: [{ sx: 0, sy: 0, sw: 32, sh: 32 }],
+          frames: [{ sx: 0, sy: 0, sw: 40, sh: 40 }],
         },
         jelly_trapped: {
           sheet: "main",
           frames: [
-            { sx: 0, sy: 0, sw: 32, sh: 32 },
-            { sx: 112, sy: 0, sw: 32, sh: 32 },
+            { sx: 0, sy: 0, sw: 40, sh: 40 },
+            { sx: 140, sy: 0, sw: 40, sh: 40 },
           ],
         },
       },

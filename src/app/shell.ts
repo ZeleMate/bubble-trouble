@@ -246,7 +246,7 @@ function buildThemeClasses(prefix: "mac" | "modern"): ShellThemeClasses {
   return {
     prefix,
     agentOpenClass:
-      prefix === "mac" ? "mac-window--agent-open" : "modern-shell--agent-open",
+      prefix === "mac" ? "retro-shell--agent-open" : "modern-shell--agent-open",
     pearlCollectedClass: `${prefix}-pearl-chip--collected`,
     timeUrgentClass: `${prefix}-hud-panel--urgent`,
     bannerBaseClass: `${prefix}-banner`,
@@ -813,39 +813,90 @@ function createSharedControls(
 function assembleClassicMacLayout(doc: Document): ShellLayoutRefs {
   const s = createSharedControls(doc, "mac");
 
-  const desktop = createEl(doc, "main", "mac-desktop");
-  desktop.setAttribute("data-shell", "retro");
-  const windowFrame = createEl(doc, "section", "mac-window");
-  windowFrame.setAttribute("aria-label", s.titleText);
-  // macShell.css sizes the Arena stage from these, so the Arena size lives only in the simulation.
-  windowFrame.style.setProperty(
+  const shellRoot = createEl(doc, "main", "retro-shell");
+  shellRoot.setAttribute("data-shell", "retro");
+  shellRoot.setAttribute("aria-label", s.titleText);
+
+  // Slim external utility bar keeps all controls cleanly outside the 640×480 arcade frame.
+  const utilityBar = createEl(doc, "header", "retro-utility-bar");
+  utilityBar.setAttribute("data-testid", "retro-utility-bar");
+
+  const leftGroup = createEl(doc, "div", "retro-utility-group");
+  const titleEl = createEl(doc, "h1", "retro-utility-title", s.titleText);
+
+  const modeField = createEl(doc, "label", "retro-utility-field");
+  modeField.append(
+    createEl(doc, "span", "retro-utility-label", "Mode"),
+    s.modeSelect,
+  );
+  const rendererField = createEl(doc, "label", "retro-utility-field");
+  rendererField.append(
+    createEl(doc, "span", "retro-utility-label", "Render"),
+    s.rendererSelect,
+  );
+  leftGroup.append(titleEl, modeField, rendererField);
+
+  const rightGroup = createEl(doc, "div", "retro-utility-group");
+  rightGroup.append(
+    s.pauseBtn,
+    s.muteBtn,
+    s.restartBtn,
+    s.replayBtn,
+    s.agentToggleBtn,
+    s.settingsBtn,
+  );
+  utilityBar.append(leftGroup, rightGroup);
+
+  const workspace = createEl(doc, "div", "retro-workspace");
+  const arenaFrame = createEl(doc, "section", "retro-frame");
+  arenaFrame.setAttribute("data-testid", "retro-frame");
+  arenaFrame.setAttribute("aria-label", s.titleText);
+  // macShell.css sizes the Arena stage from these, so the Arena size lives only in the renderer layout.
+  arenaFrame.style.setProperty(
     "--retro-canvas-w",
     String(LOGICAL_CANVAS_WIDTH),
   );
-  windowFrame.style.setProperty(
+  arenaFrame.style.setProperty(
     "--retro-canvas-h",
     String(LOGICAL_CANVAS_HEIGHT),
   );
+  arenaFrame.append(s.arenaStage, s.banner);
 
-  const titleBar = createEl(doc, "header", "mac-titlebar");
-  const closeBox = createEl(doc, "button", "mac-title-widget mac-close-box");
-  closeBox.type = "button";
-  closeBox.setAttribute("aria-label", "Restart Run");
-  closeBox.title = "Restart Run";
+  const drawers = createEl(doc, "div", "retro-drawers");
+  drawers.append(s.settingsDrawer, s.replayDrawer, s.agentDrawer);
+  workspace.append(arenaFrame, drawers);
 
-  const titlePill = createEl(doc, "h1", "mac-title-pill", s.titleText);
-
-  const settingsBox = createEl(doc, "button", "mac-title-widget mac-zoom-box");
-  settingsBox.type = "button";
-  settingsBox.setAttribute("aria-label", "Toggle Settings");
-  settingsBox.title = "Toggle Settings";
-
-  titleBar.append(closeBox, titlePill, settingsBox);
-
-  const body = createEl(doc, "div", "mac-window-body");
-  const arenaColumn = createEl(doc, "div", "mac-arena-column");
-  const arenaBevel = createEl(doc, "div", "mac-arena-bevel");
-  arenaBevel.append(s.arenaStage, s.banner);
+  // Visually hidden, screen-reader- and E2E-synced HUD readouts mirroring the canvas HUD strip.
+  const srHud = createEl(doc, "section", "retro-sr-hud");
+  srHud.setAttribute("aria-label", "Game HUD");
+  const wrapSrField = (label: string, valueEl: HTMLElement): HTMLElement => {
+    const field = createEl(doc, "div", "mac-hud-panel");
+    field.append(createEl(doc, "span", "mac-hud-label", label), valueEl);
+    return field;
+  };
+  const stageSrPanel = createEl(doc, "div", "mac-hud-panel");
+  stageSrPanel.append(
+    createEl(doc, "span", "mac-hud-label", "STAGE"),
+    s.actEl,
+    s.levelEl,
+    s.levelNameEl,
+  );
+  const timePanel = createEl(doc, "div", "mac-hud-panel");
+  timePanel.append(
+    createEl(doc, "span", "mac-hud-label", "TIME BONUS"),
+    s.timeValueEl,
+    s.timeTrack,
+  );
+  srHud.append(
+    wrapSrField("SCORE", s.scoreEl),
+    wrapSrField("HIGH SCORE", s.highScoreEl),
+    wrapSrField("PIP LIVES", s.livesEl),
+    wrapSrField("BONUS", s.bonusEl),
+    wrapSrField("P-E-A-R-L", s.pearlStrip),
+    stageSrPanel,
+    s.bossPanel,
+    timePanel,
+  );
 
   const controlsFooter = createEl(
     doc,
@@ -853,87 +904,17 @@ function assembleClassicMacLayout(doc: Document): ShellLayoutRefs {
     "mac-controls-hint",
     CONTROLS_HINT_TEXT,
   );
-  arenaColumn.append(arenaBevel, controlsFooter);
 
-  const sidebar = createEl(doc, "aside", "mac-sidebar");
-  sidebar.setAttribute("aria-label", "Game HUD");
-
-  const wrapCounter = (label: string, valueEl: HTMLElement): HTMLElement => {
-    const panel = createEl(doc, "div", "mac-hud-panel");
-    const labelEl = createEl(doc, "div", "mac-hud-label", label);
-    panel.append(labelEl, valueEl);
-    return panel;
-  };
-
-  const pearlPanel = createEl(doc, "div", "mac-hud-panel");
-  pearlPanel.append(
-    createEl(doc, "div", "mac-hud-label", "P-E-A-R-L"),
-    s.pearlStrip,
-  );
-
-  const stagePanel = createEl(doc, "div", "mac-hud-panel");
-  const stageTop = createEl(doc, "div", "mac-stage-row");
-  stageTop.append(s.actEl, s.levelEl);
-  stagePanel.append(stageTop, s.levelNameEl);
-
-  const timePanel = createEl(doc, "div", "mac-hud-panel");
-  const timeHead = createEl(doc, "div", "mac-stage-row");
-  timeHead.append(
-    createEl(doc, "span", "mac-hud-label", "TIME BONUS"),
-    s.timeValueEl,
-  );
-  timePanel.append(timeHead, s.timeTrack);
-
-  const modePanel = createEl(doc, "label", "mac-hud-panel mac-mode-row");
-  modePanel.append(
-    createEl(doc, "span", "mac-hud-label", "MODE"),
-    s.modeSelect,
-  );
-
-  const rendererPanel = createEl(doc, "label", "mac-hud-panel mac-mode-row");
-  rendererPanel.append(
-    createEl(doc, "span", "mac-hud-label", "RENDER"),
-    s.rendererSelect,
-  );
-
-  const actionsBox = createEl(doc, "div", "mac-hud-actions");
-  actionsBox.append(
-    s.pauseBtn,
-    s.muteBtn,
-    s.settingsBtn,
-    s.restartBtn,
-    s.replayBtn,
-  );
-
-  sidebar.append(
-    modePanel,
-    rendererPanel,
-    wrapCounter("SCORE", s.scoreEl),
-    wrapCounter("HIGH SCORE", s.highScoreEl),
-    wrapCounter("PIP LIVES", s.livesEl),
-    pearlPanel,
-    wrapCounter("BONUS", s.bonusEl),
-    stagePanel,
-    s.bossPanel,
-    timePanel,
-    actionsBox,
-    s.agentToggleBtn,
-    s.replayDrawer,
-    s.settingsDrawer,
-  );
-
-  body.append(arenaColumn, sidebar, s.agentDrawer);
-  windowFrame.append(titleBar, body);
-  desktop.append(windowFrame);
+  shellRoot.append(utilityBar, workspace, srHud, controlsFooter);
 
   return {
     ...s,
-    root: desktop,
-    shellFrame: windowFrame,
-    focusBlurTarget: arenaBevel,
+    root: shellRoot,
+    shellFrame: shellRoot,
+    focusBlurTarget: arenaFrame,
     timePanel,
-    extraRestartButtons: [closeBox],
-    extraSettingsButtons: [settingsBox],
+    extraRestartButtons: [],
+    extraSettingsButtons: [],
   };
 }
 
@@ -1548,8 +1529,8 @@ function bindShellController(
 }
 
 /**
- * Mount the 1996 Classic Mac OS 7 beveled window shell, 156 px right-hand HUD sidebar,
- * and collapsible Agent Run & Replay utility palettes.
+ * Mount the borderless 640×480 Retro arcade shell with a slim external utility bar,
+ * screen-reader-synced HUD readouts, and collapsible Settings, Replay, and Agent Run drawers.
  * Uses textContent-only DOM mutations for XSS safety (LLM10).
  */
 export function mountClassicMacShell(

@@ -13,9 +13,9 @@ import type {
 function makeFakeSheet(label: string): SpriteSource {
   return {
     kind: "pixel_buffer",
-    width: 128,
-    height: 64,
-    data: new Uint8ClampedArray(128 * 64 * 4).fill(label.charCodeAt(0)),
+    width: 160,
+    height: 80,
+    data: new Uint8ClampedArray(160 * 80 * 4).fill(label.charCodeAt(0)),
   } satisfies PixelBuffer;
 }
 
@@ -27,30 +27,30 @@ describe("SheetSpriteAtlas and loadSheetSpriteAtlas", () => {
     const { atlas, overriddenCount, warnings } = SheetSpriteAtlas.fromManifest(
       {
         schemaVersion: 1,
-        tileSize: 32,
+        tileSize: 40,
         sheets: {
-          actors: { src: "/assets/sprites/actors.png", width: 128, height: 64 },
+          actors: { src: "/assets/sprites/actors.png", width: 160, height: 80 },
           missing_img: {
             src: "/assets/sprites/missing.png",
-            width: 128,
-            height: 64,
+            width: 160,
+            height: 80,
           },
         },
         sprites: {
           pip_idle: {
             sheet: "actors",
             frames: [
-              { sx: 0, sy: 0, sw: 32, sh: 32 },
-              { sx: 32, sy: 0, sw: 32, sh: 32 },
+              { sx: 0, sy: 0, sw: 40, sh: 40 },
+              { sx: 40, sy: 0, sw: 40, sh: 40 },
             ],
           },
           bubble_clear: {
             sheet: "missing_img",
-            frames: [{ sx: 0, sy: 0, sw: 32, sh: 32 }],
+            frames: [{ sx: 0, sy: 0, sw: 40, sh: 40 }],
           },
           jewel: {
             sheet: "actors",
-            frames: [{ sx: 0, sy: 0, sw: 32, sh: 32 }],
+            frames: [{ sx: 0, sy: 0, sw: 40, sh: 40 }],
           },
         },
       },
@@ -68,10 +68,10 @@ describe("SheetSpriteAtlas and loadSheetSpriteAtlas", () => {
 
     expect(atlas.getFrame("pip_idle", 1)).toEqual({
       source: sheetSource,
-      sx: 32,
+      sx: 40,
       sy: 0,
-      sw: 32,
-      sh: 32,
+      sw: 40,
+      sh: 40,
     });
     expect(atlas.getFrame("bubble_clear", 0)).toEqual(
       fallback.getFrame("bubble_clear", 0),
@@ -88,19 +88,19 @@ describe("SheetSpriteAtlas and loadSheetSpriteAtlas", () => {
 
     const validManifest = {
       schemaVersion: 1,
-      tileSize: 32,
+      tileSize: 40,
       sheets: {
-        a: { src: "/assets/sprites/a.png", width: 128, height: 64 },
-        b: { src: "/assets/sprites/b.png", width: 128, height: 64 },
+        a: { src: "/assets/sprites/a.png", width: 160, height: 80 },
+        b: { src: "/assets/sprites/b.png", width: 160, height: 80 },
       },
       sprites: {
         bubble_clear: {
           sheet: "a",
-          frames: [{ sx: 0, sy: 0, sw: 32, sh: 32 }],
+          frames: [{ sx: 0, sy: 0, sw: 40, sh: 40 }],
         },
         bubble_bounce_1: {
           sheet: "b",
-          frames: [{ sx: 0, sy: 0, sw: 32, sh: 32 }],
+          frames: [{ sx: 0, sy: 0, sw: 40, sh: 40 }],
         },
       },
     };
@@ -165,12 +165,12 @@ describe("SheetSpriteAtlas and loadSheetSpriteAtlas", () => {
           new Response(
             JSON.stringify({
               schemaVersion: 1,
-              tileSize: 32,
-              sheets: { s: { src: "/assets/s.png", width: 64, height: 64 } },
+              tileSize: 40,
+              sheets: { s: { src: "/assets/s.png", width: 80, height: 80 } },
               sprites: {
                 bubble_clear: {
                   sheet: "s",
-                  frames: [{ sx: 0, sy: 0, sw: 32, sh: 32 }],
+                  frames: [{ sx: 0, sy: 0, sw: 40, sh: 40 }],
                 },
               },
             }),
@@ -209,19 +209,19 @@ describe("SheetSpriteAtlas and loadSheetSpriteAtlas", () => {
             new Response(
               JSON.stringify({
                 schemaVersion: 1,
-                tileSize: 32,
+                tileSize: 40,
                 sheets: {
-                  ok: { src: "/assets/ok.png", width: 64, height: 64 },
-                  bad: { src: "/assets/bad.png", width: 64, height: 64 },
+                  ok: { src: "/assets/ok.png", width: 80, height: 80 },
+                  bad: { src: "/assets/bad.png", width: 80, height: 80 },
                 },
                 sprites: {
                   bubble_clear: {
                     sheet: "ok",
-                    frames: [{ sx: 0, sy: 0, sw: 32, sh: 32 }],
+                    frames: [{ sx: 0, sy: 0, sw: 40, sh: 40 }],
                   },
                   bubble_bounce_1: {
                     sheet: "bad",
-                    frames: [{ sx: 0, sy: 0, sw: 32, sh: 32 }],
+                    frames: [{ sx: 0, sy: 0, sw: 40, sh: 40 }],
                   },
                 },
               }),

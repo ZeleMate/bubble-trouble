@@ -1,4 +1,9 @@
-import type { CardinalDir } from "../../sim/index.js";
+import {
+  PEARL_LETTERS,
+  SIM_TICK_RATE_HZ,
+  type CardinalDir,
+  type RunState,
+} from "../../sim/index.js";
 import {
   DEFAULT_RENDERER_OPTIONS,
   resolveRendererOptions,
@@ -18,8 +23,12 @@ import {
   type RetroVfxState,
 } from "./animationPlanner.js";
 import {
+  HUD_DIVIDER_Y,
   LOGICAL_CANVAS_HEIGHT,
   LOGICAL_CANVAS_WIDTH,
+  LOGICAL_GRID_COLS,
+  RETRO_HUD_HEIGHT,
+  RETRO_PLAYFIELD_WIDTH,
   computeCanvasDisplaySize,
 } from "./layoutPlanner.js";
 import { RETRO_FOREGROUND_PALETTE } from "./palette.js";
@@ -27,11 +36,25 @@ import { ProceduralSpriteAtlas } from "./proceduralAtlas.js";
 import {
   KRAKEN_SPRITE_SIZE,
   RETRO_TILE_SIZE,
+  getThemeTileSpriteId,
   isPixelBuffer,
   type PixelBuffer,
   type SpriteAtlas,
   type SpriteSource,
 } from "./spriteManifest.js";
+
+const HUD_LOW_TIME_SECONDS = 15;
+const HUD_PADDING_X = 14;
+const HUD_TEXT_BASELINE_Y = HUD_DIVIDER_Y + 21;
+const HUD_SCORE_X = 114;
+const HUD_PEARL_START_X = 286;
+const HUD_PEARL_STEP_X = 17;
+const HUD_TIME_COL_WIDTH = 64;
+const HUD_BOSS_COL_WIDTH = 104;
+const HUD_DIVIDER_CORE_TOP_COLOR = "#5CFF9D";
+const HUD_UNCOLLECTED_PEARL_COLOR = "#8FA3C7";
+const HUD_SCRIM_COLOR = "rgba(5, 10, 22, 0.78)";
+const HUD_DIVIDER_HALO_COLOR = "rgba(56, 242, 214, 0.32)";
 
 /** Optional dependency injection hooks for RetroRenderer testing and custom hosts. */
 export interface RetroRendererConfig {
@@ -296,6 +319,8 @@ export class RetroRenderer implements Renderer {
       this.drawPlannedSprite(ctx, vfx);
     }
 
+    this.drawBottomHudSlot(ctx, frame.currState);
+
     if (this.options.scanlines) {
       this.drawScanlines(ctx);
     }
@@ -371,23 +396,23 @@ export class RetroRenderer implements Renderer {
     if (pips.mode === "hollow_ring") {
       ctx.strokeStyle = pips.color;
       ctx.lineWidth = 2;
-      ctx.strokeRect(x + 11, y + 11, 10, 10);
+      ctx.strokeRect(x + 14, y + 14, 12, 12);
       ctx.restore();
       return;
     }
 
     const offsets: readonly (readonly [number, number])[] =
       pips.count === 1
-        ? [[14, 14]]
+        ? [[18, 18]]
         : pips.count === 2
           ? [
-              [10, 14],
-              [18, 14],
+              [13, 18],
+              [23, 18],
             ]
           : [
-              [14, 10],
-              [10, 17],
-              [18, 17],
+              [18, 13],
+              [13, 22],
+              [23, 22],
             ];
 
     for (const [ox, oy] of offsets) {
@@ -412,20 +437,22 @@ export class RetroRenderer implements Renderer {
     ctx.strokeStyle = RETRO_FOREGROUND_PALETTE.outline;
     ctx.lineWidth = 1;
 
-    let rx = x + 13;
+    const mid = Math.floor(RETRO_TILE_SIZE / 2) - 3;
+    const far = RETRO_TILE_SIZE - 6;
+    let rx = x + mid;
     let ry = y + 2;
     let rw = 6;
     let rh = 4;
     if (dir === "down") {
-      ry = y + 26;
+      ry = y + far;
     } else if (dir === "left") {
       rx = x + 2;
-      ry = y + 13;
+      ry = y + mid;
       rw = 4;
       rh = 6;
     } else if (dir === "right") {
-      rx = x + 26;
-      ry = y + 13;
+      rx = x + far;
+      ry = y + mid;
       rw = 4;
       rh = 6;
     }
@@ -482,6 +509,108 @@ export class RetroRenderer implements Renderer {
     ctx.strokeStyle = color;
     ctx.lineWidth = 2;
     ctx.strokeRect(x + 3, y + 3, RETRO_TILE_SIZE - 6, RETRO_TILE_SIZE - 6);
+    ctx.restore();
+  }
+
+  private drawBottomHudSlot(
+    ctx: CanvasRenderingContext2D,
+    state: Readonly<RunState>,
+  ): void {
+    const floorId = getThemeTileSpriteId(state.arena.theme, "floor");
+    for (let col = 0; col < LOGICAL_GRID_COLS; col += 1) {
+      this.drawPlannedSprite(ctx, {
+        spriteId: floorId,
+        frameIndex: (col + 1) % 2,
+        x: col * RETRO_TILE_SIZE,
+        y: HUD_DIVIDER_Y,
+        flipX: false,
+        alpha: 1,
+      });
+    }
+
+    ctx.save();
+    ctx.fillStyle = HUD_SCRIM_COLOR;
+    ctx.fillRect(0, HUD_DIVIDER_Y, RETRO_PLAYFIELD_WIDTH, RETRO_HUD_HEIGHT);
+
+    // 1–2 px glowing lime-green/cyan horizontal rule at y = 440
+    ctx.fillStyle = HUD_DIVIDER_HALO_COLOR;
+    ctx.fillRect(0, HUD_DIVIDER_Y - 1, LOGICAL_CANVAS_WIDTH, 1);
+    ctx.fillRect(0, HUD_DIVIDER_Y + 2, LOGICAL_CANVAS_WIDTH, 1);
+    ctx.fillStyle = HUD_DIVIDER_CORE_TOP_COLOR;
+    ctx.fillRect(0, HUD_DIVIDER_Y, LOGICAL_CANVAS_WIDTH, 1);
+    ctx.fillStyle = RETRO_FOREGROUND_PALETTE.freezeCyan;
+    ctx.fillRect(0, HUD_DIVIDER_Y + 1, LOGICAL_CANVAS_WIDTH, 1);
+
+    if (typeof ctx.fillText === "function") {
+      ctx.font = 'bold 16px "Silkscreen", monospace';
+      ctx.textBaseline = "middle";
+
+      ctx.textAlign = "left";
+      ctx.fillStyle = RETRO_FOREGROUND_PALETTE.pipPrimary;
+      ctx.fillText(
+        `PIP x${String(state.lives)}`,
+        HUD_PADDING_X,
+        HUD_TEXT_BASELINE_Y,
+      );
+
+      ctx.fillStyle = RETRO_FOREGROUND_PALETTE.bubbleClear;
+      ctx.fillText(
+        state.score.toLocaleString("en-US"),
+        HUD_SCORE_X,
+        HUD_TEXT_BASELINE_Y,
+      );
+
+      ctx.textAlign = "center";
+      for (let i = 0; i < PEARL_LETTERS.length; i += 1) {
+        const letter = PEARL_LETTERS[i];
+        if (letter === undefined) {
+          continue;
+        }
+        const collected = state.pearlProgress.includes(letter);
+        ctx.fillStyle = collected
+          ? RETRO_FOREGROUND_PALETTE.pearlGold
+          : HUD_UNCOLLECTED_PEARL_COLOR;
+        ctx.fillText(
+          letter,
+          HUD_PEARL_START_X + i * HUD_PEARL_STEP_X,
+          HUD_TEXT_BASELINE_Y,
+        );
+      }
+
+      ctx.textAlign = "right";
+      const timeSeconds = Math.max(
+        0,
+        Math.ceil(state.arena.levelTicksRemaining / SIM_TICK_RATE_HZ),
+      );
+      let rightX = LOGICAL_CANVAS_WIDTH - HUD_PADDING_X;
+      ctx.fillStyle =
+        timeSeconds < HUD_LOW_TIME_SECONDS
+          ? RETRO_FOREGROUND_PALETTE.telegraphDanger
+          : RETRO_FOREGROUND_PALETTE.bubbleClear;
+      ctx.fillText(`${String(timeSeconds)}s`, rightX, HUD_TEXT_BASELINE_Y);
+      rightX -= HUD_TIME_COL_WIDTH;
+
+      const boss = state.arena.boss;
+      if (boss !== undefined && boss.hp > 0) {
+        ctx.fillStyle = RETRO_FOREGROUND_PALETTE.krakenGlow;
+        ctx.fillText(
+          `BOSS ${String(boss.hp)}/${String(boss.maxHp)}`,
+          rightX,
+          HUD_TEXT_BASELINE_Y,
+        );
+        rightX -= HUD_BOSS_COL_WIDTH;
+      }
+
+      if (state.bonusMultiplier > 1) {
+        ctx.fillStyle = RETRO_FOREGROUND_PALETTE.freezeCyan;
+        ctx.fillText(
+          `x${String(state.bonusMultiplier)}`,
+          rightX,
+          HUD_TEXT_BASELINE_Y,
+        );
+      }
+    }
+
     ctx.restore();
   }
 

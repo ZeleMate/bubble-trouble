@@ -17,8 +17,6 @@ import {
 import { ARENA_HEIGHT, ARENA_WIDTH } from "../../sim/index.js";
 import type { RenderFrame, ResolvedRendererOptions } from "../renderer.js";
 import {
-  LOGICAL_GRID_COLS,
-  LOGICAL_GRID_ROWS,
   canInterpolateStates,
   dirOffsetPixels,
   interiorCellToLogicalPixels,
@@ -26,7 +24,6 @@ import {
 } from "./layoutPlanner.js";
 import { RETRO_FOREGROUND_PALETTE, getBounceTierColor } from "./palette.js";
 import {
-  RETRO_TILE_SIZE,
   SPRITE_DEFINITIONS,
   getThemeTileSpriteId,
   type SpriteId,
@@ -121,7 +118,7 @@ export interface PlannedPipDraw extends PlannedSpriteDraw {
   readonly statusRingColor: string | null;
 }
 
-/** Planned 96x96 Abyssal Kraken draw with optional shield and hurt flash overlays. */
+/** Planned 120x120 Abyssal Kraken draw with optional shield and hurt flash overlays. */
 export interface PlannedBossDraw extends PlannedSpriteDraw {
   readonly shield: PlannedSpriteDraw | null;
   readonly hurtFlash: boolean;
@@ -364,39 +361,18 @@ function collectPrevBubblePositions(
 function planTiles(state: Readonly<RunState>): PlannedSpriteDraw[] {
   const { arena } = state;
   const floorId = getThemeTileSpriteId(arena.theme, "floor");
-  const outerId = getThemeTileSpriteId(arena.theme, "wall_outer");
   const innerId = getThemeTileSpriteId(arena.theme, "wall_inner");
   const tiles: PlannedSpriteDraw[] = [];
 
-  for (let ry = 0; ry < LOGICAL_GRID_ROWS; ry += 1) {
-    for (let rx = 0; rx < LOGICAL_GRID_COLS; rx += 1) {
-      const px = rx * RETRO_TILE_SIZE;
-      const py = ry * RETRO_TILE_SIZE;
-      const isOuter =
-        rx === 0 ||
-        rx === LOGICAL_GRID_COLS - 1 ||
-        ry === 0 ||
-        ry === LOGICAL_GRID_ROWS - 1;
-      if (isOuter) {
-        tiles.push({
-          spriteId: outerId,
-          frameIndex: 0,
-          x: px,
-          y: py,
-          flipX: false,
-          alpha: 1,
-        });
-        continue;
-      }
-
-      const ix = rx - 1;
-      const iy = ry - 1;
+  for (let iy = 0; iy < ARENA_HEIGHT; iy += 1) {
+    for (let ix = 0; ix < ARENA_WIDTH; ix += 1) {
+      const pt = interiorCellToLogicalPixels(ix, iy);
       const isInnerWall = arena.walls[iy]?.[ix] === true;
       tiles.push({
         spriteId: isInnerWall ? innerId : floorId,
         frameIndex: isInnerWall ? 0 : (ix + iy) % 2,
-        x: px,
-        y: py,
+        x: pt.x,
+        y: pt.y,
         flipX: false,
         alpha: 1,
       });
