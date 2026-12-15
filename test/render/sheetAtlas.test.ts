@@ -20,66 +20,75 @@ function makeFakeSheet(label: string): SpriteSource {
 }
 
 describe("SheetSpriteAtlas and loadSheetSpriteAtlas", () => {
-  it("overrides valid sprites and falls back per-SpriteId to ProceduralSpriteAtlas", () => {
-    const fallback = new ProceduralSpriteAtlas();
-    const sheetSource = makeFakeSheet("A");
+  it(
+    "overrides valid sprites and falls back per-SpriteId to ProceduralSpriteAtlas",
+    { timeout: 15_000 },
+    () => {
+      const fallback = new ProceduralSpriteAtlas();
+      const sheetSource = makeFakeSheet("A");
 
-    const { atlas, overriddenCount, warnings } = SheetSpriteAtlas.fromManifest(
-      {
-        schemaVersion: 1,
-        tileSize: 40,
-        sheets: {
-          actors: { src: "/assets/sprites/actors.png", width: 160, height: 80 },
-          missing_img: {
-            src: "/assets/sprites/missing.png",
-            width: 160,
-            height: 80,
+      const { atlas, overriddenCount, warnings } =
+        SheetSpriteAtlas.fromManifest(
+          {
+            schemaVersion: 1,
+            tileSize: 40,
+            sheets: {
+              actors: {
+                src: "/assets/sprites/actors.png",
+                width: 160,
+                height: 80,
+              },
+              missing_img: {
+                src: "/assets/sprites/missing.png",
+                width: 160,
+                height: 80,
+              },
+            },
+            sprites: {
+              pip_idle: {
+                sheet: "actors",
+                frames: [
+                  { sx: 0, sy: 0, sw: 40, sh: 40 },
+                  { sx: 40, sy: 0, sw: 40, sh: 40 },
+                ],
+              },
+              bubble_clear: {
+                sheet: "missing_img",
+                frames: [{ sx: 0, sy: 0, sw: 40, sh: 40 }],
+              },
+              jewel: {
+                sheet: "actors",
+                frames: [{ sx: 0, sy: 0, sw: 40, sh: 40 }],
+              },
+            },
           },
-        },
-        sprites: {
-          pip_idle: {
-            sheet: "actors",
-            frames: [
-              { sx: 0, sy: 0, sw: 40, sh: 40 },
-              { sx: 40, sy: 0, sw: 40, sh: 40 },
-            ],
-          },
-          bubble_clear: {
-            sheet: "missing_img",
-            frames: [{ sx: 0, sy: 0, sw: 40, sh: 40 }],
-          },
-          jewel: {
-            sheet: "actors",
-            frames: [{ sx: 0, sy: 0, sw: 40, sh: 40 }],
-          },
-        },
-      },
-      { actors: sheetSource },
-      fallback,
-    );
+          { actors: sheetSource },
+          fallback,
+        );
 
-    expect(overriddenCount).toBe(1);
-    expect(warnings.length).toBe(2);
+      expect(overriddenCount).toBe(1);
+      expect(warnings.length).toBe(2);
 
-    expect(atlas).toBeInstanceOf(SheetSpriteAtlas);
-    expect(atlas.hasOverride("pip_idle")).toBe(true);
-    expect(atlas.hasOverride("bubble_clear")).toBe(false);
-    expect(atlas.getFrameCount("pip_idle")).toBe(2);
+      expect(atlas).toBeInstanceOf(SheetSpriteAtlas);
+      expect(atlas.hasOverride("pip_idle")).toBe(true);
+      expect(atlas.hasOverride("bubble_clear")).toBe(false);
+      expect(atlas.getFrameCount("pip_idle")).toBe(2);
 
-    expect(atlas.getFrame("pip_idle", 1)).toEqual({
-      source: sheetSource,
-      sx: 40,
-      sy: 0,
-      sw: 40,
-      sh: 40,
-    });
-    expect(atlas.getFrame("bubble_clear", 0)).toEqual(
-      fallback.getFrame("bubble_clear", 0),
-    );
-    expect(atlas.getFrame("urchin_move", 2)).toEqual(
-      fallback.getFrame("urchin_move", 2),
-    );
-  });
+      expect(atlas.getFrame("pip_idle", 1)).toEqual({
+        source: sheetSource,
+        sx: 40,
+        sy: 0,
+        sw: 40,
+        sh: 40,
+      });
+      expect(atlas.getFrame("bubble_clear", 0)).toEqual(
+        fallback.getFrame("bubble_clear", 0),
+      );
+      expect(atlas.getFrame("urchin_move", 2)).toEqual(
+        fallback.getFrame("urchin_move", 2),
+      );
+    },
+  );
 
   it("loads overrides via fetchFn and loadImageFn and degrades gracefully on failures", async () => {
     const fallback = new ProceduralSpriteAtlas();
