@@ -103,7 +103,13 @@ export class ProceduralSpriteAtlas implements SpriteAtlas {
     let baked: BakedAtlasData;
     if (ditherStrength === DEFAULT_DITHER_STRENGTH) {
       cachedDefaultAtlas ??= bakeAllSprites(ditherStrength);
-      baked = cachedDefaultAtlas;
+      baked = {
+        sheetBuffer: {
+          ...cachedDefaultAtlas.sheetBuffer,
+          data: new Uint8ClampedArray(cachedDefaultAtlas.sheetBuffer.data),
+        },
+        slots: cachedDefaultAtlas.slots,
+      };
     } else {
       baked = bakeAllSprites(ditherStrength);
     }

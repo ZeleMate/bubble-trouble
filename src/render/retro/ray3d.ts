@@ -591,35 +591,41 @@ export function drawEllipsoid3D(
   const minY = Math.max(0, Math.floor(opts.cy - maxR - 1));
   const maxY = Math.min(canvas.height - 1, Math.ceil(opts.cy + maxR + 1));
   const rot = buildRotationMatrix(opts.rotX, opts.rotY, opts.rotZ);
-  const dLocalRaw = mulMatTVec(rot, [0, 0, -1]);
-  const dScaled: Vec3 = [
-    dLocalRaw[0] / opts.rx,
-    dLocalRaw[1] / opts.ry,
-    dLocalRaw[2] / opts.rz,
-  ];
-  const a =
-    dScaled[0] * dScaled[0] + dScaled[1] * dScaled[1] + dScaled[2] * dScaled[2];
+  const m0 = rot[0],
+    m1 = rot[1],
+    m2 = rot[2];
+  const m3 = rot[3],
+    m4 = rot[4],
+    m5 = rot[5];
+  const m6 = rot[6],
+    m7 = rot[7],
+    m8 = rot[8];
+  const dScaled0 = m2 / -opts.rx;
+  const dScaled1 = m5 / -opts.ry;
+  const dScaled2 = m8 / -opts.rz;
+  const a = dScaled0 * dScaled0 + dScaled1 * dScaled1 + dScaled2 * dScaled2;
+  const invRx = 1 / opts.rx;
+  const invRy = 1 / opts.ry;
+  const invRz = 1 / opts.rz;
+  const maxRSq = (maxR + 0.5) * (maxR + 0.5);
   const translucent = opts.translucent ?? false;
+  const mod = opts.surfaceModifier;
 
   for (let py = minY; py <= maxY; py += 1) {
     const wy = py + 0.5 - opts.cy;
+    const wySq = wy * wy;
     for (let px = minX; px <= maxX; px += 1) {
       const wx = px + 0.5 - opts.cx;
-      const oLocalRaw = mulMatTVec(rot, [wx, wy, 0]);
-      const oScaled: Vec3 = [
-        oLocalRaw[0] / opts.rx,
-        oLocalRaw[1] / opts.ry,
-        oLocalRaw[2] / opts.rz,
-      ];
+      if (wx * wx + wySq > maxRSq) {
+        continue;
+      }
+      const oScaled0 = (m0 * wx + m3 * wy) * invRx;
+      const oScaled1 = (m1 * wx + m4 * wy) * invRy;
+      const oScaled2 = (m2 * wx + m5 * wy) * invRz;
       const bHalf =
-        oScaled[0] * dScaled[0] +
-        oScaled[1] * dScaled[1] +
-        oScaled[2] * dScaled[2];
+        oScaled0 * dScaled0 + oScaled1 * dScaled1 + oScaled2 * dScaled2;
       const c =
-        oScaled[0] * oScaled[0] +
-        oScaled[1] * oScaled[1] +
-        oScaled[2] * oScaled[2] -
-        1;
+        oScaled0 * oScaled0 + oScaled1 * oScaled1 + oScaled2 * oScaled2 - 1;
       const disc = bHalf * bHalf - a * c;
       if (disc < 0) {
         continue;
@@ -627,23 +633,34 @@ export function drawEllipsoid3D(
 
       const t = (-bHalf - Math.sqrt(disc)) / a;
       const zWorld = cz - t;
-      const lx = oScaled[0] + t * dScaled[0];
-      const ly = oScaled[1] + t * dScaled[1];
-      const lz = oScaled[2] + t * dScaled[2];
-      const nLocal: Vec3 = [lx / opts.rx, ly / opts.ry, lz / opts.rz];
-      const [nx, ny, nz] = normalize3(...mulMatVec(rot, nLocal));
+      const lx = oScaled0 + t * dScaled0;
+      const ly = oScaled1 + t * dScaled1;
+      const lz = oScaled2 + t * dScaled2;
+      const nlx = lx * invRx;
+      const nly = ly * invRy;
+      const nlz = lz * invRz;
+      const wnx = m0 * nlx + m1 * nly + m2 * nlz;
+      const wny = m3 * nlx + m4 * nly + m5 * nlz;
+      const wnz = m6 * nlx + m7 * nly + m8 * nlz;
+      const nLen = Math.hypot(wnx, wny, wnz);
+      const invN = nLen > 1e-8 ? 1 / nLen : 1;
+      const nx = nLen > 1e-8 ? wnx * invN : 0;
+      const ny = nLen > 1e-8 ? wny * invN : 0;
+      const nz = nLen > 1e-8 ? wnz * invN : 1;
 
       const patch =
-        opts.surfaceModifier?.({
-          x: lx,
-          y: ly,
-          z: lz,
-          nx,
-          ny,
-          nz,
-          u: Math.atan2(lx, lz) / (2 * Math.PI) + 0.5,
-          v: Math.asin(clamp01(ly)) / Math.PI + 0.5,
-        }) ?? null;
+        mod !== undefined
+          ? mod({
+              x: lx,
+              y: ly,
+              z: lz,
+              nx,
+              ny,
+              nz,
+              u: Math.atan2(lx, lz) / (2 * Math.PI) + 0.5,
+              v: Math.asin(clamp01(ly)) / Math.PI + 0.5,
+            })
+          : null;
 
       const [r, g, b, alpha] = shadeSurface3D(
         nx,
@@ -702,9 +719,13 @@ export function drawCapsule3D(
         continue;
       }
 
-      // Ray-march front surface along -Z from maxZ
-      let z = Math.max(p0[2], p1[2]) + maxR;
-      const minZ = Math.min(p0[2], p1[2]) - maxR;
+      // Ray-march front surface along -Z starting near projected segment Z
+      const pz2d = p0[2] + az * u2d;
+      let z = Math.min(Math.max(p0[2], p1[2]) + maxR, pz2d + rApprox * 2 + 1);
+      const minZ = Math.max(
+        Math.min(p0[2], p1[2]) - maxR,
+        pz2d - rApprox * 2 - 1,
+      );
       let hit = false;
       for (let step = 0; step < 26 && z >= minZ; step += 1) {
         const dx = wx - p0[0];
@@ -815,12 +836,25 @@ export function drawCylinder3D(
     ux * vy - uy * vx,
   );
 
+  const seg2dSq = ax * ax + ay * ay;
+  const rBoundSq = (radius + 2) * (radius + 2);
+
   for (let py = minY; py <= maxY; py += 1) {
     const pyf = py + 0.5;
     for (let px = minX; px <= maxX; px += 1) {
       const pxf = px + 0.5;
-      let z = midZ + halfLen + radius + 2;
-      const minZ = midZ - halfLen - radius - 2;
+      const u2d =
+        seg2dSq > 1e-4
+          ? clamp01(((pxf - p0[0]) * ax + (pyf - p0[1]) * ay) / seg2dSq)
+          : 0;
+      const dx2d = pxf - (p0[0] + ax * u2d);
+      const dy2d = pyf - (p0[1] + ay * u2d);
+      if (dx2d * dx2d + dy2d * dy2d > rBoundSq) {
+        continue;
+      }
+      const pz2d = p0[2] + az * u2d;
+      let z = Math.min(midZ + halfLen + radius + 2, pz2d + radius * 2 + 2);
+      const minZ = Math.max(midZ - halfLen - radius - 2, pz2d - radius * 2 - 2);
       let hit = false;
 
       for (let step = 0; step < 30 && z >= minZ; step += 1) {
@@ -1059,20 +1093,46 @@ export function drawTorus3D(canvas: StudioCanvas, opts: Torus3DOptions): void {
   const maxY = Math.min(canvas.height - 1, Math.ceil(opts.cy + maxR));
   const rot = buildRotationMatrix(opts.rotX, opts.rotY, opts.rotZ);
   const translucent = opts.translucent ?? false;
+  const m0 = rot[0],
+    m1 = rot[1],
+    m2 = rot[2];
+  const m3 = rot[3],
+    m4 = rot[4],
+    m5 = rot[5];
+  const m6 = rot[6],
+    m7 = rot[7],
+    m8 = rot[8];
+  const maxRSq = maxR * maxR;
+  const majorR = opts.majorRadius;
+  const minorR = opts.minorRadius;
 
   const evalSdf = (wx: number, wy: number, wz: number): number => {
-    const p = mulMatTVec(rot, [wx, wy, wz]);
-    const qx = Math.hypot(p[0], p[1]) - opts.majorRadius;
-    return Math.hypot(qx, p[2]) - opts.minorRadius;
+    const px = m0 * wx + m3 * wy + m6 * wz;
+    const py = m1 * wx + m4 * wy + m7 * wz;
+    const pz = m2 * wx + m5 * wy + m8 * wz;
+    const qx = Math.hypot(px, py) - majorR;
+    return Math.hypot(qx, pz) - minorR;
   };
 
   for (let py = minY; py <= maxY; py += 1) {
     const wy = py + 0.5 - opts.cy;
+    const wySq = wy * wy;
     for (let px = minX; px <= maxX; px += 1) {
       const wx = px + 0.5 - opts.cx;
-      let wz = maxR;
+      if (wx * wx + wySq > maxRSq) {
+        continue;
+      }
+      let wz = Math.min(
+        maxR,
+        minorR +
+          2 +
+          Math.abs(wx) * Math.abs(m6) +
+          Math.abs(wy) * Math.abs(m7) +
+          Math.abs(m8) * minorR,
+      );
+      const minWz = -wz;
       let hit = false;
-      for (let step = 0; step < 24 && wz >= -maxR; step += 1) {
+      for (let step = 0; step < 24 && wz >= minWz; step += 1) {
         const d = evalSdf(wx, wy, wz);
         if (d < 0.08) {
           wz -= d;

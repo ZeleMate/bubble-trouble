@@ -471,6 +471,10 @@ describe("RetroRenderer and createRenderer seam", () => {
 
       renderer.render({ prevState: state, currState: state, alpha: 0, events });
       expect(spy.calls.drawImage).toBeGreaterThan(0);
+      // Bounce pips tuck cleanly into the lower-right crystal rim for tiers 1, 2, 3
+      expect(spy.calls.rects).toContainEqual([2 * 40 + 29, 5 * 40 + 29, 3, 3]);
+      expect(spy.calls.rects).toContainEqual([3 * 40 + 24, 5 * 40 + 30, 3, 3]);
+      expect(spy.calls.rects).toContainEqual([4 * 40 + 30, 5 * 40 + 24, 3, 3]);
 
       renderer.dispose();
     } finally {

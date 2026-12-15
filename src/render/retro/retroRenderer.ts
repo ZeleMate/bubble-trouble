@@ -396,26 +396,28 @@ export class RetroRenderer implements Renderer {
     if (pips.mode === "hollow_ring") {
       ctx.strokeStyle = pips.color;
       ctx.lineWidth = 1.5;
-      ctx.strokeRect(x + 29, y + 29, 6, 6);
+      ctx.strokeRect(x + 27, y + 27, 6, 6);
       ctx.restore();
       return;
     }
 
     const offsets: readonly (readonly [number, number])[] =
       pips.count === 1
-        ? [[30, 30]]
+        ? [[29, 29]]
         : pips.count === 2
           ? [
-              [25, 31],
-              [31, 26],
+              [24, 30],
+              [30, 25],
             ]
           : [
-              [21, 31],
-              [27, 29],
-              [31, 24],
+              [20, 31],
+              [26, 29],
+              [30, 24],
             ];
 
     for (const [ox, oy] of offsets) {
+      ctx.fillStyle = "rgba(11, 16, 32, 0.55)";
+      ctx.fillRect(x + ox - 1, y + oy - 1, 5, 5);
       ctx.fillStyle = pips.color;
       ctx.fillRect(x + ox, y + oy, 3, 3);
       ctx.fillStyle = RETRO_FOREGROUND_PALETTE.pipDotFill;
