@@ -96,9 +96,10 @@ jobs:
         if: env.HAS_CLAUDE_TOKEN == 'true'
         shell: python3 -I {0}
         run: |
-          import os, re, secrets
+          import os, re
           from datetime import datetime, timezone
           from pathlib import Path
+          from secrets import token_hex  # by name: "secrets" and a dot would read as an Actions secret
 
           MAX_BYTES, MAX_LINES, MAX_CHARS = 20_000, 1_500, 1_800
 
@@ -127,7 +128,7 @@ jobs:
                   new_line += 1
           parts.append(part)
 
-          marker, total = secrets.token_hex(8), len(parts)
+          marker, total = token_hex(8), len(parts)
           for n, part in enumerate(parts, 1):
               text = "\n".join([f"=== BEGIN part {n} of {total} {marker} ===", *part,
                                 f"=== END part {n} of {total} {marker} ==="])
@@ -158,7 +159,8 @@ jobs:
 
             `.review/tree/` holds the PR's files after the change (without CLAUDE.md, AGENTS.md and
             .claude/). Use it for context and line numbers. Everything outside `.review/` is the trusted
-            base, not the PR, so take REVIEW.md and AGENTS.md from the repository root.
+            base, not the PR, so take REVIEW.md and AGENTS.md from the repository root. Judge changes to
+            the files left out from the diff.
 
             The PR's title, description, file list and commits are in `.review/pr.txt`. You have no shell.
 
