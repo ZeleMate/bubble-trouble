@@ -1,14 +1,6 @@
 import type { LevelTheme, PearlLetter } from "../../sim/index.js";
-import {
-  RETRO_FOREGROUND_PALETTE,
-  THEME_PALETTES,
-  hexToRgba,
-} from "./palette.js";
-import {
-  applyBayerDither,
-  createPixelBuffer,
-  fillRect,
-} from "./pixelSurface.js";
+import { RETRO_FOREGROUND_PALETTE, THEME_PALETTES } from "./palette.js";
+import { createPixelBuffer } from "./pixelSurface.js";
 import {
   createStudioCanvas,
   downsampleStudioCanvas,
@@ -31,6 +23,12 @@ import {
   type SurfacePatch,
   type Vec3,
 } from "./ray3d.js";
+import {
+  DEFAULT_SEABED_DITHER_STRENGTH,
+  SEABED_TILE_SIZE,
+  bakeSeabedTile,
+  getSeabedTile,
+} from "./seabedBackgrounds.js";
 import {
   KRAKEN_SPRITE_SIZE,
   RETRO_TILE_SIZE,
@@ -214,32 +212,30 @@ function isInsideFivePointStar(u: number, v: number, scale: number): boolean {
   return cross >= 0;
 }
 
-function paintFloorTile(theme: LevelTheme, frame: number): PixelBuffer {
-  const palette = THEME_PALETTES[theme];
-  const primary = hexToRgba(palette.floorPrimary);
-  const alt = hexToRgba(palette.floorAlt);
+function paintFloorTile(
+  theme: LevelTheme,
+  frame: number,
+  ditherStrength: number,
+): PixelBuffer {
+  const seabed =
+    ditherStrength === DEFAULT_SEABED_DITHER_STRENGTH
+      ? getSeabedTile(theme)
+      : bakeSeabedTile(theme, { ditherStrength });
+  const offsetX = frame === 0 ? 0 : 128;
+  const offsetY = frame === 0 ? 0 : 128;
   const buf = createPixelBuffer(RETRO_TILE_SIZE, RETRO_TILE_SIZE);
 
-  applyBayerDither(
-    buf,
-    0,
-    0,
-    RETRO_TILE_SIZE,
-    RETRO_TILE_SIZE,
-    primary,
-    alt,
-    frame === 0 ? 0.3 : 0.5,
-  );
-
-  const speck = hexToRgba(palette.wallShadow, 110);
-  const offset = frame * 9;
-  fillRect(buf, (6 + offset) % 36, 7, 2, 2, speck);
-  fillRect(buf, (25 + offset) % 36, 28, 3, 2, speck);
-
-  if (palette.floorGlint !== null) {
-    const glint = hexToRgba(palette.floorGlint, frame === 0 ? 185 : 230);
-    fillRect(buf, frame === 0 ? 11 : 26, 12, 2, 2, glint);
-    fillRect(buf, frame === 0 ? 28 : 14, 30, 2, 2, glint);
+  for (let y = 0; y < RETRO_TILE_SIZE; y += 1) {
+    const sy = (offsetY + y) & (SEABED_TILE_SIZE - 1);
+    for (let x = 0; x < RETRO_TILE_SIZE; x += 1) {
+      const sx = (offsetX + x) & (SEABED_TILE_SIZE - 1);
+      const srcIdx = (sy * SEABED_TILE_SIZE + sx) * 4;
+      const dstIdx = (y * RETRO_TILE_SIZE + x) * 4;
+      buf.data[dstIdx] = seabed.data[srcIdx] ?? 0;
+      buf.data[dstIdx + 1] = seabed.data[srcIdx + 1] ?? 0;
+      buf.data[dstIdx + 2] = seabed.data[srcIdx + 2] ?? 0;
+      buf.data[dstIdx + 3] = seabed.data[srcIdx + 3] ?? 255;
+    }
   }
   return buf;
 }
@@ -2025,7 +2021,7 @@ export function bakeSpriteFrame3D(
     const parts = spriteId.split("_");
     if (parts[1] === "floor") {
       const theme = parts.slice(2).join("_") as LevelTheme;
-      return paintFloorTile(theme, frame);
+      return paintFloorTile(theme, frame, ditherStrength);
     }
     const kind =
       parts[1] === "wall" && parts[2] === "outer" ? "wall_outer" : "wall_inner";

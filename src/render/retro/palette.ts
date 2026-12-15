@@ -3,6 +3,16 @@ import type { LevelTheme } from "../../sim/index.js";
 /** RGBA color tuple with 0..255 byte channels. */
 export type RgbaColor = readonly [number, number, number, number];
 
+/** Per-pixel seabed theme color ramp and foreground motif accents. */
+export interface SeabedThemePalette {
+  readonly crevice: string;
+  readonly base: string;
+  readonly mid: string;
+  readonly highlight: string;
+  readonly accentPrimary: string;
+  readonly accentSecondary: string;
+}
+
 /** Curated 256-color-era palette for a single Arena LevelTheme. */
 export interface ThemePalette {
   readonly theme: LevelTheme;
@@ -12,6 +22,7 @@ export interface ThemePalette {
   readonly wallHighlight: string;
   readonly wallShadow: string;
   readonly floorGlint: string | null;
+  readonly seabed: SeabedThemePalette;
 }
 
 /** Invariant colorblind-safe foreground palette shared across all Arena themes. */
@@ -74,6 +85,14 @@ const ACT4_ABYSS_BASE: ThemePalette = Object.freeze({
   wallHighlight: "#8A7CE0",
   wallShadow: "#090D1D",
   floorGlint: null,
+  seabed: Object.freeze({
+    crevice: "#040A20",
+    base: "#0F276D",
+    mid: "#1D4BB8",
+    highlight: "#4C8FF2",
+    accentPrimary: "#8CC2FF",
+    accentSecondary: "#0A1A4C",
+  }),
 });
 
 export const THEME_PALETTES: Readonly<Record<LevelTheme, ThemePalette>> =
@@ -86,24 +105,48 @@ export const THEME_PALETTES: Readonly<Record<LevelTheme, ThemePalette>> =
       wallHighlight: "#76D7C4",
       wallShadow: "#0D303D",
       floorGlint: null,
+      seabed: Object.freeze({
+        crevice: "#052430",
+        base: "#0D4354",
+        mid: "#185E70",
+        highlight: "#267E8E",
+        accentPrimary: "#B84426",
+        accentSecondary: "#93A86A",
+      }),
     }),
     act2_coral: Object.freeze({
       theme: "act2_coral",
-      floorPrimary: "#28294A",
-      floorAlt: "#32345C",
+      floorPrimary: "#4E0B16",
+      floorAlt: "#6A1420",
       wallBase: "#9E4758",
       wallHighlight: "#E88B84",
       wallShadow: "#1A1B33",
       floorGlint: null,
+      seabed: Object.freeze({
+        crevice: "#160309",
+        base: "#4E0B16",
+        mid: "#8C1D24",
+        highlight: "#C8472A",
+        accentPrimary: "#648A34",
+        accentSecondary: "#DF6B34",
+      }),
     }),
     act3_kelp: Object.freeze({
       theme: "act3_kelp",
-      floorPrimary: "#0E3330",
-      floorAlt: "#14423C",
-      wallBase: "#2B6B4F",
-      wallHighlight: "#6FBF73",
-      wallShadow: "#08211E",
+      floorPrimary: "#3B114A",
+      floorAlt: "#521A66",
+      wallBase: "#6E2A70",
+      wallHighlight: "#D27AD8",
+      wallShadow: "#1D0726",
       floorGlint: null,
+      seabed: Object.freeze({
+        crevice: "#1A0629",
+        base: "#47145C",
+        mid: "#84247A",
+        highlight: "#BA469E",
+        accentPrimary: "#28061A",
+        accentSecondary: "#631A6E",
+      }),
     }),
     act4_abyss: ACT4_ABYSS_BASE,
     showcase_biolum: Object.freeze({
@@ -114,15 +157,31 @@ export const THEME_PALETTES: Readonly<Record<LevelTheme, ThemePalette>> =
       wallHighlight: "#38F2D6",
       wallShadow: ACT4_ABYSS_BASE.wallShadow,
       floorGlint: "#38F2D6",
+      seabed: Object.freeze({
+        crevice: "#040C26",
+        base: "#0B2054",
+        mid: "#163C8C",
+        highlight: "#2558B6",
+        accentPrimary: "#38F2D6",
+        accentSecondary: "#050C22",
+      }),
     }),
     showcase_volcanic: Object.freeze({
       theme: "showcase_volcanic",
-      floorPrimary: "#1C161B",
-      floorAlt: "#261D22",
+      floorPrimary: "#0B1C6E",
+      floorAlt: "#132D9E",
       wallBase: "#592622",
       wallHighlight: "#FF7838",
       wallShadow: "#110B0E",
       floorGlint: "#FF7838",
+      seabed: Object.freeze({
+        crevice: "#040B38",
+        base: "#0B1E7A",
+        mid: "#183CD4",
+        highlight: "#4F8CFF",
+        accentPrimary: "#88C4FF",
+        accentSecondary: "#FF7838",
+      }),
     }),
   });
 
