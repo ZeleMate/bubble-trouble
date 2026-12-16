@@ -1,10 +1,11 @@
-import { Color } from "three";
+import { Color, Vector3 } from "three";
 import { normalView, positionViewDirection, positionWorld } from "three/tsl";
 import { describe, expect, it } from "vitest";
 import {
   getModernThemePalette,
   resolveQualityPreset,
 } from "../../src/render/modern/palette3d.js";
+import { createProceduralPbrTextureSet } from "../../src/render/modern/proceduralTextures.js";
 import {
   createSharedTslMaterials,
   type SharedTslMaterials,
@@ -41,6 +42,7 @@ const OPERATORS: Readonly<Record<string, (a: number, b: number) => number>> = {
   "+": (a, b) => a + b,
   "-": (a, b) => a - b,
   "*": (a, b) => a * b,
+  "/": (a, b) => a / b,
 };
 
 /** GLSL/WGSL argument order, which is how MathNode stores aNode, bNode and cNode. */
@@ -50,6 +52,7 @@ const FUNCTIONS: Readonly<Record<string, (...args: number[]) => number>> = {
   abs: (a = NaN) => Math.abs(a),
   oneMinus: (a = NaN) => 1 - a,
   pow: (a = NaN, b = NaN) => Math.pow(a, b),
+  max: (a = NaN, b = NaN) => Math.max(a, b),
   clamp: (a = NaN, lo = NaN, hi = NaN) => clamp(a, lo, hi),
   mix: (a = NaN, b = NaN, t = NaN) => a * (1 - t) + b * t,
   smoothstep: (lo = NaN, hi = NaN, x = NaN) => {
@@ -79,6 +82,9 @@ function evaluate(raw: unknown, inputs: Inputs): Value {
     if (node.value instanceof Color) {
       return node.value.toArray();
     }
+    if (node.value instanceof Vector3) {
+      return [node.value.x, node.value.y, node.value.z];
+    }
   }
   if (node.type === "SplitNode" && node.components?.length === 1) {
     const source = evaluate(node.node, inputs);
@@ -95,7 +101,10 @@ function evaluate(raw: unknown, inputs: Inputs): Value {
     const [a, b] = operands;
     if (apply !== undefined && a !== undefined && b !== undefined) {
       if (typeof a !== "number") {
-        return a.map((component) => apply(component, scalar(b)));
+        if (typeof b !== "number") {
+          return a.map((component, i) => apply(component, b[i] ?? NaN));
+        }
+        return a.map((component) => apply(component, b));
       }
       return apply(a, scalar(b));
     }
@@ -109,6 +118,9 @@ function evaluate(raw: unknown, inputs: Inputs): Value {
         0,
       );
     }
+    if (node.method === "length" && Array.isArray(a)) {
+      return Math.hypot(...(a as readonly number[]));
+    }
     const apply = FUNCTIONS[node.method ?? ""];
     if (apply !== undefined) {
       return apply(...operands.map(scalar));
@@ -117,6 +129,35 @@ function evaluate(raw: unknown, inputs: Inputs): Value {
   throw new Error(
     `Unsupported node ${node.type} ${node.method ?? node.op ?? ""}`,
   );
+}
+
+/** Count ShaderCallNodeInternal nodes (e.g. voronoi2d) reachable from a TSL root node. */
+function countShaderCallNodes(root: unknown): number {
+  const seen = new Set<object>();
+  let count = 0;
+  const stack: unknown[] = [root];
+
+  while (stack.length > 0) {
+    const current = stack.pop();
+    if (typeof current !== "object" || current === null || seen.has(current)) {
+      continue;
+    }
+    seen.add(current);
+    const rec = current as Record<string, unknown>;
+    if (rec.isShaderCallNodeInternal === true) {
+      count += 1;
+    }
+    for (const val of Object.values(rec)) {
+      if (Array.isArray(val)) {
+        for (const item of val) {
+          stack.push(item);
+        }
+      } else if (typeof val === "object" && val !== null) {
+        stack.push(val);
+      }
+    }
+  }
+  return count;
 }
 
 const PALETTE = getModernThemePalette("act1_shallows");
@@ -128,6 +169,7 @@ function bubbleOpacity(
   materials: SharedTslMaterials,
   remainingBounces: number,
   cosine: number,
+  worldPos: readonly number[] = [8, 0.45, -4],
 ): number {
   return scalar(
     evaluate(
@@ -135,16 +177,21 @@ function bubbleOpacity(
       new Map<unknown, Value>([
         [normalView, [0, 0, 1]],
         [positionViewDirection, [Math.sqrt(1 - cosine * cosine), 0, cosine]],
+        [positionWorld, worldPos],
       ]),
     ),
   );
 }
 
-describe("createSharedTslMaterials Bubble opacity", () => {
+describe("createSharedTslMaterials Bubble opacity & camera-ray proximity fade", () => {
   it.each([0, 1, 2, 3])(
     "keeps tier %i Bubbles fully covered on high, where transmission does the see-through",
     (tier) => {
       const materials = createSharedTslMaterials(PALETTE, HIGH);
+      materials.setCameraRayTargets(
+        { x: 0, y: 10, z: 12 },
+        { x: 0, y: 0.45, z: 4 },
+      );
       expect(bubbleOpacity(materials, tier, 1)).toBeCloseTo(1);
       expect(bubbleOpacity(materials, tier, 0)).toBeCloseTo(1);
       materials.dispose();
@@ -155,70 +202,93 @@ describe("createSharedTslMaterials Bubble opacity", () => {
     "gives tier %i Bubbles a translucent centre and a denser rim on balanced",
     (tier) => {
       const materials = createSharedTslMaterials(PALETTE, BALANCED);
-      expect(bubbleOpacity(materials, tier, 1)).toBeCloseTo(0.55);
-      expect(bubbleOpacity(materials, tier, 0)).toBeCloseTo(0.95);
+      materials.setCameraRayTargets(
+        { x: 0, y: 10, z: 12 },
+        { x: 0, y: 0.45, z: 4 },
+      );
+      expect(bubbleOpacity(materials, tier, 1)).toBeCloseTo(0.28);
+      expect(bubbleOpacity(materials, tier, 0)).toBeCloseTo(0.9);
       materials.dispose();
     },
   );
 
+  it("dissolves foreground fragments lying directly along the camera-to-Pip ray", () => {
+    const materials = createSharedTslMaterials(PALETTE, HIGH);
+    materials.setCameraRayTargets(
+      { x: 0, y: 4, z: 12 },
+      { x: 0, y: 0.45, z: 4 },
+    );
+
+    const midRay = [0, 2.225, 8];
+    const farOffRay = [-6, 0.45, -3];
+
+    const fadeOnRay = scalar(
+      evaluate(
+        materials.cameraRayFadeNode,
+        new Map<unknown, Value>([[positionWorld, midRay]]),
+      ),
+    );
+    const fadeOffRay = scalar(
+      evaluate(
+        materials.cameraRayFadeNode,
+        new Map<unknown, Value>([[positionWorld, farOffRay]]),
+      ),
+    );
+
+    expect(fadeOffRay).toBeCloseTo(1, 5);
+    expect(fadeOnRay).toBeCloseTo(0.18, 5);
+    expect(bubbleOpacity(materials, 0, 1, midRay)).toBeCloseTo(0.18, 4);
+
+    materials.dispose();
+  });
+
   it("follows a preset change on live materials", () => {
     const materials = createSharedTslMaterials(PALETTE, HIGH);
     materials.update(0, PALETTE, BALANCED);
-    expect(bubbleOpacity(materials, 0, 1)).toBeCloseTo(0.55);
+    expect(bubbleOpacity(materials, 0, 1)).toBeCloseTo(0.28);
     materials.update(0, PALETTE, HIGH);
     expect(bubbleOpacity(materials, 0, 1)).toBeCloseTo(1);
     materials.dispose();
   });
 });
 
-describe("createSharedTslMaterials reef caustics", () => {
-  /** Two caustic layers as the spec's quality matrix names them, at time 0. */
-  function expectedLayers(x: number, z: number): [number, number] {
-    const step = FUNCTIONS.smoothstep;
-    if (step === undefined) {
-      throw new Error("smoothstep missing");
-    }
-    const waveA = Math.abs(Math.sin(x * 2.2) * Math.cos(z * 2.2));
-    const waveB = Math.abs(Math.sin(x * 3.4 + z * 1.8));
-    return [step(0.58, 0.96, waveA), step(0.62, 0.98, waveA * waveB * 1.35)];
-  }
-
-  const tint = new Color(PALETTE.causticTint).toArray();
-  const points: [number, number][] = [];
-  for (let x = 0; x < 3; x += 0.25) {
-    for (let z = 0; z < 3; z += 0.25) {
-      points.push([x, z]);
-    }
-  }
-
+describe("createSharedTslMaterials chromatic Voronoi caustics and PBR map binding", () => {
   it.each(["reefCausticsFloor", "reefCausticsWall"] as const)(
-    "lights %s with one layer on balanced and a blend of two on high",
+    "wires chromatic voronoi2d caustics and keeps white base tint on %s",
     (name) => {
-      const materials = createSharedTslMaterials(PALETTE, BALANCED);
-      const glow = (x: number, z: number): Value =>
-        evaluate(
-          materials[name].emissiveNode,
-          new Map<unknown, Value>([[positionWorld, [x, 0, z]]]),
-        );
-      const expectGlow = (x: number, z: number, strength: number): void => {
-        const actual = glow(x, z) as readonly number[];
-        tint.forEach((channel, i) => {
-          expect(actual[i]).toBeCloseTo(
-            channel * strength * PALETTE.causticIntensity * 0.3,
-            4,
-          );
-        });
-      };
-
-      for (const [x, z] of points) {
-        expectGlow(x, z, expectedLayers(x, z)[0]);
-      }
-      materials.update(0, PALETTE, HIGH);
-      for (const [x, z] of points) {
-        const [layer1, layer2] = expectedLayers(x, z);
-        expectGlow(x, z, layer1 * 0.55 + layer2 * 0.65);
-      }
+      const materials = createSharedTslMaterials(PALETTE, HIGH);
+      const mat = materials[name];
+      expect(mat.color.getHexString()).toBe("ffffff");
+      expect(mat.emissiveNode).not.toBeNull();
+      // 3 chromatic RGB channels × 2 Voronoi scales = 6 voronoi2d shader calls (+ inner hash2d)
+      expect(countShaderCallNodes(mat.emissiveNode)).toBeGreaterThanOrEqual(6);
       materials.dispose();
     },
   );
+
+  it("binds procedural PBR maps and swaps volcanicBasalt on showcase_volcanic", () => {
+    const textures = createProceduralPbrTextureSet(4);
+    const materials = createSharedTslMaterials(PALETTE, HIGH, textures);
+
+    expect(materials.reefCausticsFloor.map).toBe(textures.flagstone.map);
+    expect(materials.reefCausticsFloor.normalMap).toBe(
+      textures.flagstone.normalMap,
+    );
+    expect(materials.reefCausticsFloor.roughnessMap).toBe(
+      textures.flagstone.roughnessMap,
+    );
+    expect(materials.reefCausticsWall.map).toBe(textures.coralStone.map);
+
+    const volcanic = getModernThemePalette("showcase_volcanic");
+    materials.update(1.2, volcanic, HIGH);
+    expect(materials.reefCausticsFloor.map).toBe(textures.volcanicBasalt.map);
+    expect(materials.reefCausticsWall.map).toBe(textures.volcanicBasalt.map);
+
+    materials.update(2.4, PALETTE, BALANCED);
+    expect(materials.reefCausticsFloor.map).toBe(textures.flagstone.map);
+    expect(materials.reefCausticsWall.map).toBe(textures.coralStone.map);
+
+    materials.dispose();
+    textures.dispose();
+  });
 });

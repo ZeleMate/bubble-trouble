@@ -1,18 +1,36 @@
 import {
   ACESFilmicToneMapping,
+  BackSide,
+  Color,
+  CylinderGeometry,
+  DoubleSide,
+  Mesh,
+  MeshBasicMaterial,
+  PlaneGeometry,
+  Scene,
+  type BufferGeometry,
+  type Material,
   type PerspectiveCamera,
-  type Scene,
 } from "three";
 import { ao } from "three/addons/tsl/display/GTAONode.js";
 import { bloom } from "three/addons/tsl/display/BloomNode.js";
 import { dof } from "three/addons/tsl/display/DepthOfFieldNode.js";
-import { RenderPipeline, TSL, WebGPURenderer, type Node } from "three/webgpu";
+import {
+  PMREMGenerator,
+  RenderPipeline,
+  TSL,
+  WebGPURenderer,
+  type CubeRenderTarget,
+  type Node,
+} from "three/webgpu";
+import type { LevelTheme } from "../../sim/index.js";
 import type { ResolvedRendererOptions } from "../renderer.js";
 import {
   FALLBACK_VIEWPORT_HEIGHT,
   FALLBACK_VIEWPORT_WIDTH,
 } from "./cameraPlanner.js";
-import { resolveQualityPreset } from "./palette3d.js";
+import { resolveQualityPreset, type ModernThemePalette } from "./palette3d.js";
+import { clampAnisotropy } from "./proceduralTextures.js";
 
 const {
   builtinAOContext,
@@ -29,7 +47,10 @@ const {
 export interface ModernRenderBackend {
   readonly canvas: HTMLCanvasElement;
   readonly isWebGLFallback: boolean;
+  readonly maxAnisotropy: number;
   applyOptions(options: ResolvedRendererOptions): void;
+  /** Bake/bind per-biome studio PMREM reflection dome and exposure. */
+  setEnvironmentTheme(palette: ModernThemePalette): void;
   /** Move the depth-of-field focal plane; called whenever the camera pose changes. */
   setFocusDistance(distance: number): void;
   render(): void;
@@ -37,10 +58,136 @@ export interface ModernRenderBackend {
   dispose(): void;
 }
 
+function buildBiomeStudioEnv(
+  pmremGenerator: PMREMGenerator,
+  palette: ModernThemePalette,
+): CubeRenderTarget {
+  const envScene = new Scene();
+  envScene.background = new Color(palette.iblNadirColor);
+
+  const geometries: BufferGeometry[] = [];
+  const materials: Material[] = [];
+
+  const addPanel = (
+    geo: BufferGeometry,
+    colorHex: string,
+    hdrGain: number,
+    px: number,
+    py: number,
+    pz: number,
+    rx: number,
+    ry: number,
+    side: typeof DoubleSide | typeof BackSide = DoubleSide,
+  ): void => {
+    const color = new Color(colorHex).multiplyScalar(hdrGain);
+    const mat = new MeshBasicMaterial({ color, side });
+    const mesh = new Mesh(geo, mat);
+    mesh.position.set(px, py, pz);
+    mesh.rotation.set(rx, ry, 0);
+    envScene.add(mesh);
+    geometries.push(geo);
+    materials.push(mat);
+  };
+
+  // Dark abyssal nadir floor
+  addPanel(
+    new PlaneGeometry(40, 40),
+    palette.iblNadirColor,
+    1,
+    0,
+    -8,
+    0,
+    -Math.PI / 2,
+    0,
+  );
+
+  // Deep underwater horizon ring
+  addPanel(
+    new CylinderGeometry(18, 18, 14, 24, 1, true),
+    palette.iblHorizonColor,
+    1,
+    0,
+    1,
+    0,
+    0,
+    0,
+    BackSide,
+  );
+
+  // 3 crisp Snell's-window overhead specular strips for sharp glass & bronze highlights
+  // without flooding the PMREM diffuse irradiance mip levels
+  for (const offsetZ of [-3.5, 0, 3.5]) {
+    addPanel(
+      new PlaneGeometry(8, 1.15),
+      palette.iblZenithColor,
+      2.2,
+      0,
+      12,
+      offsetZ,
+      Math.PI / 2,
+      0,
+    );
+  }
+
+  // Slim warm lateral brazier accent strips (left/right) and cool abyssal accent strips (fore/aft)
+  addPanel(
+    new PlaneGeometry(7, 2.2),
+    palette.iblWarmBounceColor,
+    1.15,
+    -15,
+    2.5,
+    0,
+    0,
+    Math.PI / 2,
+  );
+  addPanel(
+    new PlaneGeometry(7, 2.2),
+    palette.iblWarmBounceColor,
+    1.05,
+    15,
+    2.5,
+    0,
+    0,
+    -Math.PI / 2,
+  );
+  addPanel(
+    new PlaneGeometry(7, 2.2),
+    palette.iblCoolBounceColor,
+    0.95,
+    0,
+    2.5,
+    -15,
+    0,
+    0,
+  );
+  addPanel(
+    new PlaneGeometry(7, 2.2),
+    palette.iblCoolBounceColor,
+    0.95,
+    0,
+    2.5,
+    15,
+    0,
+    Math.PI,
+  );
+
+  try {
+    return pmremGenerator.fromScene(envScene, 0.04);
+  } finally {
+    envScene.clear();
+    for (const geo of geometries) {
+      geo.dispose();
+    }
+    for (const mat of materials) {
+      mat.dispose();
+    }
+  }
+}
+
 /**
- * Initialize Three.js WebGPURenderer (with transparent WebGL2 fallback) and native
- * TSL RenderPipeline (GTAO, selective HDR ACES Bloom, and tilt-shift Depth of Field on high;
- * HDR Bloom only on balanced / WebGL2 fallback).
+ * Initialize Three.js WebGPURenderer (with transparent WebGL2 fallback), boot-baked
+ * studio PMREM IBL, and native TSL RenderPipeline (half-res GTAO, selective HDR ACES
+ * Bloom, and hero-tracking distance Depth of Field on high; HDR Bloom only on balanced / WebGL2).
  */
 export async function createWebGpuRenderBackend(
   container: HTMLElement,
@@ -60,7 +207,7 @@ export async function createWebGpuRenderBackend(
     powerPreference: "high-performance",
   });
   renderer.toneMapping = ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.08;
+  renderer.toneMappingExposure = 1.1;
   renderer.shadowMap.enabled = true;
 
   await renderer.init();
@@ -68,6 +215,10 @@ export async function createWebGpuRenderBackend(
   const isWebGLFallback = Boolean(
     (renderer.backend as { readonly isWebGLBackend?: boolean }).isWebGLBackend,
   );
+  const maxAnisotropy = clampAnisotropy(renderer.getMaxAnisotropy());
+  const pmremGenerator = new PMREMGenerator(renderer);
+  const pmremCache = new Map<LevelTheme, CubeRenderTarget>();
+
   const initialW = Math.max(
     1,
     container.clientWidth || FALLBACK_VIEWPORT_WIDTH,
@@ -116,6 +267,8 @@ export async function createWebGpuRenderBackend(
         prePass.getTextureNode(),
         camera,
       );
+      aoPass.resolutionScale = preset.gtaoResolutionScale;
+      aoPass.samples.value = preset.gtaoSamples;
       scenePass.contextNode = builtinAOContext(
         aoPass.getTextureNode().sample(screenUV).r,
       );
@@ -130,8 +283,8 @@ export async function createWebGpuRenderBackend(
         dofInput,
         scenePass.getViewZNode(),
         focusDistanceUniform,
-        16,
-        1.2,
+        preset.dofFocalLength,
+        preset.dofBokehScale,
       );
       disposableNodes.push(dofPass);
       // eslint-disable-next-line @typescript-eslint/no-unsafe-class-instance-assignment
@@ -169,6 +322,7 @@ export async function createWebGpuRenderBackend(
   return {
     canvas,
     isWebGLFallback,
+    maxAnisotropy,
     applyOptions(nextOptions) {
       if (disposed) {
         return;
@@ -177,6 +331,19 @@ export async function createWebGpuRenderBackend(
       const w = Math.max(1, container.clientWidth || initialW);
       const h = Math.max(1, container.clientHeight || initialH);
       applyPresetSizing(nextOptions, w, h);
+    },
+    setEnvironmentTheme(palette) {
+      if (disposed) {
+        return;
+      }
+      let envTarget = pmremCache.get(palette.theme);
+      if (envTarget === undefined) {
+        envTarget = buildBiomeStudioEnv(pmremGenerator, palette);
+        pmremCache.set(palette.theme, envTarget);
+      }
+      scene.environment = envTarget.texture;
+      scene.environmentIntensity = palette.environmentIntensity;
+      renderer.toneMappingExposure = palette.toneMappingExposure;
     },
     setFocusDistance(distance) {
       focusDistanceUniform.value = distance;
@@ -201,6 +368,12 @@ export async function createWebGpuRenderBackend(
         return;
       }
       disposed = true;
+      scene.environment = null;
+      for (const target of pmremCache.values()) {
+        target.dispose();
+      }
+      pmremCache.clear();
+      pmremGenerator.dispose();
       for (const node of disposableNodes) {
         node.dispose();
       }
