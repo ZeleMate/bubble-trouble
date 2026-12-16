@@ -1,5 +1,6 @@
 import {
   BoxGeometry,
+  CanvasTexture,
   Color,
   DirectionalLight,
   DynamicDrawUsage,
@@ -17,6 +18,9 @@ import {
   Quaternion,
   Scene,
   SphereGeometry,
+  Sprite,
+  SpriteMaterial,
+  SRGBColorSpace,
   TorusGeometry,
   Vector3,
   type BufferGeometry,
@@ -83,9 +87,11 @@ const MAX_FLOOR_INSTANCES = 195;
 const MAX_WALL_INSTANCES = 260;
 const MAX_TELEGRAPH_INSTANCES = 195;
 const MAX_EXPLOSION_INSTANCES = 64;
-const MAX_PARTICLE_INSTANCES = 256;
+const MAX_PARTICLE_INSTANCES = 384;
 const MAX_SPAWNER_INSTANCES = 16;
 const MAX_DYNAMIC_LIGHT_POOL = 8;
+const MAX_CAPTURE_FLASH_POOL = 12;
+const MAX_SCORE_POPUP_POOL = 12;
 
 /** Optional dependency injection hooks for ModernRenderer testing and custom hosts. */
 export interface ModernRendererConfig {
@@ -210,6 +216,12 @@ export class ModernRenderer implements Renderer {
   private drifterPool = new Map<number, PooledEntityEntry>();
   private pearlTextures = new Map<PearlLetter, Texture>();
   private pearlMaterials = new Map<PearlLetter, MeshStandardMaterial>();
+  private scorePopupTextures = new Map<string, Texture>();
+  private scorePopupSprites: Sprite[] = [];
+  private captureRingGeo: TorusGeometry | null = null;
+  private captureBurstGeo: SphereGeometry | null = null;
+  private captureRingPool: Mesh[] = [];
+  private captureBurstPool: Mesh[] = [];
 
   private cameraState: ModernCameraState;
   private vfxState: ModernVfxState = INITIAL_MODERN_VFX_STATE;
@@ -373,6 +385,9 @@ export class ModernRenderer implements Renderer {
       currState: frame.currState,
       alpha: frame.alpha,
       events: [],
+      ...(frame.simSpeedMultiplier !== undefined
+        ? { simSpeedMultiplier: frame.simSpeedMultiplier }
+        : {}),
     };
     this.drawFrame(frame, dtSec);
   }
@@ -637,6 +652,7 @@ export class ModernRenderer implements Renderer {
     this.syncInkTraps(plan);
     this.syncDrifters(plan);
     this.syncBossAndTentacles(plan);
+    this.syncArcadeVfx(plan);
     this.syncDynamicLights(plan);
 
     this.applyCameraPose(this.getViewportAspect());
@@ -909,13 +925,12 @@ export class ModernRenderer implements Renderer {
     }
 
     if (this.particleInstanced !== null) {
-      const count = Math.min(plan.particles.length, MAX_PARTICLE_INSTANCES);
-      for (let i = 0; i < count; i += 1) {
-        const p = plan.particles[i];
-        if (p === undefined) continue;
+      let particleCount = 0;
+      for (const p of plan.particles) {
+        if (particleCount >= MAX_PARTICLE_INSTANCES) break;
         this.setInstanceTransform(
           this.particleInstanced,
-          i,
+          particleCount,
           p.x,
           p.y,
           p.z,
@@ -927,8 +942,28 @@ export class ModernRenderer implements Renderer {
           p.scale,
           p.color,
         );
+        particleCount += 1;
       }
-      this.particleInstanced.count = count;
+      for (const ab of plan.ambientBubbles) {
+        if (particleCount >= MAX_PARTICLE_INSTANCES) break;
+        const s = ab.radius * 1.4;
+        this.setInstanceTransform(
+          this.particleInstanced,
+          particleCount,
+          ab.x,
+          ab.y,
+          ab.z,
+          0,
+          0,
+          0,
+          s,
+          s,
+          s,
+          MODERN_ENTITY_COLORS.bubbleClear,
+        );
+        particleCount += 1;
+      }
+      this.particleInstanced.count = particleCount;
       this.particleInstanced.instanceMatrix.needsUpdate = true;
       if (this.particleInstanced.instanceColor !== null) {
         this.particleInstanced.instanceColor.needsUpdate = true;
@@ -1282,6 +1317,156 @@ export class ModernRenderer implements Renderer {
     }
   }
 
+  private getScorePopupTexture(points: number, colorHex: string): Texture {
+    const rounded = Math.max(0, Math.round(points));
+    const key = `${String(rounded)}|${colorHex}`;
+    const cached = this.scorePopupTextures.get(key);
+    if (cached !== undefined) {
+      return cached;
+    }
+    const canvas =
+      typeof document !== "undefined"
+        ? document.createElement("canvas")
+        : ({ width: 128, height: 64 } as unknown as HTMLCanvasElement);
+    canvas.width = 128;
+    canvas.height = 64;
+    const ctx =
+      typeof canvas.getContext === "function" ? canvas.getContext("2d") : null;
+    if (ctx !== null) {
+      ctx.clearRect(0, 0, 128, 64);
+      ctx.font = "900 34px system-ui, -apple-system, sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.lineWidth = 6;
+      ctx.strokeStyle = "#060812";
+      ctx.strokeText(String(rounded), 64, 34);
+      ctx.fillStyle = colorHex;
+      ctx.fillText(String(rounded), 64, 34);
+    }
+    const tex = new CanvasTexture(canvas);
+    tex.colorSpace = SRGBColorSpace;
+    tex.needsUpdate = true;
+    this.scorePopupTextures.set(key, tex);
+    return tex;
+  }
+
+  private syncArcadeVfx(plan: ModernScenePlan): void {
+    const scene = this.scene;
+    if (scene === null) {
+      return;
+    }
+
+    const rings = plan.captureFlashes.filter((f) => f.kind === "capture_ring");
+    const bursts = plan.captureFlashes.filter((f) => f.kind === "white_burst");
+
+    if (rings.length > 0 && this.captureRingGeo === null) {
+      this.captureRingGeo = new TorusGeometry(0.46, 0.05, 6, 24);
+    }
+    while (
+      this.captureRingPool.length <
+        Math.min(rings.length, MAX_CAPTURE_FLASH_POOL) &&
+      this.captureRingGeo !== null
+    ) {
+      const mat = new MeshBasicMaterial({
+        color: "#ffffff",
+        transparent: true,
+        opacity: 1,
+        depthWrite: false,
+      });
+      const mesh = new Mesh(this.captureRingGeo, mat);
+      mesh.rotation.x = Math.PI / 2;
+      mesh.name = "vfx_capture_ring";
+      scene.add(mesh);
+      this.captureRingPool.push(mesh);
+    }
+    for (let i = 0; i < this.captureRingPool.length; i += 1) {
+      const mesh = this.captureRingPool[i];
+      const spec = rings[i];
+      if (mesh === undefined) continue;
+      if (spec === undefined) {
+        mesh.visible = false;
+        continue;
+      }
+      mesh.visible = true;
+      mesh.position.set(spec.x, spec.y, spec.z);
+      mesh.scale.setScalar(spec.scale);
+      if (mesh.material instanceof MeshBasicMaterial) {
+        mesh.material.color.set(spec.color);
+        mesh.material.opacity = spec.opacity;
+      }
+    }
+
+    if (bursts.length > 0 && this.captureBurstGeo === null) {
+      this.captureBurstGeo = new SphereGeometry(0.42, 10, 8);
+    }
+    while (
+      this.captureBurstPool.length <
+        Math.min(bursts.length, MAX_CAPTURE_FLASH_POOL) &&
+      this.captureBurstGeo !== null
+    ) {
+      const mat = new MeshBasicMaterial({
+        color: "#ffffff",
+        transparent: true,
+        opacity: 1,
+        depthWrite: false,
+      });
+      const mesh = new Mesh(this.captureBurstGeo, mat);
+      mesh.name = "vfx_white_burst";
+      scene.add(mesh);
+      this.captureBurstPool.push(mesh);
+    }
+    for (let i = 0; i < this.captureBurstPool.length; i += 1) {
+      const mesh = this.captureBurstPool[i];
+      const spec = bursts[i];
+      if (mesh === undefined) continue;
+      if (spec === undefined) {
+        mesh.visible = false;
+        continue;
+      }
+      mesh.visible = true;
+      mesh.position.set(spec.x, spec.y, spec.z);
+      mesh.scale.setScalar(spec.scale);
+      if (mesh.material instanceof MeshBasicMaterial) {
+        mesh.material.color.set(spec.color);
+        mesh.material.opacity = spec.opacity;
+      }
+    }
+
+    while (
+      this.scorePopupSprites.length <
+      Math.min(plan.scorePopups.length, MAX_SCORE_POPUP_POOL)
+    ) {
+      const mat = new SpriteMaterial({
+        transparent: true,
+        depthTest: false,
+        depthWrite: false,
+      });
+      const sprite = new Sprite(mat);
+      sprite.name = "vfx_score_popup";
+      scene.add(sprite);
+      this.scorePopupSprites.push(sprite);
+    }
+    for (let i = 0; i < this.scorePopupSprites.length; i += 1) {
+      const sprite = this.scorePopupSprites[i];
+      const spec = plan.scorePopups[i];
+      if (sprite === undefined) continue;
+      if (spec === undefined) {
+        sprite.visible = false;
+        continue;
+      }
+      sprite.visible = true;
+      sprite.position.set(spec.x, spec.y + 0.3, spec.z);
+      sprite.scale.set(1.1, 0.55, 1);
+      const tex = this.getScorePopupTexture(spec.points, spec.color);
+      if (sprite.material.map !== tex) {
+        sprite.material.map = tex;
+        sprite.material.needsUpdate = true;
+      }
+      sprite.material.opacity =
+        spec.progress > 0.7 ? Math.max(0.15, (1 - spec.progress) / 0.3) : 1;
+    }
+  }
+
   private syncDynamicLights(plan: ModernScenePlan): void {
     for (let i = 0; i < this.dynamicLights.length; i += 1) {
       const light = this.dynamicLights[i];
@@ -1345,6 +1530,36 @@ export class ModernRenderer implements Renderer {
       tex.dispose();
     }
     this.pearlTextures.clear();
+
+    for (const sprite of this.scorePopupSprites) {
+      sprite.material.dispose();
+      sprite.removeFromParent();
+    }
+    this.scorePopupSprites = [];
+    for (const tex of this.scorePopupTextures.values()) {
+      tex.dispose();
+    }
+    this.scorePopupTextures.clear();
+
+    for (const mesh of this.captureRingPool) {
+      if (mesh.material instanceof MeshBasicMaterial) {
+        mesh.material.dispose();
+      }
+      mesh.removeFromParent();
+    }
+    this.captureRingPool = [];
+    this.captureRingGeo?.dispose();
+    this.captureRingGeo = null;
+
+    for (const mesh of this.captureBurstPool) {
+      if (mesh.material instanceof MeshBasicMaterial) {
+        mesh.material.dispose();
+      }
+      mesh.removeFromParent();
+    }
+    this.captureBurstPool = [];
+    this.captureBurstGeo?.dispose();
+    this.captureBurstGeo = null;
 
     this.floorInstanced?.dispose();
     this.outerWallInstanced?.dispose();

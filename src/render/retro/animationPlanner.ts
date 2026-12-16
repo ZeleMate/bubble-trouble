@@ -1,4 +1,6 @@
 import {
+  ARENA_HEIGHT,
+  ARENA_WIDTH,
   CARDINAL_DIRS,
   DIR_DELTA,
   EPS,
@@ -9,14 +11,16 @@ import {
   isWalkableCell,
   type BubbleKind,
   type CardinalDir,
+  type EnemyArchetype,
   type EnemyState,
   type RestingBubble,
   type RunState,
   type SlidingBubble,
 } from "../../sim/index.js";
-import { ARENA_HEIGHT, ARENA_WIDTH } from "../../sim/index.js";
 import type { RenderFrame, ResolvedRendererOptions } from "../renderer.js";
 import {
+  HUD_DIVIDER_Y,
+  RETRO_PLAYFIELD_WIDTH,
   canInterpolateStates,
   dirOffsetPixels,
   interiorCellToLogicalPixels,
@@ -24,6 +28,19 @@ import {
 } from "./layoutPlanner.js";
 import { RETRO_FOREGROUND_PALETTE, getBounceTierColor } from "./palette.js";
 import {
+  AMBIENT_BUBBLE_DIAMETERS,
+  CAPTURE_FLASH_FRAME_COUNT,
+  SCATTER_STAR_COLORS,
+  STARBURST_FRAME_COUNT,
+  type AmbientBubbleDiameter,
+  type CaptureFlashKind,
+  type EnemySilhouetteMode,
+  type ScatterStarRotationStep,
+  type ScatterStarSize,
+  type StarburstVariant,
+} from "./retroVfx.js";
+import {
+  RETRO_TILE_SIZE,
   SPRITE_DEFINITIONS,
   getThemeTileSpriteId,
   type SpriteId,
@@ -54,6 +71,47 @@ export interface ActiveBubbleNudge {
   readonly durationFrames: number;
 }
 
+/** Active chunky cartoon starburst flash centered at (x, y). */
+export interface ActiveStarburstVfx {
+  readonly x: number;
+  readonly y: number;
+  readonly variant: StarburstVariant;
+  readonly ageFrames: number;
+  readonly durationFrames: number;
+}
+
+/** Active 5-pointed scattering star particle launched from an event center. */
+export interface ActiveScatterStarVfx {
+  readonly originX: number;
+  readonly originY: number;
+  readonly vx: number;
+  readonly vy: number;
+  readonly color: string;
+  readonly sizeVariant: ScatterStarSize;
+  readonly baseRotStep: ScatterStarRotationStep;
+  readonly ageFrames: number;
+  readonly durationFrames: number;
+}
+
+/** Active floating multi-colored score pop-up anchored at (x, y). */
+export interface ActiveScorePopupVfx {
+  readonly x: number;
+  readonly y: number;
+  readonly points: number;
+  readonly paletteOffset: number;
+  readonly ageFrames: number;
+  readonly durationFrames: number;
+}
+
+/** Active stark-white silhouette burst or circular capture ring flash. */
+export interface ActiveCaptureFlashVfx {
+  readonly x: number;
+  readonly y: number;
+  readonly kind: CaptureFlashKind;
+  readonly ageFrames: number;
+  readonly durationFrames: number;
+}
+
 /** Renderer-owned transient cosmetic VFX state across frames. */
 export interface RetroVfxState {
   readonly levelId: string;
@@ -61,6 +119,11 @@ export interface RetroVfxState {
   readonly effects: readonly ActiveVfxEffect[];
   readonly nudges: readonly ActiveBubbleNudge[];
   readonly bossHurtFlashFrames: number;
+  readonly starbursts: readonly ActiveStarburstVfx[];
+  readonly stars: readonly ActiveScatterStarVfx[];
+  readonly scorePopups: readonly ActiveScorePopupVfx[];
+  readonly flashes: readonly ActiveCaptureFlashVfx[];
+  readonly ambientTick: number;
 }
 
 export const INITIAL_RETRO_VFX_STATE: RetroVfxState = Object.freeze({
@@ -69,6 +132,11 @@ export const INITIAL_RETRO_VFX_STATE: RetroVfxState = Object.freeze({
   effects: [],
   nudges: [],
   bossHurtFlashFrames: 0,
+  starbursts: [],
+  stars: [],
+  scorePopups: [],
+  flashes: [],
+  ambientTick: 0,
 });
 
 /** Geometric Bounce Tier pip overlay rendered atop Bounce Bubbles. */
@@ -107,10 +175,12 @@ export interface PlannedBubbleDraw extends PlannedSpriteDraw {
   readonly bouncePips: BouncePipOverlay | null;
 }
 
-/** Planned Enemy draw with optional diegetic telegraph direction badge. */
+/** Planned Enemy draw with optional diegetic telegraph direction badge and inner silhouette. */
 export interface PlannedEnemyDraw extends PlannedSpriteDraw {
   readonly telegraphDir: CardinalDir | null;
   readonly trappedWarningRing: boolean;
+  readonly silhouetteArchetype: EnemyArchetype | null;
+  readonly silhouetteMode: EnemySilhouetteMode | null;
 }
 
 /** Planned Pip draw with optional reduced-motion status ring color. */
@@ -127,12 +197,59 @@ export interface PlannedBossDraw extends PlannedSpriteDraw {
   readonly vulnerable: boolean;
 }
 
+/** Planned rising hollow ambient air bubble draw. */
+export interface PlannedAmbientBubbleDraw {
+  readonly x: number;
+  readonly y: number;
+  readonly diameterPx: AmbientBubbleDiameter;
+  readonly layer: "back" | "front";
+  readonly alpha: number;
+}
+
+/** Planned chunky cartoon starburst flash draw. */
+export interface PlannedStarburstDraw {
+  readonly variant: StarburstVariant;
+  readonly frameIndex: number;
+  readonly x: number;
+  readonly y: number;
+  readonly alpha: number;
+}
+
+/** Planned 5-pointed scattering star particle draw. */
+export interface PlannedScatterStarDraw {
+  readonly color: string;
+  readonly sizeVariant: ScatterStarSize;
+  readonly rotationStep: ScatterStarRotationStep;
+  readonly x: number;
+  readonly y: number;
+  readonly alpha: number;
+}
+
+/** Planned floating score pop-up draw. */
+export interface PlannedScorePopupDraw {
+  readonly points: number;
+  readonly paletteOffset: number;
+  readonly x: number;
+  readonly y: number;
+  readonly alpha: number;
+}
+
+/** Planned stark-white capture flash or expanding ring draw. */
+export interface PlannedCaptureFlashDraw {
+  readonly kind: CaptureFlashKind;
+  readonly frameIndex: number;
+  readonly x: number;
+  readonly y: number;
+  readonly alpha: number;
+}
+
 /** Pure, pixel-snapped scene plan derived from RenderFrame + RetroVfxState. */
 export interface RetroScenePlan {
   readonly tiles: readonly PlannedSpriteDraw[];
   readonly currents: readonly PlannedSpriteDraw[];
   readonly ammoSpawners: readonly PlannedSpriteDraw[];
   readonly floorHighlights: readonly PlannedFloorHighlight[];
+  readonly ambientBubbles: readonly PlannedAmbientBubbleDraw[];
   readonly bubbles: readonly PlannedBubbleDraw[];
   readonly boss: PlannedBossDraw | null;
   readonly enemies: readonly PlannedEnemyDraw[];
@@ -142,133 +259,438 @@ export interface RetroScenePlan {
   readonly tentacles: readonly PlannedSpriteDraw[];
   readonly explosions: readonly PlannedSpriteDraw[];
   readonly vfx: readonly PlannedSpriteDraw[];
+  readonly flashes: readonly PlannedCaptureFlashDraw[];
+  readonly starbursts: readonly PlannedStarburstDraw[];
+  readonly scatterStars: readonly PlannedScatterStarDraw[];
+  readonly scorePopups: readonly PlannedScorePopupDraw[];
+}
+
+function tileCenterLogicalPixels(
+  tx: number,
+  ty: number,
+): { readonly x: number; readonly y: number } {
+  const topLeft = interiorCellToLogicalPixels(Math.round(tx), Math.round(ty));
+  const half = Math.floor(RETRO_TILE_SIZE / 2);
+  return { x: topLeft.x + half, y: topLeft.y + half };
+}
+
+function pushScatterStars(
+  stars: ActiveScatterStarVfx[],
+  originX: number,
+  originY: number,
+  count: number,
+  seed: number,
+  durationFrames = 26,
+): void {
+  const sizes: readonly ScatterStarSize[] = ["sm", "md", "lg"];
+  for (let i = 0; i < count; i += 1) {
+    const angle = (i / count) * Math.PI * 2 + (seed % 7) * 0.27;
+    const speed = 2.05 + (i % 3) * 0.65;
+    stars.push({
+      originX,
+      originY,
+      vx: Math.cos(angle) * speed,
+      vy: Math.sin(angle) * speed - 0.55,
+      color:
+        SCATTER_STAR_COLORS[Math.abs(seed + i) % SCATTER_STAR_COLORS.length] ??
+        "#FFD426",
+      sizeVariant: sizes[Math.abs(seed + i) % sizes.length] ?? "md",
+      baseRotStep: (Math.abs(seed + i) % 4) as ScatterStarRotationStep,
+      ageFrames: 0,
+      durationFrames,
+    });
+  }
 }
 
 /** Advance pure cosmetic VFX and blocked-push nudges for one rendered frame. */
 export function advanceVfxState(
   prevVfx: RetroVfxState,
   frame: RenderFrame,
+  options?: Pick<ResolvedRendererOptions, "reducedMotion">,
 ): RetroVfxState {
   const { currState, events } = frame;
+  const reducedMotion = options?.reducedMotion ?? false;
+  const fastForward = (frame.simSpeedMultiplier ?? 1) > 1;
   const reset =
     prevVfx.levelId !== currState.levelId || currState.tick < prevVfx.lastTick;
 
-  const agedEffects: ActiveVfxEffect[] = reset
-    ? []
-    : prevVfx.effects
-        .map((fx) => ({ ...fx, ageFrames: fx.ageFrames + 1 }))
-        .filter((fx) => fx.ageFrames < fx.durationFrames);
+  const agedEffects: ActiveVfxEffect[] =
+    reset || fastForward
+      ? []
+      : prevVfx.effects
+          .map((fx) => ({ ...fx, ageFrames: fx.ageFrames + 1 }))
+          .filter((fx) => fx.ageFrames < fx.durationFrames);
 
-  const agedNudges: ActiveBubbleNudge[] = reset
-    ? []
-    : prevVfx.nudges
-        .map((n) => ({ ...n, ageFrames: n.ageFrames + 1 }))
-        .filter((n) => n.ageFrames < n.durationFrames);
+  const agedNudges: ActiveBubbleNudge[] =
+    reset || fastForward
+      ? []
+      : prevVfx.nudges
+          .map((n) => ({ ...n, ageFrames: n.ageFrames + 1 }))
+          .filter((n) => n.ageFrames < n.durationFrames);
 
-  let bossHurtFlashFrames = reset
+  const agedStarbursts: ActiveStarburstVfx[] =
+    reset || fastForward || reducedMotion
+      ? []
+      : prevVfx.starbursts
+          .map((sb) => ({ ...sb, ageFrames: sb.ageFrames + 1 }))
+          .filter((sb) => sb.ageFrames < sb.durationFrames);
+
+  const agedStars: ActiveScatterStarVfx[] =
+    reset || fastForward || reducedMotion
+      ? []
+      : prevVfx.stars
+          .map((s) => ({ ...s, ageFrames: s.ageFrames + 1 }))
+          .filter((s) => s.ageFrames < s.durationFrames);
+
+  const agedScorePopups: ActiveScorePopupVfx[] =
+    reset || fastForward
+      ? []
+      : prevVfx.scorePopups
+          .map((p) => ({ ...p, ageFrames: p.ageFrames + 1 }))
+          .filter((p) => p.ageFrames < p.durationFrames);
+
+  const agedFlashes: ActiveCaptureFlashVfx[] =
+    reset || fastForward || reducedMotion
+      ? []
+      : prevVfx.flashes
+          .map((f) => ({ ...f, ageFrames: f.ageFrames + 1 }))
+          .filter((f) => f.ageFrames < f.durationFrames);
+
+  let bossHurtFlashFrames =
+    reset || fastForward ? 0 : Math.max(0, prevVfx.bossHurtFlashFrames - 1);
+
+  const ambientTick = reset
     ? 0
-    : Math.max(0, prevVfx.bossHurtFlashFrames - 1);
+    : reducedMotion || fastForward
+      ? prevVfx.ambientTick
+      : prevVfx.ambientTick + 1;
 
-  for (const event of events) {
-    switch (event.type) {
-      case "bubblePopped":
-      case "enemyCrushed": {
-        const pt = interiorCellToLogicalPixels(
-          Math.round(event.x),
-          Math.round(event.y),
-        );
-        agedEffects.push({
-          spriteId: "vfx_pop",
-          x: pt.x,
-          y: pt.y,
-          ageFrames: 0,
-          durationFrames: POP_VFX_FRAMES,
-        });
-        break;
+  if (!fastForward) {
+    for (let idx = 0; idx < events.length; idx += 1) {
+      const event = events[idx];
+      if (event === undefined) {
+        continue;
       }
-      case "bubblePushBlocked": {
-        const base = interiorCellToLogicalPixels(event.x, event.y);
-        const shift = dirOffsetPixels(event.dir, 6);
-        agedEffects.push({
-          spriteId: "vfx_push_glint",
-          x: base.x + shift.x,
-          y: base.y + shift.y,
-          ageFrames: 0,
-          durationFrames: PUSH_NUDGE_FRAMES,
-        });
-        agedNudges.push({
-          entityId: event.entityId,
-          dir: event.dir,
-          ageFrames: 0,
-          durationFrames: PUSH_NUDGE_FRAMES,
-        });
-        break;
-      }
-      case "jewelFused": {
-        for (const tile of event.tiles) {
-          const pt = interiorCellToLogicalPixels(tile.x, tile.y);
+      const seed = currState.tick + idx * 3;
+      switch (event.type) {
+        case "bubblePopped": {
+          const pt = interiorCellToLogicalPixels(
+            Math.round(event.x),
+            Math.round(event.y),
+          );
+          const center = tileCenterLogicalPixels(event.x, event.y);
           agedEffects.push({
-            spriteId: "vfx_jewel_fusion",
+            spriteId: "vfx_pop",
             x: pt.x,
             y: pt.y,
             ageFrames: 0,
-            durationFrames: FUSION_VFX_FRAMES,
+            durationFrames: POP_VFX_FRAMES,
           });
+          if (!reducedMotion) {
+            agedStarbursts.push({
+              x: center.x,
+              y: center.y,
+              variant: "pop",
+              ageFrames: 0,
+              durationFrames: 12,
+            });
+          }
+          if (event.points > 0) {
+            agedScorePopups.push({
+              x: center.x,
+              y: center.y,
+              points: event.points,
+              paletteOffset: seed,
+              ageFrames: 0,
+              durationFrames: 36,
+            });
+          }
+          break;
         }
-        break;
-      }
-      case "currentDeflect": {
-        const pt = interiorCellToLogicalPixels(
-          Math.round(event.x),
-          Math.round(event.y),
-        );
-        agedEffects.push({
-          spriteId: "vfx_push_glint",
-          x: pt.x,
-          y: pt.y,
-          ageFrames: 0,
-          durationFrames: PUSH_NUDGE_FRAMES,
-        });
-        break;
-      }
-      case "bossDamaged": {
-        bossHurtFlashFrames = BOSS_HURT_FLASH_FRAMES;
-        const pt = interiorCellToLogicalPixels(
-          Math.round(event.x),
-          Math.round(event.y),
-        );
-        agedEffects.push({
-          spriteId: "vfx_blast_core",
-          x: pt.x,
-          y: pt.y,
-          ageFrames: 0,
-          durationFrames: POP_VFX_FRAMES,
-        });
-        break;
-      }
-      case "bossDefeated": {
-        const boss = currState.arena.boss;
-        if (boss !== undefined) {
-          for (let dy = 0; dy < boss.height; dy += 1) {
-            for (let dx = 0; dx < boss.width; dx += 1) {
-              const pt = interiorCellToLogicalPixels(
-                boss.anchorX + dx,
-                boss.anchorY + dy,
-              );
-              agedEffects.push({
-                spriteId: "vfx_blast_core",
-                x: pt.x,
-                y: pt.y,
+        case "enemyCrushed": {
+          const pt = interiorCellToLogicalPixels(
+            Math.round(event.x),
+            Math.round(event.y),
+          );
+          const center = tileCenterLogicalPixels(event.x, event.y);
+          agedEffects.push({
+            spriteId: "vfx_pop",
+            x: pt.x,
+            y: pt.y,
+            ageFrames: 0,
+            durationFrames: POP_VFX_FRAMES,
+          });
+          if (!reducedMotion) {
+            agedStarbursts.push({
+              x: center.x,
+              y: center.y,
+              variant: event.comboCount >= 2 ? "combo" : "crush",
+              ageFrames: 0,
+              durationFrames: 14,
+            });
+            agedFlashes.push({
+              x: center.x,
+              y: center.y,
+              kind: "white_burst",
+              ageFrames: 0,
+              durationFrames: 8,
+            });
+            pushScatterStars(
+              agedStars,
+              center.x,
+              center.y,
+              Math.min(6, Math.max(3, 2 + event.comboCount)),
+              seed,
+              26,
+            );
+          }
+          if (event.points > 0) {
+            agedScorePopups.push({
+              x: center.x,
+              y: center.y,
+              points: event.points,
+              paletteOffset: seed,
+              ageFrames: 0,
+              durationFrames: 42,
+            });
+          }
+          break;
+        }
+        case "enemyTrapped": {
+          if (!reducedMotion) {
+            const center = tileCenterLogicalPixels(event.x, event.y);
+            agedFlashes.push({
+              x: center.x,
+              y: center.y,
+              kind: "capture_ring",
+              ageFrames: 0,
+              durationFrames: 16,
+            });
+            agedFlashes.push({
+              x: center.x,
+              y: center.y,
+              kind: "white_burst",
+              ageFrames: 0,
+              durationFrames: 7,
+            });
+          }
+          break;
+        }
+        case "bubblePushBlocked": {
+          const base = interiorCellToLogicalPixels(event.x, event.y);
+          const shift = dirOffsetPixels(event.dir, 6);
+          agedEffects.push({
+            spriteId: "vfx_push_glint",
+            x: base.x + shift.x,
+            y: base.y + shift.y,
+            ageFrames: 0,
+            durationFrames: PUSH_NUDGE_FRAMES,
+          });
+          agedNudges.push({
+            entityId: event.entityId,
+            dir: event.dir,
+            ageFrames: 0,
+            durationFrames: PUSH_NUDGE_FRAMES,
+          });
+          break;
+        }
+        case "jewelFused": {
+          let sumX = 0;
+          let sumY = 0;
+          for (const tile of event.tiles) {
+            const pt = interiorCellToLogicalPixels(tile.x, tile.y);
+            agedEffects.push({
+              spriteId: "vfx_jewel_fusion",
+              x: pt.x,
+              y: pt.y,
+              ageFrames: 0,
+              durationFrames: FUSION_VFX_FRAMES,
+            });
+            sumX += pt.x + Math.floor(RETRO_TILE_SIZE / 2);
+            sumY += pt.y + Math.floor(RETRO_TILE_SIZE / 2);
+          }
+          if (event.tiles.length > 0) {
+            const cx = Math.round(sumX / event.tiles.length);
+            const cy = Math.round(sumY / event.tiles.length);
+            if (!reducedMotion) {
+              agedStarbursts.push({
+                x: cx,
+                y: cy,
+                variant: "combo",
                 ageFrames: 0,
-                durationFrames: FUSION_VFX_FRAMES,
+                durationFrames: 16,
+              });
+              pushScatterStars(agedStars, cx, cy, 6, seed, 28);
+            }
+            if (event.points > 0) {
+              agedScorePopups.push({
+                x: cx,
+                y: cy,
+                points: event.points,
+                paletteOffset: seed,
+                ageFrames: 0,
+                durationFrames: 48,
               });
             }
           }
+          break;
         }
-        break;
+        case "drifterCollected": {
+          const center = tileCenterLogicalPixels(event.x, event.y);
+          if (!reducedMotion) {
+            agedFlashes.push({
+              x: center.x,
+              y: center.y,
+              kind: "capture_ring",
+              ageFrames: 0,
+              durationFrames: 14,
+            });
+            if (event.pearlCompleted) {
+              pushScatterStars(agedStars, center.x, center.y, 4, seed, 24);
+            }
+          }
+          if (event.points > 0) {
+            agedScorePopups.push({
+              x: center.x,
+              y: center.y,
+              points: event.points,
+              paletteOffset: seed,
+              ageFrames: 0,
+              durationFrames: 38,
+            });
+          }
+          break;
+        }
+        case "pipDied": {
+          if (!reducedMotion) {
+            const center = tileCenterLogicalPixels(event.x, event.y);
+            agedFlashes.push({
+              x: center.x,
+              y: center.y,
+              kind: "white_burst",
+              ageFrames: 0,
+              durationFrames: 10,
+            });
+            pushScatterStars(agedStars, center.x, center.y, 4, seed, 24);
+          }
+          break;
+        }
+        case "dynamiteDetonated": {
+          if (!reducedMotion) {
+            const center = tileCenterLogicalPixels(event.x, event.y);
+            agedStarbursts.push({
+              x: center.x,
+              y: center.y,
+              variant: "crush",
+              ageFrames: 0,
+              durationFrames: 14,
+            });
+            pushScatterStars(
+              agedStars,
+              center.x,
+              center.y,
+              event.kind === "dynamite_super" ? 6 : 4,
+              seed,
+              26,
+            );
+          }
+          break;
+        }
+        case "currentDeflect": {
+          const pt = interiorCellToLogicalPixels(
+            Math.round(event.x),
+            Math.round(event.y),
+          );
+          agedEffects.push({
+            spriteId: "vfx_push_glint",
+            x: pt.x,
+            y: pt.y,
+            ageFrames: 0,
+            durationFrames: PUSH_NUDGE_FRAMES,
+          });
+          break;
+        }
+        case "bossDamaged": {
+          bossHurtFlashFrames = BOSS_HURT_FLASH_FRAMES;
+          const pt = interiorCellToLogicalPixels(
+            Math.round(event.x),
+            Math.round(event.y),
+          );
+          const center = tileCenterLogicalPixels(event.x, event.y);
+          agedEffects.push({
+            spriteId: "vfx_blast_core",
+            x: pt.x,
+            y: pt.y,
+            ageFrames: 0,
+            durationFrames: POP_VFX_FRAMES,
+          });
+          if (!reducedMotion) {
+            agedStarbursts.push({
+              x: center.x,
+              y: center.y,
+              variant: "combo",
+              ageFrames: 0,
+              durationFrames: 14,
+            });
+            agedFlashes.push({
+              x: center.x,
+              y: center.y,
+              kind: "white_burst",
+              ageFrames: 0,
+              durationFrames: 9,
+            });
+            pushScatterStars(agedStars, center.x, center.y, 5, seed, 26);
+          }
+          break;
+        }
+        case "bossDefeated": {
+          const boss = currState.arena.boss;
+          if (boss !== undefined) {
+            for (let dy = 0; dy < boss.height; dy += 1) {
+              for (let dx = 0; dx < boss.width; dx += 1) {
+                const pt = interiorCellToLogicalPixels(
+                  boss.anchorX + dx,
+                  boss.anchorY + dy,
+                );
+                agedEffects.push({
+                  spriteId: "vfx_blast_core",
+                  x: pt.x,
+                  y: pt.y,
+                  ageFrames: 0,
+                  durationFrames: FUSION_VFX_FRAMES,
+                });
+              }
+            }
+            const center = tileCenterLogicalPixels(
+              boss.anchorX + (boss.width - 1) * 0.5,
+              boss.anchorY + (boss.height - 1) * 0.5,
+            );
+            if (!reducedMotion) {
+              agedStarbursts.push({
+                x: center.x,
+                y: center.y,
+                variant: "combo",
+                ageFrames: 0,
+                durationFrames: 18,
+              });
+              pushScatterStars(agedStars, center.x, center.y, 6, seed, 30);
+            }
+            if (event.score > 0) {
+              agedScorePopups.push({
+                x: center.x,
+                y: center.y,
+                points: event.score,
+                paletteOffset: seed,
+                ageFrames: 0,
+                durationFrames: 54,
+              });
+            }
+          }
+          break;
+        }
+        default:
+          break;
       }
-      default:
-        break;
     }
   }
 
@@ -278,6 +700,11 @@ export function advanceVfxState(
     effects: agedEffects,
     nudges: agedNudges,
     bossHurtFlashFrames,
+    starbursts: agedStarbursts,
+    stars: agedStars,
+    scorePopups: agedScorePopups,
+    flashes: agedFlashes,
+    ambientTick,
   };
 }
 
@@ -846,6 +1273,14 @@ function planEnemies(
       alpha: 1,
       telegraphDir: choice.telegraphDir,
       trappedWarningRing: trappedWarning && options.reducedMotion,
+      silhouetteArchetype:
+        enemy.state === "incubating" || enemy.state === "trapped"
+          ? enemy.archetype
+          : null,
+      silhouetteMode:
+        enemy.state === "incubating" || enemy.state === "trapped"
+          ? enemy.state
+          : null,
     };
   });
 }
@@ -1173,6 +1608,156 @@ function planTentacles(
   return draws;
 }
 
+function planAmbientBubbles(
+  vfxState: RetroVfxState,
+  options: ResolvedRendererOptions,
+  fastForward: boolean,
+): PlannedAmbientBubbleDraw[] {
+  if (options.reducedMotion || fastForward) {
+    return [];
+  }
+  const bubbleCount = 12;
+  const spanY = HUD_DIVIDER_Y + 26;
+  const t = vfxState.ambientTick;
+  const draws: PlannedAmbientBubbleDraw[] = [];
+
+  for (let i = 0; i < bubbleCount; i += 1) {
+    const diameterPx =
+      AMBIENT_BUBBLE_DIAMETERS[i % AMBIENT_BUBBLE_DIAMETERS.length] ?? 22;
+    const baseX = Math.round(
+      ((i * 53 + 22) % (RETRO_PLAYFIELD_WIDTH - 36)) + 8,
+    );
+    const speed = 0.55 + (i % 4) * 0.22;
+    const phaseOffset = i * 39;
+    const rawY = HUD_DIVIDER_Y - ((t * speed + phaseOffset) % spanY);
+    const sway = Math.round(Math.sin(t * 0.045 + i * 1.3) * 3);
+    const y = Math.round(rawY);
+    if (y >= HUD_DIVIDER_Y - 4 || y + diameterPx <= 0) {
+      continue;
+    }
+    const layer: "back" | "front" = i % 3 === 0 ? "front" : "back";
+    draws.push({
+      x: Math.max(
+        2,
+        Math.min(RETRO_PLAYFIELD_WIDTH - diameterPx - 2, baseX + sway),
+      ),
+      y,
+      diameterPx,
+      layer,
+      alpha: layer === "front" ? 0.78 : 0.62,
+    });
+  }
+
+  return draws;
+}
+
+function planFlashes(
+  vfxState: RetroVfxState,
+  options: ResolvedRendererOptions,
+  fastForward: boolean,
+): PlannedCaptureFlashDraw[] {
+  if (options.reducedMotion || fastForward) {
+    return [];
+  }
+  return vfxState.flashes.map((f) => {
+    const progress = f.ageFrames / Math.max(1, f.durationFrames);
+    const frameIndex = Math.min(
+      CAPTURE_FLASH_FRAME_COUNT - 1,
+      Math.floor(progress * CAPTURE_FLASH_FRAME_COUNT),
+    );
+    return {
+      kind: f.kind,
+      frameIndex,
+      x: Math.round(f.x),
+      y: Math.round(f.y),
+      alpha: 1,
+    };
+  });
+}
+
+function planStarbursts(
+  vfxState: RetroVfxState,
+  options: ResolvedRendererOptions,
+  fastForward: boolean,
+): PlannedStarburstDraw[] {
+  if (options.reducedMotion || fastForward) {
+    return [];
+  }
+  return vfxState.starbursts.map((sb) => {
+    const progress = sb.ageFrames / Math.max(1, sb.durationFrames);
+    const frameIndex = Math.min(
+      STARBURST_FRAME_COUNT - 1,
+      Math.floor(progress * STARBURST_FRAME_COUNT),
+    );
+    return {
+      variant: sb.variant,
+      frameIndex,
+      x: Math.round(sb.x),
+      y: Math.round(sb.y),
+      alpha: 1,
+    };
+  });
+}
+
+function planScatterStars(
+  vfxState: RetroVfxState,
+  options: ResolvedRendererOptions,
+  fastForward: boolean,
+): PlannedScatterStarDraw[] {
+  if (options.reducedMotion || fastForward) {
+    return [];
+  }
+  const draws: PlannedScatterStarDraw[] = [];
+  for (const s of vfxState.stars) {
+    const t = s.ageFrames;
+    const progress = t / Math.max(1, s.durationFrames);
+    const x = Math.round(s.originX + s.vx * t * 0.85);
+    const y = Math.round(s.originY + s.vy * t * 0.85 + 0.055 * t * t);
+    if (
+      x < 6 ||
+      x > RETRO_PLAYFIELD_WIDTH - 6 ||
+      y < 6 ||
+      y >= HUD_DIVIDER_Y - 10
+    ) {
+      continue;
+    }
+    const alpha = progress > 0.7 ? Math.max(0.15, (1 - progress) / 0.3) : 1;
+    const rotationStep = ((s.baseRotStep + Math.floor(t / 3)) %
+      4) as ScatterStarRotationStep;
+    draws.push({
+      color: s.color,
+      sizeVariant: s.sizeVariant,
+      rotationStep,
+      x,
+      y,
+      alpha,
+    });
+  }
+  return draws;
+}
+
+function planScorePopups(
+  vfxState: RetroVfxState,
+  options: ResolvedRendererOptions,
+  fastForward: boolean,
+): PlannedScorePopupDraw[] {
+  if (fastForward) {
+    return [];
+  }
+  return vfxState.scorePopups.map((p) => {
+    const progress = p.ageFrames / Math.max(1, p.durationFrames);
+    const rise = options.reducedMotion ? 0 : Math.round(progress * 18);
+    const alpha = progress > 0.75 ? Math.max(0.15, (1 - progress) / 0.25) : 1;
+    return {
+      points: p.points,
+      paletteOffset: p.paletteOffset,
+      x: Math.max(24, Math.min(RETRO_PLAYFIELD_WIDTH - 24, Math.round(p.x))),
+      y: Math.max(16, Math.min(HUD_DIVIDER_Y - 22, Math.round(p.y - rise))),
+      alpha,
+    };
+  });
+}
+
 /** Plan the complete pixel-snapped 2D Retro Arena draw list for a single RenderFrame. */
 export function planRetroScene(
   frame: RenderFrame,
@@ -1180,6 +1765,7 @@ export function planRetroScene(
   options: ResolvedRendererOptions,
 ): RetroScenePlan {
   const interpolate = canInterpolateStates(frame.prevState, frame.currState);
+  const fastForward = (frame.simSpeedMultiplier ?? 1) > 1;
 
   return {
     tiles: planTiles(frame.currState),
@@ -1189,6 +1775,7 @@ export function planRetroScene(
       frame.currState,
       options.reducedMotion,
     ),
+    ambientBubbles: planAmbientBubbles(vfxState, options, fastForward),
     bubbles: planBubbles(frame, vfxState, options, interpolate),
     boss: planBoss(frame.currState, vfxState, options),
     enemies: planEnemies(frame, options, interpolate),
@@ -1198,6 +1785,10 @@ export function planRetroScene(
     tentacles: planTentacles(frame.currState, options),
     explosions: planExplosions(frame.currState),
     vfx: planVfxDraws(vfxState),
+    flashes: planFlashes(vfxState, options, fastForward),
+    starbursts: planStarbursts(vfxState, options, fastForward),
+    scatterStars: planScatterStars(vfxState, options, fastForward),
+    scorePopups: planScorePopups(vfxState, options, fastForward),
   };
 }
 

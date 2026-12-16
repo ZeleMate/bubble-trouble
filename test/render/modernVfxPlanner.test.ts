@@ -10,6 +10,8 @@ import {
   MeshBasicMaterial,
   MeshPhysicalMaterial,
   MeshStandardMaterial,
+  Sprite,
+  type Object3D,
   type BufferGeometry,
   type PerspectiveCamera,
   type Scene,
@@ -1761,5 +1763,179 @@ describe("Modern 3D VFX planner and ModernRenderer", () => {
 
     renderer.dispose();
     expect(disposed).toEqual(suns);
+  });
+
+  it("plans arcade VFX bursts, capture flashes, score popups, and ambient bubbles while suppressing on reducedMotion and fast-forward", () => {
+    const base = createInitialRunState(ACT1_CLASSIC_LEVELS, {
+      mode: "classic",
+      seed: 9,
+    });
+    const frame: RenderFrame = {
+      prevState: base,
+      currState: { ...base, tick: 15, phase: "playing" },
+      alpha: 0,
+      events: [
+        {
+          type: "enemyCrushed",
+          tick: 15,
+          entityId: 101,
+          archetype: "crab",
+          x: 5,
+          y: 5,
+          points: 400,
+          comboCount: 3,
+          multiplier: 2,
+        },
+        {
+          type: "enemyTrapped",
+          tick: 15,
+          entityId: 102,
+          archetype: "jelly",
+          x: 7,
+          y: 5,
+          source: "pearl",
+        },
+        {
+          type: "drifterCollected",
+          tick: 15,
+          entityId: 103,
+          kind: "pearl",
+          x: 9,
+          y: 5,
+          points: 500,
+          letter: "P",
+        },
+        {
+          type: "pipDied",
+          tick: 15,
+          x: 7,
+          y: 10,
+          cause: "enemy",
+        },
+      ],
+    };
+
+    const vfx = advanceModernVfxState(
+      INITIAL_MODERN_VFX_STATE,
+      frame,
+      0.016,
+      false,
+    );
+    const plan = planModernScene(frame, vfx, DEFAULT_RENDERER_OPTIONS, false);
+    expect(plan.particles.length).toBeGreaterThan(12);
+    expect(plan.captureFlashes.length).toBeGreaterThanOrEqual(3);
+    expect(plan.scorePopups.map((p) => p.points)).toEqual([400, 500]);
+    expect(plan.ambientBubbles).toHaveLength(12);
+
+    const ffFrame: RenderFrame = {
+      ...frame,
+      currState: { ...base, tick: 16, phase: "playing" },
+      simSpeedMultiplier: 2,
+    };
+    const ffVfx = advanceModernVfxState(vfx, ffFrame, 0.016, false);
+    const ffPlan = planModernScene(
+      ffFrame,
+      ffVfx,
+      DEFAULT_RENDERER_OPTIONS,
+      false,
+    );
+    expect(ffPlan.particles).toHaveLength(0);
+    expect(ffPlan.captureFlashes).toHaveLength(0);
+    expect(ffPlan.scorePopups).toHaveLength(0);
+    expect(ffPlan.ambientBubbles).toHaveLength(0);
+  });
+
+  it("renders score popups, capture rings, white bursts, and ambient bubbles in ModernRenderer and disposes cleanly", async () => {
+    const win = new Window();
+    const doc = win.document as unknown as Document;
+    const container = doc.createElement("div");
+    const captured: { scene: Scene | null } = { scene: null };
+    const { backend } = createFakeBackend(doc, false);
+
+    vi.stubGlobal("document", doc);
+    try {
+      const renderer = new ModernRenderer({
+        loadManifestOnMount: false,
+        createBackend: (_el, scene) => {
+          captured.scene = scene;
+          return Promise.resolve(backend);
+        },
+        createMaterials: () => createFakeMaterials().materials,
+        observeResize: () => () => undefined,
+      });
+      await renderer.mount(container);
+
+      const base = createInitialRunState(ACT1_CLASSIC_LEVELS, {
+        mode: "classic",
+        seed: 12,
+      });
+      renderer.render({
+        prevState: base,
+        currState: { ...base, tick: 10, phase: "playing" },
+        alpha: 0,
+        events: [
+          {
+            type: "enemyCrushed",
+            tick: 10,
+            entityId: 201,
+            archetype: "crab",
+            x: 5,
+            y: 5,
+            points: 400,
+            comboCount: 2,
+            multiplier: 2,
+          },
+          {
+            type: "enemyTrapped",
+            tick: 10,
+            entityId: 202,
+            archetype: "jelly",
+            x: 6,
+            y: 5,
+            source: "freeze",
+          },
+        ],
+      });
+
+      const scene = captured.scene;
+      expect(scene).not.toBeNull();
+      const rings: Object3D[] = [];
+      const bursts: Object3D[] = [];
+      const popups: Sprite[] = [];
+      scene?.traverse((obj) => {
+        if (obj.name === "vfx_capture_ring") {
+          rings.push(obj);
+        } else if (obj.name === "vfx_white_burst") {
+          bursts.push(obj);
+        } else if (obj instanceof Sprite && obj.name === "vfx_score_popup") {
+          popups.push(obj as Sprite);
+        }
+      });
+
+      expect(rings).toHaveLength(1);
+      expect(rings[0]?.visible).toBe(true);
+      expect(bursts).toHaveLength(1);
+      expect(bursts[0]?.visible).toBe(true);
+      expect(popups).toHaveLength(1);
+      expect(popups[0]?.visible).toBe(true);
+      expect(popups[0]?.material.map).not.toBeNull();
+
+      // Next fast-forward render hides pooled VFX objects cleanly
+      renderer.render({
+        prevState: base,
+        currState: { ...base, tick: 11, phase: "playing" },
+        alpha: 0,
+        events: [],
+        simSpeedMultiplier: 2,
+      });
+      expect(rings[0]?.visible).toBe(false);
+      expect(bursts[0]?.visible).toBe(false);
+      expect(popups[0]?.visible).toBe(false);
+
+      renderer.dispose();
+    } finally {
+      vi.unstubAllGlobals();
+      win.close();
+    }
   });
 });

@@ -14,6 +14,7 @@ export interface RenderFrame {
   readonly currState: Readonly<RunState>;
   readonly alpha: number; // [0, 1]
   readonly events: readonly SimEvent[];
+  readonly simSpeedMultiplier?: number; // replay speed (> 1 suppresses noisy VFX/ambient drift)
 }
 
 export interface RendererOptions {
@@ -63,6 +64,7 @@ Standardized across Ticket `#13`, Ticket `#14`, Ticket `#19`, and `#89`: Retro t
 
 - **Invariant Colorblind-Safe Foregrounds**: **Pip** `#FFD23F` + brass `#C47B2B`, **Clear** `#E8F7FF` (marbled `#E2E4FF` / `#8A90D4` / `#464C96`), **Sapphire (1)** `#2C7EFF`, **Magenta (2)** `#F238A8`, **Gold (3)** `#FFBE2E`, **Dynamite** `#FF3B30` / `#FF2E9A` / `#FFF066`, **Jewel** `#32F0A8` / `#FFFFFF`.
 - **Readability & Telegraphs** (locked in `#10`, refined in `#88`): Sliding Bounce **Bubbles** decrement compact lower-right corner crystal micro-glints (`3 -> 2 -> 1 -> hollow corner ring`) with zero centered googly-eye dots; blocked pushes on Bounce/**Jewel** trigger a cosmetic nudge + glint; **Pinch Crab**/**Volt Jelly** telegraphs show directional indicator + target-tile highlight; lit **Dynamite** shows pulsing `3 × 3` / `13`-tile star floor outlines in final `30` **Ticks**.
+- **Classic 1996 Arcade VFX (`src/render/retro/retroVfx.ts`, `animationPlanner.ts`)**: Chunky black-outlined yellow cartoon starbursts on **Bubble** pops, **Enemy** crushes, **Jewel Fusion**, and detonations; `3–6` black-outlined 5-pointed scattering stars (red/cyan/pink/green/gold) radiating from crushed **Enemies** and combos; black-outlined multi-colored floating score pop-ups (`50`, `100`, `200`, `400`, `800`, **Jewel Fusion** bonuses); continuous `18–26 px` hollow thin-rimmed transparent rising ambient air bubbles for parallax depth; stark-white capture/hit bursts, circular capture rings, and faintly visible **Enemy** silhouettes inside **Incubating**/**Trapped** bubbles—all respecting `prefers-reduced-motion` and replay fast-forward (`simSpeedMultiplier > 1`).
 
 ### `SpriteAtlas` Seam & ~`56`-ID Manifest
 

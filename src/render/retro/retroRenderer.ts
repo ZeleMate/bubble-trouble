@@ -16,9 +16,14 @@ import {
   advanceVfxState,
   planRetroScene,
   type BouncePipOverlay,
+  type PlannedAmbientBubbleDraw,
   type PlannedBossDraw,
+  type PlannedCaptureFlashDraw,
   type PlannedFloorHighlight,
+  type PlannedScatterStarDraw,
+  type PlannedScorePopupDraw,
   type PlannedSpriteDraw,
+  type PlannedStarburstDraw,
   type RetroVfxState,
 } from "./animationPlanner.js";
 import {
@@ -39,6 +44,14 @@ import {
   HUD_SCRIM_COLOR,
   planRetroHud,
 } from "./retroHud.js";
+import {
+  getAmbientBubbleBuffer,
+  getCaptureFlashBuffer,
+  getEnemySilhouetteBuffer,
+  getScatterStarBuffer,
+  getStarburstBuffer,
+  planScorePopupGlyphs,
+} from "./retroVfx.js";
 import { SEABED_TILE_SIZE, getSeabedTile } from "./seabedBackgrounds.js";
 import {
   KRAKEN_SPRITE_SIZE,
@@ -155,12 +168,15 @@ export class RetroRenderer implements Renderer {
       return;
     }
 
-    this.vfxState = advanceVfxState(this.vfxState, frame);
+    this.vfxState = advanceVfxState(this.vfxState, frame, this.options);
     this.lastFrame = {
       prevState: frame.prevState,
       currState: frame.currState,
       alpha: frame.alpha,
       events: [],
+      ...(frame.simSpeedMultiplier !== undefined
+        ? { simSpeedMultiplier: frame.simSpeedMultiplier }
+        : {}),
     };
     this.drawScene(frame, this.vfxState);
   }
@@ -275,6 +291,12 @@ export class RetroRenderer implements Renderer {
       this.drawFloorHighlight(ctx, hl);
     }
 
+    for (const ambient of scene.ambientBubbles) {
+      if (ambient.layer === "back") {
+        this.drawAmbientBubble(ctx, ambient);
+      }
+    }
+
     for (const bubble of scene.bubbles) {
       this.drawPlannedSprite(ctx, bubble);
       if (bubble.bouncePips !== null) {
@@ -288,6 +310,18 @@ export class RetroRenderer implements Renderer {
 
     for (const enemy of scene.enemies) {
       this.drawPlannedSprite(ctx, enemy);
+      if (enemy.silhouetteArchetype !== null && enemy.silhouetteMode !== null) {
+        this.drawPixelBufferAt(
+          ctx,
+          getEnemySilhouetteBuffer(
+            enemy.silhouetteArchetype,
+            enemy.silhouetteMode,
+          ),
+          enemy.x,
+          enemy.y,
+          enemy.alpha,
+        );
+      }
       if (enemy.trappedWarningRing) {
         this.drawStatusRing(
           ctx,
@@ -329,6 +363,28 @@ export class RetroRenderer implements Renderer {
 
     for (const vfx of scene.vfx) {
       this.drawPlannedSprite(ctx, vfx);
+    }
+
+    for (const flash of scene.flashes) {
+      this.drawCaptureFlash(ctx, flash);
+    }
+
+    for (const starburst of scene.starbursts) {
+      this.drawStarburst(ctx, starburst);
+    }
+
+    for (const star of scene.scatterStars) {
+      this.drawScatterStar(ctx, star);
+    }
+
+    for (const ambient of scene.ambientBubbles) {
+      if (ambient.layer === "front") {
+        this.drawAmbientBubble(ctx, ambient);
+      }
+    }
+
+    for (const popup of scene.scorePopups) {
+      this.drawScorePopup(ctx, popup);
     }
 
     this.drawBottomHudSlot(ctx, frame.currState);
@@ -559,6 +615,106 @@ export class RetroRenderer implements Renderer {
     }
 
     ctx.restore();
+  }
+
+  private drawPixelBufferAt(
+    ctx: CanvasRenderingContext2D,
+    buffer: PixelBuffer,
+    x: number,
+    y: number,
+    alpha: number,
+  ): void {
+    const dx = Math.round(x);
+    const dy = Math.round(y);
+    const maxH = Math.min(buffer.height, HUD_DIVIDER_Y - dy);
+    if (maxH <= 0) {
+      return;
+    }
+    const drawable = this.resolveDrawableSource(buffer);
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.drawImage(
+      drawable,
+      0,
+      0,
+      buffer.width,
+      maxH,
+      dx,
+      dy,
+      buffer.width,
+      maxH,
+    );
+    ctx.restore();
+  }
+
+  private drawAmbientBubble(
+    ctx: CanvasRenderingContext2D,
+    bubble: PlannedAmbientBubbleDraw,
+  ): void {
+    const buffer = getAmbientBubbleBuffer(bubble.diameterPx);
+    this.drawPixelBufferAt(ctx, buffer, bubble.x, bubble.y, bubble.alpha);
+  }
+
+  private drawCaptureFlash(
+    ctx: CanvasRenderingContext2D,
+    flash: PlannedCaptureFlashDraw,
+  ): void {
+    const buffer = getCaptureFlashBuffer(flash.kind, flash.frameIndex);
+    this.drawPixelBufferAt(
+      ctx,
+      buffer,
+      flash.x - Math.floor(buffer.width / 2),
+      flash.y - Math.floor(buffer.height / 2),
+      flash.alpha,
+    );
+  }
+
+  private drawStarburst(
+    ctx: CanvasRenderingContext2D,
+    starburst: PlannedStarburstDraw,
+  ): void {
+    const buffer = getStarburstBuffer(starburst.variant, starburst.frameIndex);
+    this.drawPixelBufferAt(
+      ctx,
+      buffer,
+      starburst.x - Math.floor(buffer.width / 2),
+      starburst.y - Math.floor(buffer.height / 2),
+      starburst.alpha,
+    );
+  }
+
+  private drawScatterStar(
+    ctx: CanvasRenderingContext2D,
+    star: PlannedScatterStarDraw,
+  ): void {
+    const buffer = getScatterStarBuffer(
+      star.color,
+      star.sizeVariant,
+      star.rotationStep,
+    );
+    this.drawPixelBufferAt(
+      ctx,
+      buffer,
+      star.x - Math.floor(buffer.width / 2),
+      star.y - Math.floor(buffer.height / 2),
+      star.alpha,
+    );
+  }
+
+  private drawScorePopup(
+    ctx: CanvasRenderingContext2D,
+    popup: PlannedScorePopupDraw,
+  ): void {
+    const glyphs = planScorePopupGlyphs(popup.points, popup.paletteOffset);
+    for (const glyph of glyphs) {
+      this.drawPixelBufferAt(
+        ctx,
+        glyph.buffer,
+        popup.x + glyph.offsetX,
+        popup.y + glyph.offsetY,
+        popup.alpha,
+      );
+    }
   }
 
   private drawScanlines(ctx: CanvasRenderingContext2D): void {
