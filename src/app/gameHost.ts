@@ -131,6 +131,7 @@ export interface ClassicMacHostConfig {
   readonly showcaseLevels?: readonly LevelDefinition[];
   readonly initialMode?: GameMode;
   readonly initialRenderer?: RendererKind;
+  readonly initialScreen?: "title" | "playing";
   readonly seed?: number;
   readonly renderer?: Renderer;
   readonly createRendererImpl?: (kind: RendererKind) => Promise<Renderer>;
@@ -173,6 +174,8 @@ export interface ClassicMacHostHandle {
   startAgentRun(): void;
   takeOverHuman(): void;
   refreshAgentHealth(): Promise<AgentHealthStatus | null>;
+  isTitleScreenVisible(): boolean;
+  showTitleScreen(): void;
   dispose(): void;
 }
 
@@ -356,6 +359,7 @@ export function createClassicMacGameHost(
   let replayLoadError: string | null = null;
   let replayVerificationError: string | null = null;
   let paused = false;
+  let titleScreenVisible = config.initialScreen === "title";
   let disposed = false;
   let started = false;
   let rafId: number | null = null;
@@ -666,6 +670,8 @@ export function createClassicMacGameHost(
     if (disposed) {
       return;
     }
+    titleScreenVisible = false;
+    mountedShell.setTitleScreenVisible(false);
     clearReplayController();
     replayStatusMessage = "Live run";
     runCount += 1;
@@ -700,6 +706,8 @@ export function createClassicMacGameHost(
     if (disposed) {
       return;
     }
+    titleScreenVisible = false;
+    mountedShell.setTitleScreenVisible(false);
     if (
       replayController !== null ||
       currState.phase === "run_won" ||
@@ -851,6 +859,8 @@ export function createClassicMacGameHost(
     }
 
     clearReplayController();
+    titleScreenVisible = false;
+    mountedShell.setTitleScreenVisible(false);
     currentMode = replay.mode;
     if (controlMode === "agent") {
       agentAdapter.stop();
@@ -978,6 +988,7 @@ export function createClassicMacGameHost(
     mountedShell.dispose();
     mountedShellKind = kind;
     mountedShell = mountGameShell(kind, config.container, shellCallbacks);
+    mountedShell.setTitleScreenVisible(titleScreenVisible);
     mountedShell.setSettingsOpen(prevSettingsOpen);
     mountedShell.setAgentDrawerOpen(prevAgentOpen);
     mountedShell.setReplayOpen(prevReplayOpen);
@@ -1236,6 +1247,64 @@ export function createClassicMacGameHost(
       void audioSink.unlock();
       stopReplay();
     },
+    onTitleStartClassic: () => {
+      void audioSink.unlock();
+      titleScreenVisible = false;
+      mountedShell.setTitleScreenVisible(false);
+      if (
+        currentMode === "classic" &&
+        currState.tick === 0 &&
+        replayController === null
+      ) {
+        lastTimestampMs = null;
+        accumulatorMs = 0;
+        keyboardController.clear();
+        keyboardController.start(currState);
+        return;
+      }
+      setMode("classic", currState.tick === 0 ? activeSeed : undefined);
+    },
+    onTitleStartShowcase: () => {
+      void audioSink.unlock();
+      titleScreenVisible = false;
+      mountedShell.setTitleScreenVisible(false);
+      if (
+        currentMode === "showcase" &&
+        currState.tick === 0 &&
+        replayController === null
+      ) {
+        lastTimestampMs = null;
+        accumulatorMs = 0;
+        keyboardController.clear();
+        keyboardController.start(currState);
+        return;
+      }
+      setMode("showcase", currState.tick === 0 ? activeSeed : undefined);
+    },
+    onTitleOpenReplay: () => {
+      void audioSink.unlock();
+      titleScreenVisible = false;
+      mountedShell.setTitleScreenVisible(false);
+      mountedShell.setReplayOpen(true);
+      lastTimestampMs = null;
+      accumulatorMs = 0;
+      keyboardController.clear();
+      keyboardController.start(currState);
+    },
+    onTitleOpenAgent: () => {
+      void audioSink.unlock();
+      titleScreenVisible = false;
+      mountedShell.setTitleScreenVisible(false);
+      mountedShell.setAgentDrawerOpen(true);
+      void refreshAgentHealth();
+      lastTimestampMs = null;
+      accumulatorMs = 0;
+      keyboardController.clear();
+    },
+    onTitleOpenSettings: () => {
+      void audioSink.unlock();
+      mountedShell.setSettingsOpen(!mountedShell.isSettingsOpen());
+    },
   };
 
   let mountedShellKind: RendererKind = currentRendererKind;
@@ -1244,6 +1313,7 @@ export function createClassicMacGameHost(
     config.container,
     shellCallbacks,
   );
+  mountedShell.setTitleScreenVisible(titleScreenVisible);
   mountedShell.updateSettings(uiSettings);
 
   const onHostKeyDown = (event: KeyInputEvent): void => {
@@ -1260,10 +1330,11 @@ export function createClassicMacGameHost(
     const keyLower =
       typeof event.key === "string" ? event.key.toLowerCase() : "";
     if (
-      event.code === "KeyP" ||
-      event.code === "Escape" ||
-      keyLower === "p" ||
-      keyLower === "escape"
+      !titleScreenVisible &&
+      (event.code === "KeyP" ||
+        event.code === "Escape" ||
+        keyLower === "p" ||
+        keyLower === "escape")
     ) {
       event.preventDefault?.();
       togglePause();
@@ -1327,6 +1398,13 @@ export function createClassicMacGameHost(
       Number.isFinite(rawDelta) && rawDelta > 0
         ? Math.min(rawDelta, MAX_FRAME_DELTA_MS)
         : 0;
+
+    if (titleScreenVisible) {
+      lastTimestampMs = null;
+      accumulatorMs = 0;
+      mountedShell.stepTitleAnimation();
+      return;
+    }
 
     if (paused) {
       return;
@@ -1490,6 +1568,18 @@ export function createClassicMacGameHost(
     startAgentRun,
     takeOverHuman,
     refreshAgentHealth,
+    isTitleScreenVisible(): boolean {
+      return titleScreenVisible;
+    },
+    showTitleScreen(): void {
+      if (disposed) {
+        return;
+      }
+      titleScreenVisible = true;
+      lastTimestampMs = null;
+      accumulatorMs = 0;
+      mountedShell.setTitleScreenVisible(true);
+    },
     dispose(): void {
       if (disposed) {
         return;

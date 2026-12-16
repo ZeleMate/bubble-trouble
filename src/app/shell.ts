@@ -21,6 +21,7 @@ import {
   type AgentHudSnapshot,
   type HudSnapshot,
 } from "./hudState.js";
+import { mountTitleScreen, type TitleScreenHandle } from "./titleScreen.js";
 
 export type ReducedMotionPreference = "auto" | "on" | "off";
 export type ReplaySpeed = 1 | 2 | 4;
@@ -67,6 +68,11 @@ export interface ClassicMacShellCallbacks {
   readonly onLoadReplayError?: (message: string) => void;
   readonly onChangeReplaySpeed?: (speed: ReplaySpeed) => void;
   readonly onStopReplay?: () => void;
+  readonly onTitleStartClassic?: () => void;
+  readonly onTitleStartShowcase?: () => void;
+  readonly onTitleOpenReplay?: () => void;
+  readonly onTitleOpenAgent?: () => void;
+  readonly onTitleOpenSettings?: () => void;
 }
 
 export type GameShellCallbacks = ClassicMacShellCallbacks;
@@ -84,6 +90,9 @@ export interface ClassicMacShellHandle {
   isAgentDrawerOpen(): boolean;
   setReplayOpen(open: boolean): void;
   isReplayOpen(): boolean;
+  setTitleScreenVisible(visible: boolean): void;
+  isTitleScreenVisible(): boolean;
+  stepTitleAnimation(): void;
   dispose(): void;
 }
 
@@ -190,6 +199,9 @@ interface SharedControlsBundle {
 interface ShellLayoutRefs extends SharedControlsBundle {
   readonly root: HTMLElement;
   readonly shellFrame: HTMLElement;
+  readonly titleMount: HTMLElement;
+  readonly titleVariant: "retro" | "modern";
+  readonly titleOpenClass: string;
   readonly focusBlurTarget: HTMLElement;
   readonly timePanel: HTMLElement;
   readonly extraRestartButtons: readonly HTMLButtonElement[];
@@ -911,6 +923,9 @@ function assembleClassicMacLayout(doc: Document): ShellLayoutRefs {
     ...s,
     root: shellRoot,
     shellFrame: shellRoot,
+    titleMount: arenaFrame,
+    titleVariant: "retro",
+    titleOpenClass: "retro-shell--title-open",
     focusBlurTarget: arenaFrame,
     timePanel,
     extraRestartButtons: [],
@@ -1029,6 +1044,9 @@ function assembleModernGlassLayout(doc: Document): ShellLayoutRefs {
     ...s,
     root: shellRoot,
     shellFrame: shellRoot,
+    titleMount: shellRoot,
+    titleVariant: "modern",
+    titleOpenClass: "modern-shell--title-open",
     focusBlurTarget: s.arenaStage,
     timePanel: timeItem,
     extraRestartButtons: [],
@@ -1065,6 +1083,31 @@ function bindShellController(
     replayOpen = open;
     refs.replayDrawer.classList.toggle(classes.replayHiddenClass, !open);
     refs.replayBtn.setAttribute("aria-expanded", open ? "true" : "false");
+  };
+
+  const titleScreen: TitleScreenHandle = mountTitleScreen(refs.titleMount, {
+    variant: refs.titleVariant,
+    callbacks: {
+      onStartClassic: () => {
+        callbacks.onTitleStartClassic?.();
+      },
+      onStartShowcase: () => {
+        callbacks.onTitleStartShowcase?.();
+      },
+      onOpenReplay: () => {
+        callbacks.onTitleOpenReplay?.();
+      },
+      onOpenAgent: () => {
+        callbacks.onTitleOpenAgent?.();
+      },
+      onOpenSettings: () => {
+        callbacks.onTitleOpenSettings?.();
+      },
+    },
+  });
+  const setTitleScreenVisible = (visible: boolean): void => {
+    titleScreen.setVisible(visible);
+    refs.shellFrame.classList.toggle(refs.titleOpenClass, visible);
   };
 
   const cleanupListeners: (() => void)[] = [];
@@ -1496,6 +1539,13 @@ function bindShellController(
         Math.round(settings.musicVolume * 100),
       );
       refs.sfxRange.input.value = String(Math.round(settings.sfxVolume * 100));
+      const reduced =
+        settings.reducedMotion === "on" ||
+        (settings.reducedMotion === "auto" &&
+          typeof doc.defaultView?.matchMedia === "function" &&
+          doc.defaultView.matchMedia("(prefers-reduced-motion: reduce)")
+            .matches);
+      titleScreen.setReducedMotion(reduced);
     },
     updateReplay(replay: ReplayUiState): void {
       refs.stopReplayBtn.hidden = !replay.active;
@@ -1519,7 +1569,15 @@ function bindShellController(
     isReplayOpen(): boolean {
       return replayOpen;
     },
+    setTitleScreenVisible,
+    isTitleScreenVisible(): boolean {
+      return titleScreen.isVisible();
+    },
+    stepTitleAnimation(): void {
+      titleScreen.stepAnimation();
+    },
     dispose(): void {
+      titleScreen.dispose();
       for (const cleanup of cleanupListeners) {
         cleanup();
       }

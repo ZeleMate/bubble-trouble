@@ -76,9 +76,13 @@ async function readScore(page: Page): Promise<number> {
   return Number(text.replaceAll(",", ""));
 }
 
-/** Boot the app and wait until the ready countdown hands control to the player. */
+/** Boot the app through the 1996 Title Screen and start classic-01. */
 async function bootClassic01(page: Page): Promise<void> {
   await page.goto("/");
+  await expect(page.getByTestId("title-screen")).toBeVisible();
+  await expect(page.getByTestId("title-btn-classic")).toBeVisible();
+  await page.getByTestId("title-btn-classic").click();
+  await expect(page.getByTestId("title-screen")).toBeHidden();
   await expect(page.locator('[data-shell="retro"]')).toBeVisible();
   await expect(page.getByTestId("arena-stage")).toHaveAttribute(
     "data-renderer",
@@ -395,4 +399,68 @@ test("a mocked Agent Run executes its Plan and hands over to a human mid-Plan", 
   // One recording holds the agent's push and the human's, so Take Over kept the Run.
   const { events } = await exportAndVerifyRun(page);
   expect(pushDirections(events)).toEqual(["left", "right"]);
+});
+
+test("1996 Title Screen renders foamy 3D logo across Retro & Modern and launches Showcase via keyboard", async ({
+  page,
+}) => {
+  test.slow();
+  await page.setViewportSize({ width: 960, height: 640 });
+  await page.goto("/");
+
+  const titleScreen = page.getByTestId("title-screen");
+  await expect(titleScreen).toBeVisible();
+  await expect(titleScreen).toHaveAttribute("data-title-variant", "retro");
+  await expect(page.getByTestId("title-plaque")).toBeVisible();
+
+  const countCanvasColors = async (testId: string): Promise<number> =>
+    page.getByTestId(testId).evaluate((canvas: HTMLCanvasElement) => {
+      const copy = document.createElement("canvas");
+      copy.width = 160;
+      copy.height = 120;
+      const ctx = copy.getContext("2d");
+      if (ctx === null) {
+        return 0;
+      }
+      ctx.drawImage(canvas, 0, 0, copy.width, copy.height);
+      const { data } = ctx.getImageData(0, 0, copy.width, copy.height);
+      return new Set(new Uint32Array(data.buffer)).size;
+    });
+
+  expect(await countCanvasColors("title-canvas")).toBeGreaterThan(16);
+  expect(await countCanvasColors("title-emblem")).toBeGreaterThan(16);
+
+  // Move pointer across Title Screen to trigger star cursor trail
+  await page.mouse.move(180, 220);
+  await page.mouse.move(320, 260);
+  await waitForFrames(page, 3);
+
+  // Controls modal opens and dismisses via Escape
+  await page.getByTestId("title-btn-controls").click();
+  await expect(page.getByTestId("title-controls-panel")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("title-controls-panel")).toBeHidden();
+
+  // Swap Retro -> Modern while staying on Title Screen
+  await page.getByTestId("setting-renderer").selectOption("modern");
+  await expect(titleScreen).toBeVisible();
+  await expect(titleScreen).toHaveAttribute("data-title-variant", "modern");
+  expect(await countCanvasColors("title-emblem")).toBeGreaterThan(16);
+
+  // Keyboard navigation to SHOWCASE + Enter starts Showcase Run immediately
+  await page.getByTestId("title-btn-classic").focus();
+  await page.keyboard.press("ArrowDown");
+  await expect(page.getByTestId("title-btn-showcase")).toBeFocused();
+  await page.keyboard.press("Enter");
+
+  await expect(titleScreen).toBeHidden();
+  await expect(page.getByTestId("hud-level")).toHaveText("LV 1/3");
+
+  // Mid-Run swap back to Retro never re-opens Title Screen
+  await page.getByTestId("setting-renderer").selectOption("retro");
+  await expect(page.getByTestId("arena-stage")).toHaveAttribute(
+    "data-renderer",
+    "retro",
+  );
+  await expect(titleScreen).toBeHidden();
 });

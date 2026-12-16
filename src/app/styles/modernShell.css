@@ -42,7 +42,7 @@
 
 .modern-hud-layer {
   position: relative;
-  z-index: 2;
+  z-index: 3;
   width: 100%;
   height: 100%;
   padding: 14px 18px;
@@ -704,6 +704,51 @@
 .modern-shell[data-reduced-motion="true"] .modern-time-item,
 .modern-shell[data-reduced-motion="true"] .modern-time-fill,
 .modern-shell[data-reduced-motion="true"] .modern-button {
+  transition: none;
+}
+
+/* Modern responsive Title Screen framing */
+.title-screen--modern {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+}
+
+.title-screen--modern .title-overlay {
+  padding: clamp(64px, 11vh, 96px) clamp(24px, 5vw, 64px) 24px;
+  justify-content: center;
+  gap: clamp(18px, 3.2vh, 34px);
+}
+
+.title-screen--modern .title-emblem-canvas {
+  width: min(86vw, 640px);
+}
+
+.title-screen--modern .title-menu-grid {
+  width: min(92vw, 660px);
+  gap: clamp(10px, 2vh, 18px) clamp(28px, 6vw, 64px);
+}
+
+.title-screen--modern .title-menu-btn {
+  font-size: clamp(19px, 2.8vw, 28px);
+}
+
+.title-screen--modern .title-plaque {
+  border-radius: 999px;
+  padding: 7px 20px;
+  font-size: 11px;
+}
+
+.modern-shell--title-open .modern-stats-bar,
+.modern-shell--title-open .modern-actions-bar,
+.modern-shell--title-open .modern-footer-bar,
+.modern-shell--title-open .modern-banner,
+.modern-shell--title-open .modern-stage-meta {
+  display: none;
+}
+
+.modern-shell[data-reduced-motion="true"] .title-menu-btn,
+.modern-shell[data-reduced-motion="true"] .title-menu-star {
   transition: none;
 }
 

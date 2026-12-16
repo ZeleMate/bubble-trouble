@@ -7,6 +7,7 @@ import {
   mountModernGlassShell,
   type ShellUiSettings,
 } from "../../src/app/shell.js";
+import { mountTitleScreen } from "../../src/app/titleScreen.js";
 import { MAX_REPLAY_JSON_BYTES } from "../../src/controllers/index.js";
 import {
   LOGICAL_CANVAS_HEIGHT,
@@ -753,5 +754,156 @@ describe("Borderless Retro shell and slim outer utility bar", () => {
     expect(standalone.root.getAttribute("data-shell")).toBe("modern");
     standalone.dispose();
     expect(container.children).toHaveLength(0);
+  });
+
+  it("mounts the 1996 Title Screen in Retro and Modern shells, handles menu/keyboard/Controls/star trail, and respects reducedMotion", () => {
+    const container = document.createElement("div");
+    document.body.append(container);
+    const callbacks = {
+      onTitleStartClassic: vi.fn(),
+      onTitleStartShowcase: vi.fn(),
+      onTitleOpenReplay: vi.fn(),
+      onTitleOpenAgent: vi.fn(),
+      onTitleOpenSettings: vi.fn(),
+    };
+
+    try {
+      const retroShell = mountClassicMacShell(container, callbacks);
+      retroShell.setTitleScreenVisible(true);
+      expect(retroShell.isTitleScreenVisible()).toBe(true);
+      const titleRoot = mustEl(container, '[data-testid="title-screen"]');
+      expect(titleRoot.getAttribute("data-title-variant")).toBe("retro");
+      expect(
+        mustEl(container, '[data-testid="title-plaque"]').textContent,
+      ).toContain("TIDE POPPERS");
+
+      mustButton(container, '[data-testid="title-btn-classic"]').click();
+      mustButton(container, '[data-testid="title-btn-showcase"]').click();
+      mustButton(container, '[data-testid="title-btn-replay"]').click();
+      mustButton(container, '[data-testid="title-btn-agent"]').click();
+      mustButton(container, '[data-testid="title-btn-settings"]').click();
+      expect(callbacks.onTitleStartClassic).toHaveBeenCalledTimes(1);
+      expect(callbacks.onTitleStartShowcase).toHaveBeenCalledTimes(1);
+      expect(callbacks.onTitleOpenReplay).toHaveBeenCalledTimes(1);
+      expect(callbacks.onTitleOpenAgent).toHaveBeenCalledTimes(1);
+      expect(callbacks.onTitleOpenSettings).toHaveBeenCalledTimes(1);
+
+      // Controls modal toggles and closes with Escape
+      const controlsPanel = mustEl(
+        container,
+        '[data-testid="title-controls-panel"]',
+      );
+      expect(controlsPanel.hidden).toBe(true);
+      mustButton(container, '[data-testid="title-btn-controls"]').click();
+      expect(controlsPanel.hidden).toBe(false);
+      titleRoot.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+      );
+      expect(controlsPanel.hidden).toBe(true);
+
+      // Keyboard arrow navigation across the 2-column grid
+      const classicBtn = mustButton(
+        container,
+        '[data-testid="title-btn-classic"]',
+      );
+      classicBtn.focus();
+      titleRoot.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }),
+      );
+      expect(document.activeElement).toBe(
+        mustButton(container, '[data-testid="title-btn-agent"]'),
+      );
+
+      // Star trail pointermove + animation step, cleared on reducedMotion
+      titleRoot.dispatchEvent(
+        new PointerEvent("pointermove", { clientX: 80, clientY: 90 }),
+      );
+      retroShell.stepTitleAnimation();
+      retroShell.updateSettings({
+        scaling: "integer",
+        scanlines: false,
+        reducedMotion: "on",
+        masterVolume: 0.8,
+        musicVolume: 0.5,
+        sfxVolume: 0.9,
+      });
+      retroShell.setTitleScreenVisible(false);
+      expect(retroShell.isTitleScreenVisible()).toBe(false);
+      retroShell.dispose();
+
+      const modernShell = mountModernGlassShell(container, callbacks);
+      modernShell.setTitleScreenVisible(true);
+      expect(
+        mustEl(container, '[data-testid="title-screen"]').getAttribute(
+          "data-title-variant",
+        ),
+      ).toBe("modern");
+      expect(modernShell.root.className).toContain("modern-shell--title-open");
+      modernShell.dispose();
+
+      // Stub HTMLCanvasElement.getContext to exercise 2D canvas drawing, buffer caching, and trail stars
+      const drawImageSpy = vi.fn();
+      const putImageDataSpy = vi.fn();
+      const fake2d = {
+        imageSmoothingEnabled: true,
+        globalAlpha: 1,
+        save: vi.fn(),
+        restore: vi.fn(),
+        clearRect: vi.fn(),
+        drawImage: drawImageSpy,
+        createImageData: (w: number, h: number) => ({
+          width: w,
+          height: h,
+          data: new Uint8ClampedArray(w * h * 4),
+        }),
+        putImageData: putImageDataSpy,
+      } as unknown as CanvasRenderingContext2D;
+      const getContextSpy = vi
+        .spyOn(HTMLCanvasElement.prototype, "getContext")
+        .mockImplementation((kind: string) => (kind === "2d" ? fake2d : null));
+      try {
+        const title = mountTitleScreen(container, {
+          variant: "retro",
+          callbacks: {
+            onStartClassic: callbacks.onTitleStartClassic,
+          },
+        });
+        title.setVisible(true);
+        title.focusDefault();
+        expect(document.activeElement).toBe(
+          mustButton(container, '[data-testid="title-btn-classic"]'),
+        );
+        expect(drawImageSpy).toHaveBeenCalled();
+        expect(putImageDataSpy).toHaveBeenCalledTimes(2);
+
+        const showcaseBtn = mustButton(
+          container,
+          '[data-testid="title-btn-showcase"]',
+        );
+        showcaseBtn.dispatchEvent(new Event("pointerenter"));
+
+        // Pointer movement spawns star trail and draws star PixelBuffer
+        title.root.dispatchEvent(
+          new PointerEvent("pointermove", { clientX: 120, clientY: 160 }),
+        );
+        title.root.dispatchEvent(
+          new PointerEvent("pointermove", { clientX: 160, clientY: 200 }),
+        );
+        expect(title.getTrailLength()).toBe(2);
+        title.stepAnimation();
+        title.setControlsOpen(true);
+        expect(title.isControlsOpen()).toBe(true);
+        mustButton(container, '[data-testid="title-controls-close"]').click();
+        expect(title.isControlsOpen()).toBe(false);
+
+        title.setReducedMotion(true);
+        expect(title.getTrailLength()).toBe(0);
+        title.dispose();
+      } finally {
+        getContextSpy.mockRestore();
+      }
+    } finally {
+      container.remove();
+    }
   });
 });
