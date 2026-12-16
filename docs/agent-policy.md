@@ -4,7 +4,7 @@ How the agents **inside this application** are allowed to behave. (For coding ag
 
 ## Models
 
-All **Agent Run** inference uses OpenRouter (`POST https://openrouter.ai/api/v1/chat/completions`) with `stream: false`, `tools` omitted, `response_format: { type: "json_schema", json_schema: { ..., strict: true } }`, and `provider: { sort: "latency", require_parameters: true, allow_fallbacks: true }`. The local Vite BFF (`/api/agent/act`) enforces this exact allowlist and rejects unpinned model IDs with `400`.
+All **Agent Run** inference uses OpenRouter (`POST https://openrouter.ai/api/v1/chat/completions`) with `stream: false`, `tools` omitted, `response_format: { type: "json_schema", json_schema: { ..., strict: true } }`, and `provider: providerRoutingFor(model)` (for the default model `{ order: ["particle-ai", "inference-net", "fireworks"], require_parameters: true, allow_fallbacks: false }`, for the others `{ sort: "latency", require_parameters: true, allow_fallbacks: true }`; see ADR 0006, amendment 2026-12-16). The local Vite BFF (`/api/agent/act`) enforces this exact allowlist and rejects unpinned model IDs with `400`.
 
 | Purpose | Provider / model ID (pinned) | Fallback (allowlist-only) |
 |---|---|---|

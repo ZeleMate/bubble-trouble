@@ -410,6 +410,41 @@ class EvalSuiteGuardTests(unittest.TestCase):
             },
         )
 
+    def test_provider_routing_matches_the_game(self) -> None:
+        schema_ts = (
+            suite_runtime.REPO_ROOT / "src" / "controllers" / "agentPlanSchema.ts"
+        ).read_text(encoding="utf-8")
+        match = re.search(
+            r"export const DEFAULT_MODEL_PROVIDER_ORDER = (\[.+?\]) as const;",
+            schema_ts,
+            re.DOTALL,
+        )
+        assert match is not None
+        game_order = json.loads(re.sub(r",\s*\]", "]", match[1]))
+
+        self.assertEqual(list(eval_run.DEFAULT_MODEL_PROVIDER_ORDER), game_order)
+        self.assertEqual(
+            eval_run.openrouter_model_args(eval_run.DEFAULT_EVAL_MODEL),
+            {
+                "provider": {
+                    "order": game_order,
+                    "require_parameters": True,
+                    "allow_fallbacks": False,
+                }
+            },
+        )
+        for model in eval_run.PINNED_FLASH_MODELS[1:]:
+            self.assertEqual(
+                eval_run.openrouter_model_args(model),
+                {
+                    "provider": {
+                        "sort": "latency",
+                        "require_parameters": True,
+                        "allow_fallbacks": True,
+                    }
+                },
+            )
+
     def test_every_suite_sends_the_reasoning_effort(self) -> None:
         plan = json.dumps(
             {"thought": "Wait.", "actions": [{"action": "wait", "dir": "none", "amount": 1}]}

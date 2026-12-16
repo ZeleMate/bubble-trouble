@@ -10,6 +10,7 @@ import {
   PINNED_AGENT_MODELS,
   buildAgentMessages,
   parseAgentPlan,
+  providerRoutingFor,
   type AgentPlan,
   type AgentPlanRequest,
   type PinnedAgentModel,
@@ -1086,11 +1087,7 @@ export function createAgentProxy(
           schema: AGENT_PLAN_JSON_SCHEMA,
         },
       },
-      provider: {
-        sort: "latency" as const,
-        require_parameters: true,
-        allow_fallbacks: true,
-      },
+      provider: providerRoutingFor(agentReq.model),
     };
 
     const upstreamController = new AbortController();

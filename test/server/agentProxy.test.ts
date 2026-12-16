@@ -536,11 +536,19 @@ describe("Localhost OpenRouter BFF Proxy (src/server/agentProxy.ts)", () => {
           schema: AGENT_PLAN_JSON_SCHEMA,
         },
       });
-      expect(call.body.provider).toEqual({
-        sort: "latency",
-        require_parameters: true,
-        allow_fallbacks: true,
-      });
+      expect(call.body.provider).toEqual(
+        call.body.model === DEFAULT_AGENT_MODEL
+          ? {
+              order: ["particle-ai", "inference-net", "fireworks"],
+              require_parameters: true,
+              allow_fallbacks: false,
+            }
+          : {
+              sort: "latency",
+              require_parameters: true,
+              allow_fallbacks: true,
+            },
+      );
       const messages = call.body.messages as {
         role: string;
         content: string;
