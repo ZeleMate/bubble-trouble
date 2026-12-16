@@ -8,8 +8,13 @@ if (!root) {
   throw new Error("Missing #app mount container");
 }
 
+const skipTitle =
+  typeof window !== "undefined" &&
+  new URLSearchParams(window.location.search).get("skipTitle") === "1";
+
 const host = createClassicMacGameHost({
   container: root,
+  initialScreen: skipTitle ? "playing" : "title",
   seed: Date.now() >>> 0,
 });
 

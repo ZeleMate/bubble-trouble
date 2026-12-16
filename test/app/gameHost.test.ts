@@ -2281,4 +2281,84 @@ describe("createClassicMacGameHost", () => {
     });
     host.dispose();
   });
+
+  it("supports initialScreen='title', pauses sim ticks behind the Title Screen, preserves state across Retro/Modern swaps, and never re-opens mid-Run", async () => {
+    const container = document.createElement("div");
+    const fakeWin = createFakeWindowTarget();
+    const host = createClassicMacGameHost({
+      container,
+      initialScreen: "title",
+      audioSink: new NullAudioSink(),
+      createRendererImpl: () => Promise.resolve(createFakeRenderer().renderer),
+      requestFrame: () => 1,
+      cancelFrame: vi.fn(),
+      windowTarget: fakeWin.target,
+    });
+    await host.start();
+
+    expect(host.isTitleScreenVisible()).toBe(true);
+    expect(mustEl(container, '[data-testid="title-screen"]').hidden).toBe(
+      false,
+    );
+
+    // Simulation ticks stay frozen at 0 while Title Screen is open
+    host.stepFrame(0);
+    host.stepFrame(100);
+    expect(host.getState().tick).toBe(0);
+
+    // P shortcut does not trigger gameplay pause while on Title Screen
+    fakeWin.emitKey("keydown", { code: "KeyP" });
+    expect(host.isPaused()).toBe(false);
+
+    // Settings toggles cleanly while staying on Title Screen
+    mustButton(container, '[data-testid="title-btn-settings"]').click();
+    expect(host.isTitleScreenVisible()).toBe(true);
+    expect(
+      mustEl(container, '[data-testid="settings-drawer"]').className,
+    ).not.toContain("hidden");
+
+    // Swapping Retro <-> Modern on Title Screen preserves Title Screen visibility
+    await host.setRenderer("modern");
+    expect(host.isTitleScreenVisible()).toBe(true);
+    expect(
+      mustEl(container, '[data-testid="title-screen"]').getAttribute(
+        "data-title-variant",
+      ),
+    ).toBe("modern");
+
+    // Activating SHOWCASE starts a Showcase Run immediately
+    mustButton(container, '[data-testid="title-btn-showcase"]').click();
+    expect(host.isTitleScreenVisible()).toBe(false);
+    expect(host.getMode()).toBe("showcase");
+    host.stepFrame(200);
+    host.stepFrame(250);
+    expect(host.getState().tick).toBeGreaterThan(0);
+
+    // Mid-Run renderer swap never re-opens Title Screen
+    await host.setRenderer("retro");
+    expect(host.isTitleScreenVisible()).toBe(false);
+
+    // Returning to Title Screen and launching Replay / Agent Run / Classic works cleanly
+    host.showTitleScreen();
+    expect(host.isTitleScreenVisible()).toBe(true);
+    mustButton(container, '[data-testid="title-btn-replay"]').click();
+    expect(host.isTitleScreenVisible()).toBe(false);
+    expect(
+      mustEl(container, '[data-testid="replay-drawer"]').className,
+    ).not.toContain("hidden");
+
+    host.showTitleScreen();
+    mustButton(container, '[data-testid="title-btn-agent"]').click();
+    expect(host.isTitleScreenVisible()).toBe(false);
+    expect(
+      mustEl(container, '[data-testid="agent-drawer"]').className,
+    ).not.toContain("hidden");
+
+    host.showTitleScreen();
+    mustButton(container, '[data-testid="title-btn-classic"]').click();
+    expect(host.isTitleScreenVisible()).toBe(false);
+    expect(host.getMode()).toBe("classic");
+
+    host.dispose();
+  });
 });
