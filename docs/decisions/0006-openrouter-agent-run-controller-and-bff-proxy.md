@@ -60,3 +60,11 @@ The default `reasoning_effort` changes from `low` to `none`, in the game and in 
 - With reasoning off, 1 of 200 calls took longer than `15 s`, and `red_team` and `golden` both scored `1.0`.
 - `z-ai/glm-5.3-flash` cannot turn reasoning off. It gets `low` when `none` is selected.
 - Trade-off: the model may plan less carefully. With `low` it cleared `classic-01` in 8 turns; with reasoning off it did not clear it in 40. Each result is a single run. Players can still select `minimal`, `low` or `medium`.
+
+## Amendment (2026-12-16): pinned providers for the default model
+
+Requests for `deepseek/deepseek-v4.1-flash-1017` now send `provider: { order: ["particle-ai", "inference-net", "fireworks"], require_parameters: true, allow_fallbacks: false }`, in the game and in the evals. The other pinned models keep `provider: { sort: "latency", require_parameters: true, allow_fallbacks: true }`. `providerRoutingFor` in `src/controllers/agentPlanSchema.ts` holds the rule.
+
+- With `sort: "latency"`, OpenRouter picked a different provider each night from about 60 endpoints. Every endpoint accepts `response_format` json_schema strict, but some do not enforce all of it. Wafer returned `"actions": []` and wait amounts above 30 in 13 of 53 eval samples. Those **Plans** fail `AgentPlanSchema` and the game discards them.
+- From 2026-12-08 to 2026-12-15, Particle AI, InferenceNet and Fireworks served 78 eval samples with no schema error, and all 46 `golden` samples they served passed.
+- Trade-off: no fallback. If all three providers are down, an Agent Run decision fails with an upstream error instead of reaching another provider.

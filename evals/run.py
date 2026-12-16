@@ -51,13 +51,28 @@ THRESHOLDS: dict[str, float] = {
     "benchmark": 0.0,
 }
 
-OPENROUTER_MODEL_ARGS: dict[str, object] = {
-    "provider": {
-        "sort": "latency",
-        "require_parameters": True,
-        "allow_fallbacks": True,
-    }
-}
+# Same routing as the game (providerRoutingFor in src/controllers/agentPlanSchema.ts); a test
+# keeps them in step. The default model goes only to providers that enforce the Plan schema:
+# with "sort": "latency" OpenRouter picked Wafer on some nights, which ignores minItems and
+# maximum, and up to 6 of 16 Plans failed schema validation.
+DEFAULT_MODEL_PROVIDER_ORDER: tuple[str, ...] = ("particle-ai", "inference-net", "fireworks")
+
+
+def openrouter_model_args(model: str) -> dict[str, object]:
+    """Return the OpenRouter `provider` routing the game sends for this model."""
+    if model == DEFAULT_EVAL_MODEL:
+        provider: dict[str, object] = {
+            "order": list(DEFAULT_MODEL_PROVIDER_ORDER),
+            "require_parameters": True,
+            "allow_fallbacks": False,
+        }
+    else:
+        provider = {
+            "sort": "latency",
+            "require_parameters": True,
+            "allow_fallbacks": True,
+        }
+    return {"provider": provider}
 
 
 def resolve_models(raw_model: str, mock: bool) -> list[str]:
@@ -87,7 +102,7 @@ def run_for_model(
 ) -> bool:
     """Run selected tasks for one model while tracking suite USD cap. Returns True if failed."""
     SUITE_BUDGET.reset(MAX_SUITE_USD)
-    model_args = OPENROUTER_MODEL_ARGS if model.startswith("openrouter/") else {}
+    model_args = openrouter_model_args(model) if model.startswith("openrouter/") else {}
     tasks_file = EVALS_DIR / "tasks.py"
 
     failed = False

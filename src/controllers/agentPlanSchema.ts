@@ -15,8 +15,35 @@ export const PINNED_AGENT_MODELS = [
 
 export const DEFAULT_AGENT_MODEL = "deepseek/deepseek-v4.1-flash-1017" as const;
 
+/**
+ * OpenRouter providers for the default model, tried in this order with no fallback. Every
+ * provider accepts `response_format` json_schema strict, but some do not enforce all of it:
+ * Wafer returned `"actions": []` and wait amounts above 30, which AgentPlanSchema rejects.
+ * These three served 78 eval samples from 2026-12-08 to 2026-12-15 with no schema error.
+ */
+export const DEFAULT_MODEL_PROVIDER_ORDER = [
+  "particle-ai",
+  "inference-net",
+  "fireworks",
+] as const;
+
 export const PinnedAgentModelSchema = z.enum(PINNED_AGENT_MODELS);
 export type PinnedAgentModel = z.infer<typeof PinnedAgentModelSchema>;
+
+/** The `provider` routing object sent to OpenRouter for this model. */
+export function providerRoutingFor(model: PinnedAgentModel) {
+  return model === DEFAULT_AGENT_MODEL
+    ? {
+        order: [...DEFAULT_MODEL_PROVIDER_ORDER],
+        require_parameters: true,
+        allow_fallbacks: false,
+      }
+    : {
+        sort: "latency" as const,
+        require_parameters: true,
+        allow_fallbacks: true,
+      };
+}
 
 export const AGENT_REASONING_EFFORTS = [
   "none",
