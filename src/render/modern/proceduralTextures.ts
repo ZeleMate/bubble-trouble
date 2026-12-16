@@ -56,53 +56,53 @@ interface TextureCreateOptions {
   readonly anisotropy: number;
 }
 
-interface BakedPbrPixels {
-  readonly flagstone: {
+interface BakedPixelsCache {
+  flagstone?: {
     readonly size: number;
     readonly map: Uint8ClampedArray;
     readonly normal: Uint8ClampedArray;
     readonly roughness: Uint8ClampedArray;
   };
-  readonly sand: {
+  sand?: {
     readonly size: number;
     readonly map: Uint8ClampedArray;
     readonly normal: Uint8ClampedArray;
     readonly roughness: Uint8ClampedArray;
   };
-  readonly coralStone: {
+  coralStone?: {
     readonly size: number;
     readonly map: Uint8ClampedArray;
     readonly normal: Uint8ClampedArray;
     readonly roughness: Uint8ClampedArray;
   };
-  readonly bronze: {
+  bronze?: {
     readonly size: number;
     readonly normal: Uint8ClampedArray;
     readonly roughness: Uint8ClampedArray;
   };
-  readonly chromatophore: {
+  chromatophore?: {
     readonly size: number;
     readonly map: Uint8ClampedArray;
     readonly emissive: Uint8ClampedArray;
   };
-  readonly volcanicBasalt: {
+  volcanicBasalt?: {
     readonly size: number;
     readonly map: Uint8ClampedArray;
     readonly normal: Uint8ClampedArray;
     readonly roughness: Uint8ClampedArray;
     readonly emissive: Uint8ClampedArray;
   };
-  readonly contactShadow: {
+  contactShadow?: {
     readonly size: number;
     readonly map: Uint8ClampedArray;
   };
-  readonly bubbleCausticPuddle: {
+  bubbleCausticPuddle?: {
     readonly size: number;
     readonly map: Uint8ClampedArray;
   };
 }
 
-let cachedPixelBuffers: BakedPbrPixels | null = null;
+const bakedPixelCache: BakedPixelsCache = {};
 
 /** Clamp GPU texture anisotropy into [1, 16] for crisp grazing 3rd-person floor angles. */
 export function clampAnisotropy(maxAnisotropy: number): number {
@@ -282,7 +282,9 @@ export function buildSobelNormalPixels(
   return out;
 }
 
-function bakeFlagstonePixels(size: number): BakedPbrPixels["flagstone"] {
+function bakeFlagstonePixels(
+  size: number,
+): NonNullable<BakedPixelsCache["flagstone"]> {
   const map = new Uint8ClampedArray(size * size * 4);
   const roughness = new Uint8ClampedArray(size * size * 4);
   const height = new Float32Array(size * size);
@@ -349,7 +351,7 @@ function bakeFlagstonePixels(size: number): BakedPbrPixels["flagstone"] {
   };
 }
 
-function bakeSandPixels(size: number): BakedPbrPixels["sand"] {
+function bakeSandPixels(size: number): NonNullable<BakedPixelsCache["sand"]> {
   const map = new Uint8ClampedArray(size * size * 4);
   const roughness = new Uint8ClampedArray(size * size * 4);
   const height = new Float32Array(size * size);
@@ -395,7 +397,9 @@ function bakeSandPixels(size: number): BakedPbrPixels["sand"] {
   };
 }
 
-function bakeCoralStonePixels(size: number): BakedPbrPixels["coralStone"] {
+function bakeCoralStonePixels(
+  size: number,
+): NonNullable<BakedPixelsCache["coralStone"]> {
   const map = new Uint8ClampedArray(size * size * 4);
   const roughness = new Uint8ClampedArray(size * size * 4);
   const height = new Float32Array(size * size);
@@ -442,7 +446,9 @@ function bakeCoralStonePixels(size: number): BakedPbrPixels["coralStone"] {
   };
 }
 
-function bakeBronzePixels(size: number): BakedPbrPixels["bronze"] {
+function bakeBronzePixels(
+  size: number,
+): NonNullable<BakedPixelsCache["bronze"]> {
   const roughness = new Uint8ClampedArray(size * size * 4);
   const height = new Float32Array(size * size);
 
@@ -479,7 +485,7 @@ function bakeBronzePixels(size: number): BakedPbrPixels["bronze"] {
 
 function bakeChromatophorePixels(
   size: number,
-): BakedPbrPixels["chromatophore"] {
+): NonNullable<BakedPixelsCache["chromatophore"]> {
   const map = new Uint8ClampedArray(size * size * 4);
   const emissive = new Uint8ClampedArray(size * size * 4);
 
@@ -524,7 +530,7 @@ function bakeChromatophorePixels(
 
 function bakeVolcanicBasaltPixels(
   size: number,
-): BakedPbrPixels["volcanicBasalt"] {
+): NonNullable<BakedPixelsCache["volcanicBasalt"]> {
   const map = new Uint8ClampedArray(size * size * 4);
   const roughness = new Uint8ClampedArray(size * size * 4);
   const emissive = new Uint8ClampedArray(size * size * 4);
@@ -579,7 +585,7 @@ function bakeVolcanicBasaltPixels(
 
 function bakeContactShadowPixels(
   size: number,
-): BakedPbrPixels["contactShadow"] {
+): NonNullable<BakedPixelsCache["contactShadow"]> {
   const map = new Uint8ClampedArray(size * size * 4);
   for (let y = 0; y < size; y += 1) {
     const ny = (y + 0.5) / size - 0.5;
@@ -599,7 +605,7 @@ function bakeContactShadowPixels(
 
 function bakeBubbleCausticPuddlePixels(
   size: number,
-): BakedPbrPixels["bubbleCausticPuddle"] {
+): NonNullable<BakedPixelsCache["bubbleCausticPuddle"]> {
   const map = new Uint8ClampedArray(size * size * 4);
   for (let y = 0; y < size; y += 1) {
     const ny = (y + 0.5) / size - 0.5;
@@ -629,23 +635,6 @@ function bakeBubbleCausticPuddlePixels(
   return { size, map };
 }
 
-function getBakedPbrPixels(): BakedPbrPixels {
-  if (cachedPixelBuffers !== null) {
-    return cachedPixelBuffers;
-  }
-  cachedPixelBuffers = {
-    flagstone: bakeFlagstonePixels(512),
-    sand: bakeSandPixels(256),
-    coralStone: bakeCoralStonePixels(256),
-    bronze: bakeBronzePixels(256),
-    chromatophore: bakeChromatophorePixels(256),
-    volcanicBasalt: bakeVolcanicBasaltPixels(512),
-    contactShadow: bakeContactShadowPixels(256),
-    bubbleCausticPuddle: bakeBubbleCausticPuddlePixels(256),
-  };
-  return cachedPixelBuffers;
-}
-
 function createTextureFromPixels(
   pixels: Uint8ClampedArray,
   size: number,
@@ -668,6 +657,8 @@ function createTextureFromPixels(
 
   texture ??= new DataTexture(new Uint8Array(pixels), size, size, RGBAFormat);
 
+  // Align CanvasTexture and DataTexture orientation so normal-map green (+Y) matches across both paths.
+  texture.flipY = false;
   texture.colorSpace = options.srgb ? SRGBColorSpace : NoColorSpace;
   texture.wrapS = options.wrap;
   texture.wrapT = options.wrap;
@@ -680,14 +671,16 @@ function createTextureFromPixels(
 }
 
 /**
- * Bake and upload the full set of procedural PBR maps once on renderer mount.
+ * Bake and upload the procedural PBR maps for ModernRenderer (`0 ms/frame` runtime).
+ * Environment surfaces (`flagstone`, `sand`, `coralStone`, `volcanicBasalt`) bake eagerly
+ * on mount; prop/cast bundles (`bronze`, `chromatophore`, `contactShadow`,
+ * `bubbleCausticPuddle`) bake lazily on first access so unused textures pay zero boot/VRAM cost.
  * All GPU Texture instances are tracked in `textures` and freed by `dispose()`.
  */
 export function createProceduralPbrTextureSet(
   maxAnisotropy = 1,
 ): ProceduralPbrTextureSet {
   const anisotropy = clampAnisotropy(maxAnisotropy);
-  const baked = getBakedPbrPixels();
   const textures: Texture[] = [];
 
   const register = (
@@ -705,38 +698,48 @@ export function createProceduralPbrTextureSet(
     return tex;
   };
 
+  bakedPixelCache.flagstone ??= bakeFlagstonePixels(512);
+  bakedPixelCache.sand ??= bakeSandPixels(256);
+  bakedPixelCache.coralStone ??= bakeCoralStonePixels(256);
+  bakedPixelCache.volcanicBasalt ??= bakeVolcanicBasaltPixels(512);
+
   const flagstone: PbrColorNormalRoughnessMaps = {
     map: register(
-      baked.flagstone.map,
-      baked.flagstone.size,
+      bakedPixelCache.flagstone.map,
+      bakedPixelCache.flagstone.size,
       true,
       RepeatWrapping,
     ),
     normalMap: register(
-      baked.flagstone.normal,
-      baked.flagstone.size,
+      bakedPixelCache.flagstone.normal,
+      bakedPixelCache.flagstone.size,
       false,
       RepeatWrapping,
     ),
     roughnessMap: register(
-      baked.flagstone.roughness,
-      baked.flagstone.size,
+      bakedPixelCache.flagstone.roughness,
+      bakedPixelCache.flagstone.size,
       false,
       RepeatWrapping,
     ),
   };
 
   const sand: PbrColorNormalRoughnessMaps = {
-    map: register(baked.sand.map, baked.sand.size, true, RepeatWrapping),
+    map: register(
+      bakedPixelCache.sand.map,
+      bakedPixelCache.sand.size,
+      true,
+      RepeatWrapping,
+    ),
     normalMap: register(
-      baked.sand.normal,
-      baked.sand.size,
+      bakedPixelCache.sand.normal,
+      bakedPixelCache.sand.size,
       false,
       RepeatWrapping,
     ),
     roughnessMap: register(
-      baked.sand.roughness,
-      baked.sand.size,
+      bakedPixelCache.sand.roughness,
+      bakedPixelCache.sand.size,
       false,
       RepeatWrapping,
     ),
@@ -744,95 +747,56 @@ export function createProceduralPbrTextureSet(
 
   const coralStone: PbrColorNormalRoughnessMaps = {
     map: register(
-      baked.coralStone.map,
-      baked.coralStone.size,
+      bakedPixelCache.coralStone.map,
+      bakedPixelCache.coralStone.size,
       true,
       RepeatWrapping,
     ),
     normalMap: register(
-      baked.coralStone.normal,
-      baked.coralStone.size,
+      bakedPixelCache.coralStone.normal,
+      bakedPixelCache.coralStone.size,
       false,
       RepeatWrapping,
     ),
     roughnessMap: register(
-      baked.coralStone.roughness,
-      baked.coralStone.size,
+      bakedPixelCache.coralStone.roughness,
+      bakedPixelCache.coralStone.size,
       false,
-      RepeatWrapping,
-    ),
-  };
-
-  const bronze: PbrBronzeMaps = {
-    normalMap: register(
-      baked.bronze.normal,
-      baked.bronze.size,
-      false,
-      RepeatWrapping,
-    ),
-    roughnessMap: register(
-      baked.bronze.roughness,
-      baked.bronze.size,
-      false,
-      RepeatWrapping,
-    ),
-  };
-
-  const chromatophore: PbrEmissiveSkinMaps = {
-    map: register(
-      baked.chromatophore.map,
-      baked.chromatophore.size,
-      true,
-      RepeatWrapping,
-    ),
-    emissiveMap: register(
-      baked.chromatophore.emissive,
-      baked.chromatophore.size,
-      true,
       RepeatWrapping,
     ),
   };
 
   const volcanicBasalt: PbrVolcanicBasaltMaps = {
     map: register(
-      baked.volcanicBasalt.map,
-      baked.volcanicBasalt.size,
+      bakedPixelCache.volcanicBasalt.map,
+      bakedPixelCache.volcanicBasalt.size,
       true,
       RepeatWrapping,
     ),
     normalMap: register(
-      baked.volcanicBasalt.normal,
-      baked.volcanicBasalt.size,
+      bakedPixelCache.volcanicBasalt.normal,
+      bakedPixelCache.volcanicBasalt.size,
       false,
       RepeatWrapping,
     ),
     roughnessMap: register(
-      baked.volcanicBasalt.roughness,
-      baked.volcanicBasalt.size,
+      bakedPixelCache.volcanicBasalt.roughness,
+      bakedPixelCache.volcanicBasalt.size,
       false,
       RepeatWrapping,
     ),
     emissiveMap: register(
-      baked.volcanicBasalt.emissive,
-      baked.volcanicBasalt.size,
+      bakedPixelCache.volcanicBasalt.emissive,
+      bakedPixelCache.volcanicBasalt.size,
       true,
       RepeatWrapping,
     ),
   };
 
-  const contactShadow = register(
-    baked.contactShadow.map,
-    baked.contactShadow.size,
-    true,
-    ClampToEdgeWrapping,
-  );
-  const bubbleCausticPuddle = register(
-    baked.bubbleCausticPuddle.map,
-    baked.bubbleCausticPuddle.size,
-    true,
-    ClampToEdgeWrapping,
-  );
-
+  let bronzeCache: PbrBronzeMaps | null = null;
+  let chromatophoreCache: PbrEmissiveSkinMaps | null = null;
+  let contactShadowCache: Texture | null = null;
+  let bubbleCausticPuddleCache: Texture | null = null;
   let disposed = false;
 
   return {
@@ -840,11 +804,72 @@ export function createProceduralPbrTextureSet(
     flagstone,
     sand,
     coralStone,
-    bronze,
-    chromatophore,
+    get bronze(): PbrBronzeMaps {
+      if (bronzeCache === null) {
+        bakedPixelCache.bronze ??= bakeBronzePixels(256);
+        bronzeCache = {
+          normalMap: register(
+            bakedPixelCache.bronze.normal,
+            bakedPixelCache.bronze.size,
+            false,
+            RepeatWrapping,
+          ),
+          roughnessMap: register(
+            bakedPixelCache.bronze.roughness,
+            bakedPixelCache.bronze.size,
+            false,
+            RepeatWrapping,
+          ),
+        };
+      }
+      return bronzeCache;
+    },
+    get chromatophore(): PbrEmissiveSkinMaps {
+      if (chromatophoreCache === null) {
+        bakedPixelCache.chromatophore ??= bakeChromatophorePixels(256);
+        chromatophoreCache = {
+          map: register(
+            bakedPixelCache.chromatophore.map,
+            bakedPixelCache.chromatophore.size,
+            true,
+            RepeatWrapping,
+          ),
+          emissiveMap: register(
+            bakedPixelCache.chromatophore.emissive,
+            bakedPixelCache.chromatophore.size,
+            true,
+            RepeatWrapping,
+          ),
+        };
+      }
+      return chromatophoreCache;
+    },
     volcanicBasalt,
-    contactShadow,
-    bubbleCausticPuddle,
+    get contactShadow(): Texture {
+      if (contactShadowCache === null) {
+        bakedPixelCache.contactShadow ??= bakeContactShadowPixels(256);
+        contactShadowCache = register(
+          bakedPixelCache.contactShadow.map,
+          bakedPixelCache.contactShadow.size,
+          true,
+          ClampToEdgeWrapping,
+        );
+      }
+      return contactShadowCache;
+    },
+    get bubbleCausticPuddle(): Texture {
+      if (bubbleCausticPuddleCache === null) {
+        bakedPixelCache.bubbleCausticPuddle ??=
+          bakeBubbleCausticPuddlePixels(256);
+        bubbleCausticPuddleCache = register(
+          bakedPixelCache.bubbleCausticPuddle.map,
+          bakedPixelCache.bubbleCausticPuddle.size,
+          true,
+          ClampToEdgeWrapping,
+        );
+      }
+      return bubbleCausticPuddleCache;
+    },
     textures,
     dispose() {
       if (disposed) {

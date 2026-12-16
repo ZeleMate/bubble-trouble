@@ -55,7 +55,8 @@ describe("Procedural PBR Texture Bakery", () => {
   it("bakes DataTexture PBR bundles with proper colorSpace, anisotropy, contrast, and disposal", () => {
     const set = createProceduralPbrTextureSet(8);
     expect(set.anisotropy).toBe(8);
-    expect(set.textures).toHaveLength(19);
+    // Only the 4 environment PBR bundles (13 textures) bake eagerly on mount.
+    expect(set.textures).toHaveLength(13);
 
     const imageDims = (tex: Texture): { width: number; height: number } =>
       tex.image as { width: number; height: number };
@@ -90,6 +91,12 @@ describe("Procedural PBR Texture Bakery", () => {
       width: 256,
       height: 256,
     });
+    // Accessing the 4 lazy prop/cast bundles brings the tracked pool to all 19 textures (idempotently).
+    expect(set.bronze.roughnessMap).toBe(set.bronze.roughnessMap);
+    expect(set.chromatophore.map).toBe(set.chromatophore.map);
+    expect(set.contactShadow).toBe(set.contactShadow);
+    expect(set.bubbleCausticPuddle).toBe(set.bubbleCausticPuddle);
+    expect(set.textures).toHaveLength(19);
 
     // ColorSpaces, filters, and wrapping
     expect(set.flagstone.map).toBeInstanceOf(DataTexture);
@@ -105,6 +112,7 @@ describe("Procedural PBR Texture Bakery", () => {
     expect(set.bubbleCausticPuddle.wrapT).toBe(ClampToEdgeWrapping);
 
     for (const tex of set.textures) {
+      expect(tex.flipY).toBe(false);
       expect(tex.generateMipmaps).toBe(true);
       expect(tex.minFilter).toBe(LinearMipmapLinearFilter);
       expect(tex.magFilter).toBe(LinearFilter);
@@ -159,7 +167,14 @@ describe("Procedural PBR Texture Bakery", () => {
     try {
       const set = createProceduralPbrTextureSet(16);
       expect(set.flagstone.map).toBeInstanceOf(CanvasTexture);
+      expect(set.flagstone.map.flipY).toBe(false);
       expect(set.anisotropy).toBe(16);
+      expect(putImageData).toHaveBeenCalledTimes(13);
+      // Trigger lazy bundles on CanvasTexture path as well
+      expect(set.bronze.normalMap).toBeInstanceOf(CanvasTexture);
+      expect(set.chromatophore.map).toBeInstanceOf(CanvasTexture);
+      expect(set.contactShadow).toBeInstanceOf(CanvasTexture);
+      expect(set.bubbleCausticPuddle).toBeInstanceOf(CanvasTexture);
       expect(putImageData).toHaveBeenCalledTimes(19);
       set.dispose();
     } finally {
