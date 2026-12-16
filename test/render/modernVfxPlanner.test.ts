@@ -4,6 +4,7 @@ import {
   BoxGeometry,
   Color,
   DirectionalLight,
+  FogExp2,
   Group,
   InstancedMesh,
   Mesh,
@@ -11,17 +12,26 @@ import {
   MeshPhysicalMaterial,
   MeshStandardMaterial,
   Sprite,
+  Vector3,
   type Object3D,
   type BufferGeometry,
   type PerspectiveCamera,
   type Scene,
 } from "three";
+import { uniform } from "three/tsl";
 import { describe, expect, it, vi } from "vitest";
+import {
+  arenaTileToWorld,
+  computeCameraPose,
+  computeHeroFocusDistance,
+  createInitialCameraState,
+} from "../../src/render/modern/cameraPlanner.js";
 import { ModernRenderer } from "../../src/render/modern/modernRenderer.js";
 import { GlbModelRegistry } from "../../src/render/modern/modelRegistry.js";
 import {
   getModernThemePalette,
   resolveQualityPreset,
+  type ModernThemePalette,
 } from "../../src/render/modern/palette3d.js";
 import {
   createSharedTslMaterials,
@@ -78,7 +88,13 @@ function createFakeMaterials(): {
   const current = new MeshBasicMaterial({ color: "#74F2FF" }) as never;
   const biolum = new MeshStandardMaterial({ color: "#38F2D6" }) as never;
 
+  const uCamPos = uniform(new Vector3(0, 24, 24));
+  const uPipPos = uniform(new Vector3(0, 0.45, 4));
+
   const materials: SharedTslMaterials = {
+    uCamPos,
+    uPipPos,
+    cameraRayFadeNode: uCamPos.length(),
     bubblePhysical: bubbleTiers[0],
     getBubbleTierMaterial(remainingBounces) {
       if (remainingBounces >= 3) return bubbleTiers[3];
@@ -90,6 +106,10 @@ function createFakeMaterials(): {
     reefCausticsWall: wall,
     currentFlow: current,
     biolumEmissive: biolum,
+    setCameraRayTargets: (camPos, pipPos) => {
+      uCamPos.value.set(camPos.x, camPos.y, camPos.z);
+      uPipPos.value.set(pipPos.x, pipPos.y, pipPos.z);
+    },
     update: () => {
       updates += 1;
     },
@@ -135,16 +155,22 @@ function createFakeBackend(
     dispose: number;
   };
   focusDistances: number[];
+  envThemes: ModernThemePalette["theme"][];
 } {
   const canvas = doc.createElement("canvas");
   const calls = { render: 0, applyOptions: 0, setSize: 0, dispose: 0 };
   const focusDistances: number[] = [];
+  const envThemes: ModernThemePalette["theme"][] = [];
 
   const backend: ModernRenderBackend = {
     canvas,
     isWebGLFallback,
+    maxAnisotropy: 8,
     applyOptions: () => {
       calls.applyOptions += 1;
+    },
+    setEnvironmentTheme: (palette) => {
+      envThemes.push(palette.theme);
     },
     setFocusDistance: (distance) => {
       focusDistances.push(distance);
@@ -161,7 +187,7 @@ function createFakeBackend(
     },
   };
 
-  return { backend, calls, focusDistances };
+  return { backend, calls, focusDistances, envThemes };
 }
 
 describe("Modern 3D VFX planner and ModernRenderer", () => {
@@ -738,6 +764,16 @@ describe("Modern 3D VFX planner and ModernRenderer", () => {
     });
     expect(fakeBackend.calls.render).toBe(2);
     expect(captured.scene?.background).toBeInstanceOf(Color);
+    expect(captured.scene?.fog).toBeInstanceOf(FogExp2);
+    expect(fakeBackend.envThemes).toEqual([
+      "act1_shallows",
+      "showcase_volcanic",
+    ]);
+    expect(fakeMats.materials.uPipPos.value.z).toBeCloseTo(
+      arenaTileToWorld(bossPlaying.arena.pip.x, bossPlaying.arena.pip.y, 0.45)
+        .z,
+      4,
+    );
 
     // Subsequent render with boss defeated + entities cleared prunes pooled objects cleanly
     clockMs += 16.67;
@@ -1578,12 +1614,31 @@ describe("Modern 3D VFX planner and ModernRenderer", () => {
         });
       }
     };
-    // Distance from the camera to the Arena floor centre it looks at.
+    // Hero-tracking DoF focus distance tracks Pip + look-ahead along the camera look ray.
     const expectInFocus = (): number => {
       const focus = focusDistances.at(-1) ?? 0;
-      const cam = captured.camera?.position;
-      const actual = cam?.distanceTo({ x: 0, y: 0.12, z: 0.15 }) ?? 0;
-      expect(Math.abs(focus - actual)).toBeLessThan(0.3);
+      const cam = captured.camera;
+      expect(cam).not.toBeNull();
+      const pipWorld = arenaTileToWorld(
+        state.arena.pip.x,
+        state.arena.pip.y,
+        0.45,
+      );
+      const pose = {
+        ...computeCameraPose(
+          createInitialCameraState("diorama", true),
+          16 / 9,
+          true,
+        ),
+        position: {
+          x: cam?.position.x ?? 0,
+          y: cam?.position.y ?? 0,
+          z: cam?.position.z ?? 0,
+        },
+        lookAt: { x: 0, y: 0.12, z: 0.15 },
+      };
+      const expected = computeHeroFocusDistance(pose, pipWorld, 4);
+      expect(Math.abs(focus - expected)).toBeLessThan(0.35);
       return focus;
     };
 

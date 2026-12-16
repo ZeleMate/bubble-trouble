@@ -9,7 +9,7 @@ import type { RenderFrame, ResolvedRendererOptions } from "../renderer.js";
 export const DIORAMA_PITCH_DEG = 62;
 export const OVERHEAD_PITCH_DEG = 85;
 export const CAMERA_FOV_DEG = 32;
-export const CAMERA_NEAR = 0.5;
+export const CAMERA_NEAR = 0.2;
 export const CAMERA_FAR = 160;
 export const FLY_IN_DURATION_SEC = 1.5;
 export const CAMERA_TRANSITION_DURATION_SEC = 0.35;
@@ -301,6 +301,35 @@ export function computeCameraPose(
     focusDistance: distance,
     shakeRollRad,
   };
+}
+
+/**
+ * Compute hero-tracking DoF focal distance along the camera view ray: projects
+ * Pip's world position onto the camera forward axis plus a look-ahead offset so
+ * active lanes stay razor-sharp while distant colonnades and foreground kelp soften.
+ */
+export function computeHeroFocusDistance(
+  pose: CameraPose,
+  pipWorldPos: Vec3Tuple,
+  lookAheadTiles = 4,
+): number {
+  const fx = pose.lookAt.x - pose.position.x;
+  const fy = pose.lookAt.y - pose.position.y;
+  const fz = pose.lookAt.z - pose.position.z;
+  const fLen = Math.hypot(fx, fy, fz);
+  if (!Number.isFinite(fLen) || fLen <= 1e-5) {
+    return pose.focusDistance;
+  }
+  const dx = pipWorldPos.x - pose.position.x;
+  const dy = pipWorldPos.y - pose.position.y;
+  const dz = pipWorldPos.z - pose.position.z;
+  const depthAlongRay = (dx * fx + dy * fy + dz * fz) / fLen;
+  const safeLookAhead = Number.isFinite(lookAheadTiles) ? lookAheadTiles : 4;
+  const rawFocus = depthAlongRay + safeLookAhead;
+  if (!Number.isFinite(rawFocus)) {
+    return pose.focusDistance;
+  }
+  return Math.max(2, Math.min(pose.far * 0.8, rawFocus));
 }
 
 /**

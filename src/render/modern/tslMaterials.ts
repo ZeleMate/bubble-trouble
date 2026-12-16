@@ -1,30 +1,39 @@
-import { Color, DoubleSide } from "three";
+import { Color, DoubleSide, Vector2, Vector3 } from "three";
+import { voronoi2d } from "three/addons/tsl/math/voronoiNoise.js";
 import {
   abs,
-  cos,
+  clamp,
   dot,
   float,
   fract,
+  length,
+  max,
   mix,
   normalView,
   positionViewDirection,
   positionWorld,
+  pow,
   sin,
   smoothstep,
   uniform,
   uv,
+  vec2,
   vec3,
 } from "three/tsl";
 import {
   MeshBasicNodeMaterial,
   MeshPhysicalNodeMaterial,
   MeshStandardNodeMaterial,
+  type Node,
+  type UniformNode,
 } from "three/webgpu";
+import type { Vec3Tuple } from "./cameraPlanner.js";
 import {
   MODERN_ENTITY_COLORS,
   type ModernThemePalette,
   type QualityPresetConfig,
 } from "./palette3d.js";
+import type { ProceduralPbrTextureSet } from "./proceduralTextures.js";
 
 export type TslMaterialFamilyId =
   | "BubblePhysicalMaterial"
@@ -33,10 +42,14 @@ export type TslMaterialFamilyId =
   | "BiolumEmissiveMaterial";
 
 /**
- * 4 shared TSL material families driving bubbles, reef caustics, current chevrons,
- * and selective HDR bioluminescent bloom across WebGPU and WebGL2 fallback.
+ * 4 shared TSL material families driving bubbles, chromatic Voronoi reef caustics,
+ * current chevrons, camera-ray proximity fade, and selective HDR bioluminescent bloom
+ * across WebGPU and WebGL2 fallback.
  */
 export interface SharedTslMaterials {
+  readonly uCamPos: UniformNode<"vec3">;
+  readonly uPipPos: UniformNode<"vec3">;
+  readonly cameraRayFadeNode: Node<"float">;
   readonly bubblePhysical: MeshPhysicalNodeMaterial;
   readonly getBubbleTierMaterial: (
     remainingBounces: number,
@@ -45,6 +58,7 @@ export interface SharedTslMaterials {
   readonly reefCausticsWall: MeshStandardNodeMaterial;
   readonly currentFlow: MeshBasicNodeMaterial;
   readonly biolumEmissive: MeshStandardNodeMaterial;
+  setCameraRayTargets(camPos: Vec3Tuple, pipPos: Vec3Tuple): void;
   update(
     elapsedSec: number,
     palette: ModernThemePalette,
@@ -54,19 +68,39 @@ export interface SharedTslMaterials {
 }
 
 /**
- * Caustic patches are about a tile wide. At full palette intensity they outshine Clear
- * Bubbles and read as objects in the lanes, so they are held to a faint floor shimmer.
+ * Build a lightweight TSL camera-ray proximity fade node that smoothly dissolves
+ * foreground bubbles or reef outcrops sitting directly along the segment between
+ * `uCamPos` and `uPipPos` so Pip is never occluded at low 3rd-person angles.
  */
-const CAUSTIC_GAIN = 0.3;
+export function createCameraRayFadeNode(
+  uCamPos: UniformNode<"vec3">,
+  uPipPos: UniformNode<"vec3">,
+  fadeRadius = 1.45,
+  minOpacity = 0.18,
+): Node<"float"> {
+  const camToPip = uPipPos.sub(uCamPos);
+  const segLenSq = max(dot(camToPip, camToPip), float(0.0001));
+  const t = dot(positionWorld.sub(uCamPos), camToPip).div(segLenSq);
+  const closest = uCamPos.add(camToPip.mul(clamp(t, 0.0, 1.0)));
+  const perpDist = length(positionWorld.sub(closest));
+  const betweenMask = smoothstep(0.06, 0.16, t).mul(smoothstep(0.95, 0.8, t));
+  const rayProximity = smoothstep(fadeRadius, fadeRadius * 0.32, perpDist).mul(
+    betweenMask,
+  );
+  return mix(float(1.0), float(minOpacity), rayProximity);
+}
 
 /** Construct the 4 shared TSL node material families using three/webgpu and three/tsl. */
 export function createSharedTslMaterials(
   initialPalette: ModernThemePalette,
   initialPreset: QualityPresetConfig,
+  textures?: ProceduralPbrTextureSet,
 ): SharedTslMaterials {
   const uTime = uniform(0);
   const uCausticTint = uniform(new Color(initialPalette.causticTint));
   const uCausticIntensity = uniform(initialPalette.causticIntensity);
+  const uCausticArenaGain = uniform(initialPalette.causticArenaGain);
+  const uCausticOuterGain = uniform(initialPalette.causticOuterGain);
   const initialLayers: number = initialPreset.causticLayers;
   const uCausticLayers = uniform(initialLayers);
   const uBubblePhysicalMode = uniform(
@@ -74,6 +108,9 @@ export function createSharedTslMaterials(
   );
   const uFlowColor = uniform(new Color(initialPalette.currentColor));
   const uBiolumColor = uniform(new Color(initialPalette.spawnerGlow));
+  const uCamPos = uniform(new Vector3(0, 24, 24));
+  const uPipPos = uniform(new Vector3(0, 0.45, 4));
+  const cameraRayFadeNode = createCameraRayFadeNode(uCamPos, uPipPos);
 
   // 1. BubblePhysicalMaterial (transmission + iridescence on high, Fresnel translucency on balanced)
   const bubbleFresnel = dot(normalView, positionViewDirection)
@@ -87,11 +124,13 @@ export function createSharedTslMaterials(
     .mul(0.22)
     .add(0.78);
   // Use mix(a, b, t) here: the chained form t.mix(a, b) takes the blend factor as its receiver.
-  const bubbleOpacityNode = mix(
+  const baseBubbleOpacity = mix(
     float(1.0),
-    float(0.55).add(bubbleFresnel.mul(0.4)),
+    float(0.28).add(bubbleFresnel.mul(0.62)),
     float(1.0).sub(uBubblePhysicalMode),
   );
+  const bubbleOpacityNode = baseBubbleOpacity.mul(cameraRayFadeNode);
+
   const buildBubbleTierMat = (tintHex: string): MeshPhysicalNodeMaterial => {
     const tintColor = new Color(tintHex);
     const mat = new MeshPhysicalNodeMaterial({
@@ -106,6 +145,7 @@ export function createSharedTslMaterials(
       clearcoatRoughness: 0.05,
       transmission: initialPreset.bubbleMaterialMode === "physical" ? 0.82 : 0,
       transparent: true,
+      depthWrite: false,
     });
     mat.name = `BubblePhysicalMaterial_${tintHex}`;
     mat.opacityNode = bubbleOpacityNode;
@@ -124,8 +164,25 @@ export function createSharedTslMaterials(
   } as const;
   const bubblePhysical = bubbleTiers[0];
 
-  // 2. ReefCausticsMaterial (single or dual-layer animated world-space underwater caustics)
+  // 2. ReefCausticsMaterial (dual-scale chromatic-dispersion Voronoi caustics + wet-stone PBR maps)
   // Keep material color pure white so InstancedMesh.instanceColor supplies exact per-tile albedo.
+  const sampleCausticRgb = (
+    uvBase: Node<"vec2">,
+    timeNode: Node<"float">,
+  ): Node<"vec3"> => {
+    const dispersion = vec2(0.012, 0.006);
+    const r = pow(
+      clamp(voronoi2d(uvBase.add(dispersion), timeNode).mul(1.22), 0.0, 1.0),
+      3.6,
+    );
+    const g = pow(clamp(voronoi2d(uvBase, timeNode).mul(1.22), 0.0, 1.0), 3.6);
+    const b = pow(
+      clamp(voronoi2d(uvBase.sub(dispersion), timeNode).mul(1.22), 0.0, 1.0),
+      3.6,
+    );
+    return vec3(r, g, b);
+  };
+
   const buildCausticMaterial = (
     roughness: number,
     name: string,
@@ -136,35 +193,70 @@ export function createSharedTslMaterials(
       metalness: 0.06,
     });
     mat.name = name;
-    const wx = positionWorld.x;
-    const wz = positionWorld.z;
-    const waveA = sin(wx.mul(2.2).add(uTime.mul(1.25)))
-      .mul(cos(wz.mul(2.2).sub(uTime.mul(1.05))))
-      .abs();
-    const waveB = sin(wx.mul(3.4).sub(uTime.mul(1.6)).add(wz.mul(1.8))).abs();
-    const layer1 = smoothstep(0.58, 0.96, waveA);
-    const layer2 = smoothstep(0.62, 0.98, waveA.mul(waveB).mul(1.35));
+    const worldXZ = vec2(positionWorld.x, positionWorld.z);
+    const uv1 = worldXZ.mul(0.82);
+    const uv2 = worldXZ.mul(1.55).add(vec2(3.7, -2.1));
+    const layer1 = sampleCausticRgb(uv1, uTime.mul(0.75));
+    const layer2 = sampleCausticRgb(uv2, uTime.mul(-0.58));
     const dualBlend = smoothstep(1.2, 1.8, uCausticLayers);
-    const combined = mix(
+    const combinedRgb = mix(
       layer1,
-      layer1.mul(0.55).add(layer2.mul(0.65)),
+      layer1.mul(0.62).add(layer2.mul(0.58)),
       dualBlend,
     );
-    mat.emissiveNode = uCausticTint
-      .mul(combined)
+
+    const insideArena = smoothstep(8.6, 7.6, abs(positionWorld.x)).mul(
+      smoothstep(6.1, 5.1, abs(positionWorld.z)),
+    );
+    const spatialGain = mix(uCausticOuterGain, uCausticArenaGain, insideArena);
+    const radialDist = length(worldXZ);
+    const depthAtten = smoothstep(42.0, 10.0, radialDist).mul(0.85).add(0.15);
+
+    mat.emissiveNode = combinedRgb
+      .mul(uCausticTint)
       .mul(uCausticIntensity)
-      .mul(CAUSTIC_GAIN);
+      .mul(spatialGain)
+      .mul(depthAtten);
     return mat;
   };
 
   const reefCausticsFloor = buildCausticMaterial(
-    0.72,
+    textures !== undefined ? 1.0 : 0.72,
     "ReefCausticsMaterial_Floor",
   );
   const reefCausticsWall = buildCausticMaterial(
-    0.58,
+    textures !== undefined ? 1.0 : 0.58,
     "ReefCausticsMaterial_Wall",
   );
+
+  let boundVolcanicMaps: boolean | null = null;
+  const syncPbrSurfaceMaps = (theme: ModernThemePalette["theme"]): void => {
+    if (textures === undefined) {
+      return;
+    }
+    const useVolcanic = theme === "showcase_volcanic";
+    if (boundVolcanicMaps === useVolcanic) {
+      return;
+    }
+    boundVolcanicMaps = useVolcanic;
+
+    const floorSet = useVolcanic ? textures.volcanicBasalt : textures.flagstone;
+    reefCausticsFloor.map = floorSet.map;
+    reefCausticsFloor.normalMap = floorSet.normalMap;
+    reefCausticsFloor.roughnessMap = floorSet.roughnessMap;
+    reefCausticsFloor.roughness = 1.0;
+    reefCausticsFloor.normalScale = new Vector2(0.65, 0.65);
+    reefCausticsFloor.needsUpdate = true;
+
+    const wallSet = useVolcanic ? textures.volcanicBasalt : textures.coralStone;
+    reefCausticsWall.map = wallSet.map;
+    reefCausticsWall.normalMap = wallSet.normalMap;
+    reefCausticsWall.roughnessMap = wallSet.roughnessMap;
+    reefCausticsWall.roughness = 1.0;
+    reefCausticsWall.normalScale = new Vector2(0.75, 0.75);
+    reefCausticsWall.needsUpdate = true;
+  };
+  syncPbrSurfaceMaps(initialPalette.theme);
 
   // 3. CurrentFlowMaterial (scrolling UV chevrons pointing along +Z)
   const currentFlow = new MeshBasicNodeMaterial({
@@ -198,6 +290,9 @@ export function createSharedTslMaterials(
   let currentBubbleMode = initialPreset.bubbleMaterialMode;
 
   return {
+    uCamPos,
+    uPipPos,
+    cameraRayFadeNode,
     bubblePhysical,
     getBubbleTierMaterial(remainingBounces) {
       if (remainingBounces >= 3) return bubbleTiers[3];
@@ -209,15 +304,22 @@ export function createSharedTslMaterials(
     reefCausticsWall,
     currentFlow,
     biolumEmissive,
+    setCameraRayTargets(camPos, pipPos) {
+      uCamPos.value.set(camPos.x, camPos.y, camPos.z);
+      uPipPos.value.set(pipPos.x, pipPos.y, pipPos.z);
+    },
     update(elapsedSec, palette, preset) {
       uTime.value = elapsedSec;
       uCausticTint.value.set(palette.causticTint);
       uCausticIntensity.value = palette.causticIntensity;
+      uCausticArenaGain.value = palette.causticArenaGain;
+      uCausticOuterGain.value = palette.causticOuterGain;
       uCausticLayers.value = preset.causticLayers;
       uFlowColor.value.set(palette.currentColor);
       uBiolumColor.value.set(palette.spawnerGlow);
 
       biolumEmissive.color.set(palette.spawnerGlow);
+      syncPbrSurfaceMaps(palette.theme);
 
       if (preset.bubbleMaterialMode !== currentBubbleMode) {
         currentBubbleMode = preset.bubbleMaterialMode;

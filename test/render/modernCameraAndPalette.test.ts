@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   CAMERA_FOV_DEG,
+  CAMERA_NEAR,
   DIORAMA_PITCH_DEG,
   FLY_IN_DURATION_SEC,
   OVERHEAD_PITCH_DEG,
@@ -9,6 +10,7 @@ import {
   computeCameraDistance,
   computeCameraPose,
   computeEventTrauma,
+  computeHeroFocusDistance,
   createInitialCameraState,
   projectWorldPointToNdc,
   worldToArenaTile,
@@ -46,7 +48,21 @@ describe("Modern 3D palette, quality matrix, and camera planner", () => {
       expect(p).toBe(MODERN_THEME_PALETTES[theme]);
       expect(p.waterBackground).toMatch(/^#[0-9A-Fa-f]{6}$/);
       expect(p.causticTint).toMatch(/^#[0-9A-Fa-f]{6}$/);
+      expect(p.brazierColor).toMatch(/^#[0-9A-Fa-f]{6}$/);
+      expect(p.iblZenithColor).toMatch(/^#[0-9A-Fa-f]{6}$/);
+      expect(p.iblHorizonColor).toMatch(/^#[0-9A-Fa-f]{6}$/);
+      expect(p.iblNadirColor).toMatch(/^#[0-9A-Fa-f]{6}$/);
+      expect(p.iblWarmBounceColor).toMatch(/^#[0-9A-Fa-f]{6}$/);
+      expect(p.iblCoolBounceColor).toMatch(/^#[0-9A-Fa-f]{6}$/);
+      expect(p.fogDensity).toBeGreaterThan(0);
+      expect(p.ambientIntensity).toBeGreaterThanOrEqual(0.18);
+      expect(p.ambientIntensity).toBeLessThanOrEqual(0.28);
+      expect(p.causticArenaGain).toBeLessThan(p.causticOuterGain);
+      expect(p.toneMappingExposure).toBeGreaterThanOrEqual(1.08);
+      expect(p.toneMappingExposure).toBeLessThanOrEqual(1.14);
     }
+
+    expect(CAMERA_NEAR).toBe(0.2);
 
     expect(getModernBounceColor(4)).toBe(getModernBounceColor(3));
     expect(getModernBounceColor(2)).not.toBe(getModernBounceColor(1));
@@ -59,6 +75,11 @@ describe("Modern 3D palette, quality matrix, and camera planner", () => {
     expect(resolveQualityPreset("high", true)).toBe(QUALITY_PRESETS.balanced);
     expect(QUALITY_PRESETS.high.maxDpr).toBe(2);
     expect(QUALITY_PRESETS.high.shadowMapSize).toBe(2048);
+    expect(QUALITY_PRESETS.high.gtaoResolutionScale).toBe(0.5);
+    expect(QUALITY_PRESETS.high.gtaoSamples).toBe(8);
+    expect(QUALITY_PRESETS.high.bloomStrength).toBe(0.36);
+    expect(QUALITY_PRESETS.high.bloomRadius).toBe(0.44);
+    expect(QUALITY_PRESETS.high.bloomThreshold).toBe(0.82);
     expect(QUALITY_PRESETS.high.maxDynamicLights).toBe(8);
     expect(QUALITY_PRESETS.balanced.maxDpr).toBe(1.5);
     expect(QUALITY_PRESETS.balanced.shadowMapSize).toBe(1024);
@@ -287,5 +308,30 @@ describe("Modern 3D palette, quality matrix, and camera planner", () => {
     expect(reduced.trauma).toBe(0);
     expect(reduced.blendProgress).toBe(1);
     expect(reduced.flyInElapsedSec).toBe(FLY_IN_DURATION_SEC);
+  });
+
+  it("computes hero-tracking DoF focusDistance with look-ahead and safe clamping", () => {
+    const camState = {
+      ...createInitialCameraState("diorama", true),
+      flyInElapsedSec: FLY_IN_DURATION_SEC,
+    };
+    const pose = computeCameraPose(camState, 16 / 9, true);
+    const pipFront = arenaTileToWorld(7, 10, 0.45);
+    const pipBack = arenaTileToWorld(7, 0, 0.45);
+    const focusFront = computeHeroFocusDistance(pose, pipFront, 4);
+    const focusBack = computeHeroFocusDistance(pose, pipBack, 4);
+    expect(focusBack).toBeGreaterThan(focusFront);
+    expect(focusFront).toBeGreaterThanOrEqual(2);
+    expect(focusBack).toBeLessThanOrEqual(pose.far * 0.8);
+
+    // Clamping bounds & degenerate zero-length look ray fallback
+    expect(computeHeroFocusDistance(pose, pose.position, -10)).toBe(2);
+    expect(computeHeroFocusDistance(pose, pipFront, Number.NaN)).toBeCloseTo(
+      computeHeroFocusDistance(pose, pipFront, 4),
+      5,
+    );
+    expect(
+      computeHeroFocusDistance({ ...pose, lookAt: pose.position }, pipFront, 4),
+    ).toBe(pose.focusDistance);
   });
 });

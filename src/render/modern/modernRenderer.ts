@@ -5,7 +5,7 @@ import {
   DirectionalLight,
   DynamicDrawUsage,
   Euler,
-  Fog,
+  FogExp2,
   HemisphereLight,
   InstancedMesh,
   Matrix4,
@@ -46,8 +46,10 @@ import {
   CAMERA_NEAR,
   advanceCameraState,
   computeCameraPose,
+  computeHeroFocusDistance,
   createInitialCameraState,
   type ModernCameraState,
+  type Vec3Tuple,
 } from "./cameraPlanner.js";
 import type { ModelId } from "./modelManifest.js";
 import {
@@ -67,6 +69,10 @@ import {
   createPearlDecalTexture,
   disposeObject3DResources,
 } from "./proceduralModels.js";
+import {
+  createProceduralPbrTextureSet,
+  type ProceduralPbrTextureSet,
+} from "./proceduralTextures.js";
 import {
   createSharedTslMaterials,
   type SharedTslMaterials,
@@ -110,6 +116,7 @@ export interface ModernRendererConfig {
   readonly createMaterials?: (
     palette: ModernThemePalette,
     preset: ReturnType<typeof resolveQualityPreset>,
+    textures?: ProceduralPbrTextureSet,
   ) => SharedTslMaterials;
   readonly observeResize?: (
     container: HTMLElement,
@@ -188,6 +195,7 @@ export class ModernRenderer implements Renderer {
   private container: HTMLElement | null = null;
   private backend: ModernRenderBackend | null = null;
   private materials: SharedTslMaterials | null = null;
+  private proceduralTextures: ProceduralPbrTextureSet | null = null;
   private cleanupResize: (() => void) | null = null;
 
   private scene: Scene | null = null;
@@ -224,6 +232,7 @@ export class ModernRenderer implements Renderer {
   private captureBurstPool: Mesh[] = [];
 
   private cameraState: ModernCameraState;
+  private lastPipPos: Vec3Tuple | null = null;
   private vfxState: ModernVfxState = INITIAL_MODERN_VFX_STATE;
   private lastRenderMs: number | null = null;
   private lastFrame: RenderFrame | null = null;
@@ -289,7 +298,7 @@ export class ModernRenderer implements Renderer {
     const palette = getModernThemePalette(this.activeTheme);
     const scene = new Scene();
     scene.background = new Color(palette.waterBackground);
-    scene.fog = new Fog(palette.fogColor, palette.fogNear, palette.fogFar);
+    scene.fog = new FogExp2(palette.fogColor, palette.fogDensity);
 
     const width = Math.max(1, container.clientWidth || FALLBACK_VIEWPORT_WIDTH);
     const height = Math.max(
@@ -332,7 +341,15 @@ export class ModernRenderer implements Renderer {
       this.options.quality,
       backend.isWebGLFallback,
     );
-    this.materials = this.createMaterials(palette, preset);
+    this.proceduralTextures = createProceduralPbrTextureSet(
+      backend.maxAnisotropy,
+    );
+    this.materials = this.createMaterials(
+      palette,
+      preset,
+      this.proceduralTextures,
+    );
+    backend.setEnvironmentTheme(palette);
     this.buildStaticSceneScaffold(scene, palette, preset);
     this.applyCameraPose(aspect);
 
@@ -491,9 +508,14 @@ export class ModernRenderer implements Renderer {
     }
 
     // Continuous seabed foundation slab underneath tile_floor tiles
+    const slabMat = new MeshStandardMaterial({
+      color: palette.bedrock,
+      roughness: 0.9,
+    });
+    this.applySeabedSlabTextures(slabMat, palette.theme);
     const slab = new Mesh(
       new BoxGeometry(ARENA_WORLD_WIDTH, 0.35, ARENA_WORLD_DEPTH),
-      new MeshStandardMaterial({ color: palette.bedrock, roughness: 0.88 }),
+      slabMat,
     );
     slab.name = "seabed_slab";
     slab.position.set(0, -0.215, 0);
@@ -643,6 +665,7 @@ export class ModernRenderer implements Renderer {
       backend.isWebGLFallback,
     );
 
+    this.lastPipPos = { x: plan.pip.x, y: plan.pip.y + 0.45, z: plan.pip.z };
     this.syncThemeAndLighting(scene, palette, preset, plan);
     this.materials?.update(plan.elapsedSec, palette, preset);
     this.syncEnvironmentInstances(plan, palette);
@@ -659,6 +682,25 @@ export class ModernRenderer implements Renderer {
     backend.render();
   }
 
+  private applySeabedSlabTextures(
+    mat: MeshStandardMaterial,
+    theme: LevelTheme,
+  ): void {
+    const tex = this.proceduralTextures;
+    if (tex === null) {
+      return;
+    }
+    const useVolcanic = theme === "showcase_volcanic";
+    const source = useVolcanic ? tex.volcanicBasalt : tex.sand;
+    mat.map = source.map;
+    mat.normalMap = source.normalMap;
+    mat.roughnessMap = source.roughnessMap;
+    mat.emissiveMap = useVolcanic ? tex.volcanicBasalt.emissiveMap : null;
+    mat.emissive.set(useVolcanic ? "#ff7a33" : "#000000");
+    mat.emissiveIntensity = useVolcanic ? 1.15 : 0;
+    mat.needsUpdate = true;
+  }
+
   private applyCameraPose(aspect: number): void {
     if (this.camera === null) {
       return;
@@ -667,6 +709,10 @@ export class ModernRenderer implements Renderer {
       this.cameraState,
       aspect,
       this.options.reducedMotion,
+    );
+    const preset = resolveQualityPreset(
+      this.options.quality,
+      this.backend?.isWebGLFallback ?? false,
     );
     this.camera.fov = pose.fovDeg;
     this.camera.near = pose.near;
@@ -678,7 +724,20 @@ export class ModernRenderer implements Renderer {
       this.camera.rotateZ(pose.shakeRollRad);
     }
     this.camera.updateProjectionMatrix();
-    this.backend?.setFocusDistance(pose.focusDistance);
+    const pipTarget = this.lastPipPos;
+    const focusDistance =
+      pipTarget !== null
+        ? computeHeroFocusDistance(
+            pose,
+            pipTarget,
+            preset.dofFocusLookAheadTiles,
+          )
+        : pose.focusDistance;
+    this.backend?.setFocusDistance(focusDistance);
+    this.materials?.setCameraRayTargets(
+      pose.position,
+      pipTarget ?? pose.lookAt,
+    );
   }
 
   private syncThemeAndLighting(
@@ -692,17 +751,18 @@ export class ModernRenderer implements Renderer {
       if (scene.background instanceof Color) {
         scene.background.set(palette.waterBackground);
       }
-      if (scene.fog instanceof Fog) {
+      if (scene.fog instanceof FogExp2) {
         scene.fog.color.set(palette.fogColor);
-        scene.fog.near = palette.fogNear;
-        scene.fog.far = palette.fogFar;
+        scene.fog.density = palette.fogDensity;
       }
+      this.backend?.setEnvironmentTheme(palette);
       const slab = scene.getObjectByName("seabed_slab");
       if (
         slab instanceof Mesh &&
         slab.material instanceof MeshStandardMaterial
       ) {
         slab.material.color.set(palette.bedrock);
+        this.applySeabedSlabTextures(slab.material, plan.theme);
       }
     }
 
@@ -1598,6 +1658,9 @@ export class ModernRenderer implements Renderer {
 
     this.materials?.dispose();
     this.materials = null;
+    this.proceduralTextures?.dispose();
+    this.proceduralTextures = null;
+    this.lastPipPos = null;
   }
 
   private teardownSceneAndBackend(): void {
