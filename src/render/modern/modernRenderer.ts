@@ -83,7 +83,7 @@ const MAX_FLOOR_INSTANCES = 195;
 const MAX_WALL_INSTANCES = 260;
 const MAX_TELEGRAPH_INSTANCES = 195;
 const MAX_EXPLOSION_INSTANCES = 64;
-const MAX_PARTICLE_INSTANCES = 256;
+const MAX_PARTICLE_INSTANCES = 384;
 const MAX_SPAWNER_INSTANCES = 16;
 const MAX_DYNAMIC_LIGHT_POOL = 8;
 
@@ -373,6 +373,9 @@ export class ModernRenderer implements Renderer {
       currState: frame.currState,
       alpha: frame.alpha,
       events: [],
+      ...(frame.simSpeedMultiplier !== undefined
+        ? { simSpeedMultiplier: frame.simSpeedMultiplier }
+        : {}),
     };
     this.drawFrame(frame, dtSec);
   }
@@ -909,13 +912,12 @@ export class ModernRenderer implements Renderer {
     }
 
     if (this.particleInstanced !== null) {
-      const count = Math.min(plan.particles.length, MAX_PARTICLE_INSTANCES);
-      for (let i = 0; i < count; i += 1) {
-        const p = plan.particles[i];
-        if (p === undefined) continue;
+      let particleCount = 0;
+      for (const p of plan.particles) {
+        if (particleCount >= MAX_PARTICLE_INSTANCES) break;
         this.setInstanceTransform(
           this.particleInstanced,
-          i,
+          particleCount,
           p.x,
           p.y,
           p.z,
@@ -927,8 +929,47 @@ export class ModernRenderer implements Renderer {
           p.scale,
           p.color,
         );
+        particleCount += 1;
       }
-      this.particleInstanced.count = count;
+      for (const flash of plan.captureFlashes) {
+        if (particleCount >= MAX_PARTICLE_INSTANCES) break;
+        const s = flash.scale * 0.45;
+        this.setInstanceTransform(
+          this.particleInstanced,
+          particleCount,
+          flash.x,
+          flash.y,
+          flash.z,
+          0,
+          0,
+          0,
+          s,
+          s,
+          s,
+          flash.color,
+        );
+        particleCount += 1;
+      }
+      for (const ab of plan.ambientBubbles) {
+        if (particleCount >= MAX_PARTICLE_INSTANCES) break;
+        const s = ab.radius * 1.4;
+        this.setInstanceTransform(
+          this.particleInstanced,
+          particleCount,
+          ab.x,
+          ab.y,
+          ab.z,
+          0,
+          0,
+          0,
+          s,
+          s,
+          s,
+          MODERN_ENTITY_COLORS.bubbleClear,
+        );
+        particleCount += 1;
+      }
+      this.particleInstanced.count = particleCount;
       this.particleInstanced.instanceMatrix.needsUpdate = true;
       if (this.particleInstanced.instanceColor !== null) {
         this.particleInstanced.instanceColor.needsUpdate = true;

@@ -21,6 +21,7 @@ import {
   type SlidingBubble,
 } from "../../sim/index.js";
 import { canInterpolateStates, clampAlpha } from "../retro/layoutPlanner.js";
+import { SCATTER_STAR_COLORS } from "../retro/retroVfx.js";
 import type { RenderFrame, ResolvedRendererOptions } from "../renderer.js";
 import { arenaTileToWorld, yawForCardinalDir } from "./cameraPlanner.js";
 import type { ModelId } from "./modelManifest.js";
@@ -62,6 +63,26 @@ export interface ActiveVfxBurst3d {
   readonly seeds: readonly ActiveBurstParticleSeed[];
 }
 
+export interface ActiveCaptureFlash3d {
+  readonly kind: "white_burst" | "capture_ring";
+  readonly x: number;
+  readonly y: number;
+  readonly z: number;
+  readonly ageSec: number;
+  readonly durationSec: number;
+  readonly color: string;
+}
+
+export interface ActiveScorePopup3d {
+  readonly x: number;
+  readonly y: number;
+  readonly z: number;
+  readonly points: number;
+  readonly color: string;
+  readonly ageSec: number;
+  readonly durationSec: number;
+}
+
 /** Persistent cosmetic 3D VFX and particle state owned by ModernRenderer. */
 export interface ModernVfxState {
   readonly levelId: string;
@@ -69,6 +90,8 @@ export interface ModernVfxState {
   readonly elapsedSec: number;
   readonly nudges: readonly ActiveBubbleNudge3d[];
   readonly bursts: readonly ActiveVfxBurst3d[];
+  readonly captureFlashes: readonly ActiveCaptureFlash3d[];
+  readonly scorePopups: readonly ActiveScorePopup3d[];
   readonly bossHurtFlashSec: number;
 }
 
@@ -78,6 +101,8 @@ export const INITIAL_MODERN_VFX_STATE: ModernVfxState = Object.freeze({
   elapsedSec: 0,
   nudges: [],
   bursts: [],
+  captureFlashes: [],
+  scorePopups: [],
   bossHurtFlashSec: 0,
 });
 
@@ -224,6 +249,32 @@ export interface PlannedParticle3d {
   readonly color: string;
 }
 
+export interface PlannedScorePopup3d {
+  readonly x: number;
+  readonly y: number;
+  readonly z: number;
+  readonly points: number;
+  readonly color: string;
+  readonly progress: number;
+}
+
+export interface PlannedCaptureFlash3d {
+  readonly x: number;
+  readonly y: number;
+  readonly z: number;
+  readonly kind: "white_burst" | "capture_ring";
+  readonly scale: number;
+  readonly opacity: number;
+  readonly color: string;
+}
+
+export interface PlannedAmbientBubble3d {
+  readonly x: number;
+  readonly y: number;
+  readonly z: number;
+  readonly radius: number;
+}
+
 export interface PlannedDynamicLight3d {
   readonly x: number;
   readonly y: number;
@@ -253,6 +304,9 @@ export interface ModernScenePlan {
   readonly tentacles: readonly PlannedTentacle3d[];
   readonly explosions: readonly PlannedExplosion3d[];
   readonly particles: readonly PlannedParticle3d[];
+  readonly scorePopups: readonly PlannedScorePopup3d[];
+  readonly captureFlashes: readonly PlannedCaptureFlash3d[];
+  readonly ambientBubbles: readonly PlannedAmbientBubble3d[];
   readonly dynamicLights: readonly PlannedDynamicLight3d[];
 }
 
@@ -261,6 +315,7 @@ function buildBurstSeeds(
   color: string,
   count: number,
   speed: number,
+  palette?: readonly string[],
 ): ActiveBurstParticleSeed[] {
   const seeds: ActiveBurstParticleSeed[] = [];
   for (let i = 0; i < count; i += 1) {
@@ -271,7 +326,7 @@ function buildBurstSeeds(
       vy: elev,
       vz: Math.sin(angle) * speed,
       scale: kind === "blast" ? 0.16 : 0.11,
-      color,
+      color: palette?.[i % palette.length] ?? color,
     });
   }
   return seeds;
@@ -285,30 +340,46 @@ export function advanceModernVfxState(
   reducedMotion: boolean,
 ): ModernVfxState {
   const safeDt = Number.isFinite(dtSec) && dtSec > 0 ? Math.min(0.1, dtSec) : 0;
+  const fastForward = (frame.simSpeedMultiplier ?? 1) > 1;
+  const suppressMotion = reducedMotion || fastForward;
   const { currState, events } = frame;
   const reset =
     prev.levelId !== currState.levelId || currState.tick < prev.lastTick;
 
-  const agedNudges = reset
-    ? []
-    : prev.nudges
-        .map((n) => ({ ...n, ageSec: n.ageSec + safeDt }))
-        .filter((n) => n.ageSec < n.durationSec);
+  const agedNudges =
+    reset || fastForward
+      ? []
+      : prev.nudges
+          .map((n) => ({ ...n, ageSec: n.ageSec + safeDt }))
+          .filter((n) => n.ageSec < n.durationSec);
 
   const agedBursts =
-    reset || reducedMotion
+    reset || suppressMotion
       ? []
       : prev.bursts
           .map((b) => ({ ...b, ageSec: b.ageSec + safeDt }))
           .filter((b) => b.ageSec < b.durationSec);
 
-  let bossHurtFlashSec = reset
-    ? 0
-    : Math.max(0, prev.bossHurtFlashSec - safeDt);
+  const agedCaptureFlashes =
+    reset || suppressMotion
+      ? []
+      : prev.captureFlashes
+          .map((f) => ({ ...f, ageSec: f.ageSec + safeDt }))
+          .filter((f) => f.ageSec < f.durationSec);
+
+  const agedScorePopups =
+    reset || suppressMotion
+      ? []
+      : prev.scorePopups
+          .map((p) => ({ ...p, ageSec: p.ageSec + safeDt }))
+          .filter((p) => p.ageSec < p.durationSec);
+
+  let bossHurtFlashSec =
+    reset || fastForward ? 0 : Math.max(0, prev.bossHurtFlashSec - safeDt);
 
   for (const event of events) {
-    if (reducedMotion) {
-      if (event.type === "bossDamaged") {
+    if (suppressMotion) {
+      if (event.type === "bossDamaged" && !fastForward) {
         bossHurtFlashSec = BOSS_HURT_FLASH_SEC;
       }
       continue;
@@ -331,10 +402,22 @@ export function advanceModernVfxState(
             2.2,
           ),
         });
+        if (event.points > 0) {
+          agedScorePopups.push({
+            x: pt.x,
+            y: pt.y + 0.35,
+            z: pt.z,
+            points: event.points,
+            color: MODERN_ENTITY_COLORS.bubbleClear,
+            ageSec: 0,
+            durationSec: 0.6,
+          });
+        }
         break;
       }
       case "enemyCrushed": {
         const pt = arenaTileToWorld(event.x, event.y, 0.45);
+        const scatterCount = Math.min(6, Math.max(3, 2 + event.comboCount));
         agedBursts.push({
           kind: "pop",
           x: pt.x,
@@ -342,11 +425,67 @@ export function advanceModernVfxState(
           z: pt.z,
           ageSec: 0,
           durationSec: 0.42,
+          seeds: [
+            ...buildBurstSeeds(
+              "pop",
+              MODERN_ENTITY_COLORS.telegraphWarn,
+              4,
+              1.6,
+            ),
+            ...buildBurstSeeds(
+              "pop",
+              MODERN_ENTITY_COLORS.telegraphWarn,
+              scatterCount,
+              2.8,
+              SCATTER_STAR_COLORS,
+            ),
+          ],
+        });
+        agedCaptureFlashes.push({
+          kind: "white_burst",
+          x: pt.x,
+          y: pt.y,
+          z: pt.z,
+          ageSec: 0,
+          durationSec: 0.2,
+          color: "#FFFFFF",
+        });
+        if (event.points > 0) {
+          agedScorePopups.push({
+            x: pt.x,
+            y: pt.y + 0.4,
+            z: pt.z,
+            points: event.points,
+            color: MODERN_ENTITY_COLORS.telegraphWarn,
+            ageSec: 0,
+            durationSec: 0.72,
+          });
+        }
+        break;
+      }
+      case "enemyTrapped": {
+        const pt = arenaTileToWorld(event.x, event.y, 0.42);
+        agedCaptureFlashes.push({
+          kind: "capture_ring",
+          x: pt.x,
+          y: pt.y,
+          z: pt.z,
+          ageSec: 0,
+          durationSec: 0.32,
+          color: MODERN_ENTITY_COLORS.trappedShell,
+        });
+        agedBursts.push({
+          kind: "glint",
+          x: pt.x,
+          y: pt.y,
+          z: pt.z,
+          ageSec: 0,
+          durationSec: 0.26,
           seeds: buildBurstSeeds(
-            "pop",
-            MODERN_ENTITY_COLORS.telegraphWarn,
-            10,
-            2.6,
+            "glint",
+            MODERN_ENTITY_COLORS.trappedShell,
+            6,
+            1.8,
           ),
         });
         break;
@@ -394,8 +533,12 @@ export function advanceModernVfxState(
         break;
       }
       case "jewelFused": {
+        let sumX = 0;
+        let sumZ = 0;
         for (const tile of event.tiles) {
           const pt = arenaTileToWorld(tile.x, tile.y, 0.48);
+          sumX += pt.x;
+          sumZ += pt.z;
           agedBursts.push({
             kind: "fusion",
             x: pt.x,
@@ -411,6 +554,69 @@ export function advanceModernVfxState(
             ),
           });
         }
+        if (event.tiles.length > 0 && event.points > 0) {
+          agedScorePopups.push({
+            x: sumX / event.tiles.length,
+            y: 0.85,
+            z: sumZ / event.tiles.length,
+            points: event.points,
+            color: MODERN_ENTITY_COLORS.jewel,
+            ageSec: 0,
+            durationSec: 0.8,
+          });
+        }
+        break;
+      }
+      case "drifterCollected": {
+        const pt = arenaTileToWorld(event.x, event.y, 0.45);
+        agedCaptureFlashes.push({
+          kind: "capture_ring",
+          x: pt.x,
+          y: pt.y,
+          z: pt.z,
+          ageSec: 0,
+          durationSec: 0.3,
+          color: MODERN_ENTITY_COLORS.pearlGold,
+        });
+        if (event.points > 0) {
+          agedScorePopups.push({
+            x: pt.x,
+            y: pt.y + 0.38,
+            z: pt.z,
+            points: event.points,
+            color: MODERN_ENTITY_COLORS.pearlGold,
+            ageSec: 0,
+            durationSec: 0.65,
+          });
+        }
+        break;
+      }
+      case "pipDied": {
+        const pt = arenaTileToWorld(event.x, event.y, 0.48);
+        agedCaptureFlashes.push({
+          kind: "white_burst",
+          x: pt.x,
+          y: pt.y,
+          z: pt.z,
+          ageSec: 0,
+          durationSec: 0.25,
+          color: "#FFFFFF",
+        });
+        agedBursts.push({
+          kind: "pop",
+          x: pt.x,
+          y: pt.y,
+          z: pt.z,
+          ageSec: 0,
+          durationSec: 0.4,
+          seeds: buildBurstSeeds(
+            "pop",
+            MODERN_ENTITY_COLORS.telegraphWarn,
+            6,
+            2.4,
+            SCATTER_STAR_COLORS,
+          ),
+        });
         break;
       }
       case "currentDeflect": {
@@ -434,6 +640,15 @@ export function advanceModernVfxState(
       case "bossDamaged": {
         bossHurtFlashSec = BOSS_HURT_FLASH_SEC;
         const pt = arenaTileToWorld(event.x, event.y, 0.8);
+        agedCaptureFlashes.push({
+          kind: "white_burst",
+          x: pt.x,
+          y: pt.y,
+          z: pt.z,
+          ageSec: 0,
+          durationSec: 0.24,
+          color: "#FFFFFF",
+        });
         agedBursts.push({
           kind: "boss_hit",
           x: pt.x,
@@ -472,6 +687,17 @@ export function advanceModernVfxState(
               4.6,
             ),
           });
+          if (event.score > 0) {
+            agedScorePopups.push({
+              x: pt.x,
+              y: pt.y + 0.6,
+              z: pt.z,
+              points: event.score,
+              color: MODERN_ENTITY_COLORS.krakenGlow,
+              ageSec: 0,
+              durationSec: 0.9,
+            });
+          }
         }
         break;
       }
@@ -483,9 +709,11 @@ export function advanceModernVfxState(
   return {
     levelId: currState.levelId,
     lastTick: currState.tick,
-    elapsedSec: reducedMotion ? 0 : reset ? safeDt : prev.elapsedSec + safeDt,
+    elapsedSec: suppressMotion ? 0 : reset ? safeDt : prev.elapsedSec + safeDt,
     nudges: agedNudges,
     bursts: agedBursts,
+    captureFlashes: agedCaptureFlashes,
+    scorePopups: agedScorePopups,
     bossHurtFlashSec,
   };
 }
@@ -1253,9 +1481,9 @@ function planExplosions3d(state: Readonly<RunState>): PlannedExplosion3d[] {
 function planParticles3d(
   vfx: ModernVfxState,
   particleScale: number,
-  reducedMotion: boolean,
+  suppressMotion: boolean,
 ): PlannedParticle3d[] {
-  if (reducedMotion || particleScale <= 0) {
+  if (suppressMotion || particleScale <= 0) {
     return [];
   }
   const particles: PlannedParticle3d[] = [];
@@ -1278,6 +1506,71 @@ function planParticles3d(
     }
   }
   return particles;
+}
+
+function planScorePopups3d(
+  vfx: ModernVfxState,
+  suppressMotion: boolean,
+): PlannedScorePopup3d[] {
+  if (suppressMotion) {
+    return [];
+  }
+  return vfx.scorePopups.map((p) => {
+    const progress = Math.min(1, p.ageSec / Math.max(0.01, p.durationSec));
+    return {
+      x: p.x,
+      y: p.y + progress * 0.7,
+      z: p.z,
+      points: p.points,
+      color: p.color,
+      progress,
+    };
+  });
+}
+
+function planCaptureFlashes3d(
+  vfx: ModernVfxState,
+  suppressMotion: boolean,
+): PlannedCaptureFlash3d[] {
+  if (suppressMotion) {
+    return [];
+  }
+  return vfx.captureFlashes.map((f) => {
+    const progress = Math.min(1, f.ageSec / Math.max(0.01, f.durationSec));
+    return {
+      x: f.x,
+      y: f.y,
+      z: f.z,
+      kind: f.kind,
+      scale:
+        f.kind === "capture_ring"
+          ? 0.35 + progress * 0.75
+          : 0.65 - progress * 0.35,
+      opacity: Math.max(0.1, 1 - progress),
+      color: f.color,
+    };
+  });
+}
+
+function planAmbientBubbles3d(
+  vfx: ModernVfxState,
+  suppressMotion: boolean,
+): PlannedAmbientBubble3d[] {
+  if (suppressMotion) {
+    return [];
+  }
+  const bubbles: PlannedAmbientBubble3d[] = [];
+  for (let i = 0; i < 12; i += 1) {
+    const speed = 0.45 + (i % 4) * 0.18;
+    const heightSpan = 3.8;
+    const y = 0.15 + ((vfx.elapsedSec * speed + i * 0.67) % heightSpan);
+    const x =
+      -7.2 + ((i * 1.37) % 14.4) + Math.sin(vfx.elapsedSec * 1.6 + i) * 0.25;
+    const z = -4.6 + ((i * 2.13) % 9.2);
+    const radius = 0.08 + (i % 4) * 0.025;
+    bubbles.push({ x, y, z, radius });
+  }
+  return bubbles;
 }
 
 function planDynamicLights3d(
@@ -1410,6 +1703,9 @@ export function planModernScene(
   const boss = planBoss3d(frame.currState, vfx, options);
   const explosions = planExplosions3d(frame.currState);
 
+  const fastForward = (frame.simSpeedMultiplier ?? 1) > 1;
+  const suppressMotion = options.reducedMotion || fastForward;
+
   return {
     theme: frame.currState.arena.theme,
     elapsedSec: vfx.elapsedSec,
@@ -1417,7 +1713,7 @@ export function planModernScene(
     outerWalls,
     innerWalls,
     currents: planCurrents3d(frame.currState),
-    ammoSpawners: planSpawners3d(frame.currState, vfx, options.reducedMotion),
+    ammoSpawners: planSpawners3d(frame.currState, vfx, suppressMotion),
     floorTelegraphs: planFloorTelegraphs3d(
       frame.currState,
       options.reducedMotion,
@@ -1430,11 +1726,10 @@ export function planModernScene(
     boss,
     tentacles: planTentacles3d(frame.currState),
     explosions,
-    particles: planParticles3d(
-      vfx,
-      preset.particleScale,
-      options.reducedMotion,
-    ),
+    particles: planParticles3d(vfx, preset.particleScale, suppressMotion),
+    scorePopups: planScorePopups3d(vfx, suppressMotion),
+    captureFlashes: planCaptureFlashes3d(vfx, suppressMotion),
+    ambientBubbles: planAmbientBubbles3d(vfx, suppressMotion),
     dynamicLights: planDynamicLights3d(
       frame.currState.arena.theme,
       bubbles,

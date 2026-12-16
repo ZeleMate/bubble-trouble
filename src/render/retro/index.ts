@@ -8,4 +8,5 @@ export * from "./sheetAtlas.js";
 export * from "./layoutPlanner.js";
 export * from "./animationPlanner.js";
 export * from "./retroHud.js";
+export * from "./retroVfx.js";
 export * from "./retroRenderer.js";

@@ -975,4 +975,207 @@ describe("retro animation, bounce pip, telegraph, and VFX planner", () => {
       true,
     );
   });
+
+  it("plans 1996 arcade VFX (starbursts, scatter stars, score popups, capture rings, ambient bubbles, silhouettes) and suppresses cleanly under reducedMotion and fast-forward", () => {
+    const base = createInitialRunState(ACT1_CLASSIC_LEVELS, {
+      mode: "classic",
+      seed: 11,
+    });
+    const playing: RunState = {
+      ...base,
+      tick: 20,
+      phase: "playing",
+      arena: {
+        ...base.arena,
+        enemies: [
+          {
+            entityId: 301,
+            archetype: "crab",
+            state: "incubating",
+            x: 4,
+            y: 4,
+            dir: "right",
+            stateTicks: 30,
+            cooldownTicks: 0,
+          },
+          {
+            entityId: 302,
+            archetype: "jelly",
+            state: "trapped",
+            x: 6,
+            y: 4,
+            dir: "left",
+            stateTicks: 40,
+            cooldownTicks: 0,
+          },
+        ],
+      },
+    };
+
+    const events: SimEvent[] = [
+      {
+        type: "bubblePopped",
+        tick: 20,
+        entityId: 10,
+        kind: "clear",
+        x: 2,
+        y: 3,
+        points: 50,
+        reason: "blocked_push",
+      },
+      {
+        type: "enemyCrushed",
+        tick: 20,
+        entityId: 302,
+        archetype: "jelly",
+        x: 6,
+        y: 4,
+        points: 400,
+        comboCount: 2,
+        multiplier: 2,
+      },
+      {
+        type: "enemyTrapped",
+        tick: 20,
+        entityId: 303,
+        archetype: "squid",
+        x: 8,
+        y: 5,
+        source: "ink_trap",
+      },
+      {
+        type: "jewelFused",
+        tick: 20,
+        tiles: [
+          { x: 5, y: 5 },
+          { x: 5, y: 6 },
+        ],
+        points: 800,
+        pattern: "edge",
+      },
+      {
+        type: "drifterCollected",
+        tick: 20,
+        entityId: 400,
+        kind: "pearl",
+        x: 9,
+        y: 3,
+        points: 500,
+        letter: "L",
+        pearlCompleted: true,
+      },
+      {
+        type: "dynamiteDetonated",
+        tick: 20,
+        entityId: 401,
+        kind: "dynamite_super",
+        x: 7,
+        y: 7,
+        blastTiles: [{ x: 7, y: 7 }],
+      },
+      {
+        type: "pipDied",
+        tick: 20,
+        x: 7,
+        y: 10,
+        cause: "enemy",
+      },
+    ];
+
+    const vfx1 = advanceVfxState(
+      INITIAL_RETRO_VFX_STATE,
+      {
+        prevState: playing,
+        currState: playing,
+        alpha: 0,
+        events,
+      },
+      DEFAULT_RENDERER_OPTIONS,
+    );
+    const vfx2 = advanceVfxState(
+      vfx1,
+      {
+        prevState: playing,
+        currState: { ...playing, tick: 21 },
+        alpha: 0,
+        events: [],
+      },
+      DEFAULT_RENDERER_OPTIONS,
+    );
+    const scene = planRetroScene(
+      {
+        prevState: playing,
+        currState: { ...playing, tick: 21 },
+        alpha: 0,
+        events: [],
+      },
+      vfx2,
+      DEFAULT_RENDERER_OPTIONS,
+    );
+
+    expect(scene.starbursts.length).toBeGreaterThanOrEqual(4);
+    expect(scene.scatterStars.length).toBeGreaterThanOrEqual(10);
+    expect(scene.scorePopups.map((p) => p.points)).toEqual([50, 400, 800, 500]);
+    expect(scene.flashes.some((f) => f.kind === "white_burst")).toBe(true);
+    expect(scene.flashes.some((f) => f.kind === "capture_ring")).toBe(true);
+    expect(scene.ambientBubbles.length).toBeGreaterThan(0);
+    expect(
+      scene.enemies.find((e) => e.silhouetteMode === "incubating")
+        ?.silhouetteArchetype,
+    ).toBe("crab");
+    expect(
+      scene.enemies.find((e) => e.silhouetteMode === "trapped")
+        ?.silhouetteArchetype,
+    ).toBe("jelly");
+
+    // Reduced motion suppresses scatter stars, starbursts, flashes, and ambient drift, keeping static score popups
+    const reducedOpts: ResolvedRendererOptions = {
+      ...DEFAULT_RENDERER_OPTIONS,
+      reducedMotion: true,
+    };
+    const reducedVfx = advanceVfxState(
+      INITIAL_RETRO_VFX_STATE,
+      { prevState: playing, currState: playing, alpha: 0, events },
+      reducedOpts,
+    );
+    const reducedScene = planRetroScene(
+      { prevState: playing, currState: playing, alpha: 0, events: [] },
+      reducedVfx,
+      reducedOpts,
+    );
+    expect(reducedScene.starbursts).toHaveLength(0);
+    expect(reducedScene.scatterStars).toHaveLength(0);
+    expect(reducedScene.flashes).toHaveLength(0);
+    expect(reducedScene.ambientBubbles).toHaveLength(0);
+    expect(reducedScene.scorePopups.length).toBe(4);
+
+    // Replay fast-forward (> 1x) suppresses transient noisy VFX and ambient drift cleanly
+    const ffVfx = advanceVfxState(
+      vfx2,
+      {
+        prevState: playing,
+        currState: { ...playing, tick: 22 },
+        alpha: 0,
+        events,
+        simSpeedMultiplier: 4,
+      },
+      DEFAULT_RENDERER_OPTIONS,
+    );
+    const ffScene = planRetroScene(
+      {
+        prevState: playing,
+        currState: { ...playing, tick: 22 },
+        alpha: 0,
+        events: [],
+        simSpeedMultiplier: 4,
+      },
+      ffVfx,
+      DEFAULT_RENDERER_OPTIONS,
+    );
+    expect(ffScene.starbursts).toHaveLength(0);
+    expect(ffScene.scatterStars).toHaveLength(0);
+    expect(ffScene.flashes).toHaveLength(0);
+    expect(ffScene.scorePopups).toHaveLength(0);
+    expect(ffScene.ambientBubbles).toHaveLength(0);
+  });
 });

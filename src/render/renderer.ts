@@ -6,6 +6,7 @@ export interface RenderFrame {
   readonly currState: Readonly<RunState>;
   readonly alpha: number;
   readonly events: readonly SimEvent[];
+  readonly simSpeedMultiplier?: number;
 }
 
 /** Presentation options shared across Retro and Modern renderers. */

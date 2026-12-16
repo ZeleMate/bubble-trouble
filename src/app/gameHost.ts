@@ -691,6 +691,7 @@ export function createClassicMacGameHost(
       currState,
       alpha: 0,
       events: [],
+      simSpeedMultiplier: getActiveSpeedMultiplier(),
     });
     syncHudAndAudio([]);
   };
@@ -876,6 +877,7 @@ export function createClassicMacGameHost(
       currState,
       alpha: 0,
       events: [],
+      simSpeedMultiplier: getActiveSpeedMultiplier(),
     });
     syncHudAndAudio([]);
     return { ok: true, replay };
@@ -916,6 +918,7 @@ export function createClassicMacGameHost(
       currState,
       alpha: 0,
       events: [],
+      simSpeedMultiplier: getActiveSpeedMultiplier(),
     });
     mountedShell.updateSettings(uiSettings);
   };
@@ -1346,6 +1349,7 @@ export function createClassicMacGameHost(
         currState,
         alpha: 1,
         events: [],
+        simSpeedMultiplier: speedMultiplier,
       });
       syncHudAndAudio([]);
       return;
@@ -1402,6 +1406,7 @@ export function createClassicMacGameHost(
       currState,
       alpha,
       events: frameEvents,
+      simSpeedMultiplier: speedMultiplier,
     });
     syncHudAndAudio(frameEvents);
   };

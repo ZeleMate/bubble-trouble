@@ -1762,4 +1762,84 @@ describe("Modern 3D VFX planner and ModernRenderer", () => {
     renderer.dispose();
     expect(disposed).toEqual(suns);
   });
+
+  it("plans arcade VFX bursts, capture flashes, score popups, and ambient bubbles while suppressing on reducedMotion and fast-forward", () => {
+    const base = createInitialRunState(ACT1_CLASSIC_LEVELS, {
+      mode: "classic",
+      seed: 9,
+    });
+    const frame: RenderFrame = {
+      prevState: base,
+      currState: { ...base, tick: 15, phase: "playing" },
+      alpha: 0,
+      events: [
+        {
+          type: "enemyCrushed",
+          tick: 15,
+          entityId: 101,
+          archetype: "crab",
+          x: 5,
+          y: 5,
+          points: 400,
+          comboCount: 3,
+          multiplier: 2,
+        },
+        {
+          type: "enemyTrapped",
+          tick: 15,
+          entityId: 102,
+          archetype: "jelly",
+          x: 7,
+          y: 5,
+          source: "pearl",
+        },
+        {
+          type: "drifterCollected",
+          tick: 15,
+          entityId: 103,
+          kind: "pearl",
+          x: 9,
+          y: 5,
+          points: 500,
+          letter: "P",
+        },
+        {
+          type: "pipDied",
+          tick: 15,
+          x: 7,
+          y: 10,
+          cause: "enemy",
+        },
+      ],
+    };
+
+    const vfx = advanceModernVfxState(
+      INITIAL_MODERN_VFX_STATE,
+      frame,
+      0.016,
+      false,
+    );
+    const plan = planModernScene(frame, vfx, DEFAULT_RENDERER_OPTIONS, false);
+    expect(plan.particles.length).toBeGreaterThan(12);
+    expect(plan.captureFlashes.length).toBeGreaterThanOrEqual(3);
+    expect(plan.scorePopups.map((p) => p.points)).toEqual([400, 500]);
+    expect(plan.ambientBubbles).toHaveLength(12);
+
+    const ffFrame: RenderFrame = {
+      ...frame,
+      currState: { ...base, tick: 16, phase: "playing" },
+      simSpeedMultiplier: 2,
+    };
+    const ffVfx = advanceModernVfxState(vfx, ffFrame, 0.016, false);
+    const ffPlan = planModernScene(
+      ffFrame,
+      ffVfx,
+      DEFAULT_RENDERER_OPTIONS,
+      false,
+    );
+    expect(ffPlan.particles).toHaveLength(0);
+    expect(ffPlan.captureFlashes).toHaveLength(0);
+    expect(ffPlan.scorePopups).toHaveLength(0);
+    expect(ffPlan.ambientBubbles).toHaveLength(0);
+  });
 });

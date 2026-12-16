@@ -638,6 +638,73 @@ describe("RetroRenderer and createRenderer seam", () => {
       expect(bossHudDraws).toContainEqual([592, 453, 14, 14]);
       expect(bossHudDraws).toContainEqual([472, 452, 14, 20]);
 
+      // Verify arcade VFX draws (starburst, scatter stars, capture rings, score pop-ups, silhouettes)
+      const c01 = createInitialRunState(ACT1_CLASSIC_LEVELS, {
+        mode: "classic",
+        seed: 5,
+      });
+      const vfxState: RunState = {
+        ...c01,
+        tick: 15,
+        phase: "playing",
+        arena: {
+          ...c01.arena,
+          enemies: [
+            {
+              entityId: 501,
+              archetype: "crab",
+              state: "incubating",
+              x: 4,
+              y: 5,
+              dir: "right",
+              stateTicks: 30,
+              cooldownTicks: 0,
+            },
+          ],
+        },
+      };
+      const beforeVfxDraws = spy.calls.drawDestRects.length;
+      renderer.render({
+        prevState: vfxState,
+        currState: vfxState,
+        alpha: 0,
+        events: [
+          {
+            type: "enemyCrushed",
+            tick: 15,
+            entityId: 502,
+            archetype: "urchin",
+            x: 5,
+            y: 5,
+            points: 200,
+            comboCount: 2,
+            multiplier: 2,
+          },
+          {
+            type: "enemyTrapped",
+            tick: 15,
+            entityId: 503,
+            archetype: "jelly",
+            x: 6,
+            y: 5,
+            source: "freeze",
+          },
+        ],
+      });
+      const vfxDraws = spy.calls.drawDestRects.slice(beforeVfxDraws);
+      // Should draw 56x56 combo starburst, 44x44 white burst, 48x48 capture ring, 14x20 score popup digits, and ambient bubbles (all above y=440)
+      expect(
+        vfxDraws.some(
+          ([dx, dy, dw, dh]) => dw === 56 && dh === 56 && dx > 0 && dy < 440,
+        ),
+      ).toBe(true);
+      expect(
+        vfxDraws.some(([, dy, dw, dh]) => dw === 48 && dh === 48 && dy < 440),
+      ).toBe(true);
+      expect(
+        vfxDraws.some(([, dy, dw, dh]) => dw === 14 && dh === 20 && dy < 440),
+      ).toBe(true);
+
       renderer.dispose();
     } finally {
       vi.unstubAllGlobals();
