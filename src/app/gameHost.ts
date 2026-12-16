@@ -1288,6 +1288,8 @@ export function createClassicMacGameHost(
       mountedShell.setReplayOpen(true);
       lastTimestampMs = null;
       accumulatorMs = 0;
+      keyboardController.clear();
+      keyboardController.start(currState);
     },
     onTitleOpenAgent: () => {
       void audioSink.unlock();
@@ -1297,6 +1299,7 @@ export function createClassicMacGameHost(
       void refreshAgentHealth();
       lastTimestampMs = null;
       accumulatorMs = 0;
+      keyboardController.clear();
     },
     onTitleOpenSettings: () => {
       void audioSink.unlock();
