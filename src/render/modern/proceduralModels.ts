@@ -519,11 +519,15 @@ function buildBubbleTemplate(
     transparent: true,
     opacity: 0.72,
   });
+  const isClear = id === "bubble_clear";
   const shell = addMesh(
     body,
     new SphereGeometry(0.39, 14, 10),
     shellMat,
     [0, 0.42, 0],
+    [0, 0, 0],
+    !isClear,
+    !isClear,
   );
   shell.name = "bubble_shell";
 
