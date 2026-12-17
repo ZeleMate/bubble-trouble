@@ -72,9 +72,13 @@ export interface SharedTslMaterials {
   readonly kelpSway: MeshStandardNodeMaterial;
   readonly snellsWindowCanopy: MeshBasicNodeMaterial;
   readonly godRayCurtain: MeshBasicNodeMaterial;
+  readonly aimThread: MeshBasicNodeMaterial;
+  readonly aimTargetRipple: MeshBasicNodeMaterial;
+  readonly telegraphFissure: MeshBasicNodeMaterial;
   readonly currentFlow: MeshBasicNodeMaterial;
   readonly biolumEmissive: MeshStandardNodeMaterial;
   setCameraRayTargets(camPos: Vec3Tuple, pipPos: Vec3Tuple): void;
+  setAimThreadBounceAccent(isBounce: boolean): void;
   update(
     elapsedSec: number,
     palette: ModernThemePalette,
@@ -120,9 +124,6 @@ export function createSharedTslMaterials(
   const uCausticOuterGain = uniform(initialPalette.causticOuterGain);
   const initialLayers: number = initialPreset.causticLayers;
   const uCausticLayers = uniform(initialLayers);
-  const uBubblePhysicalMode = uniform(
-    initialPreset.bubbleMaterialMode === "physical" ? 1 : 0,
-  );
   const uFlowColor = uniform(new Color(initialPalette.currentColor));
   const uBiolumColor = uniform(new Color(initialPalette.spawnerGlow));
   const uCoralAccentColor = uniform(new Color(initialPalette.coralAccent));
@@ -132,59 +133,79 @@ export function createSharedTslMaterials(
     kind === "biolum_spores" ? 1 : kind === "hydrothermal_plumes" ? 2 : 0;
   const uCanopyMode = uniform(canopyKindValue(initialPalette.canopyKind));
   const uMotionEnabled = uniform(1);
+  const uAimBounceAccent = uniform(0);
   const uCamPos = uniform(new Vector3(0, 24, 24));
   const uPipPos = uniform(new Vector3(0, 0.45, 4));
   const cameraRayFadeNode = createCameraRayFadeNode(uCamPos, uPipPos);
 
-  // 1. BubblePhysicalMaterial (transmission + iridescence on high, Fresnel translucency on balanced)
+  // 1. BubblePhysicalMaterial (prismatic optical thin-film glass with steep Fresnel rim)
   const bubbleFresnel = dot(normalView, positionViewDirection)
     .abs()
     .oneMinus()
     .clamp(0, 1)
-    .pow(2.2);
+    .pow(2.6);
   const bubbleShimmer = sin(
-    uTime.mul(2.1).add(positionWorld.x.mul(1.7)).add(positionWorld.z.mul(1.7)),
+    uTime
+      .mul(2.1)
+      .mul(uMotionEnabled)
+      .add(positionWorld.x.mul(1.7))
+      .add(positionWorld.z.mul(1.7)),
   )
     .mul(0.22)
     .add(0.78);
-  // Use mix(a, b, t) here: the chained form t.mix(a, b) takes the blend factor as its receiver.
-  const baseBubbleOpacity = mix(
-    float(1.0),
-    float(0.28).add(bubbleFresnel.mul(0.62)),
-    float(1.0).sub(uBubblePhysicalMode),
+  const prismPhase = positionWorld.x
+    .mul(1.35)
+    .add(positionWorld.z.mul(1.35))
+    .add(uTime.mul(1.8).mul(uMotionEnabled));
+  const prismRgb = vec3(
+    sin(prismPhase).mul(0.28).add(0.72),
+    sin(prismPhase.add(2.094)).mul(0.28).add(0.72),
+    sin(prismPhase.add(4.189)).mul(0.28).add(0.72),
   );
-  const bubbleOpacityNode = baseBubbleOpacity.mul(cameraRayFadeNode);
 
-  const buildBubbleTierMat = (tintHex: string): MeshPhysicalNodeMaterial => {
+  const buildBubbleTierMat = (
+    tintHex: string,
+    coreOpacity: number,
+    prismMix: number,
+  ): MeshPhysicalNodeMaterial => {
     const tintColor = new Color(tintHex);
+    const isPhysical = initialPreset.bubbleMaterialMode === "physical";
     const mat = new MeshPhysicalNodeMaterial({
       color: tintHex,
-      roughness: initialPreset.bubbleMaterialMode === "physical" ? 0.08 : 0.14,
-      metalness: 0.02,
+      side: FrontSide,
+      roughness: isPhysical ? 0.015 : 0.045,
+      metalness: 0.0,
       ior: 1.333,
-      thickness: 0.42,
-      iridescence: initialPreset.bubbleMaterialMode === "physical" ? 0.9 : 0.35,
+      iridescence: isPhysical ? 1.0 : 0.55,
       iridescenceIOR: 1.3,
+      iridescenceThicknessMinimum: 180,
+      iridescenceThicknessMaximum: 640,
       clearcoat: 1.0,
-      clearcoatRoughness: 0.05,
-      transmission: initialPreset.bubbleMaterialMode === "physical" ? 0.82 : 0,
+      clearcoatRoughness: 0.02,
       transparent: true,
       depthWrite: false,
     });
     mat.name = `BubblePhysicalMaterial_${tintHex}`;
-    mat.opacityNode = bubbleOpacityNode;
-    mat.emissiveNode = vec3(tintColor.r, tintColor.g, tintColor.b)
-      .mul(0.45)
+    const baseOpacity = float(coreOpacity).add(
+      bubbleFresnel.mul(float(0.92 - coreOpacity)),
+    );
+    mat.opacityNode = baseOpacity.mul(cameraRayFadeNode);
+    mat.emissiveNode = mix(
+      vec3(tintColor.r, tintColor.g, tintColor.b),
+      prismRgb,
+      float(prismMix),
+    )
+      .mul(0.72)
       .mul(bubbleFresnel)
       .mul(bubbleShimmer);
     return mat;
   };
 
   const bubbleTiers = {
-    0: buildBubbleTierMat(MODERN_ENTITY_COLORS.bubbleClear),
-    1: buildBubbleTierMat(MODERN_ENTITY_COLORS.bubbleBounce1),
-    2: buildBubbleTierMat(MODERN_ENTITY_COLORS.bubbleBounce2),
-    3: buildBubbleTierMat(MODERN_ENTITY_COLORS.bubbleBounce3),
+    0: buildBubbleTierMat(MODERN_ENTITY_COLORS.bubbleClear, 0.05, 0.62),
+    1: buildBubbleTierMat(MODERN_ENTITY_COLORS.bubbleBounce1, 0.07, 0.32),
+    2: buildBubbleTierMat(MODERN_ENTITY_COLORS.bubbleBounce2, 0.07, 0.32),
+    3: buildBubbleTierMat(MODERN_ENTITY_COLORS.bubbleBounce3, 0.07, 0.32),
   } as const;
   const bubblePhysical = bubbleTiers[0];
 
@@ -445,6 +466,90 @@ export function createSharedTslMaterials(
   godRayCurtain.colorNode = uGodRayColor.mul(rayShimmer);
   godRayCurtain.opacityNode = rayHoriz.mul(rayVert).mul(rayCamFade).mul(0.095);
 
+  // 9. Hydrodynamic Silk Push-Lane Aim-Thread & Target Tile Ripple
+  const aimTint = mix(
+    vec3(0.42, 0.95, 1.0),
+    vec3(1.0, 0.88, 0.48),
+    uAimBounceAccent,
+  );
+  const aimThread = new MeshBasicNodeMaterial({
+    color: "#ffffff",
+    transparent: true,
+    depthWrite: false,
+    side: DoubleSide,
+    blending: AdditiveBlending,
+  });
+  aimThread.name = "AimThreadSilkMaterial";
+  const threadCore = pow(
+    clamp(float(1.0).sub(abs(uv().x.sub(0.5)).mul(2.0)), 0.0, 1.0),
+    2.4,
+  );
+  const threadLenFade = smoothstep(0.0, 0.14, uv().y).mul(
+    smoothstep(1.0, 0.84, uv().y),
+  );
+  const threadFlow = sin(
+    uv().y.mul(14.0).sub(uTime.mul(6.5).mul(uMotionEnabled)),
+  )
+    .mul(0.25)
+    .add(0.75);
+  aimThread.colorNode = aimTint.mul(threadFlow.mul(1.35));
+  aimThread.opacityNode = threadCore
+    .mul(threadLenFade)
+    .mul(threadFlow)
+    .mul(0.72);
+
+  const aimTargetRipple = new MeshBasicNodeMaterial({
+    color: "#ffffff",
+    transparent: true,
+    depthWrite: false,
+    side: DoubleSide,
+    blending: AdditiveBlending,
+  });
+  aimTargetRipple.name = "AimTargetRippleMaterial";
+  const rippleRad = length(uv().sub(vec2(0.5, 0.5)).mul(2.0));
+  const ripplePulsePhase = fract(
+    rippleRad.mul(1.6).sub(uTime.mul(0.9).mul(uMotionEnabled)),
+  );
+  const rippleInnerWave = smoothstep(0.15, 0.45, ripplePulsePhase).mul(
+    smoothstep(0.85, 0.5, ripplePulsePhase),
+  );
+  const rippleOuterRing = smoothstep(0.68, 0.82, rippleRad).mul(
+    smoothstep(1.0, 0.86, rippleRad),
+  );
+  const rippleMask = smoothstep(1.0, 0.82, rippleRad).mul(
+    smoothstep(0.12, 0.35, rippleRad),
+  );
+  aimTargetRipple.colorNode = aimTint.mul(1.25);
+  aimTargetRipple.opacityNode = rippleOuterRing
+    .mul(0.65)
+    .add(rippleInnerWave.mul(rippleMask).mul(0.38));
+
+  // 10. Etched Floor Telegraph Fissures (per-instance color modulated)
+  const telegraphFissure = new MeshBasicNodeMaterial({
+    color: "#ffffff",
+    transparent: true,
+    depthWrite: false,
+    side: DoubleSide,
+    blending: AdditiveBlending,
+  });
+  telegraphFissure.name = "TelegraphFissureMaterial";
+  const tfCentered = uv().sub(vec2(0.5, 0.5)).mul(2.0);
+  const tfBoxDist = max(abs(tfCentered.x), abs(tfCentered.y));
+  const tfBorder = smoothstep(0.72, 0.86, tfBoxDist).mul(
+    smoothstep(1.0, 0.9, tfBoxDist),
+  );
+  const tfCrackA = smoothstep(0.16, 0.03, abs(tfCentered.x.sub(tfCentered.y)));
+  const tfCrackB = smoothstep(0.16, 0.03, abs(tfCentered.x.add(tfCentered.y)));
+  const tfCracks = max(tfCrackA, tfCrackB).mul(
+    smoothstep(0.95, 0.2, tfBoxDist),
+  );
+  const tfInnerGlow = smoothstep(0.95, 0.1, length(tfCentered)).mul(0.24);
+  telegraphFissure.opacityNode = tfBorder
+    .mul(0.72)
+    .add(tfCracks.mul(0.64))
+    .add(tfInnerGlow)
+    .clamp(0.0, 0.92);
+
   let currentBubbleMode = initialPreset.bubbleMaterialMode;
 
   return {
@@ -465,11 +570,17 @@ export function createSharedTslMaterials(
     kelpSway,
     snellsWindowCanopy,
     godRayCurtain,
+    aimThread,
+    aimTargetRipple,
+    telegraphFissure,
     currentFlow,
     biolumEmissive,
     setCameraRayTargets(camPos, pipPos) {
       uCamPos.value.set(camPos.x, camPos.y, camPos.z);
       uPipPos.value.set(pipPos.x, pipPos.y, pipPos.z);
+    },
+    setAimThreadBounceAccent(isBounce) {
+      uAimBounceAccent.value = isBounce ? 1 : 0;
     },
     update(elapsedSec, palette, preset, suppressMotion = false) {
       uTime.value = elapsedSec;
@@ -492,11 +603,9 @@ export function createSharedTslMaterials(
       if (preset.bubbleMaterialMode !== currentBubbleMode) {
         currentBubbleMode = preset.bubbleMaterialMode;
         const isPhysical = currentBubbleMode === "physical";
-        uBubblePhysicalMode.value = isPhysical ? 1 : 0;
         for (const mat of Object.values(bubbleTiers)) {
-          mat.transmission = isPhysical ? 0.82 : 0;
-          mat.iridescence = isPhysical ? 0.9 : 0.35;
-          mat.roughness = isPhysical ? 0.08 : 0.14;
+          mat.roughness = isPhysical ? 0.015 : 0.045;
+          mat.iridescence = isPhysical ? 1.0 : 0.55;
           mat.needsUpdate = true;
         }
       }
@@ -512,6 +621,9 @@ export function createSharedTslMaterials(
       kelpSway.dispose();
       snellsWindowCanopy.dispose();
       godRayCurtain.dispose();
+      aimThread.dispose();
+      aimTargetRipple.dispose();
+      telegraphFissure.dispose();
       currentFlow.dispose();
       biolumEmissive.dispose();
     },

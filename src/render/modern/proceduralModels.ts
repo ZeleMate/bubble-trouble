@@ -10,6 +10,7 @@ import {
   Float32BufferAttribute,
   Group,
   IcosahedronGeometry,
+  LatheGeometry,
   Mesh,
   MeshStandardMaterial,
   OctahedronGeometry,
@@ -18,6 +19,7 @@ import {
   SRGBColorSpace,
   SphereGeometry,
   TorusGeometry,
+  Vector2,
   Vector3,
   type Material,
   type Object3D,
@@ -57,6 +59,7 @@ function stdMat(
     readonly emissiveIntensity?: number;
     readonly transparent?: boolean;
     readonly opacity?: number;
+    readonly depthWrite?: boolean;
     readonly flatShading?: boolean;
     readonly side?: typeof DoubleSide;
   } = {},
@@ -73,6 +76,7 @@ function stdMat(
       ? { transparent: opts.transparent }
       : {}),
     ...(opts.opacity !== undefined ? { opacity: opts.opacity } : {}),
+    ...(opts.depthWrite !== undefined ? { depthWrite: opts.depthWrite } : {}),
     ...(opts.flatShading !== undefined
       ? { flatShading: opts.flatShading }
       : {}),
@@ -513,41 +517,128 @@ function buildBubbleTemplate(
   const body = makeSubGroup("body", root);
   const limbs = makeSubGroup("limbs", root);
 
-  const shellMat = stdMat(color, {
-    roughness: 0.12,
-    metalness: 0.05,
-    transparent: true,
-    opacity: 0.72,
-  });
   const isClear = id === "bubble_clear";
+  const shellMat = stdMat(color, {
+    roughness: 0.03,
+    metalness: 0.02,
+    transparent: true,
+    opacity: isClear ? 0.22 : 0.28,
+    depthWrite: false,
+  });
+  const shellGeo = isClear
+    ? new SphereGeometry(0.435, 16, 12)
+    : new SphereGeometry(0.43, 12, 9);
   const shell = addMesh(
     body,
-    new SphereGeometry(0.39, 14, 10),
+    shellGeo,
     shellMat,
-    [0, 0.42, 0],
+    [0, 0.44, 0],
     [0, 0, 0],
-    !isClear,
-    !isClear,
+    false,
+    false,
   );
   shell.name = "bubble_shell";
 
   if (pipCount > 0) {
-    const pipMat = stdMat("#FFFFFF", {
-      emissive: color,
-      emissiveIntensity: 1.1,
+    limbs.position.set(0, 0.44, 0);
+
+    const coreEmissive =
+      pipCount === 1 ? "#5BC8FF" : pipCount === 2 ? "#D38CFF" : "#FFE066";
+    const coreMat = stdMat("#FFFFFF", {
+      roughness: 0.14,
+      metalness: 0.12,
+      emissive: coreEmissive,
+      emissiveIntensity: 1.35,
+      flatShading: true,
     });
-    const pipGeo = new OctahedronGeometry(0.065, 0);
-    for (let i = 0; i < pipCount; i += 1) {
-      const angle = (i / pipCount) * Math.PI * 2;
-      const bead = addMesh(
+    const core = addMesh(
+      body,
+      new OctahedronGeometry(0.14, 0),
+      coreMat,
+      [0, 0.44, 0],
+      [0, 0, 0],
+      false,
+      false,
+    );
+    core.name = "astrolabe_core";
+
+    const ringColor =
+      pipCount === 1 ? "#B8D6EE" : pipCount === 2 ? "#D4B4EC" : "#D8A444";
+    const ringEmissive =
+      pipCount === 1 ? "#2D78B8" : pipCount === 2 ? "#6F32A8" : "#9E6A18";
+    const ringMat = stdMat(ringColor, {
+      roughness: 0.26,
+      metalness: 0.86,
+      emissive: ringEmissive,
+      emissiveIntensity: 0.32,
+      flatShading: true,
+    });
+
+    const ringSpecs: readonly {
+      readonly radius: number;
+      readonly tube: number;
+      readonly tubularSegments: number;
+      readonly rot: readonly [number, number, number];
+    }[] =
+      pipCount === 1
+        ? [
+            {
+              radius: 0.28,
+              tube: 0.032,
+              tubularSegments: 12,
+              rot: [0.68, 0, 0.42],
+            },
+          ]
+        : pipCount === 2
+          ? [
+              {
+                radius: 0.24,
+                tube: 0.028,
+                tubularSegments: 11,
+                rot: [0.68, 0.2, 0.42],
+              },
+              {
+                radius: 0.31,
+                tube: 0.028,
+                tubularSegments: 11,
+                rot: [-0.64, 0.85, -0.38],
+              },
+            ]
+          : [
+              {
+                radius: 0.205,
+                tube: 0.025,
+                tubularSegments: 10,
+                rot: [0.62, 0.15, 0.38],
+              },
+              {
+                radius: 0.27,
+                tube: 0.025,
+                tubularSegments: 10,
+                rot: [-0.58, 0.9, -0.34],
+              },
+              {
+                radius: 0.33,
+                tube: 0.025,
+                tubularSegments: 10,
+                rot: [0.18, -0.7, 1.05],
+              },
+            ];
+
+    for (let i = 0; i < ringSpecs.length; i += 1) {
+      const spec = ringSpecs[i];
+      if (spec === undefined) continue;
+      const ring = addMesh(
         limbs,
-        pipGeo,
-        pipMat,
-        [Math.sin(angle) * 0.14, 0.42, Math.cos(angle) * 0.14],
+        new TorusGeometry(spec.radius, spec.tube, 4, spec.tubularSegments),
+        ringMat,
         [0, 0, 0],
+        spec.rot,
+        false,
         false,
       );
-      bead.name = `bounce_pip_${String(i + 1)}`;
+      ring.name = `bounce_pip_${String(i + 1)}`;
+      ring.userData.bronzeMap = true;
     }
   }
   return root;
@@ -566,46 +657,169 @@ function buildDynamite(
   const chargeColor = isSuper
     ? MODERN_ENTITY_COLORS.dynamiteSuper
     : MODERN_ENTITY_COLORS.dynamiteStd;
-  const chargeMat = stdMat(chargeColor, { roughness: 0.34 });
-  const capMat = stdMat(MODERN_ENTITY_COLORS.dynamiteCap, {
-    roughness: 0.3,
-    metalness: 0.65,
+  const hullRadius = isSuper ? 0.305 : 0.28;
+  const centerY = 0.38;
+
+  const ironMat = stdMat("#242B36", { roughness: 0.44, metalness: 0.74 });
+  const brassMat = stdMat("#B88642", { roughness: 0.32, metalness: 0.86 });
+  const hornMat = stdMat("#8F6A36", { roughness: 0.38, metalness: 0.82 });
+  const ventMat = stdMat(chargeColor, {
+    roughness: 0.22,
+    emissive: chargeColor,
+    emissiveIntensity: 1.55,
+    flatShading: true,
   });
+  const cordMat = stdMat("#6E5438", { roughness: 0.78, metalness: 0.05 });
   const sparkMat = stdMat(MODERN_ENTITY_COLORS.dynamiteSpark, {
     emissive: MODERN_ENTITY_COLORS.dynamiteSpark,
-    emissiveIntensity: 1.8,
+    emissiveIntensity: 2.2,
+    flatShading: true,
   });
 
-  addMesh(
-    body,
-    new CylinderGeometry(
-      isSuper ? 0.32 : 0.27,
-      isSuper ? 0.32 : 0.27,
-      isSuper ? 0.56 : 0.48,
-      10,
-    ),
-    chargeMat,
-    [0, isSuper ? 0.36 : 0.32, 0],
-  );
-  addMesh(body, new CylinderGeometry(0.3, 0.3, 0.08, 10), capMat, [
+  const hull = addMesh(body, new SphereGeometry(hullRadius, 10, 7), ironMat, [
     0,
-    isSuper ? 0.64 : 0.56,
+    centerY,
     0,
   ]);
-  addMesh(
-    limbs,
-    new OctahedronGeometry(isSuper ? 0.11 : 0.08, 0),
-    sparkMat,
-    [0, isSuper ? 0.8 : 0.7, 0],
+  hull.name = "mine_hull";
+
+  const band = addMesh(
+    body,
+    new CylinderGeometry(
+      hullRadius + 0.018,
+      hullRadius + 0.018,
+      0.09,
+      10,
+      1,
+      true,
+    ),
+    brassMat,
+    [0, centerY, 0],
+  );
+  band.name = "mine_brass_band";
+  band.userData.bronzeMap = true;
+
+  // 4 glowing equatorial pressure vents merged into one mesh
+  const ventGeos: BufferGeometry[] = [];
+  for (let i = 0; i < 4; i += 1) {
+    const a = (i * Math.PI) / 2;
+    const vg = new OctahedronGeometry(0.064, 0);
+    vg.scale(0.95, 0.78, 0.95);
+    vg.translate(
+      Math.cos(a) * (hullRadius - 0.006),
+      centerY,
+      Math.sin(a) * (hullRadius - 0.006),
+    );
+    ventGeos.push(vg);
+  }
+  const vents = addMesh(
+    body,
+    mergeGeometries(ventGeos, false),
+    ventMat,
+    [0, 0, 0],
     [0, 0, 0],
     false,
+    false,
   );
-  if (isSuper) {
-    const finGeo = new BoxGeometry(0.76, 0.22, 0.08);
-    addMesh(limbs, finGeo, capMat, [0, 0.34, 0]);
-    addMesh(limbs, finGeo, capMat, [0, 0.34, 0], [0, Math.PI / 2, 0]);
+  for (const g of ventGeos) g.dispose();
+  vents.name = "mine_ember_vents";
+
+  // 6 bolted contact horns (4 equatorial diagonals + 2 upper shoulders)
+  const hornGeos: BufferGeometry[] = [];
+  for (let i = 0; i < 4; i += 1) {
+    const a = (i * Math.PI) / 2 + Math.PI / 4;
+    const hg = new ConeGeometry(0.038, 0.1, 5);
+    hg.rotateZ(-Math.PI / 2);
+    hg.rotateY(-a);
+    hg.translate(
+      Math.cos(a) * (hullRadius + 0.035),
+      centerY,
+      Math.sin(a) * (hullRadius + 0.035),
+    );
+    hornGeos.push(hg);
   }
-  addTelegraphHalo(telegraph, 0.42, MODERN_ENTITY_COLORS.telegraphDanger);
+  for (const sign of [-1, 1] as const) {
+    const hg = new ConeGeometry(0.036, 0.095, 5);
+    hg.rotateZ(-sign * (Math.PI / 4));
+    hg.translate(
+      sign * (hullRadius * 0.72 + 0.03),
+      centerY + hullRadius * 0.68 + 0.03,
+      0,
+    );
+    hornGeos.push(hg);
+  }
+  const horns = addMesh(
+    body,
+    mergeGeometries(hornGeos, false),
+    hornMat,
+    [0, 0, 0],
+  );
+  for (const g of hornGeos) g.dispose();
+  horns.name = "mine_horns";
+  horns.userData.bronzeMap = true;
+
+  const collar = addMesh(
+    body,
+    new CylinderGeometry(0.055, 0.075, 0.065, 6),
+    brassMat,
+    [0, centerY + hullRadius - 0.008, 0],
+  );
+  collar.name = "mine_fuse_collar";
+  collar.userData.bronzeMap = true;
+
+  const cord = addMesh(
+    body,
+    new CylinderGeometry(0.016, 0.02, 0.12, 5),
+    cordMat,
+    [0.016, centerY + hullRadius + 0.068, 0],
+    [0, 0, -0.24],
+    false,
+  );
+  cord.name = "mine_fuse_cord";
+
+  const spark = addMesh(
+    limbs,
+    new OctahedronGeometry(isSuper ? 0.092 : 0.075, 0),
+    sparkMat,
+    [0.032, centerY + hullRadius + 0.135, 0],
+    [0, 0, 0],
+    false,
+    false,
+  );
+  spark.name = "mine_spark";
+
+  if (isSuper) {
+    const superRing = addMesh(
+      limbs,
+      new TorusGeometry(0.385, 0.03, 4, 10),
+      stdMat("#C99345", {
+        roughness: 0.28,
+        metalness: 0.88,
+        flatShading: true,
+      }),
+      [0, centerY, 0],
+      [Math.PI / 2, 0, 0],
+    );
+    superRing.name = "mine_super_ring";
+    superRing.userData.bronzeMap = true;
+  }
+
+  const telegraphRing = addMesh(
+    telegraph,
+    new TorusGeometry(0.41, 0.026, 4, 12),
+    stdMat(MODERN_ENTITY_COLORS.telegraphDanger, {
+      emissive: MODERN_ENTITY_COLORS.telegraphDanger,
+      emissiveIntensity: 1.4,
+      transparent: true,
+      opacity: 0.85,
+    }),
+    [0, 0.05, 0],
+    [Math.PI / 2, 0, 0],
+    false,
+    false,
+  );
+  telegraphRing.name = "telegraph_ring";
+  telegraph.visible = false;
   return root;
 }
 
@@ -615,33 +829,88 @@ function buildJewel(): Group {
   const body = makeSubGroup("body", root);
   const limbs = makeSubGroup("limbs", root);
 
-  const jewelMat = stdMat(MODERN_ENTITY_COLORS.jewel, {
+  const jewelMat = stdMat("#14C896", {
     roughness: 0.12,
-    metalness: 0.2,
-    emissive: MODERN_ENTITY_COLORS.jewel,
-    emissiveIntensity: 0.85,
+    metalness: 0.22,
+    emissive: "#0D8F68",
+    emissiveIntensity: 0.28,
     flatShading: true,
+  });
+  const auraMat = stdMat("#7FFFE8", {
+    roughness: 0.12,
+    emissive: MODERN_ENTITY_COLORS.jewel,
+    emissiveIntensity: 0.35,
+    transparent: true,
+    opacity: 0.1,
+    depthWrite: false,
   });
   const coreMat = stdMat(MODERN_ENTITY_COLORS.jewelCore, {
     emissive: MODERN_ENTITY_COLORS.jewel,
-    emissiveIntensity: 1.4,
+    emissiveIntensity: 1.35,
+    flatShading: true,
+  });
+  const filigreeMat = stdMat("#E5B454", {
+    roughness: 0.24,
+    metalness: 0.88,
+    emissive: "#8A5E18",
+    emissiveIntensity: 0.32,
+    flatShading: true,
   });
 
+  const cutProfile = [
+    new Vector2(0, 0.08),
+    new Vector2(0.25, 0.36),
+    new Vector2(0.31, 0.45),
+    new Vector2(0.31, 0.49),
+    new Vector2(0.24, 0.62),
+    new Vector2(0.15, 0.72),
+    new Vector2(0, 0.72),
+  ];
   const crystal = addMesh(
     body,
-    new OctahedronGeometry(0.36, 0),
+    new LatheGeometry(cutProfile, 8),
     jewelMat,
-    [0, 0.44, 0],
+    [0, 0, 0],
   );
-  crystal.scale.set(0.95, 1.18, 0.95);
-  addMesh(
-    limbs,
-    new OctahedronGeometry(0.16, 0),
-    coreMat,
+  crystal.name = "jewel_crystal";
+
+  const aura = addMesh(
+    body,
+    new OctahedronGeometry(0.41, 0),
+    auraMat,
     [0, 0.44, 0],
-    [0, Math.PI / 4, 0],
+    [0, 0, 0],
+    false,
     false,
   );
+  aura.name = "jewel_aura";
+
+  limbs.position.set(0, 0.44, 0);
+  const core = addMesh(
+    limbs,
+    new OctahedronGeometry(0.12, 0),
+    coreMat,
+    [0, 0, 0],
+    [0, Math.PI / 4, 0],
+    false,
+    false,
+  );
+  core.name = "jewel_core";
+
+  const filigreeGeo = new TorusGeometry(0.38, 0.022, 4, 14);
+  filigreeGeo.rotateX(0.88);
+  filigreeGeo.rotateZ(0.56);
+  const filigree = addMesh(
+    limbs,
+    filigreeGeo,
+    filigreeMat,
+    [0, 0, 0],
+    [0, 0, 0],
+    false,
+    false,
+  );
+  filigree.name = "jewel_filigree";
+  filigree.userData.bronzeMap = true;
   return root;
 }
 
@@ -652,6 +921,7 @@ function buildDrifter(
   root.name = id;
   const body = makeSubGroup("body", root);
   const limbs = makeSubGroup("limbs", root);
+  limbs.position.set(0, 0.44, 0);
 
   const orbColor =
     id === "drifter_pearl"
@@ -660,16 +930,63 @@ function buildDrifter(
         ? MODERN_ENTITY_COLORS.freezeCyan
         : MODERN_ENTITY_COLORS.invisViolet;
 
+  const capsuleRadius =
+    id === "drifter_pearl" ? 0.35 : id === "drifter_freeze" ? 0.34 : 0.33;
   const orbMat = stdMat(orbColor, {
-    roughness: 0.18,
+    roughness: 0.08,
+    metalness: 0.12,
     emissive: orbColor,
-    emissiveIntensity: 0.7,
+    emissiveIntensity: 0.45,
     transparent: true,
-    opacity: 0.78,
+    opacity: id === "drifter_invis" ? 0.28 : 0.34,
+    depthWrite: false,
   });
-  addMesh(body, new SphereGeometry(0.32, 12, 10), orbMat, [0, 0.42, 0]);
+  addMesh(
+    body,
+    new SphereGeometry(capsuleRadius, 14, 10),
+    orbMat,
+    [0, 0.44, 0],
+    [0, 0, 0],
+    false,
+    false,
+  );
 
   if (id === "drifter_pearl") {
+    const bezel = addMesh(
+      limbs,
+      new TorusGeometry(0.24, 0.032, 6, 18),
+      stdMat(MODERN_ENTITY_COLORS.pearlGold, {
+        roughness: 0.22,
+        metalness: 0.84,
+        emissive: "#C89828",
+        emissiveIntensity: 0.45,
+      }),
+      [0, 0, 0],
+      [0, 0, 0],
+      false,
+      false,
+    );
+    bezel.name = "pearl_bezel";
+    bezel.userData.bronzeMap = true;
+
+    const haloGeo = new TorusGeometry(0.36, 0.016, 4, 16);
+    haloGeo.rotateX(0.65);
+    haloGeo.rotateZ(0.45);
+    const halo = addMesh(
+      limbs,
+      haloGeo,
+      stdMat("#FFF0A8", {
+        roughness: 0.2,
+        emissive: MODERN_ENTITY_COLORS.pearlGold,
+        emissiveIntensity: 0.65,
+      }),
+      [0, 0, 0],
+      [0, 0, 0],
+      false,
+      false,
+    );
+    halo.name = "pearl_halo";
+
     const decalMat = stdMat("#FFFFFF", {
       roughness: 0.25,
       emissive: MODERN_ENTITY_COLORS.pearlGold,
@@ -679,39 +996,93 @@ function buildDrifter(
     });
     const decal = addMesh(
       limbs,
-      new PlaneGeometry(0.4, 0.4),
+      new PlaneGeometry(0.38, 0.38),
       decalMat,
-      [0, 0.42, 0],
+      [0, 0, 0],
       [0, 0, 0],
       false,
       false,
     );
     decal.name = "pearl_decal";
   } else if (id === "drifter_freeze") {
-    const iceMat = stdMat("#FFFFFF", {
+    const iceMat = stdMat("#DDFBFF", {
+      roughness: 0.14,
+      metalness: 0.15,
       emissive: MODERN_ENTITY_COLORS.freezeCyan,
       emissiveIntensity: 1.35,
       flatShading: true,
     });
+    const core = addMesh(
+      limbs,
+      new OctahedronGeometry(0.16, 0),
+      iceMat,
+      [0, 0, 0],
+      [0, 0, 0],
+      false,
+      false,
+    );
+    core.scale.set(0.9, 1.65, 0.9);
+    core.name = "freeze_core";
+
+    for (let i = 0; i < 3; i += 1) {
+      const needle = addMesh(
+        limbs,
+        new CylinderGeometry(0.028, 0.028, 0.38, 5),
+        iceMat,
+        [0, 0, 0],
+        [Math.PI / 2, 0, (i * Math.PI) / 3],
+        false,
+        false,
+      );
+      needle.name = `freeze_needle_${String(i + 1)}`;
+    }
     addMesh(
       limbs,
-      new OctahedronGeometry(0.18, 0),
+      new TorusGeometry(0.23, 0.022, 4, 12),
       iceMat,
-      [0, 0.42, 0],
       [0, 0, 0],
+      [0.42, 0, 0.3],
+      false,
       false,
     );
   } else {
-    const ringMat = stdMat(MODERN_ENTITY_COLORS.invisViolet, {
+    const coreMat = stdMat("#F0D9FF", {
+      roughness: 0.16,
       emissive: MODERN_ENTITY_COLORS.invisViolet,
-      emissiveIntensity: 1.25,
+      emissiveIntensity: 1.55,
+      flatShading: true,
+    });
+    const ringMat = stdMat(MODERN_ENTITY_COLORS.invisViolet, {
+      roughness: 0.22,
+      metalness: 0.45,
+      emissive: MODERN_ENTITY_COLORS.invisViolet,
+      emissiveIntensity: 1.1,
     });
     addMesh(
       limbs,
-      new TorusGeometry(0.18, 0.04, 6, 12),
+      new OctahedronGeometry(0.13, 0),
+      coreMat,
+      [0, 0, 0],
+      [0, Math.PI / 4, 0],
+      false,
+      false,
+    );
+    addMesh(
+      limbs,
+      new TorusGeometry(0.24, 0.026, 5, 16),
       ringMat,
-      [0, 0.42, 0],
-      [Math.PI / 4, 0, 0],
+      [0, 0, 0],
+      [Math.PI / 3, 0, 0.4],
+      false,
+      false,
+    );
+    addMesh(
+      limbs,
+      new TorusGeometry(0.3, 0.02, 4, 14),
+      ringMat,
+      [0, 0, 0],
+      [-Math.PI / 4, 0.5, -0.35],
+      false,
       false,
     );
   }

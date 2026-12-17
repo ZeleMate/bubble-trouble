@@ -34,6 +34,8 @@ import {
 
 const DYNAMITE_TELEGRAPH_TICKS = 30;
 const PUSH_NUDGE_SEC = 0.16;
+const BUBBLE_BOUNCE_DEFORM_SEC = 0.26;
+const BUBBLE_BLOCKED_DEFORM_SEC = 0.2;
 const BOSS_HURT_FLASH_SEC = 0.24;
 const TELEPORT_SNAP_THRESHOLD = 1.5;
 const SQUID_SPIT_LOS_MAX = 8;
@@ -43,6 +45,15 @@ export interface ActiveBubbleNudge3d {
   readonly dir: CardinalDir;
   readonly ageSec: number;
   readonly durationSec: number;
+}
+
+export interface ActiveBubbleDeform3d {
+  readonly entityId: number;
+  readonly kind: "bounce" | "blocked";
+  readonly dir: CardinalDir;
+  readonly ageSec: number;
+  readonly durationSec: number;
+  readonly intensity: number;
 }
 
 export interface ActiveBurstParticleSeed {
@@ -89,6 +100,7 @@ export interface ModernVfxState {
   readonly lastTick: number;
   readonly elapsedSec: number;
   readonly nudges: readonly ActiveBubbleNudge3d[];
+  readonly bubbleDeforms: readonly ActiveBubbleDeform3d[];
   readonly bursts: readonly ActiveVfxBurst3d[];
   readonly captureFlashes: readonly ActiveCaptureFlash3d[];
   readonly scorePopups: readonly ActiveScorePopup3d[];
@@ -102,6 +114,7 @@ export const INITIAL_MODERN_VFX_STATE: ModernVfxState = Object.freeze({
   lastTick: -1,
   elapsedSec: 0,
   nudges: [],
+  bubbleDeforms: [],
   bursts: [],
   captureFlashes: [],
   scorePopups: [],
@@ -145,12 +158,32 @@ export interface PlannedBubble3d {
   readonly y: number;
   readonly z: number;
   readonly scale: number;
+  readonly scaleX: number;
+  readonly scaleY: number;
+  readonly scaleZ: number;
   readonly yaw: number;
   readonly color: string;
   readonly remainingBounces: number;
   readonly bouncePipCount: number; // -1 = hollow ring
+  readonly isSliding: boolean;
+  readonly isInstancedClear: boolean;
   readonly fuseLit: boolean;
   readonly fuseUrgency: number;
+  readonly fuseFinalUrgency: number;
+  readonly adjacentJewelLink: boolean;
+}
+
+export interface PlannedPushAimLane3d {
+  readonly startX: number;
+  readonly startZ: number;
+  readonly targetX: number;
+  readonly targetZ: number;
+  readonly midX: number;
+  readonly midZ: number;
+  readonly length: number;
+  readonly yaw: number;
+  readonly isBounceRelic: boolean;
+  readonly accentColor: string;
 }
 
 export interface PlannedPip3d {
@@ -304,6 +337,7 @@ export interface ModernScenePlan {
   readonly currents: readonly PlannedCurrent3d[];
   readonly ammoSpawners: readonly PlannedSpawner3d[];
   readonly floorTelegraphs: readonly PlannedFloorTelegraph3d[];
+  readonly pushAimLane: PlannedPushAimLane3d | null;
   readonly bubbles: readonly PlannedBubble3d[];
   readonly pip: PlannedPip3d;
   readonly enemies: readonly PlannedEnemy3d[];
@@ -361,6 +395,13 @@ export function advanceModernVfxState(
       : prev.nudges
           .map((n) => ({ ...n, ageSec: n.ageSec + safeDt }))
           .filter((n) => n.ageSec < n.durationSec);
+
+  const agedBubbleDeforms =
+    reset || suppressMotion
+      ? []
+      : prev.bubbleDeforms
+          .map((d) => ({ ...d, ageSec: d.ageSec + safeDt }))
+          .filter((d) => d.ageSec < d.durationSec);
 
   const agedBursts =
     reset || suppressMotion
@@ -505,12 +546,54 @@ export function advanceModernVfxState(
         });
         break;
       }
+      case "bubbleBounced": {
+        const pt = arenaTileToWorld(event.x, event.y, 0.44);
+        const bounceColor = getModernBounceColor(event.remainingBounces);
+        agedBubbleDeforms.push({
+          entityId: event.entityId,
+          kind: "bounce",
+          dir: event.dir,
+          ageSec: 0,
+          durationSec: BUBBLE_BOUNCE_DEFORM_SEC,
+          intensity: Math.min(
+            1.4,
+            0.9 + (3 - Math.max(0, event.remainingBounces)) * 0.18,
+          ),
+        });
+        agedCaptureFlashes.push({
+          kind: "capture_ring",
+          x: pt.x,
+          y: pt.y,
+          z: pt.z,
+          ageSec: 0,
+          durationSec: 0.28,
+          color: bounceColor,
+        });
+        agedBursts.push({
+          kind: "glint",
+          x: pt.x,
+          y: pt.y,
+          z: pt.z,
+          ageSec: 0,
+          durationSec: 0.24,
+          seeds: buildBurstSeeds("glint", bounceColor, 6, 1.9),
+        });
+        break;
+      }
       case "bubblePushBlocked": {
         agedNudges.push({
           entityId: event.entityId,
           dir: event.dir,
           ageSec: 0,
           durationSec: PUSH_NUDGE_SEC,
+        });
+        agedBubbleDeforms.push({
+          entityId: event.entityId,
+          kind: "blocked",
+          dir: event.dir,
+          ageSec: 0,
+          durationSec: BUBBLE_BLOCKED_DEFORM_SEC,
+          intensity: 1,
         });
         const pt = arenaTileToWorld(event.x, event.y, 0.42);
         agedBursts.push({
@@ -736,6 +819,7 @@ export function advanceModernVfxState(
     lastTick: currState.tick,
     elapsedSec: suppressMotion ? 0 : reset ? safeDt : prev.elapsedSec + safeDt,
     nudges: agedNudges,
+    bubbleDeforms: agedBubbleDeforms,
     bursts: agedBursts,
     captureFlashes: agedCaptureFlashes,
     scorePopups: agedScorePopups,
@@ -1040,6 +1124,96 @@ function planFloorTelegraphs3d(
   return telegraphs;
 }
 
+function planPushAimLane3d(
+  state: Readonly<RunState>,
+): PlannedPushAimLane3d | null {
+  if (state.phase !== "playing" || !state.arena.pip.alive) {
+    return null;
+  }
+  const { arena } = state;
+  const px = Math.round(arena.pip.x);
+  const py = Math.round(arena.pip.y);
+  const delta = DIR_DELTA[arena.pip.facing];
+  const startTileX = px + delta.x;
+  const startTileY = py + delta.y;
+  if (!inBounds(startTileX, startTileY)) {
+    return null;
+  }
+  const bubble = arena.bubbles.resting[startTileY]?.[startTileX] ?? null;
+  if (bubble === null) {
+    return null;
+  }
+
+  const activeBoss =
+    arena.boss !== undefined && arena.boss.hp > 0 ? arena.boss : undefined;
+  let stopTileX = startTileX;
+  let stopTileY = startTileY;
+  let steps = 0;
+
+  for (let i = 0; i < Math.max(ARENA_WIDTH, ARENA_HEIGHT); i += 1) {
+    const nx = stopTileX + delta.x;
+    const ny = stopTileY + delta.y;
+    if (
+      !inBounds(nx, ny) ||
+      !isWalkableCell(arena.walls, arena.bubbles.resting, nx, ny, activeBoss)
+    ) {
+      break;
+    }
+    stopTileX = nx;
+    stopTileY = ny;
+    steps += 1;
+  }
+
+  if (steps <= 0) {
+    return null;
+  }
+
+  const startWorld = arenaTileToWorld(startTileX, startTileY, 0.032);
+  const targetWorld = arenaTileToWorld(stopTileX, stopTileY, 0.032);
+  const isBounceRelic =
+    bubble.kind === "bounce1" ||
+    bubble.kind === "bounce2" ||
+    bubble.kind === "bounce3";
+
+  return {
+    startX: startWorld.x,
+    startZ: startWorld.z,
+    targetX: targetWorld.x,
+    targetZ: targetWorld.z,
+    midX: (startWorld.x + targetWorld.x) * 0.5,
+    midZ: (startWorld.z + targetWorld.z) * 0.5,
+    length: Math.hypot(
+      targetWorld.x - startWorld.x,
+      targetWorld.z - startWorld.z,
+    ),
+    yaw: yawForCardinalDir(arena.pip.facing),
+    isBounceRelic,
+    accentColor: isBounceRelic
+      ? MODERN_ENTITY_COLORS.pearlGold
+      : MODERN_ENTITY_COLORS.freezeCyan,
+  };
+}
+
+function hasAdjacentRestingJewel(
+  resting: readonly (readonly (RestingBubble | null)[])[],
+  x: number,
+  y: number,
+): boolean {
+  for (const offset of [
+    [1, 0],
+    [-1, 0],
+    [0, 1],
+    [0, -1],
+  ] as const) {
+    const nx = x + offset[0];
+    const ny = y + offset[1];
+    if (resting[ny]?.[nx]?.kind === "jewel") {
+      return true;
+    }
+  }
+  return false;
+}
+
 function planBubbles3d(
   frame: RenderFrame,
   vfx: ModernVfxState,
@@ -1048,9 +1222,16 @@ function planBubbles3d(
 ): PlannedBubble3d[] {
   const { prevState, currState, alpha } = frame;
   const prevPositions = collectPrevBubbles(prevState);
+  const fastForward = (frame.simSpeedMultiplier ?? 1) > 1;
+  const suppressMotion = options.reducedMotion || fastForward;
+
   const nudgesById = new Map<number, ActiveBubbleNudge3d>();
   for (const nudge of vfx.nudges) {
     nudgesById.set(nudge.entityId, nudge);
+  }
+  const deformsById = new Map<number, ActiveBubbleDeform3d>();
+  for (const deform of vfx.bubbleDeforms) {
+    deformsById.set(deform.entityId, deform);
   }
 
   const bubbles: PlannedBubble3d[] = [];
@@ -1081,9 +1262,10 @@ function planBubbles3d(
         continue;
       }
       const nudge = nudgesById.get(bubble.entityId);
+      const deform = deformsById.get(bubble.entityId);
       let nudgeX = 0;
       let nudgeY = 0;
-      if (nudge !== undefined && !options.reducedMotion) {
+      if (nudge !== undefined && !suppressMotion) {
         const delta = DIR_DELTA[nudge.dir];
         const mag =
           Math.sin((nudge.ageSec / nudge.durationSec) * Math.PI) * 0.12;
@@ -1103,10 +1285,46 @@ function planBubbles3d(
               ),
             )
           : 0;
-      const pulse =
-        fuseLit && !options.reducedMotion
-          ? 1 + Math.sin(vfx.elapsedSec * (10 + fuseUrgency * 16)) * 0.08
+      const fuseFinalUrgency =
+        bubble.fuseTicksRemaining !== undefined &&
+        bubble.fuseTicksRemaining <= DYNAMITE_TELEGRAPH_TICKS
+          ? Math.max(
+              0,
+              Math.min(
+                1,
+                (DYNAMITE_TELEGRAPH_TICKS - bubble.fuseTicksRemaining) /
+                  DYNAMITE_TELEGRAPH_TICKS,
+              ),
+            )
+          : 0;
+      const basePulse =
+        fuseLit && !suppressMotion
+          ? 1 +
+            fuseFinalUrgency * 0.08 +
+            Math.sin(
+              vfx.elapsedSec * (10 + fuseUrgency * 16 + fuseFinalUrgency * 14),
+            ) *
+              (0.06 + fuseFinalUrgency * 0.08)
           : 1;
+
+      let scaleX = basePulse;
+      let scaleY = basePulse;
+      let scaleZ = basePulse;
+      if (deform !== undefined && !suppressMotion) {
+        const p = deform.ageSec / Math.max(0.01, deform.durationSec);
+        const damped = Math.sin(p * Math.PI * 2.5) * (1 - p);
+        const squash = damped * 0.18 * deform.intensity;
+        if (deform.dir === "left" || deform.dir === "right") {
+          scaleX *= 1 - squash;
+          scaleY *= 1 + squash * 0.55;
+          scaleZ *= 1 + squash * 0.55;
+        } else {
+          scaleZ *= 1 - squash;
+          scaleX *= 1 + squash * 0.55;
+          scaleY *= 1 + squash * 0.55;
+        }
+      }
+
       const initBounces = initialBouncesForKind(bubble.kind);
       const bouncePipCount =
         bubble.kind === "bounce1" ||
@@ -1121,16 +1339,29 @@ function planBubbles3d(
         x: world.x,
         y: world.y,
         z: world.z,
-        scale: pulse,
+        scale: (scaleX + scaleY + scaleZ) / 3,
+        scaleX,
+        scaleY,
+        scaleZ,
         yaw:
-          bubble.kind === "jewel" && !options.reducedMotion
+          bubble.kind === "jewel" && !suppressMotion
             ? vfx.elapsedSec * 1.1 + bubble.entityId * 0.3
             : 0,
         color: getBubbleColor(bubble.kind, initBounces),
         remainingBounces: initBounces,
         bouncePipCount,
+        isSliding: false,
+        isInstancedClear:
+          bubble.kind === "clear" &&
+          nudge === undefined &&
+          deform === undefined,
         fuseLit,
         fuseUrgency,
+        fuseFinalUrgency,
+        adjacentJewelLink:
+          bubble.kind === "jewel"
+            ? hasAdjacentRestingJewel(currState.arena.bubbles.resting, x, y)
+            : false,
       });
     }
   }
@@ -1160,6 +1391,18 @@ function planBubbles3d(
             ),
           )
         : 0;
+    const fuseFinalUrgency =
+      bubble.fuseTicksRemaining !== undefined &&
+      bubble.fuseTicksRemaining <= DYNAMITE_TELEGRAPH_TICKS
+        ? Math.max(
+            0,
+            Math.min(
+              1,
+              (DYNAMITE_TELEGRAPH_TICKS - bubble.fuseTicksRemaining) /
+                DYNAMITE_TELEGRAPH_TICKS,
+            ),
+          )
+        : 0;
     const bouncePipCount =
       bubble.kind === "bounce1" ||
       bubble.kind === "bounce2" ||
@@ -1169,19 +1412,43 @@ function planBubbles3d(
           : Math.min(3, bubble.remainingBounces)
         : 0;
 
+    const baseScale =
+      fuseLit && !suppressMotion ? 1.04 + fuseFinalUrgency * 0.08 : 1;
+    // Local +Z faces slide direction via yawForCardinalDir(bubble.dir).
+    let scaleX = suppressMotion ? 1 : baseScale * 0.945;
+    let scaleY = suppressMotion ? 1 : baseScale * 0.945;
+    let scaleZ = suppressMotion ? 1 : baseScale * 1.12;
+
+    const deform = deformsById.get(bubble.entityId);
+    if (deform !== undefined && !suppressMotion) {
+      const p = deform.ageSec / Math.max(0.01, deform.durationSec);
+      const wave = Math.sin(p * Math.PI * 3) * (1 - p);
+      const squash = wave * 0.24 * deform.intensity;
+      scaleZ *= 1 - squash;
+      scaleX *= 1 + squash * 0.58;
+      scaleY *= 1 + squash * 0.58;
+    }
+
     bubbles.push({
       entityId: bubble.entityId,
       modelId: bubbleKindToModelId(bubble.kind),
       x: world.x,
       y: world.y,
       z: world.z,
-      scale: fuseLit && !options.reducedMotion ? 1.05 : 1,
+      scale: (scaleX + scaleY + scaleZ) / 3,
+      scaleX,
+      scaleY,
+      scaleZ,
       yaw: yawForCardinalDir(bubble.dir),
       color: getBubbleColor(bubble.kind, bubble.remainingBounces),
       remainingBounces: bubble.remainingBounces,
       bouncePipCount,
+      isSliding: true,
+      isInstancedClear: false,
       fuseLit,
       fuseUrgency,
+      fuseFinalUrgency,
+      adjacentJewelLink: false,
     });
   }
 
@@ -1535,6 +1802,93 @@ function planParticles3d(
   return particles;
 }
 
+function planPropVfxParticles3d(
+  state: Readonly<RunState>,
+  bubbles: readonly PlannedBubble3d[],
+  vfx: ModernVfxState,
+  particleScale: number,
+  suppressMotion: boolean,
+): PlannedParticle3d[] {
+  if (suppressMotion || particleScale <= 0) {
+    return [];
+  }
+  const extra: PlannedParticle3d[] = [];
+
+  // 1. Sliding cavitation slipstream droplets + 2. Naval mine final-30-tick crackling sparks
+  for (const b of bubbles) {
+    if (b.isSliding) {
+      const backX = -Math.sin(b.yaw);
+      const backZ = -Math.cos(b.yaw);
+      const perpX = -backZ;
+      const perpZ = backX;
+      for (let i = 0; i < 3; i += 1) {
+        const phase = (vfx.elapsedSec * 4.5 + i * 0.33 + b.entityId * 0.17) % 1;
+        const dist = 0.28 + phase * 0.65;
+        const wobble = Math.sin(vfx.elapsedSec * 11 + i * 2.1) * 0.11;
+        extra.push({
+          x: b.x + backX * dist + perpX * wobble,
+          y: 0.34 + (1 - phase) * 0.18,
+          z: b.z + backZ * dist + perpZ * wobble,
+          scale: (0.065 - phase * 0.035) * particleScale,
+          color: b.modelId === "bubble_clear" ? "#C8F7FF" : b.color,
+        });
+      }
+    }
+    if (b.fuseFinalUrgency > 0) {
+      const sparkCount = 2 + Math.floor(b.fuseFinalUrgency * 3);
+      for (let i = 0; i < sparkCount; i += 1) {
+        const phase =
+          (vfx.elapsedSec * (5 + b.fuseFinalUrgency * 6) + i / sparkCount) % 1;
+        const angle = vfx.elapsedSec * 8 + i * ((Math.PI * 2) / sparkCount);
+        extra.push({
+          x: b.x + Math.cos(angle) * (0.08 + phase * 0.28),
+          y: b.y + 0.82 + phase * 0.36 - phase * phase * 0.18,
+          z: b.z + Math.sin(angle) * (0.08 + phase * 0.28),
+          scale: (0.075 - phase * 0.035) * (0.8 + b.fuseFinalUrgency * 0.4),
+          color:
+            i % 2 === 0
+              ? MODERN_ENTITY_COLORS.dynamiteSpark
+              : MODERN_ENTITY_COLORS.blastOuter,
+        });
+      }
+    }
+  }
+
+  // 3. Adjacent Jewel Fusion hint motes drifting between neighboring resting Jewels
+  const resting = state.arena.bubbles.resting;
+  for (let y = 0; y < ARENA_HEIGHT; y += 1) {
+    for (let x = 0; x < ARENA_WIDTH; x += 1) {
+      const cell = resting[y]?.[x] ?? null;
+      if (cell?.kind !== "jewel") {
+        continue;
+      }
+      for (const [dx, dy] of [
+        [1, 0],
+        [0, 1],
+      ] as const) {
+        const neighbor = resting[y + dy]?.[x + dx] ?? null;
+        if (neighbor?.kind !== "jewel") {
+          continue;
+        }
+        const a = arenaTileToWorld(x, y, 0.46);
+        const c = arenaTileToWorld(x + dx, y + dy, 0.46);
+        for (let i = 0; i < 3; i += 1) {
+          const t = (vfx.elapsedSec * 0.85 + i / 3) % 1;
+          extra.push({
+            x: a.x + (c.x - a.x) * t,
+            y: a.y + Math.sin(t * Math.PI) * 0.16,
+            z: a.z + (c.z - a.z) * t,
+            scale: 0.058 * (0.7 + 0.5 * Math.sin(t * Math.PI)),
+            color: i % 2 === 0 ? MODERN_ENTITY_COLORS.jewel : "#FFE066",
+          });
+        }
+      }
+    }
+  }
+
+  return extra;
+}
+
 function planScorePopups3d(
   vfx: ModernVfxState,
   suppressMotion: boolean,
@@ -1752,6 +2106,7 @@ export function planModernScene(
       frame.currState,
       options.reducedMotion,
     ),
+    pushAimLane: planPushAimLane3d(frame.currState),
     bubbles,
     pip: planPip3d(frame, vfx, options, interpolate),
     enemies,
@@ -1760,7 +2115,16 @@ export function planModernScene(
     boss,
     tentacles: planTentacles3d(frame.currState),
     explosions,
-    particles: planParticles3d(vfx, preset.particleScale, suppressMotion),
+    particles: [
+      ...planParticles3d(vfx, preset.particleScale, suppressMotion),
+      ...planPropVfxParticles3d(
+        frame.currState,
+        bubbles,
+        vfx,
+        preset.particleScale,
+        suppressMotion,
+      ),
+    ],
     scorePopups: planScorePopups3d(vfx, suppressMotion),
     captureFlashes: planCaptureFlashes3d(vfx, suppressMotion),
     ambientBubbles: planAmbientBubbles3d(vfx, suppressMotion),
