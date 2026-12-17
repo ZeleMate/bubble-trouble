@@ -187,7 +187,7 @@ function deformPositions(
 
 /** Sculpted 360° abyssal seabed bowl surrounding the sunken cathedral dais (radius ~42). */
 export function createAbyssalSeabedBowlGeometry(): BufferGeometry {
-  const geo = new PlaneGeometry(84, 84, 24, 24);
+  const geo = new PlaneGeometry(84, 84, 16, 16);
   geo.rotateX(-Math.PI / 2);
   deformPositions(geo, (x, _y, z, set) => {
     const dist = Math.hypot(x / 1.15, z);
@@ -205,10 +205,10 @@ export function createFlutedColumnGeometry(): BufferGeometry {
   const baseLower = new BoxGeometry(2.5, 0.07, 2.5);
   baseLower.translate(0, 0.035, 0);
 
-  const baseTorus = new CylinderGeometry(0.95, 1.15, 0.06, 12);
+  const baseTorus = new CylinderGeometry(0.95, 1.15, 0.06, 8);
   baseTorus.translate(0, 0.1, 0);
 
-  const shaft = new CylinderGeometry(0.68, 0.82, 0.78, 16, 4);
+  const shaft = new CylinderGeometry(0.68, 0.82, 0.78, 12, 2);
   deformPositions(shaft, (vx, vy, vz, set) => {
     const angle = Math.atan2(vz, vx);
     const flute = 1 - Math.max(0, Math.cos(angle * 10)) * 0.075;
@@ -216,7 +216,7 @@ export function createFlutedColumnGeometry(): BufferGeometry {
   });
   shaft.translate(0, 0.52, 0);
 
-  const echinus = new CylinderGeometry(1.1, 0.74, 0.06, 12);
+  const echinus = new CylinderGeometry(1.1, 0.74, 0.06, 8);
   echinus.translate(0, 0.94, 0);
 
   const abacus = new BoxGeometry(2.35, 0.06, 2.35);
@@ -242,8 +242,8 @@ export function createBrokenArchGeometry(): BufferGeometry {
   ]);
   const archSpan = createBishopLoftGeometry(
     curve,
-    14,
-    8,
+    10,
+    6,
     (t) => 0.13 + Math.sin(t * Math.PI) * 0.04,
   );
   const keystone = new BoxGeometry(0.24, 0.34, 0.34);
@@ -290,14 +290,14 @@ export function createSanctuaryBrazierGeometries(): SanctuaryBrazierGeometries {
  * so living flora seats cleanly on rock crests without floating or clipping.
  */
 export function createStrataLedgeGeometry(): BufferGeometry {
-  const tierTop = new CylinderGeometry(0.88, 1.02, 0.24, 9);
+  const tierTop = new CylinderGeometry(0.88, 1.02, 0.24, 7);
   tierTop.translate(0, -0.12, 0);
 
-  const tierMid = new CylinderGeometry(1.06, 1.24, 0.42, 9);
+  const tierMid = new CylinderGeometry(1.06, 1.24, 0.42, 7);
   tierMid.rotateY(0.35);
   tierMid.translate(0.06, -0.45, -0.04);
 
-  const tierBase = new CylinderGeometry(1.26, 1.44, 0.62, 10);
+  const tierBase = new CylinderGeometry(1.26, 1.44, 0.62, 8);
   tierBase.rotateY(-0.28);
   tierBase.translate(-0.04, -0.95, 0.05);
 
@@ -313,8 +313,8 @@ export function createStaghornCoralGeometry(): BufferGeometry {
       new Vector3(-0.06, 0.95, -0.04),
       new Vector3(-0.12, 1.42, 0.05),
     ]),
-    8,
-    6,
+    5,
+    4,
     (t) => 0.14 * (1 - t * 0.68),
   );
   const branchA = createBishopLoftGeometry(
@@ -323,8 +323,8 @@ export function createStaghornCoralGeometry(): BufferGeometry {
       new Vector3(0.28, 0.72, 0.16),
       new Vector3(0.46, 1.18, 0.24),
     ]),
-    6,
-    5,
+    4,
+    4,
     (t) => 0.095 * (1 - t * 0.72),
   );
   const branchB = createBishopLoftGeometry(
@@ -333,8 +333,8 @@ export function createStaghornCoralGeometry(): BufferGeometry {
       new Vector3(-0.32, 0.92, -0.18),
       new Vector3(-0.44, 1.32, -0.26),
     ]),
-    6,
-    5,
+    4,
+    4,
     (t) => 0.085 * (1 - t * 0.72),
   );
   const branchC = createBishopLoftGeometry(
@@ -343,8 +343,8 @@ export function createStaghornCoralGeometry(): BufferGeometry {
       new Vector3(0.24, 0.98, -0.22),
       new Vector3(0.3, 1.26, -0.34),
     ]),
-    5,
-    5,
+    4,
+    4,
     (t) => 0.075 * (1 - t * 0.75),
   );
   return normalizeAndMergeGeometries([trunk, branchA, branchB, branchC]);
@@ -359,14 +359,14 @@ export function createTableCoralGeometry(): BufferGeometry {
     { r: 0.44, y: 0.92, ox: -0.2, oz: 0.18 },
   ];
   for (const tier of tiers) {
-    const stem = new CylinderGeometry(0.11, 0.18, tier.y, 7);
+    const stem = new CylinderGeometry(0.11, 0.18, tier.y, 6);
     stem.translate(tier.ox * 0.5, tier.y * 0.5, tier.oz * 0.5);
     parts.push(stem);
 
     const shelf = new SphereGeometry(
       tier.r,
-      16,
-      8,
+      10,
+      5,
       0,
       Math.PI * 2,
       0,
@@ -390,11 +390,11 @@ export function createTableCoralGeometry(): BufferGeometry {
 /** Luminous sea anemone rosette with Bishop-lofted curved petals anchored at y = 0. */
 export function createAnemoneRosetteGeometry(): BufferGeometry {
   const parts: BufferGeometry[] = [];
-  const base = new CylinderGeometry(0.28, 0.34, 0.22, 10);
+  const base = new CylinderGeometry(0.28, 0.34, 0.22, 8);
   base.translate(0, 0.11, 0);
   parts.push(base);
 
-  const petalCount = 8;
+  const petalCount = 6;
   for (let i = 0; i < petalCount; i += 1) {
     const a = (i / petalCount) * Math.PI * 2;
     const ca = Math.cos(a);
@@ -405,8 +405,8 @@ export function createAnemoneRosetteGeometry(): BufferGeometry {
         new Vector3(ca * 0.38, 0.42, sa * 0.38),
         new Vector3(ca * 0.52, 0.68, sa * 0.52),
       ]),
+      3,
       4,
-      5,
       (t) => 0.065 * (1 - t * 0.65),
     );
     parts.push(petal);
@@ -418,8 +418,8 @@ export function createAnemoneRosetteGeometry(): BufferGeometry {
 export function createPearlClamGeometry(): BufferGeometry {
   const lower = new SphereGeometry(
     0.62,
-    14,
-    8,
+    10,
+    5,
     0,
     Math.PI * 2,
     0,
@@ -431,8 +431,8 @@ export function createPearlClamGeometry(): BufferGeometry {
 
   const upper = new SphereGeometry(
     0.6,
-    14,
-    8,
+    10,
+    5,
     0,
     Math.PI * 2,
     0,
@@ -442,7 +442,7 @@ export function createPearlClamGeometry(): BufferGeometry {
   upper.rotateX(-0.78);
   upper.translate(0, 0.38, -0.18);
 
-  const pearl = new SphereGeometry(0.18, 12, 10);
+  const pearl = new SphereGeometry(0.18, 8, 6);
   pearl.translate(0, 0.3, 0.04);
 
   return normalizeAndMergeGeometries([lower, upper, pearl]);
@@ -453,7 +453,7 @@ export function createPearlClamGeometry(): BufferGeometry {
  * ready for anchored TSL `positionNode` current wave sway.
  */
 export function createKelpRibbonGeometry(): BufferGeometry {
-  const geo = new PlaneGeometry(0.42, 1.0, 2, 10);
+  const geo = new PlaneGeometry(0.42, 1.0, 1, 6);
   geo.translate(0, 0.5, 0);
   deformPositions(geo, (x, y, _z, set) => {
     const taper = 1 - y * 0.72;
@@ -466,7 +466,7 @@ export function createKelpRibbonGeometry(): BufferGeometry {
 
 /** Sleek curved manta-ray silhouette for upper cathedral water column gliding. */
 export function createMantaSilhouetteGeometry(): BufferGeometry {
-  const body = new SphereGeometry(0.55, 10, 8);
+  const body = new SphereGeometry(0.55, 8, 6);
   body.scale(0.65, 0.22, 1.45);
 
   const wingL = createBishopLoftGeometry(
@@ -475,7 +475,7 @@ export function createMantaSilhouetteGeometry(): BufferGeometry {
       new Vector3(0.95, 0.08, 0.0),
       new Vector3(1.65, 0.16, -0.45),
     ]),
-    5,
+    4,
     4,
     (t) => 0.24 * (1 - t * 0.85),
   );
@@ -485,7 +485,7 @@ export function createMantaSilhouetteGeometry(): BufferGeometry {
       new Vector3(-0.95, 0.08, 0.0),
       new Vector3(-1.65, 0.16, -0.45),
     ]),
-    5,
+    4,
     4,
     (t) => 0.24 * (1 - t * 0.85),
   );
@@ -496,7 +496,7 @@ export function createMantaSilhouetteGeometry(): BufferGeometry {
       new Vector3(0, 0.02, -1.95),
     ]),
     4,
-    4,
+    3,
     (t) => 0.06 * (1 - t * 0.85),
   );
   return normalizeAndMergeGeometries([body, wingL, wingR, tail]);

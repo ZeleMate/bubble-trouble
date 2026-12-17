@@ -871,12 +871,13 @@ export class ModernRenderer implements Renderer {
     scene.add(canopyMesh);
     this.canopyMesh = canopyMesh;
 
-    // 8 Soft-edge Additive Cathedral God-Ray Curtains
+    // 8 Soft-edge Additive Cathedral God-Ray Curtains (gated to high preset)
     const rayGeo = new PlaneGeometry(1, 1);
     this.godRayMeshes = [];
     for (let i = 0; i < 8; i += 1) {
       const ray = new Mesh(rayGeo, mats.godRayCurtain);
       ray.name = `cathedral_god_ray_${String(i)}`;
+      ray.visible = preset.quality === "high";
       scene.add(ray);
       this.godRayMeshes.push(ray);
     }
@@ -1271,7 +1272,6 @@ export class ModernRenderer implements Renderer {
         ray.visible = false;
         continue;
       }
-      ray.visible = true;
       ray.position.set(spec.x, spec.y, spec.z);
       ray.rotation.set(spec.tiltX, spec.yaw, spec.tiltZ);
       ray.scale.set(spec.width, spec.height, 1);
@@ -1285,7 +1285,11 @@ export class ModernRenderer implements Renderer {
     preset: ReturnType<typeof resolveQualityPreset>,
     braziers: readonly PlannedBrazier3d[],
   ): void {
-    const wantBrazierLights = preset.quality === "high";
+    const isHigh = preset.quality === "high";
+    for (const ray of this.godRayMeshes) {
+      ray.visible = isHigh;
+    }
+    const wantBrazierLights = isHigh;
     for (let i = 0; i < this.brazierRigs.length; i += 1) {
       const rig = this.brazierRigs[i];
       const spec = braziers[i];

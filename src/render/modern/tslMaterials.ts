@@ -68,8 +68,8 @@ export interface SharedTslMaterials {
   readonly reefCausticsFloor: MeshStandardNodeMaterial;
   readonly reefCausticsWall: MeshStandardNodeMaterial;
   readonly reefCausticsInnerWall: MeshStandardNodeMaterial;
-  readonly coralSss: MeshSSSNodeMaterial;
-  readonly kelpSway: MeshSSSNodeMaterial;
+  readonly coralSss: MeshStandardNodeMaterial;
+  readonly kelpSway: MeshStandardNodeMaterial;
   readonly snellsWindowCanopy: MeshBasicNodeMaterial;
   readonly godRayCurtain: MeshBasicNodeMaterial;
   readonly currentFlow: MeshBasicNodeMaterial;
@@ -219,15 +219,22 @@ export function createSharedTslMaterials(
     mat.name = name;
     const worldXZ = vec2(positionWorld.x, positionWorld.z);
     const uv1 = worldXZ.mul(0.82);
-    const uv2 = worldXZ.mul(1.55).add(vec2(3.7, -2.1));
     const layer1 = sampleCausticRgb(uv1, uTime.mul(0.75));
-    const layer2 = sampleCausticRgb(uv2, uTime.mul(-0.58));
-    const dualBlend = smoothstep(1.2, 1.8, uCausticLayers);
-    const combinedRgb = mix(
-      layer1,
-      layer1.mul(0.62).add(layer2.mul(0.58)),
-      dualBlend,
-    );
+    const combinedRgb =
+      initialPreset.causticLayers >= 2
+        ? mix(
+            layer1,
+            layer1
+              .mul(0.62)
+              .add(
+                sampleCausticRgb(
+                  worldXZ.mul(1.55).add(vec2(3.7, -2.1)),
+                  uTime.mul(-0.58),
+                ).mul(0.58),
+              ),
+            smoothstep(1.2, 1.8, uCausticLayers),
+          )
+        : layer1;
 
     const insideArena = smoothstep(8.6, 7.6, abs(positionWorld.x)).mul(
       smoothstep(6.1, 5.1, abs(positionWorld.z)),
@@ -324,34 +331,54 @@ export function createSharedTslMaterials(
   const biolumPulse = sin(uTime.mul(3.4)).mul(0.25).add(1.15);
   biolumEmissive.emissiveNode = uBiolumColor.mul(biolumPulse);
 
-  // 5. CoralSSS Material (backlit translucent MeshSSSNodeMaterial for branching corals & anemones)
-  const coralSss = new MeshSSSNodeMaterial({
-    color: "#ffffff",
-    roughness: 0.62,
-    metalness: 0.04,
-    clearcoat: 0.25,
-  });
+  // 5. CoralSSS Material (MeshSSSNodeMaterial on high/WebGPU, fast PBR normal-mapped on balanced/WebGL2)
+  let coralSss: MeshStandardNodeMaterial;
+  if (initialPreset.quality === "high") {
+    const sss = new MeshSSSNodeMaterial({
+      color: "#ffffff",
+      roughness: 0.62,
+      metalness: 0.04,
+    });
+    sss.thicknessColorNode = uCoralAccentColor;
+    sss.thicknessDistortionNode = float(0.14);
+    sss.thicknessAttenuationNode = float(0.45);
+    sss.thicknessPowerNode = float(3.2);
+    sss.thicknessScaleNode = float(0.28);
+    coralSss = sss;
+  } else {
+    coralSss = new MeshStandardNodeMaterial({
+      color: "#ffffff",
+      roughness: 0.68,
+      metalness: 0.04,
+    });
+  }
   coralSss.name = "CoralSSSMaterial";
-  coralSss.thicknessColorNode = uCoralAccentColor;
-  coralSss.thicknessDistortionNode = float(0.14);
-  coralSss.thicknessAttenuationNode = float(0.45);
-  coralSss.thicknessPowerNode = float(3.2);
-  coralSss.thicknessScaleNode = float(0.28);
   syncPbrSurfaceMaps(initialPalette.theme);
 
-  // 6. KelpSway Material (anchored UV.y^2 current-wave vertex sway + SSS backlit translucency)
-  const kelpSway = new MeshSSSNodeMaterial({
-    color: "#ffffff",
-    roughness: 0.56,
-    metalness: 0.02,
-    side: DoubleSide,
-  });
+  // 6. KelpSway Material (anchored UV.y^2 current-wave vertex sway + SSS backlit translucency on high)
+  let kelpSway: MeshStandardNodeMaterial;
+  if (initialPreset.quality === "high") {
+    const sss = new MeshSSSNodeMaterial({
+      color: "#ffffff",
+      roughness: 0.56,
+      metalness: 0.02,
+      side: DoubleSide,
+    });
+    sss.thicknessColorNode = uCoralAccentColor;
+    sss.thicknessDistortionNode = float(0.18);
+    sss.thicknessAttenuationNode = float(0.5);
+    sss.thicknessPowerNode = float(3.0);
+    sss.thicknessScaleNode = float(0.34);
+    kelpSway = sss;
+  } else {
+    kelpSway = new MeshStandardNodeMaterial({
+      color: "#ffffff",
+      roughness: 0.6,
+      metalness: 0.02,
+      side: DoubleSide,
+    });
+  }
   kelpSway.name = "KelpSwaySSSMaterial";
-  kelpSway.thicknessColorNode = uCoralAccentColor;
-  kelpSway.thicknessDistortionNode = float(0.18);
-  kelpSway.thicknessAttenuationNode = float(0.5);
-  kelpSway.thicknessPowerNode = float(3.0);
-  kelpSway.thicknessScaleNode = float(0.34);
   const swayPhase = uTime
     .mul(1.65)
     .add(instanceIndex.toFloat().mul(1.37))

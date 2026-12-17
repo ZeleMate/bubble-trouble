@@ -1,6 +1,6 @@
 import { Color, Vector3 } from "three";
 import { normalView, positionViewDirection, positionWorld } from "three/tsl";
-import { MeshSSSNodeMaterial } from "three/webgpu";
+import { MeshSSSNodeMaterial, MeshStandardNodeMaterial } from "three/webgpu";
 import { describe, expect, it } from "vitest";
 import {
   getModernThemePalette,
@@ -282,6 +282,19 @@ describe("createSharedTslMaterials chromatic Voronoi caustics and PBR map bindin
     expect(materials.kelpSway.positionNode).not.toBeNull();
     expect(materials.snellsWindowCanopy.transparent).toBe(true);
     expect(materials.godRayCurtain.transparent).toBe(true);
+
+    // Balanced preset uses lightweight single-layer caustics and standard node materials
+    const balancedMats = createSharedTslMaterials(PALETTE, BALANCED);
+    expect(balancedMats.coralSss).toBeInstanceOf(MeshStandardNodeMaterial);
+    expect(balancedMats.coralSss).not.toBeInstanceOf(MeshSSSNodeMaterial);
+    expect(balancedMats.kelpSway).toBeInstanceOf(MeshStandardNodeMaterial);
+    expect(balancedMats.kelpSway).not.toBeInstanceOf(MeshSSSNodeMaterial);
+    expect(balancedMats.kelpSway.positionNode).not.toBeNull();
+    // Single caustic layer × 3 chromatic channels (+ shared inner hash2d) = 4 shader calls
+    expect(
+      countShaderCallNodes(balancedMats.reefCausticsFloor.emissiveNode),
+    ).toBe(4);
+    balancedMats.dispose();
 
     // Updating across all canopy modes & reducedMotion freezes motion safely
     materials.update(1.5, getModernThemePalette("act4_abyss"), HIGH, true);
