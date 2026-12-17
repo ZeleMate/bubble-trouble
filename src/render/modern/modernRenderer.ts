@@ -32,6 +32,7 @@ import {
   type Object3D,
   type Texture,
 } from "three";
+import { MeshStandardNodeMaterial } from "three/webgpu";
 import type { LevelTheme, PearlLetter } from "../../sim/index.js";
 import {
   DEFAULT_RENDERER_OPTIONS,
@@ -227,9 +228,11 @@ interface PooledEnemyRefs {
 }
 
 interface PipAlphaMaterialState {
-  readonly mat: MeshStandardMaterial;
+  readonly mat: MeshStandardMaterial | MeshStandardNodeMaterial;
   readonly baseEmissiveHex: string;
   readonly baseEmissiveIntensity: number;
+  readonly baseOpacity: number;
+  readonly baseTransparent: boolean;
 }
 
 interface PipRigRefs {
@@ -237,9 +240,9 @@ interface PipRigRefs {
   readonly finLeft: Object3D | undefined;
   readonly finRight: Object3D | undefined;
   readonly dorsalFin: Object3D | undefined;
-  readonly gossamerFins: readonly Object3D[];
   readonly bronzeMaterials: readonly MeshStandardMaterial[];
   readonly alphaMaterials: readonly PipAlphaMaterialState[];
+  readonly clonedMaterials: readonly Material[];
   appliedBronze: boolean | null;
   readonly mixer: ModelAnimationController | null;
 }
@@ -264,6 +267,7 @@ interface PooledEntityEntry {
   readonly trappedBubbleGeo: BufferGeometry | null;
   readonly bubbleRefs: PooledBubbleRefs | null;
   readonly enemyRefs: PooledEnemyRefs | null;
+  readonly clonedMaterials: readonly Material[];
   readonly mixer: ModelAnimationController | null;
 }
 
@@ -1921,6 +1925,7 @@ export class ModernRenderer implements Renderer {
     let trappedBubbleGeo: BufferGeometry | null = null;
     let bubbleRefs: PooledBubbleRefs | null = null;
     let enemyRefs: PooledEnemyRefs | null = null;
+    const clonedMaterials: Material[] = [];
 
     if (mode !== "none") {
       extraGeo = new TorusGeometry(0.41, 0.032, 6, 18);
@@ -1936,6 +1941,22 @@ export class ModernRenderer implements Renderer {
       const volcanicMaterialSet = new Set<MeshStandardMaterial>();
       const chromatophoreMaterialSet = new Set<MeshStandardMaterial>();
       const gossamerFins: Object3D[] = [];
+      const clonedMatBySource = new Map<
+        MeshStandardMaterial,
+        MeshStandardMaterial
+      >();
+      const cloneEntryMat = (
+        src: MeshStandardMaterial,
+      ): MeshStandardMaterial => {
+        const existingClone = clonedMatBySource.get(src);
+        if (existingClone !== undefined) {
+          return existingClone;
+        }
+        const copy = src.clone();
+        clonedMatBySource.set(src, copy);
+        clonedMaterials.push(copy);
+        return copy;
+      };
 
       instance.root.traverse((obj) => {
         if (!(obj instanceof Mesh)) {
@@ -1945,17 +1966,28 @@ export class ModernRenderer implements Renderer {
           gossamerFins.push(obj);
         }
         if (obj.material instanceof MeshStandardMaterial) {
+          const needsClone =
+            obj.userData.bronzeMap === true ||
+            obj.userData.coralNormalMap === true ||
+            obj.userData.volcanicMap === true ||
+            obj.userData.chromatophore === true ||
+            obj.name === "jewel_aura" ||
+            obj.name === "mine_ember_vents";
+          const mat = needsClone ? cloneEntryMat(obj.material) : obj.material;
+          if (mat !== obj.material) {
+            obj.material = mat;
+          }
           if (obj.userData.bronzeMap === true) {
-            bronzeMaterialSet.add(obj.material);
+            bronzeMaterialSet.add(mat);
           }
           if (obj.userData.coralNormalMap === true) {
-            coralMaterialSet.add(obj.material);
+            coralMaterialSet.add(mat);
           }
           if (obj.userData.volcanicMap === true) {
-            volcanicMaterialSet.add(obj.material);
+            volcanicMaterialSet.add(mat);
           }
           if (obj.userData.chromatophore === true) {
-            chromatophoreMaterialSet.add(obj.material);
+            chromatophoreMaterialSet.add(mat);
           }
         }
       });
@@ -2031,6 +2063,7 @@ export class ModernRenderer implements Renderer {
       trappedBubbleGeo,
       bubbleRefs,
       enemyRefs,
+      clonedMaterials,
       mixer,
     };
     pool.set(id, entry);
@@ -2040,6 +2073,9 @@ export class ModernRenderer implements Renderer {
   private disposePoolEntry(entry: PooledEntityEntry): void {
     entry.mixer?.dispose();
     entry.instance.dispose();
+    for (const mat of entry.clonedMaterials) {
+      mat.dispose();
+    }
     entry.extraGeo?.dispose();
     entry.extraMat?.dispose();
     entry.trappedBubbleGeo?.dispose();
@@ -2420,26 +2456,60 @@ export class ModernRenderer implements Renderer {
       this.pipInstance = inst;
 
       const bronzeSet = new Set<MeshStandardMaterial>();
-      const alphaMap = new Map<MeshStandardMaterial, PipAlphaMaterialState>();
-      const gossamerFins: Object3D[] = [];
+      const alphaMap = new Map<
+        MeshStandardMaterial | MeshStandardNodeMaterial,
+        PipAlphaMaterialState
+      >();
+      const clonedMaterials: Material[] = [];
+      const pipFinMaterial =
+        this.materials !== null ? this.materials.finGossamerSss.clone() : null;
+      if (pipFinMaterial !== null) {
+        clonedMaterials.push(pipFinMaterial);
+      }
+      const clonedStdBySource = new Map<
+        MeshStandardMaterial,
+        MeshStandardMaterial
+      >();
+      const clonePipStdMat = (
+        src: MeshStandardMaterial,
+      ): MeshStandardMaterial => {
+        const existingClone = clonedStdBySource.get(src);
+        if (existingClone !== undefined) {
+          return existingClone;
+        }
+        const copy = src.clone();
+        clonedStdBySource.set(src, copy);
+        clonedMaterials.push(copy);
+        return copy;
+      };
+
       inst.root.traverse((obj) => {
         if (!(obj instanceof Mesh)) {
           return;
         }
-        if (obj.userData.gossamerFin === true) {
-          gossamerFins.push(obj);
+        if (obj.userData.gossamerFin === true && pipFinMaterial !== null) {
+          obj.material = pipFinMaterial;
         }
-        if (obj.material instanceof MeshStandardMaterial) {
-          if (!alphaMap.has(obj.material)) {
-            alphaMap.set(obj.material, {
-              mat: obj.material,
-              baseEmissiveHex: `#${obj.material.emissive.getHexString()}`,
-              baseEmissiveIntensity: obj.material.emissiveIntensity,
-            });
-          }
+        const rawMat: unknown = obj.material;
+        let alphaMat: MeshStandardMaterial | MeshStandardNodeMaterial | null =
+          null;
+        if (rawMat instanceof MeshStandardMaterial) {
+          alphaMat = clonePipStdMat(rawMat);
+          obj.material = alphaMat;
           if (obj.userData.bronzeMap === true) {
-            bronzeSet.add(obj.material);
+            bronzeSet.add(alphaMat);
           }
+        } else if (rawMat instanceof MeshStandardNodeMaterial) {
+          alphaMat = rawMat;
+        }
+        if (alphaMat !== null && !alphaMap.has(alphaMat)) {
+          alphaMap.set(alphaMat, {
+            mat: alphaMat,
+            baseEmissiveHex: `#${alphaMat.emissive.getHexString()}`,
+            baseEmissiveIntensity: alphaMat.emissiveIntensity,
+            baseOpacity: alphaMat.opacity,
+            baseTransparent: alphaMat.transparent,
+          });
         }
       });
       this.pipRefs = {
@@ -2447,9 +2517,9 @@ export class ModernRenderer implements Renderer {
         finLeft: inst.root.getObjectByName("pip_fin_left"),
         finRight: inst.root.getObjectByName("pip_fin_right"),
         dorsalFin: inst.root.getObjectByName("pip_dorsal_fin"),
-        gossamerFins,
         bronzeMaterials: [...bronzeSet],
         alphaMaterials: [...alphaMap.values()],
+        clonedMaterials,
         appliedBronze: null,
         mixer:
           inst.clips.length > 0
@@ -2462,7 +2532,6 @@ export class ModernRenderer implements Renderer {
     const refs = this.pipRefs;
     const isHigh = preset.quality === "high";
     const tex = this.proceduralTextures;
-    const mats = this.materials;
 
     root.position.set(pip.x, pip.y, pip.z);
     if (pip.celebrating && !plan.suppressMotion) {
@@ -2483,13 +2552,6 @@ export class ModernRenderer implements Renderer {
       root.scale.setScalar(pip.scale);
     }
 
-    if (mats !== null && refs !== null) {
-      for (const fin of refs.gossamerFins) {
-        if (fin instanceof Mesh && fin.material !== mats.finGossamerSss) {
-          fin.material = mats.finGossamerSss;
-        }
-      }
-    }
     if (tex !== null && refs !== null && refs.appliedBronze !== isHigh) {
       refs.appliedBronze = isHigh;
       for (const mat of refs.bronzeMaterials) {
@@ -2530,13 +2592,14 @@ export class ModernRenderer implements Renderer {
         subGroups.limbs.rotation.z = pip.animState === "push" ? 0.18 : 0;
       }
       for (const state of refs.alphaMaterials) {
-        const wantTrans = pip.alpha < 1;
+        const targetOpacity = state.baseOpacity * pip.alpha;
+        const wantTrans = state.baseTransparent || targetOpacity < 1;
         if (
           state.mat.transparent !== wantTrans ||
-          state.mat.opacity !== pip.alpha
+          state.mat.opacity !== targetOpacity
         ) {
           state.mat.transparent = wantTrans;
-          state.mat.opacity = pip.alpha;
+          state.mat.opacity = targetOpacity;
         }
         if (pip.isInvisible) {
           state.mat.emissive.set(MODERN_ENTITY_COLORS.invisViolet);
@@ -3159,6 +3222,11 @@ export class ModernRenderer implements Renderer {
     this.tentaclePool = [];
 
     this.pipRefs?.mixer?.dispose();
+    if (this.pipRefs !== null) {
+      for (const mat of this.pipRefs.clonedMaterials) {
+        mat.dispose();
+      }
+    }
     this.pipRefs = null;
     this.pipInstance?.dispose();
     this.pipInstance = null;

@@ -21,6 +21,7 @@ import {
   type PerspectiveCamera,
   type Scene,
 } from "three";
+import { MeshStandardNodeMaterial } from "three/webgpu";
 import { uniform } from "three/tsl";
 import { describe, expect, it, vi } from "vitest";
 import {
@@ -2686,6 +2687,167 @@ describe("Modern 3D VFX planner and ModernRenderer", () => {
 
       renderer.dispose();
     } finally {
+      vi.unstubAllGlobals();
+      win.close();
+    }
+  });
+
+  it("isolates per-instance squid chromatophore glow and syncs Pip fin alpha/invisibility independently", async () => {
+    const win = new Window();
+    const doc = win.document as unknown as Document;
+    const container = doc.createElement("div");
+    const captured: { scene: Scene | null } = { scene: null };
+    const { backend } = createFakeBackend(doc, false);
+
+    const base = createInitialRunState(ACT1_CLASSIC_LEVELS, {
+      mode: "classic",
+      seed: 9,
+      startLevelIndex: 1,
+    });
+
+    const nodeFinMat = new MeshStandardNodeMaterial({
+      color: "#FFD280",
+      emissive: "#FF8C42",
+      emissiveIntensity: 0.42,
+      transparent: true,
+      opacity: 0.78,
+    });
+    const fakeBundle = createFakeMaterials();
+    const matsWithNodeFin = {
+      ...fakeBundle.materials,
+      finGossamerSss: nodeFinMat,
+    };
+
+    const baseState: RunState = {
+      ...base,
+      tick: 12,
+      phase: "playing",
+      arena: {
+        ...base.arena,
+        pip: {
+          ...base.arena.pip,
+          x: 4,
+          y: 6,
+          facing: "right",
+          alive: true,
+          invisTicks: 0,
+        },
+        enemies: [
+          {
+            entityId: 9101,
+            archetype: "squid",
+            state: "active",
+            x: 7,
+            y: 4,
+            dir: "down",
+            stateTicks: 0,
+            cooldownTicks: 0,
+            telegraphKind: "spit",
+            telegraphTicksRemaining: 6,
+          },
+          {
+            entityId: 9102,
+            archetype: "squid",
+            state: "active",
+            x: 10,
+            y: 4,
+            dir: "down",
+            stateTicks: 0,
+            cooldownTicks: 0,
+          },
+        ],
+      },
+    };
+
+    vi.stubGlobal("document", doc);
+    try {
+      const renderer = new ModernRenderer({
+        loadManifestOnMount: false,
+        options: { ...DEFAULT_RENDERER_OPTIONS, quality: "high" },
+        createBackend: (_el, scene) => {
+          captured.scene = scene;
+          return Promise.resolve(backend);
+        },
+        createMaterials: () => matsWithNodeFin,
+        observeResize: () => () => undefined,
+      });
+      await renderer.mount(container);
+
+      // Frame 1: Pip visible + squid A spitting while squid B is idle
+      renderer.render({
+        prevState: baseState,
+        currState: baseState,
+        alpha: 0,
+        events: [],
+      });
+
+      const scene = captured.scene;
+      expect(scene).not.toBeNull();
+      if (scene === null) {
+        throw new Error("Expected mounted Three.js Scene");
+      }
+
+      const mantles: MeshStandardMaterial[] = [];
+      scene.traverse((obj) => {
+        if (
+          obj.name === "squid_mantle" &&
+          obj instanceof Mesh &&
+          obj.material instanceof MeshStandardMaterial
+        ) {
+          mantles.push(obj.material);
+        }
+      });
+      expect(mantles).toHaveLength(2);
+      const [matA, matB] = mantles;
+      if (matA === undefined || matB === undefined) {
+        throw new Error("Expected two squid mantle materials");
+      }
+      expect(matA).not.toBe(matB);
+      const intensities = [matA.emissiveIntensity, matB.emissiveIntensity].sort(
+        (a, b) => a - b,
+      );
+      expect(intensities[0]).toBeCloseTo(0.55, 2);
+      expect(intensities[1]).toBeGreaterThan(1.1);
+
+      const pipTail = scene.getObjectByName("pip_tail_fin");
+      expect(pipTail).toBeInstanceOf(Mesh);
+      if (
+        !(pipTail instanceof Mesh) ||
+        !(pipTail.material instanceof MeshStandardNodeMaterial)
+      ) {
+        throw new Error("Expected pip_tail_fin MeshStandardNodeMaterial");
+      }
+      expect(pipTail.material).not.toBe(nodeFinMat);
+      expect(pipTail.material.opacity).toBeCloseTo(0.78, 2);
+
+      // Frame 2: Pip invisible -> Pip fin opacity & emissive change, shared nodeFinMat stays untouched
+      const invisState: RunState = {
+        ...baseState,
+        tick: 14,
+        arena: {
+          ...baseState.arena,
+          pip: {
+            ...baseState.arena.pip,
+            invisTicks: 60,
+          },
+        },
+      };
+      renderer.render({
+        prevState: baseState,
+        currState: invisState,
+        alpha: 0,
+        events: [],
+      });
+
+      expect(pipTail.material.transparent).toBe(true);
+      expect(pipTail.material.opacity).toBeLessThan(0.5);
+      expect(`#${pipTail.material.emissive.getHexString()}`).toBe("#d6a8ff");
+      expect(nodeFinMat.opacity).toBeCloseTo(0.78, 2);
+      expect(`#${nodeFinMat.emissive.getHexString()}`).toBe("#ff8c42");
+
+      renderer.dispose();
+    } finally {
+      nodeFinMat.dispose();
       vi.unstubAllGlobals();
       win.close();
     }
