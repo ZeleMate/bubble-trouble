@@ -295,11 +295,13 @@ export function createSharedTslMaterials(
       wallMat.needsUpdate = true;
     }
 
-    coralSss.normalMap = wallSet.normalMap;
-    coralSss.roughnessMap = wallSet.roughnessMap;
-    coralSss.roughness = 1.0;
-    coralSss.normalScale = new Vector2(0.85, 0.85);
-    coralSss.needsUpdate = true;
+    if (initialPreset.quality === "high") {
+      coralSss.normalMap = wallSet.normalMap;
+      coralSss.roughnessMap = wallSet.roughnessMap;
+      coralSss.roughness = 1.0;
+      coralSss.normalScale = new Vector2(0.85, 0.85);
+      coralSss.needsUpdate = true;
+    }
   };
 
   // 3. CurrentFlowMaterial (scrolling UV chevrons pointing along +Z)

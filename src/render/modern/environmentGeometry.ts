@@ -504,7 +504,7 @@ export function createMantaSilhouetteGeometry(): BufferGeometry {
 
 /** Slender fusiform silver reef fish silhouette for animated schools. */
 export function createReefFishGeometry(): BufferGeometry {
-  const body = new SphereGeometry(0.16, 8, 6);
+  const body = new SphereGeometry(0.16, 5, 4);
   body.scale(0.42, 0.65, 1.5);
   const tail = new BoxGeometry(0.03, 0.22, 0.16);
   tail.translate(0, 0, -0.26);

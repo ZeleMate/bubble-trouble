@@ -12,7 +12,9 @@ import {
   Matrix4,
   Mesh,
   MeshBasicMaterial,
+  MeshLambertMaterial,
   MeshStandardMaterial,
+  OctahedronGeometry,
   PerspectiveCamera,
   PlaneGeometry,
   PointLight,
@@ -296,6 +298,8 @@ export class ModernRenderer implements Renderer {
   private lastRenderMs: number | null = null;
   private lastFrame: RenderFrame | null = null;
   private activeTheme: LevelTheme = "act1_shallows";
+  private activeCathedralQuality: "high" | "balanced" | null = null;
+  private lastStaticArenaKey = "";
   private mountVersion = 0;
   private disposed = false;
 
@@ -692,13 +696,14 @@ export class ModernRenderer implements Renderer {
 
     // 360° Flooded Sunken Cathedral Dais, Colonnades, Sanctuary Braziers & Living Reef Biomes
     const tex = this.proceduralTextures;
+    const isHigh = preset.quality === "high";
     const colonnadeMat = new MeshStandardMaterial({
       color: "#ffffff",
       roughness: 0.84,
       metalness: 0.04,
       map: tex?.coralStone.map ?? null,
-      normalMap: tex?.coralStone.normalMap ?? null,
-      roughnessMap: tex?.coralStone.roughnessMap ?? null,
+      normalMap: isHigh ? (tex?.coralStone.normalMap ?? null) : null,
+      roughnessMap: isHigh ? (tex?.coralStone.roughnessMap ?? null) : null,
     });
     this.colonnadeMat = colonnadeMat;
 
@@ -707,8 +712,8 @@ export class ModernRenderer implements Renderer {
       roughness: 0.8,
       metalness: 0.05,
       map: tex?.coralStone.map ?? null,
-      normalMap: tex?.coralStone.normalMap ?? null,
-      roughnessMap: tex?.coralStone.roughnessMap ?? null,
+      normalMap: isHigh ? (tex?.coralStone.normalMap ?? null) : null,
+      roughnessMap: isHigh ? (tex?.coralStone.roughnessMap ?? null) : null,
     });
     const plinthMesh = new Mesh(createTemplePlinthGeometry(), plinthMat);
     plinthMesh.name = "cathedral_temple_plinth";
@@ -716,7 +721,12 @@ export class ModernRenderer implements Renderer {
     scene.add(plinthMesh);
     this.plinthMesh = plinthMesh;
 
-    const seabedBowlMesh = new Mesh(createAbyssalSeabedBowlGeometry(), slabMat);
+    const bowlMat = isHigh
+      ? slabMat
+      : new MeshLambertMaterial({
+          color: palette.bedrock,
+        });
+    const seabedBowlMesh = new Mesh(createAbyssalSeabedBowlGeometry(), bowlMat);
     seabedBowlMesh.name = "cathedral_seabed_bowl";
     seabedBowlMesh.receiveShadow = false;
     scene.add(seabedBowlMesh);
@@ -737,12 +747,12 @@ export class ModernRenderer implements Renderer {
       emissiveIntensity: 1.85,
       roughness: 0.2,
     });
-    const useBrazierLights = preset.quality === "high";
+    const useBrazierLights = isHigh;
     this.brazierRigs = SANCTUARY_BRAZIER_COORDS.map((coord, i) => {
       const pedestalMesh = new Mesh(brazierGeos.pedestalGeo, plinthMat);
       pedestalMesh.name = `sanctuary_brazier_pedestal_${String(i)}`;
       pedestalMesh.position.set(coord.x, coord.y, coord.z);
-      pedestalMesh.castShadow = true;
+      pedestalMesh.castShadow = false;
       pedestalMesh.receiveShadow = true;
 
       const bronzeRingMesh = new Mesh(brazierGeos.bronzeRingGeo, bronzeMat);
@@ -829,7 +839,7 @@ export class ModernRenderer implements Renderer {
       "instanced_kelp_curtains",
     );
     this.planktonInstanced = mkInstanced(
-      new SphereGeometry(1, 5, 4),
+      new OctahedronGeometry(1, 0),
       new MeshBasicMaterial({
         color: "#ffffff",
         transparent: true,
@@ -862,12 +872,13 @@ export class ModernRenderer implements Renderer {
       "instanced_reef_fish",
     );
 
-    // Overhead Snell's Window / Biolum Spore / Hydrothermal Canopy
+    // Overhead Snell's Window / Biolum Spore / Hydrothermal Canopy (gated to high preset)
     const canopyGeo = new CircleGeometry(38, 40);
     canopyGeo.rotateX(Math.PI / 2);
     const canopyMesh = new Mesh(canopyGeo, mats.snellsWindowCanopy);
     canopyMesh.name = "cathedral_overhead_canopy";
     canopyMesh.position.set(0, 22.5, 0);
+    canopyMesh.visible = isHigh;
     scene.add(canopyMesh);
     this.canopyMesh = canopyMesh;
 
@@ -877,12 +888,13 @@ export class ModernRenderer implements Renderer {
     for (let i = 0; i < 8; i += 1) {
       const ray = new Mesh(rayGeo, mats.godRayCurtain);
       ray.name = `cathedral_god_ray_${String(i)}`;
-      ray.visible = preset.quality === "high";
+      ray.visible = isHigh;
       scene.add(ray);
       this.godRayMeshes.push(ray);
     }
 
-    this.syncCathedralBiome(palette);
+    this.activeTheme = palette.theme;
+    this.syncCathedralBiome(palette, preset);
   }
 
   private drawFrame(frame: RenderFrame, dtSec: number): void {
@@ -1013,7 +1025,9 @@ export class ModernRenderer implements Renderer {
     preset: ReturnType<typeof resolveQualityPreset>,
     plan: ModernScenePlan,
   ): void {
-    if (this.activeTheme !== plan.theme) {
+    const themeChanged = this.activeTheme !== plan.theme;
+    const qualityChanged = this.activeCathedralQuality !== preset.quality;
+    if (themeChanged) {
       this.activeTheme = plan.theme;
       if (scene.background instanceof Color) {
         scene.background.set(palette.waterBackground);
@@ -1031,7 +1045,9 @@ export class ModernRenderer implements Renderer {
         slab.material.color.set(palette.bedrock);
         this.applySeabedSlabTextures(slab.material, plan.theme);
       }
-      this.syncCathedralBiome(palette);
+    }
+    if (themeChanged || qualityChanged) {
+      this.syncCathedralBiome(palette, preset);
     }
 
     if (this.hemiLight !== null) {
@@ -1085,15 +1101,20 @@ export class ModernRenderer implements Renderer {
     }
   }
 
-  private syncCathedralBiome(palette: ModernThemePalette): void {
+  private syncCathedralBiome(
+    palette: ModernThemePalette,
+    preset: ReturnType<typeof resolveQualityPreset>,
+  ): void {
+    this.activeCathedralQuality = preset.quality;
+    const isHigh = preset.quality === "high";
     const tex = this.proceduralTextures;
     const isVolcanic = palette.theme === "showcase_volcanic";
 
     if (this.colonnadeMat !== null && tex !== null) {
       const stoneSet = isVolcanic ? tex.volcanicBasalt : tex.coralStone;
       this.colonnadeMat.map = stoneSet.map;
-      this.colonnadeMat.normalMap = stoneSet.normalMap;
-      this.colonnadeMat.roughnessMap = stoneSet.roughnessMap;
+      this.colonnadeMat.normalMap = isHigh ? stoneSet.normalMap : null;
+      this.colonnadeMat.roughnessMap = isHigh ? stoneSet.roughnessMap : null;
       this.colonnadeMat.needsUpdate = true;
     }
 
@@ -1105,18 +1126,38 @@ export class ModernRenderer implements Renderer {
       if (tex !== null) {
         const plinthSet = isVolcanic ? tex.volcanicBasalt : tex.coralStone;
         this.plinthMesh.material.map = plinthSet.map;
-        this.plinthMesh.material.normalMap = plinthSet.normalMap;
-        this.plinthMesh.material.roughnessMap = plinthSet.roughnessMap;
+        this.plinthMesh.material.normalMap = isHigh
+          ? plinthSet.normalMap
+          : null;
+        this.plinthMesh.material.roughnessMap = isHigh
+          ? plinthSet.roughnessMap
+          : null;
         this.plinthMesh.material.needsUpdate = true;
       }
     }
 
+    if (
+      this.seabedBowlMesh !== null &&
+      (this.seabedBowlMesh.material instanceof MeshStandardMaterial ||
+        this.seabedBowlMesh.material instanceof MeshLambertMaterial) &&
+      !isHigh
+    ) {
+      this.seabedBowlMesh.material.color.set(palette.bedrock);
+    }
+
     const layout = planCathedralEnvironment(palette.theme);
+    const keepArchCol = (x: number, z: number): boolean =>
+      isHigh || Math.hypot(x, z) <= 18.5;
+    const keepLedgeProp = (x: number, z: number): boolean =>
+      isHigh || Math.hypot(x, z) <= 15.0;
 
     if (this.columnInstanced !== null) {
-      const count = Math.min(layout.columns.length, MAX_COLONNADE_COLUMNS);
+      const columns = isHigh
+        ? layout.columns
+        : layout.columns.filter((c) => keepArchCol(c.x, c.z));
+      const count = Math.min(columns.length, MAX_COLONNADE_COLUMNS);
       for (let i = 0; i < count; i += 1) {
-        const c = layout.columns[i];
+        const c = columns[i];
         if (c === undefined) continue;
         this.setInstanceTransform(
           this.columnInstanced,
@@ -1141,9 +1182,12 @@ export class ModernRenderer implements Renderer {
     }
 
     if (this.archInstanced !== null) {
-      const count = Math.min(layout.arches.length, MAX_COLONNADE_ARCHES);
+      const arches = isHigh
+        ? layout.arches
+        : layout.arches.filter((a) => keepArchCol(a.x, a.z));
+      const count = Math.min(arches.length, MAX_COLONNADE_ARCHES);
       for (let i = 0; i < count; i += 1) {
-        const a = layout.arches[i];
+        const a = arches[i];
         if (a === undefined) continue;
         this.setInstanceTransform(
           this.archInstanced,
@@ -1168,9 +1212,12 @@ export class ModernRenderer implements Renderer {
     }
 
     if (this.ledgeInstanced !== null) {
-      const count = Math.min(layout.strataLedges.length, MAX_STRATA_LEDGES);
+      const ledges = isHigh
+        ? layout.strataLedges
+        : layout.strataLedges.filter((l) => keepLedgeProp(l.x, l.z));
+      const count = Math.min(ledges.length, MAX_STRATA_LEDGES);
       for (let i = 0; i < count; i += 1) {
-        const l = layout.strataLedges[i];
+        const l = ledges[i];
         if (l === undefined) continue;
         this.setInstanceTransform(
           this.ledgeInstanced,
@@ -1206,9 +1253,12 @@ export class ModernRenderer implements Renderer {
       }[],
     ): void => {
       if (inst === null) return;
-      const count = Math.min(items.length, MAX_CORAL_INSTANCES);
+      const filtered = isHigh
+        ? items
+        : items.filter((p) => keepLedgeProp(p.x, p.z));
+      const count = Math.min(filtered.length, MAX_CORAL_INSTANCES);
       for (let i = 0; i < count; i += 1) {
-        const p = items[i];
+        const p = filtered[i];
         if (p === undefined) continue;
         this.setInstanceTransform(
           inst,
@@ -1238,9 +1288,12 @@ export class ModernRenderer implements Renderer {
     writeProps(this.clamInstanced, layout.pearlClams);
 
     if (this.kelpInstanced !== null) {
-      const count = Math.min(layout.kelpCurtains.length, MAX_KELP_INSTANCES);
+      const kelpList = isHigh
+        ? layout.kelpCurtains
+        : layout.kelpCurtains.filter((k) => keepLedgeProp(k.x, k.z));
+      const count = Math.min(kelpList.length, MAX_KELP_INSTANCES);
       for (let i = 0; i < count; i += 1) {
-        const k = layout.kelpCurtains[i];
+        const k = kelpList[i];
         if (k === undefined) continue;
         this.setInstanceTransform(
           this.kelpInstanced,
@@ -1286,6 +1339,9 @@ export class ModernRenderer implements Renderer {
     braziers: readonly PlannedBrazier3d[],
   ): void {
     const isHigh = preset.quality === "high";
+    if (this.canopyMesh !== null) {
+      this.canopyMesh.visible = isHigh;
+    }
     for (const ray of this.godRayMeshes) {
       ray.visible = isHigh;
     }
@@ -1429,33 +1485,17 @@ export class ModernRenderer implements Renderer {
     palette: ModernThemePalette,
     braziers: readonly PlannedBrazier3d[],
   ): void {
-    if (this.floorInstanced !== null) {
-      const count = Math.min(plan.floorTiles.length, MAX_FLOOR_INSTANCES);
-      for (let i = 0; i < count; i += 1) {
-        const t = plan.floorTiles[i];
-        if (t === undefined) continue;
-        const v = computeFlagstoneVariation(t.x, t.z);
-        this.setInstanceTransform(
-          this.floorInstanced,
-          i,
-          t.x,
-          v.dy,
-          t.z,
-          v.rx,
-          v.yaw,
-          v.rz,
-          1,
-          1,
-          1,
-          t.checker === 0 ? palette.floorPrimary : palette.floorAlt,
-        );
-      }
-      this.floorInstanced.count = count;
-      this.floorInstanced.instanceMatrix.needsUpdate = true;
-      if (this.floorInstanced.instanceColor !== null) {
-        this.floorInstanced.instanceColor.needsUpdate = true;
-      }
+    let coordSum = 0;
+    for (const t of plan.floorTiles) {
+      coordSum += (t.x + 16) * 31 + (t.z + 16);
     }
+    for (const w of plan.outerWalls) {
+      coordSum += (w.x + 16) * 97 + (w.z + 16) * 3;
+    }
+    for (const w of plan.innerWalls) {
+      coordSum += (w.x + 16) * 131 + (w.z + 16) * 7;
+    }
+    const arenaKey = `${plan.theme}:${String(plan.floorTiles.length)}:${String(plan.outerWalls.length)}:${String(plan.innerWalls.length)}:${String(Math.round(coordSum * 100))}`;
 
     const writeWalls = (
       inst: InstancedMesh | null,
@@ -1489,8 +1529,39 @@ export class ModernRenderer implements Renderer {
       }
     };
 
-    writeWalls(this.outerWallInstanced, plan.outerWalls, palette.wallOuter);
-    writeWalls(this.innerWallInstanced, plan.innerWalls, palette.wallInner);
+    if (this.lastStaticArenaKey !== arenaKey) {
+      this.lastStaticArenaKey = arenaKey;
+      if (this.floorInstanced !== null) {
+        const count = Math.min(plan.floorTiles.length, MAX_FLOOR_INSTANCES);
+        for (let i = 0; i < count; i += 1) {
+          const t = plan.floorTiles[i];
+          if (t === undefined) continue;
+          const v = computeFlagstoneVariation(t.x, t.z);
+          this.setInstanceTransform(
+            this.floorInstanced,
+            i,
+            t.x,
+            v.dy,
+            t.z,
+            v.rx,
+            v.yaw,
+            v.rz,
+            1,
+            1,
+            1,
+            t.checker === 0 ? palette.floorPrimary : palette.floorAlt,
+          );
+        }
+        this.floorInstanced.count = count;
+        this.floorInstanced.instanceMatrix.needsUpdate = true;
+        if (this.floorInstanced.instanceColor !== null) {
+          this.floorInstanced.instanceColor.needsUpdate = true;
+        }
+      }
+
+      writeWalls(this.outerWallInstanced, plan.outerWalls, palette.wallOuter);
+      writeWalls(this.innerWallInstanced, plan.innerWalls, palette.wallInner);
+    }
 
     if (this.currentInstanced !== null) {
       const count = Math.min(plan.currents.length, MAX_FLOOR_INSTANCES);
@@ -2300,6 +2371,8 @@ export class ModernRenderer implements Renderer {
     this.plinthMesh = null;
     this.seabedBowlMesh = null;
     this.colonnadeMat = null;
+    this.activeCathedralQuality = null;
+    this.lastStaticArenaKey = "";
 
     for (const pl of this.dynamicLights) {
       pl.dispose();
