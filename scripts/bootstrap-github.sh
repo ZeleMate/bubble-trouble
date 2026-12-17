@@ -13,7 +13,7 @@ set -euo pipefail
 
 OWNER="ZeleMate"
 REPO="bubble-trouble"
-VISIBILITY="private"
+VISIBILITY="public"
 DESCRIPTION="Retro-inspired arcade remake of 1996 Bubble Trouble with modernized showcase levels and an OpenRouter agentic player mode"
 ANSWERS=".copier-answers.yml"
 SETTINGS=.github/settings-requirements.json

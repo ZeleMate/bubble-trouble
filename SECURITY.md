@@ -13,7 +13,7 @@ Based on the OpenSSF OSS Vulnerability Guide templates.
 
 Please do not open a public issue.
 
-Email **179591691+ZeleMate@users.noreply.github.com** with the subject `SECURITY: Bubble Trouble`.
+Report privately through GitHub: **Security**, then **Report a vulnerability**, on this repository (private vulnerability reporting).
 
 Include what you found, how to reproduce it, and the impact you expect.
 

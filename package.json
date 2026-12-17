@@ -5,6 +5,10 @@
   "private": true,
   "license": "MIT",
   "author": "Zelenyiánszki Máté",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ZeleMate/bubble-trouble.git"
+  },
   "type": "module",
   "exports": {
     ".": {

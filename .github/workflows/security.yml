@@ -16,4 +16,4 @@ jobs:
       contents: read
     with:
       # Semgrep runs on private repos; public repos use CodeQL default setup instead.
-      sast: true
+      sast: false
