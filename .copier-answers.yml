@@ -4,7 +4,7 @@ _src_path: gh:ZeleMate/repo-template
 agentic: true
 ai_reviewers:
 - claude
-author_email: 179591691+ZeleMate@users.noreply.github.com
+author_email: mate.zele@proton.me
 author_name: Zelenyiánszki Máté
 description: Retro-inspired arcade remake of 1996 Bubble Trouble with modernized showcase
     levels and an OpenRouter agentic player mode
