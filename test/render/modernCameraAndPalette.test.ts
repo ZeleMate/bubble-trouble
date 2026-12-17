@@ -4,11 +4,15 @@ import {
   CAMERA_NEAR,
   DIORAMA_PITCH_DEG,
   FLY_IN_DURATION_SEC,
+  MAX_FOV_PUNCH_DEG,
   OVERHEAD_PITCH_DEG,
+  THIRD_PERSON_FOV_DEG,
+  THIRD_PERSON_PITCH_DEG,
   advanceCameraState,
   arenaTileToWorld,
   computeCameraDistance,
   computeCameraPose,
+  computeEventFovPunch,
   computeEventTrauma,
   computeHeroFocusDistance,
   createInitialCameraState,
@@ -23,11 +27,15 @@ import {
   getModernThemePalette,
   resolveQualityPreset,
 } from "../../src/render/modern/palette3d.js";
-import { DEFAULT_RENDERER_OPTIONS } from "../../src/render/renderer.js";
+import {
+  DEFAULT_RENDERER_OPTIONS,
+  nextCameraMode,
+} from "../../src/render/renderer.js";
 import {
   ACT1_CLASSIC_LEVELS,
   ARENA_HEIGHT,
   ARENA_WIDTH,
+  SHOWCASE_LEVELS,
   createInitialRunState,
   type LevelTheme,
   type SimEvent,
@@ -161,8 +169,12 @@ describe("Modern 3D palette, quality matrix, and camera planner", () => {
       events: [] as SimEvent[],
     };
 
+    const dioramaOpts = {
+      ...DEFAULT_RENDERER_OPTIONS,
+      cameraMode: "diorama" as const,
+    };
     let state = createInitialCameraState("diorama", false);
-    state = advanceCameraState(state, frame0, 0.016, DEFAULT_RENDERER_OPTIONS);
+    state = advanceCameraState(state, frame0, 0.016, dioramaOpts);
     expect(state.flyInElapsedSec).toBeCloseTo(0.016, 4);
 
     const startPose = computeCameraPose(state, 16 / 9, false);
@@ -171,7 +183,7 @@ describe("Modern 3D palette, quality matrix, and camera planner", () => {
 
     // Complete 1.5s fly-in
     for (let i = 0; i < 20; i += 1) {
-      state = advanceCameraState(state, frame0, 0.1, DEFAULT_RENDERER_OPTIONS);
+      state = advanceCameraState(state, frame0, 0.1, dioramaOpts);
     }
     expect(state.flyInElapsedSec).toBe(FLY_IN_DURATION_SEC);
     const settledPose = computeCameraPose(state, 16 / 9, false);
@@ -190,7 +202,7 @@ describe("Modern 3D palette, quality matrix, and camera planner", () => {
       state = advanceCameraState(state, frame0, 0.1, overheadOpts);
     }
     expect(state.blendProgress).toBe(1);
-    state = advanceCameraState(state, frame0, 0.1, DEFAULT_RENDERER_OPTIONS);
+    state = advanceCameraState(state, frame0, 0.1, dioramaOpts);
     expect(state.blendProgress).toBeLessThan(1);
 
     // Heavy SimEvents induce trauma shake that decays and resets on level/tick reset
@@ -270,7 +282,7 @@ describe("Modern 3D palette, quality matrix, and camera planner", () => {
         events: [],
       },
       0.016,
-      DEFAULT_RENDERER_OPTIONS,
+      dioramaOpts,
     );
     expect(state.flyInElapsedSec).toBe(FLY_IN_DURATION_SEC);
 
@@ -283,7 +295,7 @@ describe("Modern 3D palette, quality matrix, and camera planner", () => {
         events: heavyEvents.slice(4, 5),
       },
       0.05,
-      DEFAULT_RENDERER_OPTIONS,
+      dioramaOpts,
     );
     expect(state.trauma).toBeGreaterThan(0.4);
     const shakenPose = computeCameraPose(state, 16 / 9, false);
@@ -299,7 +311,7 @@ describe("Modern 3D palette, quality matrix, and camera planner", () => {
         events: [],
       },
       0.016,
-      DEFAULT_RENDERER_OPTIONS,
+      dioramaOpts,
     );
     expect(state.trauma).toBe(0);
     expect(state.flyInElapsedSec).toBeCloseTo(0.016, 4);
@@ -344,5 +356,112 @@ describe("Modern 3D palette, quality matrix, and camera planner", () => {
     expect(
       computeHeroFocusDistance({ ...pose, lookAt: pose.position }, pipFront, 4),
     ).toBe(pose.focusDistance);
+  });
+
+  it("frames panoramic 18° 3rd-person follow-cam, Q/E 90° orbit, boss-pull, FOV punch, and nextCameraMode cycle", () => {
+    expect(nextCameraMode("third_person")).toBe("diorama");
+    expect(nextCameraMode("diorama")).toBe("overhead");
+    expect(nextCameraMode("overhead")).toBe("third_person");
+
+    const bossRun = createInitialRunState(SHOWCASE_LEVELS, {
+      mode: "showcase",
+      seed: 3,
+      startLevelIndex: 2,
+    });
+    const playingBoss = {
+      ...bossRun,
+      phase: "playing" as const,
+      tick: 12,
+      arena: {
+        ...bossRun.arena,
+        pip: { ...bossRun.arena.pip, x: 7, y: 10, facing: "right" as const },
+      },
+    };
+    const frame = {
+      prevState: playingBoss,
+      currState: playingBoss,
+      alpha: 0,
+      events: [
+        {
+          type: "enemyCrushed" as const,
+          tick: 12,
+          entityId: 1,
+          archetype: "crab" as const,
+          x: 7,
+          y: 5,
+          points: 400,
+          comboCount: 4,
+          multiplier: 2 as const,
+        },
+      ],
+    };
+
+    let state = createInitialCameraState("third_person", false);
+    for (let i = 0; i < 20; i += 1) {
+      state = advanceCameraState(
+        state,
+        { ...frame, events: i === 19 ? frame.events : [] },
+        0.1,
+        DEFAULT_RENDERER_OPTIONS,
+      );
+    }
+    const pose = computeCameraPose(state, 16 / 9, false);
+    expect(pose.pitchDeg).toBeCloseTo(THIRD_PERSON_PITCH_DEG, 1);
+    expect(pose.fovDeg).toBeGreaterThan(THIRD_PERSON_FOV_DEG);
+    expect(pose.fovDeg).toBeLessThanOrEqual(
+      THIRD_PERSON_FOV_DEG + MAX_FOV_PUNCH_DEG,
+    );
+
+    // Pip sits cleanly in the lower portion of the frame (NDC Y < 0)
+    const pipWorld = arenaTileToWorld(7, 10, 0.45);
+    const pipNdc = projectWorldPointToNdc(pipWorld, pose, 16 / 9);
+    expect(pipNdc.y).toBeLessThan(0);
+    expect(pipNdc.y).toBeGreaterThan(-0.95);
+
+    // Orbit Q (+90° CCW) eases smoothly toward PI/2
+    const orbited = advanceCameraState(state, { ...frame, events: [] }, 0.14, {
+      ...DEFAULT_RENDERER_OPTIONS,
+      cameraYawSteps: 1,
+    });
+    expect(orbited.orbitYawRad).toBeGreaterThan(0);
+    expect(orbited.orbitYawRad).toBeLessThan(Math.PI * 0.5);
+
+    // Reduced motion snaps orbit and zeroes FOV punch
+    expect(computeEventFovPunch(frame.events)).toBeGreaterThan(1.5);
+    const snapped = advanceCameraState(state, frame, 0.016, {
+      ...DEFAULT_RENDERER_OPTIONS,
+      reducedMotion: true,
+      cameraYawSteps: -1,
+    });
+    expect(snapped.orbitYawRad).toBeCloseTo(-Math.PI * 0.5, 5);
+    expect(snapped.fovPunchDeg).toBe(0);
+
+    // Repeated Q presses (steps 0 -> 1 -> 2 -> 3 -> 0) step +90° across the ±PI seam without -270° unwind
+    let cam = advanceCameraState(state, { ...frame, events: [] }, 0.5, {
+      ...DEFAULT_RENDERER_OPTIONS,
+      reducedMotion: true,
+      cameraYawSteps: 2,
+    });
+    expect(Math.abs(cam.orbitYawRad)).toBeCloseTo(Math.PI, 5);
+
+    for (const targetSteps of [3, 0, 1]) {
+      const prevYaw = cam.orbitYawRad;
+      cam = advanceCameraState(cam, { ...frame, events: [] }, 0.08, {
+        ...DEFAULT_RENDERER_OPTIONS,
+        cameraYawSteps: targetSteps,
+      });
+      const signedStep = Math.atan2(
+        Math.sin(cam.orbitYawRad - prevYaw),
+        Math.cos(cam.orbitYawRad - prevYaw),
+      );
+      expect(signedStep).toBeGreaterThan(0.1);
+      expect(signedStep).toBeLessThan(Math.PI * 0.5);
+      // Snap to target before next 90° increment
+      cam = advanceCameraState(cam, { ...frame, events: [] }, 0.016, {
+        ...DEFAULT_RENDERER_OPTIONS,
+        reducedMotion: true,
+        cameraYawSteps: targetSteps,
+      });
+    }
   });
 });

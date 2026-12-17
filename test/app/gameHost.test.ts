@@ -1352,12 +1352,48 @@ describe("createClassicMacGameHost", () => {
     expect(host.getState().arena.pip.x).toBe(midRunPipX);
     expect(modern1.base.frames.length).toBeGreaterThanOrEqual(1);
 
-    // V hotkey toggles cameraMode diorama <-> overhead, Quality switches high <-> balanced
-    expect(host.getRendererOptions().cameraMode).toBe("diorama");
+    // V hotkey cycles cameraMode third_person -> diorama -> overhead -> third_person, Quality switches high <-> balanced
+    expect(host.getRendererOptions().cameraMode).toBe("third_person");
+    fakeWin.emitKey("keydown", { code: "KeyQ", repeat: false });
+    expect(host.getRendererOptions().cameraYawSteps).toBe(1);
+    fakeWin.emitKey("keydown", { key: "e", repeat: false });
+    expect(host.getRendererOptions().cameraYawSteps).toBe(0);
+    // Wrapping modulo 4 both backward (0 -> 3) and forward (3 -> 0 -> 1 -> 2 -> 3 -> 0 -> 1)
+    fakeWin.emitKey("keydown", { code: "KeyE", repeat: false });
+    expect(host.getRendererOptions().cameraYawSteps).toBe(3);
+    fakeWin.emitKey("keydown", { code: "KeyQ", repeat: false });
+    expect(host.getRendererOptions().cameraYawSteps).toBe(0);
+    fakeWin.emitKey("keydown", { code: "KeyQ", repeat: false });
+    expect(host.getRendererOptions().cameraYawSteps).toBe(1);
+    fakeWin.emitKey("keydown", { code: "KeyQ", repeat: false });
+    expect(host.getRendererOptions().cameraYawSteps).toBe(2);
+    fakeWin.emitKey("keydown", { code: "KeyQ", repeat: false });
+    expect(host.getRendererOptions().cameraYawSteps).toBe(3);
+    fakeWin.emitKey("keydown", { code: "KeyQ", repeat: false });
+    expect(host.getRendererOptions().cameraYawSteps).toBe(0);
+    fakeWin.emitKey("keydown", { code: "KeyQ", repeat: false });
+    expect(host.getRendererOptions().cameraYawSteps).toBe(1);
+    // Toggling Reef Radar hides modern-reef-radar canvas cleanly without errors
+    const radarInput = mustInput(container, '[data-testid="setting-radar"]');
+    const radarCanvasEl = mustEl(
+      container,
+      '[data-testid="modern-reef-radar"]',
+    );
+    expect(radarCanvasEl.hidden).toBe(false);
+    radarInput.checked = false;
+    radarInput.dispatchEvent(new Event("change"));
+    expect(radarCanvasEl.hidden).toBe(true);
+    radarInput.checked = true;
+    radarInput.dispatchEvent(new Event("change"));
+    expect(radarCanvasEl.hidden).toBe(false);
+    // Cycling away from third_person resets yawSteps to 0
     fakeWin.emitKey("keydown", { code: "KeyV", repeat: false });
-    expect(host.getRendererOptions().cameraMode).toBe("overhead");
-    fakeWin.emitKey("keydown", { key: "v", repeat: false });
     expect(host.getRendererOptions().cameraMode).toBe("diorama");
+    expect(host.getRendererOptions().cameraYawSteps).toBe(0);
+    fakeWin.emitKey("keydown", { key: "v", repeat: false });
+    expect(host.getRendererOptions().cameraMode).toBe("overhead");
+    fakeWin.emitKey("keydown", { code: "KeyV", repeat: false });
+    expect(host.getRendererOptions().cameraMode).toBe("third_person");
 
     const qualitySelect = mustSelect(
       container,
@@ -1464,30 +1500,30 @@ describe("createClassicMacGameHost", () => {
       windowTarget: fakeWin1.target,
     });
     await host1.start();
-    expect(host1.getRendererOptions().cameraMode).toBe("diorama");
+    expect(host1.getRendererOptions().cameraMode).toBe("third_person");
     fakeWin1.emitKey("keydown", {
       code: "KeyV",
       repeat: false,
       target: { tagName: "TEXTAREA" },
     });
-    expect(host1.getRendererOptions().cameraMode).toBe("diorama");
+    expect(host1.getRendererOptions().cameraMode).toBe("third_person");
     fakeWin1.emitKey("keydown", {
       code: "KeyV",
       repeat: false,
       target: { tagName: "SELECT" },
     });
-    expect(host1.getRendererOptions().cameraMode).toBe("diorama");
+    expect(host1.getRendererOptions().cameraMode).toBe("third_person");
     fakeWin1.emitKey("keydown", {
       code: "KeyV",
       ctrlKey: true,
       repeat: false,
     });
-    expect(host1.getRendererOptions().cameraMode).toBe("diorama");
+    expect(host1.getRendererOptions().cameraMode).toBe("third_person");
     fakeWin1.emitKey("keydown", {
       code: "KeyV",
       repeat: true,
     });
-    expect(host1.getRendererOptions().cameraMode).toBe("diorama");
+    expect(host1.getRendererOptions().cameraMode).toBe("third_person");
 
     // 2. Same-kind setRenderer() deduplication & RAF firing post-dispose & setMode post-dispose
     await host1.setRenderer("retro");

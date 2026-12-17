@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 import { deriveHudSnapshot } from "../../src/app/hudState.js";
+import { deriveReefRadarSnapshot } from "../../src/app/reefRadar.js";
 import {
   mountClassicMacShell,
   mountGameShell,
@@ -587,6 +588,7 @@ describe("Borderless Retro shell and slim outer utility bar", () => {
       onToggleMute: vi.fn(),
       onRestartRun: vi.fn(),
       onBannerAction: vi.fn(),
+      onCycleCamera: vi.fn(),
       onSelectMode: vi.fn(),
       onSelectRenderer: vi.fn(),
       onChangeSettings: vi.fn(),
@@ -660,9 +662,65 @@ describe("Borderless Retro shell and slim outer utility bar", () => {
     expect(
       container.querySelectorAll(".modern-pearl-chip--collected"),
     ).toHaveLength(3);
+    expect(
+      container.querySelectorAll(".modern-life-diamond--active"),
+    ).toHaveLength(3);
+    expect(container.querySelectorAll(".modern-boss-pip--intact")).toHaveLength(
+      1,
+    );
+    expect(
+      container.querySelectorAll(".modern-boss-pip--shielded"),
+    ).toHaveLength(1);
     expect(mustEl(container, '[data-testid="hud-boss-hp"]').textContent).toBe(
       "1/3 SHIELD",
     );
+
+    mustButton(container, '[data-testid="btn-camera"]').click();
+    expect(callbacks.onCycleCamera).toHaveBeenCalledTimes(1);
+
+    const radarCanvas = mustEl(container, '[data-testid="modern-reef-radar"]');
+    expect(radarCanvas.hidden).toBe(false);
+    const radarInput = mustEl(
+      container,
+      '[data-testid="setting-radar"]',
+    ) as HTMLInputElement;
+    radarInput.dispatchEvent(new Event("pointerdown"));
+    radarInput.checked = false;
+    radarInput.dispatchEvent(new Event("change"));
+    expect(callbacks.onChangeSettings).toHaveBeenCalledWith({
+      showRadar: false,
+    });
+    shell.updateRadar?.(
+      deriveReefRadarSnapshot(
+        {
+          ...bossRun,
+          arena: {
+            ...bossRun.arena,
+            pip: { ...bossRun.arena.pip, x: 7, y: 7, facing: "up" },
+            enemies: [
+              {
+                entityId: 911,
+                archetype: "crab",
+                state: "active",
+                x: 7,
+                y: 9,
+                dir: "up",
+                stateTicks: 0,
+                cooldownTicks: 0,
+              },
+            ],
+          },
+        },
+        0,
+      ),
+      true,
+      false,
+    );
+    expect(
+      mustEl(container, '[data-edge="bottom"]').getAttribute("data-color"),
+    ).toBe("crimson");
+    shell.updateRadar?.(deriveReefRadarSnapshot(bossRun, 0), false, true);
+    expect(radarCanvas.hidden).toBe(true);
 
     // Top-strip ready banner & center-modal pause banner
     shell.updateHud(

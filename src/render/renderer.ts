@@ -9,20 +9,37 @@ export interface RenderFrame {
   readonly simSpeedMultiplier?: number;
 }
 
+/** Supported camera viewing modes across the Modern 3D renderer and UI settings. */
+export type CameraMode = "third_person" | "diorama" | "overhead";
+
+/** Cycle CameraMode in canonical V-hotkey order: 3rd-Person -> Diorama -> Overhead. */
+export function nextCameraMode(mode: CameraMode): CameraMode {
+  switch (mode) {
+    case "third_person":
+      return "diorama";
+    case "diorama":
+      return "overhead";
+    case "overhead":
+      return "third_person";
+  }
+}
+
 /** Presentation options shared across Retro and Modern renderers. */
 export interface RendererOptions {
   readonly reducedMotion: boolean;
   readonly quality: "high" | "balanced";
-  readonly cameraMode: "diorama" | "overhead";
+  readonly cameraMode: CameraMode;
+  readonly cameraYawSteps?: number;
   readonly scanlines: boolean;
   readonly retroScaling?: "integer" | "fit";
 }
 
-/** Normalized renderer options with retroScaling materialized. */
+/** Normalized renderer options with optional fields materialized. */
 export interface ResolvedRendererOptions {
   readonly reducedMotion: boolean;
   readonly quality: "high" | "balanced";
-  readonly cameraMode: "diorama" | "overhead";
+  readonly cameraMode: CameraMode;
+  readonly cameraYawSteps: number;
   readonly scanlines: boolean;
   readonly retroScaling: "integer" | "fit";
 }
@@ -30,7 +47,8 @@ export interface ResolvedRendererOptions {
 export const DEFAULT_RENDERER_OPTIONS: ResolvedRendererOptions = Object.freeze({
   reducedMotion: false,
   quality: "high",
-  cameraMode: "diorama",
+  cameraMode: "third_person",
+  cameraYawSteps: 0,
   scanlines: false,
   retroScaling: "integer",
 });
@@ -39,11 +57,17 @@ export const DEFAULT_RENDERER_OPTIONS: ResolvedRendererOptions = Object.freeze({
 export function resolveRendererOptions(
   options?: Partial<RendererOptions>,
 ): ResolvedRendererOptions {
+  const rawYaw = options?.cameraYawSteps;
+  const cameraYawSteps =
+    typeof rawYaw === "number" && Number.isFinite(rawYaw)
+      ? Math.round(rawYaw)
+      : DEFAULT_RENDERER_OPTIONS.cameraYawSteps;
   return {
     reducedMotion:
       options?.reducedMotion ?? DEFAULT_RENDERER_OPTIONS.reducedMotion,
     quality: options?.quality ?? DEFAULT_RENDERER_OPTIONS.quality,
     cameraMode: options?.cameraMode ?? DEFAULT_RENDERER_OPTIONS.cameraMode,
+    cameraYawSteps,
     scanlines: options?.scanlines ?? DEFAULT_RENDERER_OPTIONS.scanlines,
     retroScaling:
       options?.retroScaling ?? DEFAULT_RENDERER_OPTIONS.retroScaling,

@@ -74,8 +74,11 @@ export interface ActiveVfxBurst3d {
   readonly seeds: readonly ActiveBurstParticleSeed[];
 }
 
+export type CaptureFlashKind =
+  "white_burst" | "capture_ring" | "shockwave" | "scorch" | "frost_sweep";
+
 export interface ActiveCaptureFlash3d {
-  readonly kind: "white_burst" | "capture_ring";
+  readonly kind: CaptureFlashKind;
   readonly x: number;
   readonly y: number;
   readonly z: number;
@@ -84,11 +87,15 @@ export interface ActiveCaptureFlash3d {
   readonly color: string;
 }
 
+export type ScorePopupEmphasis = "normal" | "combo" | "mega";
+
 export interface ActiveScorePopup3d {
   readonly x: number;
   readonly y: number;
   readonly z: number;
   readonly points: number;
+  readonly label?: string;
+  readonly emphasis?: ScorePopupEmphasis;
   readonly color: string;
   readonly ageSec: number;
   readonly durationSec: number;
@@ -293,6 +300,8 @@ export interface PlannedScorePopup3d {
   readonly y: number;
   readonly z: number;
   readonly points: number;
+  readonly label: string;
+  readonly emphasis: ScorePopupEmphasis;
   readonly color: string;
   readonly progress: number;
 }
@@ -301,7 +310,7 @@ export interface PlannedCaptureFlash3d {
   readonly x: number;
   readonly y: number;
   readonly z: number;
-  readonly kind: "white_burst" | "capture_ring";
+  readonly kind: CaptureFlashKind;
   readonly scale: number;
   readonly opacity: number;
   readonly color: string;
@@ -447,6 +456,15 @@ export function advanceModernVfxState(
     switch (event.type) {
       case "bubblePopped": {
         const pt = arenaTileToWorld(event.x, event.y, 0.42);
+        agedCaptureFlashes.push({
+          kind: "shockwave",
+          x: pt.x,
+          y: 0.14,
+          z: pt.z,
+          ageSec: 0,
+          durationSec: 0.34,
+          color: MODERN_ENTITY_COLORS.bubbleClear,
+        });
         agedBursts.push({
           kind: "pop",
           x: pt.x,
@@ -467,6 +485,7 @@ export function advanceModernVfxState(
             y: pt.y + 0.35,
             z: pt.z,
             points: event.points,
+            emphasis: "normal",
             color: MODERN_ENTITY_COLORS.bubbleClear,
             ageSec: 0,
             durationSec: 0.6,
@@ -477,6 +496,9 @@ export function advanceModernVfxState(
       case "enemyCrushed": {
         const pt = arenaTileToWorld(event.x, event.y, 0.45);
         const scatterCount = Math.min(6, Math.max(3, 2 + event.comboCount));
+        if (event.comboCount >= 3) {
+          brazierCelebrationSec = 2.4;
+        }
         agedBursts.push({
           kind: "pop",
           x: pt.x,
@@ -500,24 +522,55 @@ export function advanceModernVfxState(
             ),
           ],
         });
-        agedCaptureFlashes.push({
-          kind: "white_burst",
-          x: pt.x,
-          y: pt.y,
-          z: pt.z,
-          ageSec: 0,
-          durationSec: 0.2,
-          color: "#FFFFFF",
-        });
+        agedCaptureFlashes.push(
+          {
+            kind: "white_burst",
+            x: pt.x,
+            y: pt.y,
+            z: pt.z,
+            ageSec: 0,
+            durationSec: 0.2,
+            color: "#FFFFFF",
+          },
+          {
+            kind: "shockwave",
+            x: pt.x,
+            y: 0.16,
+            z: pt.z,
+            ageSec: 0,
+            durationSec: 0.42,
+            color:
+              event.comboCount >= 3
+                ? MODERN_ENTITY_COLORS.pearlGold
+                : MODERN_ENTITY_COLORS.telegraphWarn,
+          },
+        );
         if (event.points > 0) {
+          const comboLabel =
+            event.comboCount >= 5
+              ? `MEGA ×${String(event.comboCount)}!`
+              : event.comboCount >= 2
+                ? `×${String(event.comboCount)}!`
+                : undefined;
+          const comboEmphasis: ScorePopupEmphasis =
+            event.comboCount >= 5
+              ? "mega"
+              : event.comboCount >= 2
+                ? "combo"
+                : "normal";
           agedScorePopups.push({
             x: pt.x,
             y: pt.y + 0.4,
             z: pt.z,
             points: event.points,
-            color: MODERN_ENTITY_COLORS.telegraphWarn,
+            ...(comboLabel !== undefined ? { label: comboLabel } : {}),
+            emphasis: comboEmphasis,
+            color:
+              event.comboCount >= 3
+                ? MODERN_ENTITY_COLORS.pearlGold
+                : MODERN_ENTITY_COLORS.telegraphWarn,
             ageSec: 0,
-            durationSec: 0.72,
+            durationSec: event.comboCount >= 2 ? 0.88 : 0.72,
           });
         }
         break;
@@ -618,6 +671,27 @@ export function advanceModernVfxState(
       case "dynamiteDetonated": {
         wildlifeScareSec = 2.5;
         const pt = arenaTileToWorld(event.x, event.y, 0.45);
+        agedCaptureFlashes.push({
+          kind: "shockwave",
+          x: pt.x,
+          y: 0.16,
+          z: pt.z,
+          ageSec: 0,
+          durationSec: event.kind === "dynamite_super" ? 0.52 : 0.38,
+          color: MODERN_ENTITY_COLORS.blastCore,
+        });
+        for (const tile of event.blastTiles.slice(0, 4)) {
+          const scorchPt = arenaTileToWorld(tile.x, tile.y, 0.03);
+          agedCaptureFlashes.push({
+            kind: "scorch",
+            x: scorchPt.x,
+            y: scorchPt.y,
+            z: scorchPt.z,
+            ageSec: 0,
+            durationSec: 2.2,
+            color: "#FF6A1A",
+          });
+        }
         agedBursts.push({
           kind: "blast",
           x: pt.x,
@@ -657,16 +731,31 @@ export function advanceModernVfxState(
             ),
           });
         }
-        if (event.tiles.length > 0 && event.points > 0) {
-          agedScorePopups.push({
-            x: sumX / event.tiles.length,
-            y: 0.85,
-            z: sumZ / event.tiles.length,
-            points: event.points,
-            color: MODERN_ENTITY_COLORS.jewel,
+        if (event.tiles.length > 0) {
+          const cx = sumX / event.tiles.length;
+          const cz = sumZ / event.tiles.length;
+          agedCaptureFlashes.push({
+            kind: "shockwave",
+            x: cx,
+            y: 0.18,
+            z: cz,
             ageSec: 0,
-            durationSec: 0.8,
+            durationSec: 0.58,
+            color: MODERN_ENTITY_COLORS.jewel,
           });
+          if (event.points > 0) {
+            agedScorePopups.push({
+              x: cx,
+              y: 0.9,
+              z: cz,
+              points: event.points,
+              label: `+${event.points.toLocaleString("en-US")} FUSION!`,
+              emphasis: "mega",
+              color: MODERN_ENTITY_COLORS.jewel,
+              ageSec: 0,
+              durationSec: 1.0,
+            });
+          }
         }
         break;
       }
@@ -684,15 +773,32 @@ export function advanceModernVfxState(
           durationSec: 0.3,
           color: MODERN_ENTITY_COLORS.pearlGold,
         });
-        if (event.points > 0) {
+        if (event.kind === "freeze" || event.pearlCompleted === true) {
+          agedCaptureFlashes.push({
+            kind: "frost_sweep",
+            x: pt.x,
+            y: 0.14,
+            z: pt.z,
+            ageSec: 0,
+            durationSec: 0.65,
+            color:
+              event.kind === "freeze"
+                ? MODERN_ENTITY_COLORS.freezeCyan
+                : MODERN_ENTITY_COLORS.pearlGold,
+          });
+        }
+        if (event.points > 0 || event.pearlCompleted === true) {
           agedScorePopups.push({
             x: pt.x,
             y: pt.y + 0.38,
             z: pt.z,
             points: event.points,
+            ...(event.pearlCompleted === true
+              ? { label: "1-UP PEARL!", emphasis: "mega" as const }
+              : { emphasis: "normal" as const }),
             color: MODERN_ENTITY_COLORS.pearlGold,
             ageSec: 0,
-            durationSec: 0.65,
+            durationSec: event.pearlCompleted === true ? 1.0 : 0.65,
           });
         }
         break;
@@ -746,15 +852,26 @@ export function advanceModernVfxState(
       case "bossDamaged": {
         bossHurtFlashSec = BOSS_HURT_FLASH_SEC;
         const pt = arenaTileToWorld(event.x, event.y, 0.8);
-        agedCaptureFlashes.push({
-          kind: "white_burst",
-          x: pt.x,
-          y: pt.y,
-          z: pt.z,
-          ageSec: 0,
-          durationSec: 0.24,
-          color: "#FFFFFF",
-        });
+        agedCaptureFlashes.push(
+          {
+            kind: "white_burst",
+            x: pt.x,
+            y: pt.y,
+            z: pt.z,
+            ageSec: 0,
+            durationSec: 0.24,
+            color: "#FFFFFF",
+          },
+          {
+            kind: "shockwave",
+            x: pt.x,
+            y: 0.18,
+            z: pt.z,
+            ageSec: 0,
+            durationSec: 0.48,
+            color: MODERN_ENTITY_COLORS.krakenGlow,
+          },
+        );
         agedBursts.push({
           kind: "boss_hit",
           x: pt.x,
@@ -768,6 +885,17 @@ export function advanceModernVfxState(
             12,
             3.4,
           ),
+        });
+        agedScorePopups.push({
+          x: pt.x,
+          y: pt.y + 0.75,
+          z: pt.z,
+          points: 0,
+          label: "ARMOR SHATTER!",
+          emphasis: "mega",
+          color: MODERN_ENTITY_COLORS.krakenGlow,
+          ageSec: 0,
+          durationSec: 0.92,
         });
         break;
       }
@@ -815,6 +943,15 @@ export function advanceModernVfxState(
             boss.anchorY + (boss.height - 1) * 0.5,
             1.0,
           );
+          agedCaptureFlashes.push({
+            kind: "shockwave",
+            x: pt.x,
+            y: 0.2,
+            z: pt.z,
+            ageSec: 0,
+            durationSec: 0.68,
+            color: MODERN_ENTITY_COLORS.pearlGold,
+          });
           agedBursts.push({
             kind: "blast",
             x: pt.x,
@@ -829,22 +966,39 @@ export function advanceModernVfxState(
               4.6,
             ),
           });
-          if (event.score > 0) {
-            agedScorePopups.push({
-              x: pt.x,
-              y: pt.y + 0.6,
-              z: pt.z,
-              points: event.score,
-              color: MODERN_ENTITY_COLORS.krakenGlow,
-              ageSec: 0,
-              durationSec: 0.9,
-            });
-          }
+          agedScorePopups.push({
+            x: pt.x,
+            y: pt.y + 0.6,
+            z: pt.z,
+            points: event.score,
+            label: "KRAKEN VANQUISHED!",
+            emphasis: "mega",
+            color: MODERN_ENTITY_COLORS.pearlGold,
+            ageSec: 0,
+            durationSec: 1.05,
+          });
         }
         break;
       }
       case "bossSlam": {
         wildlifeScareSec = 2.5;
+        const boss = currState.arena.boss;
+        if (boss !== undefined) {
+          const pt = arenaTileToWorld(
+            boss.anchorX + (boss.width - 1) * 0.5,
+            boss.anchorY + (boss.height - 1) * 0.5,
+            0.16,
+          );
+          agedCaptureFlashes.push({
+            kind: "shockwave",
+            x: pt.x,
+            y: pt.y,
+            z: pt.z,
+            ageSec: 0,
+            durationSec: 0.42,
+            color: "#FF5A1F",
+          });
+        }
         break;
       }
       default:
@@ -1950,7 +2104,7 @@ function planPropVfxParticles3d(
     }
   }
 
-  // 4. Pip swim cavitation micro-bubbles + Ink Squid abyssal ink wisps
+  // 4. Pip & sliding-Bubble swim cavitation micro-bubbles + Ink Squid abyssal ink wisps
   if (pip.animState === "move") {
     const backX = -Math.sin(pip.yaw);
     const backZ = -Math.cos(pip.yaw);
@@ -1964,6 +2118,21 @@ function planPropVfxParticles3d(
         color: "#A8F6FF",
       });
     }
+  }
+
+  for (const b of bubbles) {
+    if (!b.isSliding) {
+      continue;
+    }
+    const phase = (vfx.elapsedSec * 6.5 + b.entityId * 0.31) % 1;
+    const wakeColor = b.fuseLit ? MODERN_ENTITY_COLORS.dynamiteSpark : b.color;
+    extra.push({
+      x: b.x - Math.sin(b.yaw) * (0.24 + phase * 0.38),
+      y: b.y + 0.12 + phase * 0.18,
+      z: b.z - Math.cos(b.yaw) * (0.24 + phase * 0.38),
+      scale: (0.052 - phase * 0.024) * particleScale,
+      color: wakeColor,
+    });
   }
 
   for (const e of enemies) {
@@ -1991,11 +2160,15 @@ function planScorePopups3d(
   }
   return vfx.scorePopups.map((p) => {
     const progress = Math.min(1, p.ageSec / Math.max(0.01, p.durationSec));
+    const label = p.label ?? String(Math.max(0, Math.round(p.points)));
+    const emphasis: ScorePopupEmphasis = p.emphasis ?? "normal";
     return {
       x: p.x,
-      y: p.y + progress * 0.7,
+      y: p.y + progress * 0.72,
       z: p.z,
       points: p.points,
+      label,
+      emphasis,
       color: p.color,
       progress,
     };
@@ -2011,16 +2184,27 @@ function planCaptureFlashes3d(
   }
   return vfx.captureFlashes.map((f) => {
     const progress = Math.min(1, f.ageSec / Math.max(0.01, f.durationSec));
+    let scale = 0.65 - progress * 0.35;
+    let opacity = Math.max(0.1, 1 - progress);
+    if (f.kind === "capture_ring") {
+      scale = 0.35 + progress * 0.75;
+    } else if (f.kind === "shockwave") {
+      scale = 0.55 + progress * 2.4;
+      opacity = Math.max(0.05, (1 - progress) * 0.85);
+    } else if (f.kind === "scorch") {
+      scale = 0.88 + Math.sin(progress * Math.PI) * 0.14;
+      opacity = Math.max(0.04, (1 - progress) * 0.68);
+    } else if (f.kind === "frost_sweep") {
+      scale = 0.8 + progress * 6.5;
+      opacity = Math.max(0.04, (1 - progress) * 0.72);
+    }
     return {
       x: f.x,
       y: f.y,
       z: f.z,
       kind: f.kind,
-      scale:
-        f.kind === "capture_ring"
-          ? 0.35 + progress * 0.75
-          : 0.65 - progress * 0.35,
-      opacity: Math.max(0.1, 1 - progress),
+      scale,
+      opacity,
       color: f.color,
     };
   });

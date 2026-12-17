@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import {
   KeyboardController,
+  remapCardinalDirByYawSteps,
   type KeyInputEvent,
   type KeyboardListenerHost,
 } from "../../src/controllers/keyboardController.js";
@@ -275,6 +276,39 @@ describe("KeyboardController", () => {
       kind: "intent",
       intent: { move: "right", push: false },
     });
+    controller.dispose();
+  });
+
+  it("remaps cardinal movement intents cleanly across Q/E camera yaw orbit steps", () => {
+    // Pure remapping table across all 4 quarter-turns (CCW on +1, CW on -1)
+    expect(remapCardinalDirByYawSteps("up", 0)).toBe("up");
+    expect(remapCardinalDirByYawSteps("up", 1)).toBe("left");
+    expect(remapCardinalDirByYawSteps("right", 1)).toBe("up");
+    expect(remapCardinalDirByYawSteps("down", 2)).toBe("up");
+    expect(remapCardinalDirByYawSteps("up", -1)).toBe("right");
+    expect(remapCardinalDirByYawSteps("left", -1)).toBe("up");
+    expect(remapCardinalDirByYawSteps("up", 4)).toBe("up");
+    expect(remapCardinalDirByYawSteps("down", Number.NaN)).toBe("down");
+
+    const controller = new KeyboardController();
+    const playing = makeState("playing");
+    controller.setCameraYawSteps(1);
+    expect(controller.getCameraYawSteps()).toBe(1);
+
+    // Pressing W (camera-forward "up") with +90° CCW yaw emits world "left"
+    controller.handleKeyDown({ code: "KeyW" });
+    expect(controller.pollIntent(playing, 1)).toEqual({
+      kind: "intent",
+      intent: { move: "left", push: false },
+    });
+    controller.setCameraYawSteps(-1);
+    expect(controller.getCameraYawSteps()).toBe(-1);
+    expect(controller.pollIntent(playing, 2)).toEqual({
+      kind: "intent",
+      intent: { move: "right", push: false },
+    });
+    controller.setCameraYawSteps(Number.NaN);
+    expect(controller.getCameraYawSteps()).toBe(0);
     controller.dispose();
   });
 });

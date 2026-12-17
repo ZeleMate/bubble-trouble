@@ -121,17 +121,53 @@ function resolveKeyAction(event: KeyInputEvent): KeyAction | null {
   return null;
 }
 
+const CCW_CARDINAL_ORDER: readonly CardinalDir[] = [
+  "up",
+  "left",
+  "down",
+  "right",
+];
+
 /**
- * Keyboard InputController supporting Arrow keys / WASD movement (latest-pressed wins)
- * and Space / Z / J / Enter push input with sub-tick tap latching.
+ * Remap a camera-relative cardinal move intent into world cardinal space for a
+ * Q/E camera yaw orbit step (+1 rotates camera view 90° CCW, -1 rotates 90° CW).
+ */
+export function remapCardinalDirByYawSteps(
+  dir: CardinalDir,
+  yawSteps: number,
+): CardinalDir {
+  const safeSteps = Number.isFinite(yawSteps) ? Math.round(yawSteps) : 0;
+  const quarterTurns = ((safeSteps % 4) + 4) % 4;
+  if (quarterTurns === 0) {
+    return dir;
+  }
+  const index = CCW_CARDINAL_ORDER.indexOf(dir);
+  const rotated = CCW_CARDINAL_ORDER[(index + quarterTurns) % 4];
+  return rotated ?? dir;
+}
+
+/**
+ * Keyboard InputController supporting Arrow keys / WASD movement (latest-pressed wins,
+ * with optional camera-relative yaw remapping) and Space / Z / J / Enter push input.
  */
 export class KeyboardController implements InputController {
   private readonly activeMoveKeys: ActiveMoveKey[] = [];
   private readonly heldPushKeys = new Set<string>();
   private queuedPush = false;
+  private cameraYawSteps = 0;
   private detachHost: (() => void) | null = null;
   private lastStartTick = -1;
   private lastPolledTick = -1;
+
+  /** Set the 90° camera yaw orbit steps used to remap directional inputs. */
+  setCameraYawSteps(yawSteps: number): void {
+    this.cameraYawSteps = Number.isFinite(yawSteps) ? Math.round(yawSteps) : 0;
+  }
+
+  /** Return the currently active 90° camera yaw orbit steps. */
+  getCameraYawSteps(): number {
+    return this.cameraYawSteps;
+  }
 
   /** Attach keydown, keyup, and blur listeners to a host (e.g. window) and return a detach callback. */
   attach(host: KeyboardListenerHost): () => void {
@@ -251,8 +287,12 @@ export class KeyboardController implements InputController {
     }
 
     const active = this.activeMoveKeys[this.activeMoveKeys.length - 1];
+    const move =
+      active !== undefined
+        ? remapCardinalDirByYawSteps(active.dir, this.cameraYawSteps)
+        : null;
     const intent: Intent = {
-      move: active?.dir ?? null,
+      move,
       push: hadQueuedPush || this.heldPushKeys.size > 0,
     };
 

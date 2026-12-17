@@ -282,6 +282,8 @@ export function createSharedTslMaterials(
     textures !== undefined ? 1.0 : 0.58,
     "ReefCausticsMaterial_Wall",
   );
+  reefCausticsWall.transparent = true;
+  reefCausticsWall.opacityNode = cameraRayFadeNode;
   const reefCausticsInnerWall = buildCausticMaterial(
     textures !== undefined ? 1.0 : 0.58,
     "ReefCausticsMaterial_InnerWall",
@@ -327,7 +329,7 @@ export function createSharedTslMaterials(
     }
   };
 
-  // 3. CurrentFlowMaterial (scrolling UV chevrons pointing along +Z)
+  // 3. CurrentFlowMaterial (glowing hydrodynamic silk ribbons + gliding chevrons along +Z)
   const currentFlow = new MeshBasicNodeMaterial({
     color: initialPalette.currentColor,
     transparent: true,
@@ -336,15 +338,33 @@ export function createSharedTslMaterials(
   });
   currentFlow.name = "CurrentFlowMaterial";
   const centeredX = abs(uv().x.sub(0.5)).mul(2.0);
+  const flowClock = uTime.mul(uMotionEnabled);
   const chevronPhase = fract(
-    uv().y.add(uTime.mul(1.45)).sub(centeredX.mul(0.45)),
+    uv().y.add(flowClock.mul(1.55)).sub(centeredX.mul(0.45)),
   );
-  const chevronBand = smoothstep(0.18, 0.34, chevronPhase).mul(
-    smoothstep(0.72, 0.5, chevronPhase),
+  const chevronBand = smoothstep(0.16, 0.34, chevronPhase).mul(
+    smoothstep(0.74, 0.48, chevronPhase),
   );
-  const edgeFade = smoothstep(1.0, 0.68, centeredX);
-  currentFlow.colorNode = uFlowColor.mul(1.45);
-  currentFlow.opacityNode = chevronBand.mul(edgeFade).mul(0.85);
+  const ribbonWaveA = abs(
+    uv()
+      .x.sub(0.5)
+      .sub(sin(uv().y.mul(8.5).sub(flowClock.mul(3.6))).mul(0.14)),
+  );
+  const ribbonWaveB = abs(
+    uv()
+      .x.sub(0.5)
+      .add(sin(uv().y.mul(6.5).sub(flowClock.mul(2.9)).add(1.4)).mul(0.12)),
+  );
+  const silkThread = smoothstep(0.09, 0.015, ribbonWaveA).add(
+    smoothstep(0.08, 0.015, ribbonWaveB).mul(0.75),
+  );
+  const edgeFade = smoothstep(1.0, 0.56, centeredX);
+  currentFlow.colorNode = uFlowColor.mul(silkThread.mul(0.55).add(1.35));
+  currentFlow.opacityNode = clamp(
+    chevronBand.mul(0.78).add(silkThread.mul(0.52)),
+    0.0,
+    0.95,
+  ).mul(edgeFade);
 
   // 4. BiolumEmissiveMaterial (selective HDR Bloom accent for fuses, Volt Jelly, Jewels, Kraken cracks)
   const biolumEmissive = new MeshStandardNodeMaterial({

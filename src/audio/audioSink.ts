@@ -2,6 +2,14 @@ import type { MusicTrackId, RunState, SimEvent } from "../sim/index.js";
 
 export type SoundBankProfile = "retro" | "modern";
 
+/** Camera/player listener pose in arena tile coordinates for stereo panning. */
+export interface AudioListenerPose {
+  readonly x: number;
+  readonly y: number;
+  readonly cameraYawRad: number;
+  readonly thirdPerson: boolean;
+}
+
 /** Per-frame simulation and host state consumed by AudioSink.sync(). */
 export interface AudioSyncState {
   readonly phase: RunState["phase"];
@@ -12,6 +20,7 @@ export interface AudioSyncState {
   readonly paused: boolean;
   readonly simSpeedMultiplier: number;
   readonly agentWaiting?: boolean;
+  readonly listener?: AudioListenerPose;
 }
 
 /** User-configurable audio output settings shared across AudioSink adapters. */
@@ -77,6 +86,7 @@ export interface DeriveAudioSyncOptions {
   readonly agentWaiting?: boolean;
   /** Enemies held by a Freeze, as tracked by trackFrozenEnemies(). */
   readonly frozenEnemyIds?: ReadonlySet<number>;
+  readonly listener?: AudioListenerPose;
 }
 
 const LOW_TIME_THRESHOLD_SECONDS = 15;
@@ -132,5 +142,6 @@ export function deriveAudioSyncState(
     ...(options?.agentWaiting !== undefined
       ? { agentWaiting: options.agentWaiting }
       : {}),
+    ...(options?.listener !== undefined ? { listener: options.listener } : {}),
   };
 }
