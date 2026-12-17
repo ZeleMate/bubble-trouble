@@ -6,20 +6,32 @@ You play **Pip**, a pufferfish navigating `16 × 11` underwater **Arenas**, slid
 
 ## Visual Showcase
 
-Switch between **Retro** (Classic Mac OS 7 pixel-art window) and **Modern** (lazy-loaded Three.js WebGPU 3D diorama with WebGL2 fallback) at any time mid-**Run** without resetting the **Arena**.
+Switch between **Retro** (borderless `640 × 480` 1996 pre-rendered pixel-arcade canvas) and **Modern** (lazy-loaded Three.js WebGPU 3D reef renderer with WebGL2 fallback and low-angle 3rd-person follow-cam) at any time mid-**Run** without resetting the **Arena**.
 
 | Classic Campaign (`classic-01` — *Tidepool Warmup*) | Showcase Boss (`showcase-03` — *Caldera of the Abyssal Kraken*) |
 |---|---|
 | ![Retro Classic](docs/screenshots/retro-classic.jpg) | ![Retro Kraken](docs/screenshots/retro-kraken.jpg) |
-| **Retro (2D Classic Mac OS 7)** | **Retro (2D Showcase Boss)** |
+| **Retro (2D `640 × 480` Arcade)** | **Retro (2D Showcase Boss)** |
 | ![Modern Classic](docs/screenshots/modern-classic.jpg) | ![Modern Kraken](docs/screenshots/modern-kraken.jpg) |
-| **Modern (3D Diorama)** | **Modern (3D Showcase Boss)** |
+| **Modern (3D Panoramic 3rd-Person)** | **Modern (3D Showcase Boss)** |
+
+<details>
+<summary>Title Screens & Modern Camera Modes Gallery</summary>
+
+| Retro Title Screen | Modern Title Screen |
+|---|---|
+| ![Retro Title Screen](docs/screenshots/retro-title-screen.jpg) | ![Modern Title Screen](docs/screenshots/modern-title-screen.jpg) |
+
+![Modern Camera Views — 3rd-Person, Diorama, and Overhead](docs/screenshots/modern-views-contact-sheet.jpg)
+
+</details>
 
 ## Features
 
 - **12-Level Classic Campaign (4 Acts)**: Dense `16 × 11` **Bubble** mazes across 4 themed **Acts** (`act1_shallows`, `act2_coral`, `act3_kelp`, `act4_abyss`), 4 **Enemy** archetypes (**Drift Urchin**, **Pinch Crab**, **Ink Squid**, **Volt Jelly**), 4 **Bounce Tiers** (Clear `0`, Blue `1`, Purple `2`, Gold `3`), **Dynamite** (Standard and Super) cascades, **Jewel Fusion**, rising **Drifters** (Freeze, Invisibility, and **PEARL** 1-Up letters), and multi-kill **Bonus Multiplier** (`×1`–`×5`).
 - **3 Showcase Levels**: Opt-in modernized **Arenas** adding directional **Currents** (drifting swimmers and deflecting perpendicular sliding **Bubbles**) and a 3-phase **Abyssal Kraken** boss encounter, playable under either renderer.
-- **Dual Renderers & Procedural Audio**: Live **Retro** ↔ **Modern** switching paired with procedural Web Audio `RetroSoundBank` (chiptune motifs + SFX) and `ModernSoundBank` (spatial stereo panning, procedural `ConvolverNode` reverb, and `~300 ms` crossfades).
+- **Dual Renderers & Frameless Editorial HUD**: Live **Retro** ↔ **Modern** switching. **Retro** pairs Ray Dream-style `40 × 40` supersampled sprites with seamless `256 × 256` seabed tiles, in-canvas rainbow marker HUD, and 1996 starburst/star-scatter VFX. **Modern** brings WebGPU/TSL chiaroscuro lighting, procedural PMREM IBL & Voronoi caustics, sunken cathedral colossi & living reef biomes, prismatic optical glass **Bubbles**, sculpted bio-luminous actors animated with `AnimationMixer`, panoramic `18°` 3rd-person camera with `Q`/`E` orbit, kinetic shockwaves/scorch/cavitation VFX, a frameless editorial HUD, and a transparent Astrolabe Reef Radar with viewport edge threat flares.
+- **Dual Procedural Web Audio**: Swaps `RetroSoundBank` (chiptune motifs + SFX) ↔ `ModernSoundBank` (camera-relative stereo panning, procedural `ConvolverNode` reverb, reactive stingers, and `~300 ms` crossfades).
 - **Deterministic Simulation & Replays**: Pure 60 Hz simulation core (`src/sim/`, zero DOM or Node imports), synchronous 64-bit FNV-1a state hashing, and exportable/importable RLE **Replays** with `1×` / `2×` / `4×` playback.
 - **OpenRouter Agent Run**: Prompt-driven LLM gameplay behind a localhost-only Vite BFF proxy (`src/server/agentProxy.ts`), offering **Tactical** (pause-on-think) and **Arcade Live** pacing, editable **Strategy Prompts**, `reasoning_effort` selection, USD spend caps, and instant mid-**Run** **Take Over (Human)**.
 
@@ -36,13 +48,14 @@ Open the `http://127.0.0.1` address printed by Vite.
 
 | Key | Action |
 |---|---|
-| `Arrow keys` or `WASD` | Move **Pip** |
+| `Arrow keys` or `WASD` | Move **Pip** (remaps automatically to camera orientation during Modern `Q`/`E` orbit) |
 | `Space`, `Z`, `J`, or `Enter` | Push an adjacent **Bubble** or trapped **Enemy** |
+| `Q` / `E` | Orbit Modern 3rd-person camera `90°` left / right |
+| `V` | Cycle Modern camera mode (`3rd-Person` → `Diorama` → `Overhead`) |
 | `P` or `Esc` | Pause / resume |
 | `M` | Mute / unmute audio |
-| `V` | Cycle camera angle (**Modern** renderer) |
 
-In the HUD, choose **Classic** or **Showcase** under **Mode**, **Retro** or **Modern** under **Render**, open **Replay** to export/import **Runs** at `1×`/`2×`/`4×` speed, or open **Agent Run** to let an LLM take the controls.
+In the shell controls, choose **Classic** or **Showcase** under **Mode**, **Retro** or **Modern** under **Render**, adjust **Settings** (**Quality**, **Reef Radar**, **Scanlines**, **Scaling**), open **Replay** to export/import **Runs** at `1×`/`2×`/`4×` speed, or open **Agent Run** to let an LLM take the controls.
 
 ## Agent Run Setup & Cost Guardrails
 
@@ -82,11 +95,11 @@ The codebase separates pure deterministic simulation from controllers, presentat
 | Path | Purpose |
 |---|---|
 | `src/sim/` | Pure 60 Hz 9-pass simulation engine, PRNG, `16 × 11` **Level** blueprints, `validateLevel()`, FNV-1a hashing (`tsconfig.sim.json`, zero DOM/Node imports) |
-| `src/controllers/` | `KeyboardController`, `ReplayController`, `AgentRunAdapter`, `serializeArenaSnapshot`, `promptBuilder`, Zod `AgentPlanSchema` |
-| `src/render/` | `Renderer` interface, 2D `RetroRenderer` + procedural/sheet `SpriteAtlas` (`retro/`), lazy-loaded 3D Three.js WebGPU/WebGL2 `ModernRenderer` + `ModelRegistry` (`modern/`) |
+| `src/controllers/` | `KeyboardController` (with camera-yaw input remapping), `ReplayController`, `AgentRunAdapter`, `serializeArenaSnapshot`, `promptBuilder`, Zod `AgentPlanSchema` |
+| `src/render/` | `Renderer` interface, 2D `RetroRenderer` + procedural/sheet `SpriteAtlas` + title screen art (`retro/`), lazy-loaded 3D Three.js WebGPU/WebGL2 `ModernRenderer` + `ModelRegistry` (`modern/`) |
 | `src/audio/` | `AudioSink` interface, `WebAudioSink`, `NullAudioSink`, `RetroSoundBank`, `ModernSoundBank` |
 | `src/server/` | Localhost-only Vite dev/preview BFF proxy (`agentProxy.ts`) for `/api/agent/health` and `/api/agent/act` |
-| `src/app/` | Browser host loop, hit-stop scheduler, Retro Mac OS 7 shell, and Modern glassmorphic shell |
+| `src/app/` | Browser host loop, hit-stop scheduler, Astrolabe Reef Radar (`reefRadar.ts`), borderless 1996 Retro shell, and frameless editorial Modern HUD |
 | `src/eval/` | Headless Node JSON-lines stdio eval bridge (`dist/eval/bridge.js`) |
 | `evals/` | [Inspect AI](https://inspect.aisi.org.uk/) `red_team`, `golden`, and `benchmark` eval suite (`run.py`, `tasks.py`, `suite_runtime.py`) |
 | `test/` | Vitest unit/property (`fast-check`)/DOM (`happy-dom`) tests, golden **Replay** fixtures, and Playwright Chromium E2E smoke suite (`test/e2e/`) |
@@ -151,11 +164,13 @@ See [SECURITY.md](SECURITY.md) for vulnerability reporting and [docs/THREAT_MODE
 - [Runbooks](docs/runbooks/README.md)
 - [Security Policy](SECURITY.md)
 - [Contributing](CONTRIBUTING.md)
+- [Code of Conduct](CODE_OF_CONDUCT.md)
 - [Changelog](CHANGELOG.md)
 - [Agent Coding Guide](AGENTS.md)
+- [License (MIT)](LICENSE)
 
-## Clean-Room IP & Licence
+## Clean-Room IP & License
 
 All source code, visual assets, procedural audio, character names (*Tide Poppers*, **Pip**, **Drift Urchin**, **Pinch Crab**, **Ink Squid**, **Volt Jelly**, **Abyssal Kraken**, **PEARL**), and all 15 **Level** layouts are 100% original clean-room implementations; no original 1996 assets, binaries, or layouts are used.
 
-Proprietary. All rights reserved.
+Licensed under the [MIT License](LICENSE). Bundled fonts (**Pixelify Sans** and **Silkscreen** in `public/fonts/`) are licensed under the SIL Open Font License 1.1.

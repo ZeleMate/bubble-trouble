@@ -13,7 +13,7 @@ Canonical, implementation-ready specification for ***Tide Poppers*** (`bubble-tr
 
 - **12-Level Classic Campaign**: 4 themed **Acts** (3 **Levels** each) delivering crisp, deterministic grid-pushing arcade puzzle action.
 - **3 Showcase Levels**: Opt-in modernized **Arenas** featuring directional **Currents** and a 3-phase **Abyssal Kraken** boss encounter, playable under either renderer.
-- **Dual Presentation & Audio**: Instant runtime switching between a 1996 Classic Mac OS 7 pixel **Renderer** / chiptune **SoundBank** and a lazy-loaded Three.js WebGPU 3D diorama **Renderer** / modern procedural **SoundBank**.
+- **Dual Presentation & Audio**: Instant runtime switching between a borderless `640 × 480` 1996 pixel **Renderer** / chiptune **SoundBank** and a lazy-loaded Three.js WebGPU 3D **Renderer** (with WebGL2 fallback and low-angle panoramic 3rd-person camera) / modern procedural **SoundBank**.
 - **OpenRouter Agent Run**: Prompt-driven LLM play behind a localhost-only Vite BFF proxy with **Tactical** (pause-on-think) and **Arcade Live** pacing, editable **Strategy Prompts**, USD spend caps, and seamless mid-**Run** **Take Over (Human)**.
 
 ### Clean-Room Copyright Hygiene
