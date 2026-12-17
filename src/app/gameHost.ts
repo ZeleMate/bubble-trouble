@@ -35,6 +35,7 @@ import {
   DEFAULT_RENDERER_OPTIONS,
   advanceHitStop,
   createRenderer,
+  nextCameraMode,
   planHitStopFrames,
   type Renderer,
   type RendererKind,
@@ -65,6 +66,7 @@ import {
   type ControlMode,
   type StorageLike,
 } from "./hudState.js";
+import { deriveReefRadarSnapshot } from "./reefRadar.js";
 import {
   mountGameShell,
   type GameShellCallbacks,
@@ -366,6 +368,7 @@ export function createClassicMacGameHost(
   let lastTimestampMs: number | null = null;
   let accumulatorMs = 0;
   let hitStopRemainingFrames = 0;
+  let cameraYawSteps = 0;
 
   let controlMode: ControlMode = "human";
   let strategyPromptText = DEFAULT_STRATEGY_PROMPT;
@@ -383,6 +386,7 @@ export function createClassicMacGameHost(
     renderer: currentRendererKind,
     cameraMode: DEFAULT_RENDERER_OPTIONS.cameraMode,
     quality: DEFAULT_RENDERER_OPTIONS.quality,
+    showRadar: true,
   };
   let audioSettings: AudioSettings = resolveAudioSettings({
     ...DEFAULT_AUDIO_SETTINGS,
@@ -457,10 +461,33 @@ export function createClassicMacGameHost(
     return matchReducedMotion();
   };
 
+  const isModernThirdPerson = (): boolean =>
+    currentRendererKind === "modern" &&
+    (uiSettings.cameraMode ?? "third_person") === "third_person";
+
+  const getEffectiveYawSteps = (): number =>
+    isModernThirdPerson() ? cameraYawSteps : 0;
+
+  const syncCameraYawToControls = (): void => {
+    keyboardController.setCameraYawSteps(getEffectiveYawSteps());
+  };
+
+  const syncRadarUi = (): void => {
+    mountedShell.updateRadar?.(
+      deriveReefRadarSnapshot(
+        currState,
+        getEffectiveYawSteps() * (Math.PI * 0.5),
+      ),
+      currentRendererKind === "modern" && (uiSettings.showRadar ?? true),
+      isReducedMotion(),
+    );
+  };
+
   const buildRendererOptions = (): RendererOptions => ({
     ...DEFAULT_RENDERER_OPTIONS,
     reducedMotion: isReducedMotion(),
     cameraMode: uiSettings.cameraMode ?? DEFAULT_RENDERER_OPTIONS.cameraMode,
+    cameraYawSteps: getEffectiveYawSteps(),
     quality: uiSettings.quality ?? DEFAULT_RENDERER_OPTIONS.quality,
     scanlines: uiSettings.scanlines,
     retroScaling: uiSettings.scaling,
@@ -514,15 +541,23 @@ export function createClassicMacGameHost(
     );
     syncAgentHudOnly();
     frozenEnemyIds = trackFrozenEnemies(frozenEnemyIds, currState, events);
+    const effYawRad = getEffectiveYawSteps() * (Math.PI * 0.5);
     audioSink.sync(
       deriveAudioSyncState(currState, {
         paused,
         simSpeedMultiplier: getActiveSpeedMultiplier(),
         agentWaiting: agentThinking,
         frozenEnemyIds,
+        listener: {
+          x: currState.arena.pip.x,
+          y: currState.arena.pip.y,
+          cameraYawRad: effYawRad,
+          thirdPerson: isModernThirdPerson(),
+        },
       }),
       events,
     );
+    syncRadarUi();
     syncReplayUi();
   };
 
@@ -686,6 +721,8 @@ export function createClassicMacGameHost(
     accumulatorMs = 0;
     lastTimestampMs = null;
     hitStopRemainingFrames = 0;
+    cameraYawSteps = 0;
+    syncCameraYawToControls();
     keyboardController.clear();
     keyboardController.start(currState);
     if (controlMode === "agent") {
@@ -880,6 +917,8 @@ export function createClassicMacGameHost(
     accumulatorMs = 0;
     lastTimestampMs = null;
     hitStopRemainingFrames = 0;
+    cameraYawSteps = 0;
+    syncCameraYawToControls();
     keyboardController.clear();
 
     activeRenderer?.render({
@@ -962,6 +1001,8 @@ export function createClassicMacGameHost(
   };
 
   const swapShellIfNeeded = (kind: RendererKind): void => {
+    cameraYawSteps = 0;
+    syncCameraYawToControls();
     if (disposed || kind === mountedShellKind) {
       return;
     }
@@ -1116,10 +1157,14 @@ export function createClassicMacGameHost(
   };
 
   const applyUiSettingsPatch = (patch: Partial<ShellUiSettings>): void => {
+    if (patch.cameraMode !== undefined && patch.cameraMode !== "third_person") {
+      cameraYawSteps = 0;
+    }
     uiSettings = {
       ...uiSettings,
       ...patch,
     };
+    syncCameraYawToControls();
     audioSettings = resolveAudioSettings({
       ...audioSettings,
       masterVolume: uiSettings.masterVolume,
@@ -1130,6 +1175,12 @@ export function createClassicMacGameHost(
     activeRenderer?.setOptions(buildRendererOptions());
     audioSink.setSettings(audioSettings);
     mountedShell.updateSettings(uiSettings);
+    syncRadarUi();
+  };
+
+  const cycleCameraMode = (): void => {
+    const nextCam = nextCameraMode(uiSettings.cameraMode ?? "third_person");
+    applyUiSettingsPatch({ cameraMode: nextCam });
   };
 
   const shellCallbacks: GameShellCallbacks = {
@@ -1144,6 +1195,10 @@ export function createClassicMacGameHost(
     onRestartRun: () => {
       void audioSink.unlock();
       restartRun();
+    },
+    onCycleCamera: () => {
+      void audioSink.unlock();
+      cycleCameraMode();
     },
     onBannerAction: () => {
       void audioSink.unlock();
@@ -1347,11 +1402,22 @@ export function createClassicMacGameHost(
     }
     if (event.code === "KeyV" || keyLower === "v") {
       event.preventDefault?.();
-      const nextCam =
-        (uiSettings.cameraMode ?? "diorama") === "diorama"
-          ? "overhead"
-          : "diorama";
-      applyUiSettingsPatch({ cameraMode: nextCam });
+      cycleCameraMode();
+      return;
+    }
+    if (
+      !titleScreenVisible &&
+      isModernThirdPerson() &&
+      (event.code === "KeyQ" ||
+        keyLower === "q" ||
+        event.code === "KeyE" ||
+        keyLower === "e")
+    ) {
+      event.preventDefault?.();
+      cameraYawSteps += event.code === "KeyQ" || keyLower === "q" ? 1 : -1;
+      syncCameraYawToControls();
+      activeRenderer?.setOptions(buildRendererOptions());
+      syncRadarUi();
     }
   };
 

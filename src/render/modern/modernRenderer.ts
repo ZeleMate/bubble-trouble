@@ -378,8 +378,10 @@ export class ModernRenderer implements Renderer {
   private scorePopupSprites: Sprite[] = [];
   private captureRingGeo: TorusGeometry | null = null;
   private captureBurstGeo: SphereGeometry | null = null;
+  private scorchGeo: CircleGeometry | null = null;
   private captureRingPool: Mesh[] = [];
   private captureBurstPool: Mesh[] = [];
+  private scorchPool: Mesh[] = [];
 
   private cameraState: ModernCameraState;
   private lastPipPos: Vec3Tuple | null = null;
@@ -3027,31 +3029,45 @@ export class ModernRenderer implements Renderer {
     }
   }
 
-  private getScorePopupTexture(points: number, colorHex: string): Texture {
-    const rounded = Math.max(0, Math.round(points));
-    const key = `${String(rounded)}|${colorHex}`;
+  private getScorePopupTexture(
+    label: string,
+    colorHex: string,
+    emphasis: "normal" | "combo" | "mega",
+  ): Texture {
+    const key = `${label}|${colorHex}|${emphasis}`;
     const cached = this.scorePopupTextures.get(key);
     if (cached !== undefined) {
       return cached;
     }
+    if (this.scorePopupTextures.size >= 64) {
+      const oldestKey = this.scorePopupTextures.keys().next().value;
+      if (oldestKey !== undefined) {
+        this.scorePopupTextures.get(oldestKey)?.dispose();
+        this.scorePopupTextures.delete(oldestKey);
+      }
+    }
+    const width = 256;
+    const height = 64;
     const canvas =
       typeof document !== "undefined"
         ? document.createElement("canvas")
-        : ({ width: 128, height: 64 } as unknown as HTMLCanvasElement);
-    canvas.width = 128;
-    canvas.height = 64;
+        : ({ width, height } as unknown as HTMLCanvasElement);
+    canvas.width = width;
+    canvas.height = height;
     const ctx =
       typeof canvas.getContext === "function" ? canvas.getContext("2d") : null;
     if (ctx !== null) {
-      ctx.clearRect(0, 0, 128, 64);
-      ctx.font = "900 34px system-ui, -apple-system, sans-serif";
+      ctx.clearRect(0, 0, width, height);
+      const fontSize =
+        emphasis === "mega" ? 28 : emphasis === "combo" ? 34 : 32;
+      ctx.font = `900 ${String(fontSize)}px system-ui, -apple-system, sans-serif`;
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
       ctx.lineWidth = 6;
       ctx.strokeStyle = "#060812";
-      ctx.strokeText(String(rounded), 64, 34);
+      ctx.strokeText(label, width / 2, 34);
       ctx.fillStyle = colorHex;
-      ctx.fillText(String(rounded), 64, 34);
+      ctx.fillText(label, width / 2, 34);
     }
     const tex = new CanvasTexture(canvas);
     tex.colorSpace = SRGBColorSpace;
@@ -3066,8 +3082,14 @@ export class ModernRenderer implements Renderer {
       return;
     }
 
-    const rings = plan.captureFlashes.filter((f) => f.kind === "capture_ring");
+    const rings = plan.captureFlashes.filter(
+      (f) =>
+        f.kind === "capture_ring" ||
+        f.kind === "shockwave" ||
+        f.kind === "frost_sweep",
+    );
     const bursts = plan.captureFlashes.filter((f) => f.kind === "white_burst");
+    const scorches = plan.captureFlashes.filter((f) => f.kind === "scorch");
 
     if (rings.length > 0 && this.captureRingGeo === null) {
       this.captureRingGeo = new TorusGeometry(0.46, 0.05, 6, 24);
@@ -3092,6 +3114,43 @@ export class ModernRenderer implements Renderer {
     for (let i = 0; i < this.captureRingPool.length; i += 1) {
       const mesh = this.captureRingPool[i];
       const spec = rings[i];
+      if (mesh === undefined) continue;
+      if (spec === undefined) {
+        mesh.visible = false;
+        continue;
+      }
+      mesh.visible = true;
+      mesh.position.set(spec.x, spec.y, spec.z);
+      mesh.scale.setScalar(spec.scale);
+      if (mesh.material instanceof MeshBasicMaterial) {
+        mesh.material.color.set(spec.color);
+        mesh.material.opacity = spec.opacity;
+      }
+    }
+
+    if (scorches.length > 0 && this.scorchGeo === null) {
+      this.scorchGeo = new CircleGeometry(0.46, 16);
+      this.scorchGeo.rotateX(-Math.PI / 2);
+    }
+    while (
+      this.scorchPool.length <
+        Math.min(scorches.length, MAX_CAPTURE_FLASH_POOL) &&
+      this.scorchGeo !== null
+    ) {
+      const mat = new MeshBasicMaterial({
+        color: "#FF6A1A",
+        transparent: true,
+        opacity: 0.65,
+        depthWrite: false,
+      });
+      const mesh = new Mesh(this.scorchGeo, mat);
+      mesh.name = "vfx_blast_scorch";
+      scene.add(mesh);
+      this.scorchPool.push(mesh);
+    }
+    for (let i = 0; i < this.scorchPool.length; i += 1) {
+      const mesh = this.scorchPool[i];
+      const spec = scorches[i];
       if (mesh === undefined) continue;
       if (spec === undefined) {
         mesh.visible = false;
@@ -3156,6 +3215,7 @@ export class ModernRenderer implements Renderer {
       scene.add(sprite);
       this.scorePopupSprites.push(sprite);
     }
+    const camPos = this.camera?.position;
     for (let i = 0; i < this.scorePopupSprites.length; i += 1) {
       const sprite = this.scorePopupSprites[i];
       const spec = plan.scorePopups[i];
@@ -3166,8 +3226,38 @@ export class ModernRenderer implements Renderer {
       }
       sprite.visible = true;
       sprite.position.set(spec.x, spec.y + 0.3, spec.z);
-      sprite.scale.set(1.1, 0.55, 1);
-      const tex = this.getScorePopupTexture(spec.points, spec.color);
+      const distScale =
+        camPos !== undefined
+          ? Math.max(
+              0.85,
+              Math.min(
+                1.5,
+                Math.hypot(
+                  camPos.x - spec.x,
+                  camPos.y - spec.y,
+                  camPos.z - spec.z,
+                ) / 14,
+              ),
+            )
+          : 1;
+      const baseW =
+        spec.emphasis === "mega"
+          ? 2.2
+          : spec.emphasis === "combo"
+            ? 1.75
+            : 1.45;
+      const baseH =
+        spec.emphasis === "mega"
+          ? 0.62
+          : spec.emphasis === "combo"
+            ? 0.52
+            : 0.44;
+      sprite.scale.set(baseW * distScale, baseH * distScale, 1);
+      const tex = this.getScorePopupTexture(
+        spec.label,
+        spec.color,
+        spec.emphasis,
+      );
       if (sprite.material.map !== tex) {
         sprite.material.map = tex;
         sprite.material.needsUpdate = true;
@@ -3279,6 +3369,16 @@ export class ModernRenderer implements Renderer {
     this.captureBurstPool = [];
     this.captureBurstGeo?.dispose();
     this.captureBurstGeo = null;
+
+    for (const mesh of this.scorchPool) {
+      if (mesh.material instanceof MeshBasicMaterial) {
+        mesh.material.dispose();
+      }
+      mesh.removeFromParent();
+    }
+    this.scorchPool = [];
+    this.scorchGeo?.dispose();
+    this.scorchGeo = null;
 
     this.floorInstanced?.dispose();
     this.outerWallInstanced?.dispose();

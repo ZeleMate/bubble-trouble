@@ -12,6 +12,7 @@ import {
   computeMusicTempoBpm,
   deriveAudioSyncState,
   panFromArenaX,
+  panFromCameraRelative,
   planAudioStep,
   planMusicCrossfade,
   resolveAudioSettings,
@@ -829,5 +830,66 @@ describe("pure audio cue, stinger, voice-cap, tempo, and ducking planners", () =
     );
     expect(duckedPlan.music.ducked).toBe(true);
     expect(duckedPlan.ducking.lowPassHz).toBe(1200);
+  });
+
+  it("computes camera-relative stereo panning for 3rd-person orbit and mono 0 for Retro", () => {
+    // Retro stays centered mono even with a rotated 3rd-person listener
+    const listenerNorth = { x: 7, y: 7, cameraYawRad: 0, thirdPerson: true };
+    expect(panFromCameraRelative(12, 7, "retro", listenerNorth)).toBe(0);
+
+    // Without thirdPerson listener, falls back to panFromArenaX
+    expect(panFromCameraRelative(15, 7, "modern")).toBe(
+      panFromArenaX(15, "modern"),
+    );
+
+    // Looking North (yaw = 0): east (x=12) is right (+), west (x=2) is left (-)
+    expect(
+      panFromCameraRelative(12, 7, "modern", listenerNorth),
+    ).toBeGreaterThan(0.4);
+    expect(panFromCameraRelative(2, 7, "modern", listenerNorth)).toBeLessThan(
+      -0.4,
+    );
+
+    // Orbited 90° CCW (Q -> looking West): North (y=2) is to the right (+), South (y=12) is left (-)
+    const listenerWest = {
+      x: 7,
+      y: 7,
+      cameraYawRad: Math.PI * 0.5,
+      thirdPerson: true,
+    };
+    expect(panFromCameraRelative(7, 2, "modern", listenerWest)).toBeGreaterThan(
+      0.4,
+    );
+    expect(panFromCameraRelative(7, 12, "modern", listenerWest)).toBeLessThan(
+      -0.4,
+    );
+
+    // deriveAudioSyncState & planAudioStep forward listener into emitted SFX pan
+    const base = createInitialRunState(ACT1_CLASSIC_LEVELS, {
+      mode: "classic",
+      seed: 1,
+    });
+    const syncWest = deriveAudioSyncState(
+      { ...base, phase: "playing" },
+      { listener: listenerWest },
+    );
+    expect(syncWest.listener).toEqual(listenerWest);
+    const blastNorth: SimEvent = {
+      type: "dynamiteDetonated",
+      tick: 5,
+      entityId: 99,
+      kind: "dynamite_std",
+      x: 7,
+      y: 1,
+      blastTiles: [{ x: 7, y: 1 }],
+    };
+    const stepped = planAudioStep(
+      INITIAL_AUDIO_PLANNER_STATE,
+      syncWest,
+      [blastNorth],
+      2000,
+      { ...DEFAULT_AUDIO_SETTINGS, profile: "modern" },
+    );
+    expect(stepped.cues[0]?.pan).toBeGreaterThan(0.5);
   });
 });

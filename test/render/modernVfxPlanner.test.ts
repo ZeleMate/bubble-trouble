@@ -771,7 +771,7 @@ describe("Modern 3D VFX planner and ModernRenderer", () => {
     await renderer.mount(container);
     expect(container.querySelector("canvas")).toBe(fakeBackend.backend.canvas);
     expect(captured.scene).not.toBeNull();
-    expect(captured.camera?.fov).toBe(32);
+    expect(captured.camera?.fov).toBe(57);
 
     const classicBase = createInitialRunState(ACT1_CLASSIC_LEVELS, {
       mode: "classic",
@@ -1747,6 +1747,7 @@ describe("Modern 3D VFX planner and ModernRenderer", () => {
     let clockMs = 0;
     const renderer = new ModernRenderer({
       loadManifestOnMount: false,
+      options: { ...DEFAULT_RENDERER_OPTIONS, cameraMode: "diorama" },
       nowMs: () => clockMs,
       createBackend: (_el, _scene, camera) => {
         captured.camera = camera;
@@ -2128,7 +2129,7 @@ describe("Modern 3D VFX planner and ModernRenderer", () => {
         }
       });
 
-      expect(rings).toHaveLength(1);
+      expect(rings).toHaveLength(2);
       expect(rings[0]?.visible).toBe(true);
       expect(bursts).toHaveLength(1);
       expect(bursts[0]?.visible).toBe(true);
@@ -2848,6 +2849,173 @@ describe("Modern 3D VFX planner and ModernRenderer", () => {
       renderer.dispose();
     } finally {
       nodeFinMat.dispose();
+      vi.unstubAllGlobals();
+      win.close();
+    }
+  });
+
+  it("plans shockwave/scorch/frost_sweep flashes, sliding-bubble slipstreams, combo/fusion/pearl/boss callouts, and disposes scorch pools", async () => {
+    const win = new Window();
+    const doc = win.document as unknown as Document;
+    const container = doc.createElement("div");
+    const captured: { scene: Scene | null } = { scene: null };
+    const { backend } = createFakeBackend(doc, false);
+
+    const bossBase = createInitialRunState(SHOWCASE_LEVELS, {
+      mode: "showcase",
+      seed: 12,
+      startLevelIndex: 2,
+    });
+    const prevPlay: RunState = { ...bossBase, tick: 40, phase: "playing" };
+    const currPlay: RunState = {
+      ...prevPlay,
+      tick: 41,
+      arena: {
+        ...prevPlay.arena,
+        bubbles: {
+          ...prevPlay.arena.bubbles,
+          sliding: [
+            {
+              entityId: 999,
+              kind: "dynamite_std",
+              x: 4,
+              y: 5,
+              dir: "right",
+              remainingBounces: 0,
+              launchGraceTicks: 0,
+              startMultiplier: 1,
+              slideKills: 0,
+              currentDeflections: 0,
+              fuseTicksRemaining: 8,
+            },
+          ],
+        },
+      },
+    };
+
+    const kineticEvents: SimEvent[] = [
+      {
+        type: "bubblePopped",
+        tick: 41,
+        entityId: 1,
+        kind: "clear",
+        x: 3,
+        y: 3,
+        reason: "blast",
+        points: 50,
+      },
+      {
+        type: "enemyCrushed",
+        tick: 41,
+        entityId: 2,
+        archetype: "crab",
+        x: 5,
+        y: 4,
+        points: 1000,
+        comboCount: 5,
+        multiplier: 4,
+      },
+      {
+        type: "dynamiteDetonated",
+        tick: 41,
+        entityId: 3,
+        kind: "dynamite_super",
+        x: 6,
+        y: 4,
+        blastTiles: [
+          { x: 6, y: 4 },
+          { x: 7, y: 4 },
+        ],
+      },
+      {
+        type: "jewelFused",
+        tick: 41,
+        tiles: [{ x: 8, y: 4 }],
+        points: 10000,
+        pattern: "interior_line",
+      },
+      {
+        type: "drifterCollected",
+        tick: 41,
+        entityId: 4,
+        kind: "freeze",
+        x: 9,
+        y: 4,
+        points: 500,
+        pearlCompleted: true,
+      },
+      {
+        type: "bossDamaged",
+        tick: 41,
+        hpRemaining: 1,
+        source: "ricochet_bubble",
+        x: 7,
+        y: 5,
+      },
+      { type: "bossSlam", tick: 41, lanes: ["N"], tiles: [{ x: 7, y: 5 }] },
+      { type: "bossDefeated", tick: 41, score: 50000 },
+    ];
+
+    const vfx = advanceModernVfxState(
+      INITIAL_MODERN_VFX_STATE,
+      {
+        prevState: prevPlay,
+        currState: currPlay,
+        alpha: 0,
+        events: kineticEvents,
+      },
+      0.05,
+      false,
+    );
+    const plan = planModernScene(
+      { prevState: prevPlay, currState: currPlay, alpha: 0, events: [] },
+      vfx,
+      DEFAULT_RENDERER_OPTIONS,
+      false,
+    );
+
+    expect(plan.captureFlashes.some((f) => f.kind === "shockwave")).toBe(true);
+    expect(plan.captureFlashes.some((f) => f.kind === "scorch")).toBe(true);
+    expect(plan.captureFlashes.some((f) => f.kind === "frost_sweep")).toBe(
+      true,
+    );
+    expect(plan.scorePopups.some((p) => p.label === "MEGA ×5!")).toBe(true);
+    expect(plan.scorePopups.some((p) => p.label === "+10,000 FUSION!")).toBe(
+      true,
+    );
+    expect(plan.scorePopups.some((p) => p.label === "1-UP PEARL!")).toBe(true);
+    expect(plan.scorePopups.some((p) => p.label === "ARMOR SHATTER!")).toBe(
+      true,
+    );
+    expect(plan.scorePopups.some((p) => p.label === "KRAKEN VANQUISHED!")).toBe(
+      true,
+    );
+    expect(plan.particles.length).toBeGreaterThan(10);
+
+    vi.stubGlobal("document", doc);
+    try {
+      const renderer = new ModernRenderer({
+        loadManifestOnMount: false,
+        options: { ...DEFAULT_RENDERER_OPTIONS, quality: "high" },
+        createBackend: (_el, scene) => {
+          captured.scene = scene;
+          return Promise.resolve(backend);
+        },
+        createMaterials: () => createFakeMaterials().materials,
+        observeResize: () => () => undefined,
+      });
+      await renderer.mount(container);
+      renderer.render({
+        prevState: prevPlay,
+        currState: currPlay,
+        alpha: 0,
+        events: kineticEvents,
+      });
+      const scene = captured.scene;
+      expect(scene?.getObjectByName("vfx_blast_scorch")).toBeInstanceOf(Mesh);
+      expect(scene?.getObjectByName("vfx_score_popup")).toBeDefined();
+      renderer.dispose();
+    } finally {
       vi.unstubAllGlobals();
       win.close();
     }

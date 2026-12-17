@@ -4,9 +4,19 @@ import {
   type CardinalDir,
   type SimEvent,
 } from "../../sim/index.js";
-import type { RenderFrame, ResolvedRendererOptions } from "../renderer.js";
+import type {
+  CameraMode,
+  RenderFrame,
+  ResolvedRendererOptions,
+} from "../renderer.js";
 
-export const DIORAMA_PITCH_DEG = 62;
+export const THIRD_PERSON_PITCH_DEG = 18;
+export const THIRD_PERSON_FOV_DEG = 57;
+export const THIRD_PERSON_DISTANCE = 6.2;
+export const THIRD_PERSON_LOOK_AHEAD = 1.0;
+export const ORBIT_EASE_DURATION_SEC = 0.28;
+export const MAX_FOV_PUNCH_DEG = 2.8;
+export const DIORAMA_PITCH_DEG = 50;
 export const OVERHEAD_PITCH_DEG = 85;
 export const CAMERA_FOV_DEG = 32;
 export const CAMERA_NEAR = 0.2;
@@ -22,6 +32,7 @@ export const FALLBACK_VIEWPORT_HEIGHT = ARENA_WORLD_DEPTH * 32;
 const WALL_CREST_HEIGHT = 0.9;
 const FRAMING_PADDING = 1.06;
 const TRAUMA_DECAY_PER_SEC = 1.8;
+const FOV_PUNCH_DECAY_PER_SEC = 6.5;
 const MAX_SHAKE_POS_OFFSET = 0.24;
 const MAX_SHAKE_ROLL_RAD = 0.015;
 
@@ -31,14 +42,21 @@ export interface Vec3Tuple {
   readonly z: number;
 }
 
-/** Persistent camera animation, fly-in, and trauma state across rendered frames. */
+/** Persistent camera animation, 3rd-person follow, Q/E orbit, and trauma state. */
 export interface ModernCameraState {
   readonly levelId: string;
   readonly lastTick: number;
-  readonly mode: "diorama" | "overhead";
-  readonly blendProgress: number; // 0 = diorama (62°), 1 = overhead (85°)
+  readonly mode: CameraMode;
+  readonly blendProgress: number; // 0 = diorama (50°), 1 = overhead (85°)
+  readonly thirdPersonWeight: number; // 1 = 3rd-person (18°), 0 = diorama/overhead
+  readonly orbitYawRad: number; // 0 = Fixed-North, Q(+90°) / E(-90°)
+  readonly followPos: Vec3Tuple;
+  readonly lookAhead: Vec3Tuple;
+  readonly bossFocusWeight: number;
+  readonly bossWorldPos: Vec3Tuple;
   readonly flyInElapsedSec: number;
   readonly trauma: number;
+  readonly fovPunchDeg: number;
   readonly shakeClockSec: number;
 }
 
@@ -50,13 +68,14 @@ export interface CameraPose {
   readonly near: number;
   readonly far: number;
   readonly pitchDeg: number;
+  readonly yawRad: number;
   readonly distance: number;
   readonly focusDistance: number;
   readonly shakeRollRad: number;
 }
 
 export function createInitialCameraState(
-  mode: "diorama" | "overhead" = "diorama",
+  mode: CameraMode = "third_person",
   reducedMotion = false,
 ): ModernCameraState {
   return {
@@ -64,8 +83,15 @@ export function createInitialCameraState(
     lastTick: -1,
     mode,
     blendProgress: mode === "overhead" ? 1 : 0,
+    thirdPersonWeight: mode === "third_person" ? 1 : 0,
+    orbitYawRad: 0,
+    followPos: { x: 0, y: 0.45, z: 3 },
+    lookAhead: { x: 0, y: 0, z: -THIRD_PERSON_LOOK_AHEAD },
+    bossFocusWeight: 0,
+    bossWorldPos: { x: 0, y: 0.8, z: 0 },
     flyInElapsedSec: reducedMotion ? FLY_IN_DURATION_SEC : 0,
     trauma: 0,
+    fovPunchDeg: 0,
     shakeClockSec: 0,
   };
 }
@@ -156,7 +182,81 @@ export function computeEventTrauma(events: readonly SimEvent[]): number {
   return added;
 }
 
-/** Advance camera blend, 1.5s ready fly-in, and trauma shake state for one frame. */
+/** Compute FOV punch increment induced by major combat impacts & combos. */
+export function computeEventFovPunch(events: readonly SimEvent[]): number {
+  let punch = 0;
+  for (const event of events) {
+    switch (event.type) {
+      case "bossDefeated":
+        punch = Math.max(punch, MAX_FOV_PUNCH_DEG);
+        break;
+      case "dynamiteDetonated":
+        punch = Math.max(
+          punch,
+          event.kind === "dynamite_super" ? MAX_FOV_PUNCH_DEG * 0.92 : 1.35,
+        );
+        break;
+      case "bossDamaged":
+      case "bossPhaseChanged":
+        punch = Math.max(punch, 2.25);
+        break;
+      case "jewelFused":
+        punch = Math.max(punch, 2.0);
+        break;
+      case "enemyCrushed":
+        if (event.comboCount >= 3) {
+          punch = Math.max(
+            punch,
+            Math.min(MAX_FOV_PUNCH_DEG, 1.4 + event.comboCount * 0.25),
+          );
+        }
+        break;
+      default:
+        break;
+    }
+  }
+  return punch;
+}
+
+function lookAheadForFacing(facing: CardinalDir): Vec3Tuple {
+  switch (facing) {
+    case "right":
+      return { x: THIRD_PERSON_LOOK_AHEAD, y: 0, z: 0 };
+    case "left":
+      return { x: -THIRD_PERSON_LOOK_AHEAD, y: 0, z: 0 };
+    case "down":
+      return { x: 0, y: 0, z: THIRD_PERSON_LOOK_AHEAD };
+    case "up":
+      return { x: 0, y: 0, z: -THIRD_PERSON_LOOK_AHEAD };
+  }
+}
+
+function lerpNum(a: number, b: number, t: number): number {
+  return a + (b - a) * clamp01(t);
+}
+
+function dampAlpha(dtSec: number, tauSec: number): number {
+  if (dtSec <= 0 || tauSec <= 1e-5) {
+    return 1;
+  }
+  return clamp01(1 - Math.exp(-dtSec / tauSec));
+}
+
+function stepLinearToward(
+  current: number,
+  target: number,
+  maxDelta: number,
+): number {
+  if (current < target) {
+    return Math.min(target, current + maxDelta);
+  }
+  if (current > target) {
+    return Math.max(target, current - maxDelta);
+  }
+  return target;
+}
+
+/** Advance camera blend, 3rd-person follow, Q/E orbit, 1.5s fly-in, and trauma shake state. */
 export function advanceCameraState(
   prev: ModernCameraState,
   frame: RenderFrame,
@@ -164,11 +264,35 @@ export function advanceCameraState(
   options: ResolvedRendererOptions,
 ): ModernCameraState {
   const safeDt = Number.isFinite(dtSec) && dtSec > 0 ? Math.min(0.1, dtSec) : 0;
-  const { currState, events } = frame;
+  const { currState, prevState, events } = frame;
+  const alpha = clamp01(frame.alpha);
   const reset =
     prev.levelId !== currState.levelId || currState.tick < prev.lastTick;
 
-  const targetBlend = options.cameraMode === "overhead" ? 1 : 0;
+  const pipX = lerpNum(prevState.arena.pip.x, currState.arena.pip.x, alpha);
+  const pipY = lerpNum(prevState.arena.pip.y, currState.arena.pip.y, alpha);
+  const targetFollow = arenaTileToWorld(pipX, pipY, 0.45);
+  const targetLookAhead = lookAheadForFacing(currState.arena.pip.facing);
+
+  const boss = currState.arena.boss;
+  const bossAlive = boss !== undefined && boss.hp > 0;
+  const targetBossPos =
+    boss !== undefined
+      ? arenaTileToWorld(
+          boss.anchorX + (boss.width - 1) * 0.5,
+          boss.anchorY + (boss.height - 1) * 0.5,
+          0.95,
+        )
+      : prev.bossWorldPos;
+
+  const targetOrbitYawRad = options.cameraYawSteps * (Math.PI * 0.5);
+  const targetThirdPerson = options.cameraMode === "third_person" ? 1 : 0;
+  const targetBlend =
+    options.cameraMode === "overhead"
+      ? 1
+      : options.cameraMode === "diorama"
+        ? 0
+        : prev.blendProgress;
 
   if (options.reducedMotion) {
     return {
@@ -176,21 +300,57 @@ export function advanceCameraState(
       lastTick: currState.tick,
       mode: options.cameraMode,
       blendProgress: targetBlend,
+      thirdPersonWeight: targetThirdPerson,
+      orbitYawRad: targetOrbitYawRad,
+      followPos: targetFollow,
+      lookAhead: targetLookAhead,
+      bossFocusWeight: bossAlive ? 1 : 0,
+      bossWorldPos: targetBossPos,
       flyInElapsedSec: FLY_IN_DURATION_SEC,
       trauma: 0,
+      fovPunchDeg: 0,
       shakeClockSec: 0,
     };
   }
 
-  let blendProgress = reset ? targetBlend : prev.blendProgress;
-  if (!reset && blendProgress !== targetBlend) {
-    const step = safeDt / CAMERA_TRANSITION_DURATION_SEC;
-    if (blendProgress < targetBlend) {
-      blendProgress = Math.min(targetBlend, blendProgress + step);
-    } else {
-      blendProgress = Math.max(targetBlend, blendProgress - step);
-    }
-  }
+  const blendStep = safeDt / CAMERA_TRANSITION_DURATION_SEC;
+  const blendProgress = reset
+    ? options.cameraMode === "overhead"
+      ? 1
+      : 0
+    : stepLinearToward(prev.blendProgress, targetBlend, blendStep);
+  const thirdPersonWeight = reset
+    ? targetThirdPerson
+    : stepLinearToward(prev.thirdPersonWeight, targetThirdPerson, blendStep);
+
+  const orbitAlpha = dampAlpha(safeDt, ORBIT_EASE_DURATION_SEC / 3.5);
+  const orbitYawRad = reset
+    ? targetOrbitYawRad
+    : Math.abs(targetOrbitYawRad - prev.orbitYawRad) < 1e-4
+      ? targetOrbitYawRad
+      : lerpNum(prev.orbitYawRad, targetOrbitYawRad, orbitAlpha);
+
+  const followAlpha = dampAlpha(safeDt, 0.085);
+  const lookAlpha = dampAlpha(safeDt, 0.14);
+  const followPos = reset
+    ? targetFollow
+    : {
+        x: lerpNum(prev.followPos.x, targetFollow.x, followAlpha),
+        y: 0.45,
+        z: lerpNum(prev.followPos.z, targetFollow.z, followAlpha),
+      };
+  const lookAhead = reset
+    ? targetLookAhead
+    : {
+        x: lerpNum(prev.lookAhead.x, targetLookAhead.x, lookAlpha),
+        y: 0,
+        z: lerpNum(prev.lookAhead.z, targetLookAhead.z, lookAlpha),
+      };
+
+  const bossTargetW = bossAlive ? 1 : 0;
+  const bossFocusWeight = reset
+    ? bossTargetW
+    : stepLinearToward(prev.bossFocusWeight, bossTargetW, safeDt / 0.45);
 
   const baseFlyIn = reset ? 0 : prev.flyInElapsedSec;
   const flyInElapsedSec =
@@ -203,13 +363,28 @@ export function advanceCameraState(
     : Math.max(0, prev.trauma - safeDt * TRAUMA_DECAY_PER_SEC);
   const nextTrauma = Math.min(1, decayedTrauma + computeEventTrauma(events));
 
+  const decayedPunch = reset
+    ? 0
+    : Math.max(0, prev.fovPunchDeg - safeDt * FOV_PUNCH_DECAY_PER_SEC);
+  const nextFovPunch = Math.min(
+    MAX_FOV_PUNCH_DEG,
+    Math.max(decayedPunch, computeEventFovPunch(events)),
+  );
+
   return {
     levelId: currState.levelId,
     lastTick: currState.tick,
     mode: options.cameraMode,
     blendProgress,
+    thirdPersonWeight,
+    orbitYawRad,
+    followPos,
+    lookAhead,
+    bossFocusWeight,
+    bossWorldPos: targetBossPos,
     flyInElapsedSec,
     trauma: nextTrauma,
+    fovPunchDeg: nextFovPunch,
     shakeClockSec: reset ? 0 : prev.shakeClockSec + safeDt,
   };
 }
@@ -244,59 +419,114 @@ export function computeCameraDistance(
   return Math.max(dVertBottom, dVertTop, dHoriz) * FRAMING_PADDING;
 }
 
-/** Derive the exact 3D camera pose (position, lookAt, pitch, distance, shake) for a frame. */
+/** Derive the exact 3D camera pose (position, lookAt, pitch, yaw, fov, distance, shake) for a frame. */
 export function computeCameraPose(
   state: ModernCameraState,
   aspect: number,
   reducedMotion: boolean,
 ): CameraPose {
-  const basePitch =
-    DIORAMA_PITCH_DEG +
-    (OVERHEAD_PITCH_DEG - DIORAMA_PITCH_DEG) * clamp01(state.blendProgress);
-  const baseDist = computeCameraDistance(aspect, basePitch, CAMERA_FOV_DEG);
+  const tpW = clamp01(state.thirdPersonWeight);
+  const orthoBlend = clamp01(state.blendProgress);
 
   const flyT = reducedMotion
     ? 1
     : easeOutCubic(state.flyInElapsedSec / FLY_IN_DURATION_SEC);
   const flyRemaining = 1 - flyT;
 
-  const pitchDeg = basePitch - flyRemaining * 14;
-  const distance = baseDist * (1 + flyRemaining * 0.36);
-  const lateralSweepX =
-    Math.sin(flyRemaining * Math.PI * 0.5) * 2.2 * (1 - state.blendProgress);
-
-  const theta = degToRad(pitchDeg);
-  const camY = distance * Math.sin(theta);
-  const camZ = distance * Math.cos(theta);
-
   let shakeX = 0;
   let shakeY = 0;
   let shakeRollRad = 0;
   if (!reducedMotion && state.trauma > 0) {
-    const shakeMag = state.trauma * state.trauma;
+    const shakeMag = state.trauma * state.trauma * (1 - tpW * 0.45);
     const t = state.shakeClockSec;
     shakeX = Math.sin(t * 53.1) * MAX_SHAKE_POS_OFFSET * shakeMag;
     shakeY = Math.cos(t * 67.7) * MAX_SHAKE_POS_OFFSET * 0.7 * shakeMag;
     shakeRollRad = Math.sin(t * 41.3) * MAX_SHAKE_ROLL_RAD * shakeMag;
   }
 
-  const lookAt: Vec3Tuple = {
+  // 1. Diorama (50°) & Overhead (85°) full-arena pose
+  const basePitch =
+    DIORAMA_PITCH_DEG + (OVERHEAD_PITCH_DEG - DIORAMA_PITCH_DEG) * orthoBlend;
+  const baseDist = computeCameraDistance(aspect, basePitch, CAMERA_FOV_DEG);
+  const orthoPitchDeg = basePitch - flyRemaining * 14;
+  const orthoDistance = baseDist * (1 + flyRemaining * 0.36);
+  const lateralSweepX =
+    Math.sin(flyRemaining * Math.PI * 0.5) * 2.2 * (1 - orthoBlend);
+  const orthoTheta = degToRad(orthoPitchDeg);
+  const orthoLook: Vec3Tuple = {
     x: shakeX * 0.35,
     y: 0.12 + shakeY * 0.25,
     z: 0.15,
   };
+  const orthoPos: Vec3Tuple = {
+    x: lateralSweepX + shakeX,
+    y: orthoDistance * Math.sin(orthoTheta) + shakeY,
+    z: orthoDistance * Math.cos(orthoTheta) + orthoLook.z,
+  };
+
+  // 2. Low-Angle Panoramic 3rd-Person (18° elevation, 57° wide FOV) around Pip
+  const yawRad = tpW > 0.001 ? state.orbitYawRad : 0;
+  const fwdX = -Math.sin(yawRad);
+  const fwdZ = -Math.cos(yawRad);
+  const rightX = Math.cos(yawRad);
+  const rightZ = -Math.sin(yawRad);
+
+  const tpTheta = degToRad(THIRD_PERSON_PITCH_DEG);
+  const tpHorizDist = THIRD_PERSON_DISTANCE * Math.cos(tpTheta);
+  const tpCamHeight = 0.45 + THIRD_PERSON_DISTANCE * Math.sin(tpTheta);
+
+  // Subtle center pull & facing look-ahead keeps the arena majestic even near edges
+  const baseAnchorX = state.followPos.x * 0.84 + state.lookAhead.x * 0.55;
+  const baseAnchorZ = state.followPos.z * 0.88 + state.lookAhead.z * 0.55;
+  const bossPull = clamp01(state.bossFocusWeight) * 0.34;
+  const anchorX = lerpNum(baseAnchorX, state.bossWorldPos.x, bossPull * 0.5);
+  const anchorZ = lerpNum(baseAnchorZ, state.bossWorldPos.z, bossPull * 0.35);
+
+  const tpPos: Vec3Tuple = {
+    x:
+      anchorX -
+      fwdX * (tpHorizDist + flyRemaining * 3.2) +
+      rightX * Math.sin(flyRemaining * Math.PI * 0.5) * 1.6 +
+      shakeX,
+    y: tpCamHeight + flyRemaining * 2.4 + shakeY,
+    z:
+      anchorZ -
+      fwdZ * (tpHorizDist + flyRemaining * 3.2) +
+      rightZ * Math.sin(flyRemaining * Math.PI * 0.5) * 1.6,
+  };
+  const tpLookForwardDist = 3.0;
+  const tpLookBaseX = anchorX + fwdX * tpLookForwardDist;
+  const tpLookBaseZ = anchorZ + fwdZ * tpLookForwardDist;
+  const tpLook: Vec3Tuple = {
+    x: lerpNum(tpLookBaseX, state.bossWorldPos.x, bossPull) + shakeX * 0.25,
+    y: 1.98 + bossPull * 0.22 + shakeY * 0.25,
+    z: lerpNum(tpLookBaseZ, state.bossWorldPos.z, bossPull * 0.45),
+  };
+
+  // Blend cleanly between Diorama/Overhead and 3rd-Person
+  const position: Vec3Tuple = {
+    x: lerpNum(orthoPos.x, tpPos.x, tpW),
+    y: lerpNum(orthoPos.y, tpPos.y, tpW),
+    z: lerpNum(orthoPos.z, tpPos.z, tpW),
+  };
+  const lookAt: Vec3Tuple = {
+    x: lerpNum(orthoLook.x, tpLook.x, tpW),
+    y: lerpNum(orthoLook.y, tpLook.y, tpW),
+    z: lerpNum(orthoLook.z, tpLook.z, tpW),
+  };
+  const fovPunch = reducedMotion ? 0 : Math.max(0, state.fovPunchDeg);
+  const fovDeg = lerpNum(CAMERA_FOV_DEG, THIRD_PERSON_FOV_DEG, tpW) + fovPunch;
+  const pitchDeg = lerpNum(orthoPitchDeg, THIRD_PERSON_PITCH_DEG, tpW);
+  const distance = lerpNum(orthoDistance, THIRD_PERSON_DISTANCE, tpW);
 
   return {
-    position: {
-      x: lateralSweepX + shakeX,
-      y: camY + shakeY,
-      z: camZ + lookAt.z,
-    },
+    position,
     lookAt,
-    fovDeg: CAMERA_FOV_DEG,
+    fovDeg,
     near: CAMERA_NEAR,
     far: CAMERA_FAR,
     pitchDeg,
+    yawRad,
     distance,
     focusDistance: distance,
     shakeRollRad,

@@ -9,7 +9,7 @@ import {
   isReasoningEffortSupported,
   type ReasoningEffort,
 } from "../controllers/index.js";
-import type { RendererKind } from "../render/index.js";
+import type { CameraMode, RendererKind } from "../render/index.js";
 import {
   LOGICAL_CANVAS_HEIGHT,
   LOGICAL_CANVAS_WIDTH,
@@ -21,6 +21,11 @@ import {
   type AgentHudSnapshot,
   type HudSnapshot,
 } from "./hudState.js";
+import {
+  drawAstrolabeRadar,
+  type EdgeFlareSide,
+  type ReefRadarSnapshot,
+} from "./reefRadar.js";
 import { mountTitleScreen, type TitleScreenHandle } from "./titleScreen.js";
 
 export type ReducedMotionPreference = "auto" | "on" | "off";
@@ -40,8 +45,9 @@ export interface ShellUiSettings {
   readonly musicVolume: number;
   readonly sfxVolume: number;
   readonly renderer?: RendererKind;
-  readonly cameraMode?: "diorama" | "overhead";
+  readonly cameraMode?: CameraMode;
   readonly quality?: "high" | "balanced";
+  readonly showRadar?: boolean;
 }
 
 export interface ClassicMacShellCallbacks {
@@ -49,6 +55,7 @@ export interface ClassicMacShellCallbacks {
   readonly onToggleMute?: () => void;
   readonly onRestartRun?: () => void;
   readonly onBannerAction?: () => void;
+  readonly onCycleCamera?: () => void;
   readonly onSelectMode?: (mode: GameMode) => void;
   readonly onSelectRenderer?: (kind: RendererKind) => void;
   readonly onChangeSettings?: (patch: Partial<ShellUiSettings>) => void;
@@ -81,6 +88,11 @@ export interface ClassicMacShellHandle {
   readonly root: HTMLElement;
   readonly arenaMount: HTMLElement;
   updateHud(snapshot: HudSnapshot): void;
+  updateRadar?(
+    snapshot: ReefRadarSnapshot,
+    visible: boolean,
+    reducedMotion: boolean,
+  ): void;
   updateAgentHud(snapshot: AgentHudSnapshot): void;
   updateSettings(settings: ShellUiSettings): void;
   updateReplay(replay: ReplayUiState): void;
@@ -139,6 +151,10 @@ interface SharedControlsBundle {
   readonly rendererSelect: HTMLSelectElement;
   readonly bossPanel: HTMLElement;
   readonly bossValueEl: HTMLElement;
+  readonly bossFillEl: HTMLElement;
+  readonly bossArmorPips: readonly HTMLElement[];
+  readonly lifeDiamonds: readonly HTMLElement[];
+  readonly cameraBtn: HTMLButtonElement;
   readonly pauseBtn: HTMLButtonElement;
   readonly muteBtn: HTMLButtonElement;
   readonly settingsBtn: HTMLButtonElement;
@@ -158,6 +174,8 @@ interface SharedControlsBundle {
   readonly scalingSelect: HTMLSelectElement;
   readonly scanlinesRow: HTMLLabelElement;
   readonly scanlinesInput: HTMLInputElement;
+  readonly radarRow: HTMLLabelElement;
+  readonly radarInput: HTMLInputElement;
   readonly motionSelect: HTMLSelectElement;
   readonly masterRange: {
     readonly row: HTMLLabelElement;
@@ -206,10 +224,14 @@ interface ShellLayoutRefs extends SharedControlsBundle {
   readonly timePanel: HTMLElement;
   readonly extraRestartButtons: readonly HTMLButtonElement[];
   readonly extraSettingsButtons: readonly HTMLButtonElement[];
+  readonly radarCanvas: HTMLCanvasElement | null;
+  readonly edgeFlareEls: ReadonlyMap<EdgeFlareSide, HTMLElement>;
 }
 
 const CONTROLS_HINT_TEXT =
   "Arrows / WASD: Move · Space / Z: Push · P: Pause · M: Mute · V: Camera";
+const MODERN_CONTROLS_HINT_TEXT =
+  "Arrows / WASD: Move · Q / E: Orbit · Space / Z: Push · V: Camera · P: Pause · M: Mute";
 
 function createEl<K extends keyof HTMLElementTagNameMap>(
   doc: Document,
@@ -364,16 +386,55 @@ function createSharedControls(
   const bossPanel = createEl(
     doc,
     "div",
-    p === "mac"
-      ? "mac-hud-panel mac-boss-panel"
-      : "modern-stat-item modern-boss-panel",
+    p === "mac" ? "mac-hud-panel mac-boss-panel" : "modern-boss-editorial",
   );
   bossPanel.setAttribute("data-testid", "hud-boss-panel");
   bossPanel.hidden = true;
-  const bossLabel = createEl(doc, "div", `${p}-hud-label`, "KRAKEN HP");
-  const bossValueEl = createEl(doc, "div", `${p}-hud-value`, "3/3");
+  const bossLabel = createEl(
+    doc,
+    "div",
+    p === "mac" ? "mac-hud-label" : "modern-boss-title",
+    p === "mac" ? "KRAKEN HP" : "ABYSSAL KRAKEN",
+  );
+  const bossFillEl = createEl(doc, "div", "modern-boss-fill");
+  bossFillEl.setAttribute("data-testid", "hud-boss-fill");
+  const bossArmorPips: HTMLElement[] = [];
+  for (let i = 0; i < 3; i += 1) {
+    const pipEl = createEl(
+      doc,
+      "span",
+      "modern-boss-pip modern-boss-pip--intact",
+    );
+    bossArmorPips.push(pipEl);
+  }
+  const bossValueEl = createEl(
+    doc,
+    "div",
+    p === "mac" ? "mac-hud-value" : "modern-boss-hp-text",
+    "3/3",
+  );
   bossValueEl.setAttribute("data-testid", "hud-boss-hp");
-  bossPanel.append(bossLabel, bossValueEl);
+  if (p === "mac") {
+    bossPanel.append(bossLabel, bossValueEl);
+  } else {
+    const bossTrack = createEl(doc, "div", "modern-boss-track");
+    bossTrack.append(bossFillEl);
+    const bossMeta = createEl(doc, "div", "modern-boss-meta");
+    const bossPipsWrap = createEl(doc, "div", "modern-boss-pips");
+    bossPipsWrap.append(...bossArmorPips);
+    bossMeta.append(bossPipsWrap, bossValueEl);
+    bossPanel.append(bossLabel, bossTrack, bossMeta);
+  }
+
+  const lifeDiamonds: HTMLElement[] = [];
+  for (let i = 0; i < 3; i += 1) {
+    const diamond = createEl(
+      doc,
+      "span",
+      "modern-life-diamond modern-life-diamond--active",
+    );
+    lifeDiamonds.push(diamond);
+  }
 
   const mkBtn = (
     label: string,
@@ -387,19 +448,40 @@ function createSharedControls(
     return btn;
   };
 
-  const pauseBtn = mkBtn("Pause", "btn-pause");
+  const cameraBtn = mkBtn("View", "btn-camera", "modern-util-btn");
+  const pauseBtn = mkBtn(
+    "Pause",
+    "btn-pause",
+    p === "modern" ? "modern-util-btn" : "",
+  );
   pauseBtn.setAttribute("aria-pressed", "false");
-  const muteBtn = mkBtn("Mute", "btn-mute");
+  const muteBtn = mkBtn(
+    "Mute",
+    "btn-mute",
+    p === "modern" ? "modern-util-btn" : "",
+  );
   muteBtn.setAttribute("aria-pressed", "false");
-  const settingsBtn = mkBtn("Settings", "btn-settings");
+  const settingsBtn = mkBtn(
+    "Settings",
+    "btn-settings",
+    p === "modern" ? "modern-util-btn" : "",
+  );
   settingsBtn.setAttribute("aria-expanded", "false");
-  const restartBtn = mkBtn("New Run", "btn-restart");
-  const replayBtn = mkBtn("Replay", "btn-replay", `${p}-button--wide`);
+  const restartBtn = mkBtn(
+    "New Run",
+    "btn-restart",
+    p === "modern" ? "modern-util-btn" : "",
+  );
+  const replayBtn = mkBtn(
+    "Replay",
+    "btn-replay",
+    p === "mac" ? `${p}-button--wide` : "modern-util-btn",
+  );
   replayBtn.setAttribute("aria-expanded", "false");
   const agentToggleBtn = mkBtn(
     "Agent Run",
     "btn-agent",
-    p === "mac" ? "mac-agent-toggle-btn" : "",
+    p === "mac" ? "mac-agent-toggle-btn" : "modern-util-btn",
   );
   agentToggleBtn.setAttribute("aria-expanded", "false");
 
@@ -500,8 +582,9 @@ function createSharedControls(
   };
 
   const cameraCtrl = mkSelectRow("Camera", "setting-camera", "Camera Mode", [
-    { value: "diorama", label: "Diorama" },
-    { value: "overhead", label: "Overhead" },
+    { value: "third_person", label: "3rd-Person" },
+    { value: "diorama", label: "Diorama 50°" },
+    { value: "overhead", label: "Overhead 85°" },
   ]);
   const qualityCtrl = mkSelectRow(
     "Quality",
@@ -528,6 +611,17 @@ function createSharedControls(
   scanlinesInput.type = "checkbox";
   scanlinesInput.setAttribute("data-testid", "setting-scanlines");
   scanlinesRow.append(scanlinesText, scanlinesInput);
+
+  const radarRow = createEl(doc, "label", `${p}-setting-row`);
+  const radarText = createEl(doc, "span", `${p}-setting-label`, "Reef Radar");
+  const radarInput = createEl(doc, "input", `${p}-checkbox`);
+  radarInput.type = "checkbox";
+  radarInput.checked = true;
+  radarInput.setAttribute("data-testid", "setting-radar");
+  radarRow.append(radarText, radarInput);
+  if (p === "mac") {
+    radarRow.hidden = true;
+  }
 
   const motionCtrl = mkSelectRow("Motion", "setting-motion", null, [
     { value: "auto", label: "Auto" },
@@ -560,6 +654,7 @@ function createSharedControls(
     qualityCtrl.row,
     scalingCtrl.row,
     scanlinesRow,
+    radarRow,
     motionCtrl.row,
     masterRange.row,
     musicRange.row,
@@ -773,6 +868,10 @@ function createSharedControls(
     rendererSelect,
     bossPanel,
     bossValueEl,
+    bossFillEl,
+    bossArmorPips,
+    lifeDiamonds,
+    cameraBtn,
     pauseBtn,
     muteBtn,
     settingsBtn,
@@ -792,6 +891,8 @@ function createSharedControls(
     scalingSelect: scalingCtrl.select,
     scanlinesRow,
     scanlinesInput,
+    radarRow,
+    radarInput,
     motionSelect: motionCtrl.select,
     masterRange,
     musicRange,
@@ -930,6 +1031,8 @@ function assembleClassicMacLayout(doc: Document): ShellLayoutRefs {
     timePanel,
     extraRestartButtons: [],
     extraSettingsButtons: [],
+    radarCanvas: null,
+    edgeFlareEls: new Map(),
   };
 }
 
@@ -940,22 +1043,83 @@ function assembleModernGlassLayout(doc: Document): ShellLayoutRefs {
   shellRoot.setAttribute("data-shell", "modern");
   shellRoot.setAttribute("aria-label", s.titleText);
 
+  // Screen-Edge Caustic Threat Flares (pointer-events: none)
+  const edgeFlaresWrap = createEl(doc, "div", "modern-edge-flares");
+  edgeFlaresWrap.setAttribute("data-testid", "modern-edge-flares");
+  const edgeFlareEls = new Map<EdgeFlareSide, HTMLElement>();
+  for (const side of ["top", "bottom", "left", "right"] as const) {
+    const strip = createEl(
+      doc,
+      "div",
+      `modern-edge-flare modern-edge-flare--${side}`,
+    );
+    strip.setAttribute("data-edge", side);
+    edgeFlareEls.set(side, strip);
+    edgeFlaresWrap.append(strip);
+  }
+
   const hudLayer = createEl(doc, "div", "modern-hud-layer");
   const topbar = createEl(doc, "header", "modern-topbar");
 
-  // Left cluster: Title, Mode, Renderer, Stage
-  const leftGroup = createEl(doc, "div", "modern-topbar-group");
-  const brandPill = createEl(doc, "div", "modern-glass modern-brand-pill");
+  // Top-left: Frameless Editorial Title, Bare Ivory/Gold Numerals, 3 Diamond Life Pips & 5 PEARL Beads
+  const leftGroup = createEl(doc, "section", "modern-hud-left");
+  leftGroup.setAttribute("aria-label", "Game HUD");
+  const brandRow = createEl(doc, "div", "modern-brand-editorial");
   const titleEl = createEl(doc, "h1", "modern-title", s.titleText);
   const stageMeta = createEl(doc, "div", "modern-stage-meta");
   stageMeta.append(s.actEl, s.levelEl, s.levelNameEl);
-  brandPill.append(titleEl, stageMeta);
+  brandRow.append(titleEl, stageMeta);
 
-  const selectorsPill = createEl(
-    doc,
-    "div",
-    "modern-glass modern-pill-selects",
+  const statsRow = createEl(doc, "div", "modern-stats-editorial");
+  const mkStat = (
+    label: string,
+    valEl: HTMLElement,
+    extraEl?: HTMLElement,
+  ): HTMLElement => {
+    const item = createEl(doc, "div", "modern-stat-item");
+    if (extraEl !== undefined) {
+      const valWrap = createEl(doc, "div", "modern-stat-val-row");
+      valWrap.append(extraEl, valEl);
+      item.append(createEl(doc, "span", "modern-hud-label", label), valWrap);
+    } else {
+      item.append(createEl(doc, "span", "modern-hud-label", label), valEl);
+    }
+    return item;
+  };
+
+  const lifePipsWrap = createEl(doc, "div", "modern-life-pips");
+  lifePipsWrap.append(...s.lifeDiamonds);
+
+  const pearlItem = createEl(doc, "div", "modern-stat-item");
+  pearlItem.append(
+    createEl(doc, "span", "modern-hud-label", "P·E·A·R·L"),
+    s.pearlStrip,
   );
+
+  statsRow.append(
+    mkStat("Score", s.scoreEl),
+    mkStat("High", s.highScoreEl),
+    mkStat("Lives", s.livesEl, lifePipsWrap),
+    mkStat("Bonus", s.bonusEl),
+    pearlItem,
+  );
+  leftGroup.append(brandRow, statsRow);
+
+  // Top-center: Frameless Boss Header & Hairline Health Bar
+  const centerGroup = createEl(doc, "div", "modern-hud-center");
+  centerGroup.append(s.bossPanel);
+
+  // Top-right: Hairline Timer Filament + Unobtrusive Editorial Utility Links
+  const rightGroup = createEl(doc, "div", "modern-hud-right");
+  const timeItem = createEl(doc, "div", "modern-time-editorial");
+  const timeHead = createEl(doc, "div", "modern-stage-row");
+  timeHead.append(
+    createEl(doc, "span", "modern-hud-label", "Time"),
+    s.timeValueEl,
+  );
+  timeItem.append(timeHead, s.timeTrack);
+
+  const selectorsRow = createEl(doc, "div", "modern-utility-row");
   const modeWrap = createEl(doc, "label", "modern-inline-field");
   modeWrap.append(
     createEl(doc, "span", "modern-hud-label", "Mode"),
@@ -966,49 +1130,10 @@ function assembleModernGlassLayout(doc: Document): ShellLayoutRefs {
     createEl(doc, "span", "modern-hud-label", "Render"),
     s.rendererSelect,
   );
-  selectorsPill.append(modeWrap, rendererWrap);
-  leftGroup.append(brandPill, selectorsPill);
-
-  // Center cluster: Glass Stats Bar
-  const centerGroup = createEl(doc, "div", "modern-topbar-group");
-  const statsBar = createEl(doc, "section", "modern-glass modern-stats-bar");
-  statsBar.setAttribute("aria-label", "Game HUD");
-
-  const mkStat = (label: string, valEl: HTMLElement): HTMLElement => {
-    const item = createEl(doc, "div", "modern-stat-item");
-    item.append(createEl(doc, "span", "modern-hud-label", label), valEl);
-    return item;
-  };
-
-  const pearlItem = createEl(doc, "div", "modern-stat-item");
-  pearlItem.append(
-    createEl(doc, "span", "modern-hud-label", "P-E-A-R-L"),
-    s.pearlStrip,
-  );
-
-  const timeItem = createEl(doc, "div", "modern-stat-item modern-time-item");
-  const timeHead = createEl(doc, "div", "modern-stage-row");
-  timeHead.append(
-    createEl(doc, "span", "modern-hud-label", "Time"),
-    s.timeValueEl,
-  );
-  timeItem.append(timeHead, s.timeTrack);
-
-  statsBar.append(
-    mkStat("Score", s.scoreEl),
-    mkStat("High", s.highScoreEl),
-    mkStat("Lives", s.livesEl),
-    mkStat("Bonus", s.bonusEl),
-    pearlItem,
-    s.bossPanel,
-    timeItem,
-  );
-  centerGroup.append(statsBar);
-
-  // Right cluster: Quick Actions
-  const rightGroup = createEl(doc, "div", "modern-topbar-group");
-  const actionsBar = createEl(doc, "div", "modern-glass modern-actions-bar");
-  actionsBar.append(
+  selectorsRow.append(
+    modeWrap,
+    rendererWrap,
+    s.cameraBtn,
     s.pauseBtn,
     s.muteBtn,
     s.restartBtn,
@@ -1016,7 +1141,7 @@ function assembleModernGlassLayout(doc: Document): ShellLayoutRefs {
     s.agentToggleBtn,
     s.settingsBtn,
   );
-  rightGroup.append(actionsBar);
+  rightGroup.append(timeItem, selectorsRow);
 
   topbar.append(leftGroup, centerGroup, rightGroup);
 
@@ -1025,20 +1150,28 @@ function assembleModernGlassLayout(doc: Document): ShellLayoutRefs {
 
   const drawersDock = createEl(doc, "div", "modern-drawers-dock");
   drawersDock.append(s.settingsDrawer, s.replayDrawer, s.agentDrawer);
-  hudStage.append(s.banner, drawersDock);
+
+  // Ghostly Circular Wireframe Astrolabe Reef Radar (bottom-right, transparent canvas)
+  const radarCanvas = createEl(doc, "canvas", "modern-reef-radar");
+  radarCanvas.width = 156;
+  radarCanvas.height = 156;
+  radarCanvas.setAttribute("data-testid", "modern-reef-radar");
+  radarCanvas.setAttribute("aria-label", "Reef Radar");
+
+  hudStage.append(s.banner, drawersDock, radarCanvas);
 
   const footerBar = createEl(doc, "footer", "modern-footer-bar");
   const controlsHint = createEl(
     doc,
     "p",
-    "modern-glass modern-controls-hint",
-    CONTROLS_HINT_TEXT,
+    "modern-controls-hint",
+    MODERN_CONTROLS_HINT_TEXT,
   );
   footerBar.append(controlsHint);
 
   hudLayer.append(topbar, hudStage, footerBar);
 
-  shellRoot.append(s.arenaStage, hudLayer);
+  shellRoot.append(s.arenaStage, edgeFlaresWrap, hudLayer);
 
   return {
     ...s,
@@ -1051,6 +1184,8 @@ function assembleModernGlassLayout(doc: Document): ShellLayoutRefs {
     timePanel: timeItem,
     extraRestartButtons: [],
     extraSettingsButtons: [],
+    radarCanvas,
+    edgeFlareEls,
   };
 }
 
@@ -1133,6 +1268,9 @@ function bindShellController(
     blurFocusedElement(doc);
   });
 
+  bindBtn(refs.cameraBtn, () => {
+    callbacks.onCycleCamera?.();
+  });
   bindBtn(refs.pauseBtn, () => {
     callbacks.onTogglePause?.();
   });
@@ -1304,6 +1442,9 @@ function bindShellController(
   listen(refs.scanlinesInput, "click", (ev) => {
     blurOnPointerClick(ev as MouseEvent, refs.scanlinesInput);
   });
+  listen(refs.radarInput, "click", (ev) => {
+    blurOnPointerClick(ev as MouseEvent, refs.radarInput);
+  });
 
   bindPointerBlurOnChange(refs.modeSelect, refs.modeSelect, () => {
     const mode: GameMode =
@@ -1316,8 +1457,13 @@ function bindShellController(
     callbacks.onSelectRenderer?.(kind);
   });
   bindPointerBlurOnChange(refs.cameraSelect, refs.cameraSelect, () => {
-    const cameraMode =
-      refs.cameraSelect.value === "overhead" ? "overhead" : "diorama";
+    const rawCam = refs.cameraSelect.value;
+    const cameraMode: CameraMode =
+      rawCam === "overhead"
+        ? "overhead"
+        : rawCam === "diorama"
+          ? "diorama"
+          : "third_person";
     callbacks.onChangeSettings?.({ cameraMode });
   });
   bindPointerBlurOnChange(refs.qualitySelect, refs.qualitySelect, () => {
@@ -1331,6 +1477,9 @@ function bindShellController(
   });
   bindPointerBlurOnChange(refs.scanlinesRow, refs.scanlinesInput, () => {
     callbacks.onChangeSettings?.({ scanlines: refs.scanlinesInput.checked });
+  });
+  bindPointerBlurOnChange(refs.radarRow, refs.radarInput, () => {
+    callbacks.onChangeSettings?.({ showRadar: refs.radarInput.checked });
   });
   bindPointerBlurOnChange(refs.motionSelect, refs.motionSelect, () => {
     const raw = refs.motionSelect.value;
@@ -1468,7 +1617,18 @@ function bindShellController(
       refs.scoreEl.textContent = snapshot.scoreText;
       refs.highScoreEl.textContent = snapshot.highScoreText;
       refs.livesEl.textContent = snapshot.livesText;
+      for (let i = 0; i < refs.lifeDiamonds.length; i += 1) {
+        const pipEl = refs.lifeDiamonds[i];
+        pipEl?.classList.toggle(
+          "modern-life-diamond--active",
+          i < snapshot.lives,
+        );
+      }
       refs.bonusEl.textContent = snapshot.bonusMultiplierText;
+      refs.bonusEl.classList.toggle(
+        "modern-multiplier--boosted",
+        snapshot.bonusMultiplier > 1,
+      );
       refs.actEl.textContent = snapshot.actLabel;
       refs.levelEl.textContent = snapshot.levelLabel;
       refs.levelNameEl.textContent = snapshot.levelName;
@@ -1476,6 +1636,27 @@ function bindShellController(
         refs.bossPanel.hidden = true;
       } else {
         refs.bossPanel.hidden = false;
+        const pct = Math.max(
+          0,
+          Math.min(
+            100,
+            (snapshot.boss.hp / Math.max(1, snapshot.boss.maxHp)) * 100,
+          ),
+        );
+        refs.bossFillEl.style.width = `${String(pct)}%`;
+        for (let i = 0; i < refs.bossArmorPips.length; i += 1) {
+          const armorPip = refs.bossArmorPips[i];
+          if (armorPip !== undefined) {
+            armorPip.classList.toggle(
+              "modern-boss-pip--intact",
+              i < snapshot.boss.hp,
+            );
+            armorPip.classList.toggle(
+              "modern-boss-pip--shielded",
+              snapshot.boss.shielded && i < snapshot.boss.hp,
+            );
+          }
+        }
         refs.bossValueEl.textContent = snapshot.boss.shielded
           ? `${String(snapshot.boss.hp)}/${String(snapshot.boss.maxHp)} SHIELD`
           : `${String(snapshot.boss.hp)}/${String(snapshot.boss.maxHp)}`;
@@ -1516,13 +1697,50 @@ function bindShellController(
       refs.bannerAction.hidden = !snapshot.banner.showAction;
       refs.bannerAction.textContent = snapshot.banner.actionLabel;
     },
+    updateRadar(
+      snapshot: ReefRadarSnapshot,
+      visible: boolean,
+      reducedMotion: boolean,
+    ): void {
+      if (refs.radarCanvas !== null) {
+        refs.radarCanvas.hidden = !visible;
+        if (visible) {
+          drawAstrolabeRadar(refs.radarCanvas, snapshot, reducedMotion);
+        }
+      }
+      const flareBySide = new Map<
+        EdgeFlareSide,
+        (typeof snapshot.edgeFlares)[number]
+      >();
+      for (const flare of snapshot.edgeFlares) {
+        flareBySide.set(flare.side, flare);
+      }
+      for (const [side, strip] of refs.edgeFlareEls.entries()) {
+        const active = flareBySide.get(side);
+        if (active === undefined) {
+          strip.style.opacity = "0";
+          strip.removeAttribute("data-color");
+        } else {
+          strip.style.opacity = String(active.intensity);
+          strip.setAttribute("data-color", active.color);
+        }
+      }
+    },
     updateAgentHud,
     updateSettings(settings: ShellUiSettings): void {
       refs.rendererSelect.value = settings.renderer ?? "retro";
-      refs.cameraSelect.value = settings.cameraMode ?? "diorama";
+      const camMode = settings.cameraMode ?? "third_person";
+      refs.cameraSelect.value = camMode;
+      refs.cameraBtn.textContent =
+        camMode === "overhead"
+          ? "Overhead"
+          : camMode === "diorama"
+            ? "Diorama"
+            : "3rd-Person";
       refs.qualitySelect.value = settings.quality ?? "high";
       refs.scalingSelect.value = settings.scaling;
       refs.scanlinesInput.checked = settings.scanlines;
+      refs.radarInput.checked = settings.showRadar ?? true;
       refs.motionSelect.value = settings.reducedMotion;
       if (settings.reducedMotion === "auto") {
         refs.root.removeAttribute("data-reduced-motion");

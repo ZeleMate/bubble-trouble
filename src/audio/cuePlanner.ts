@@ -6,6 +6,7 @@ import {
   type SimEvent,
 } from "../sim/index.js";
 import type {
+  AudioListenerPose,
   AudioSettings,
   AudioSyncState,
   SoundBankProfile,
@@ -204,6 +205,37 @@ export function panFromArenaX(x: number, profile: SoundBankProfile): number {
   return Math.round(normalized * MAX_STEREO_PAN * 1000) / 1000;
 }
 
+/**
+ * Compute camera-relative stereo pan in [-0.65, +0.65] for 3D Modern mode (falling back
+ * to arena-X panning when no 3rd-person listener pose is supplied, or 0 for Retro).
+ */
+export function panFromCameraRelative(
+  x: number,
+  y: number,
+  profile: SoundBankProfile,
+  listener?: AudioListenerPose,
+): number {
+  if (profile === "retro" || !Number.isFinite(x)) {
+    return 0;
+  }
+  if (
+    listener === undefined ||
+    !listener.thirdPerson ||
+    !Number.isFinite(y) ||
+    !Number.isFinite(listener.x) ||
+    !Number.isFinite(listener.y) ||
+    !Number.isFinite(listener.cameraYawRad)
+  ) {
+    return panFromArenaX(x, profile);
+  }
+  const dx = x - listener.x;
+  const dz = y - listener.y;
+  const rightDot =
+    dx * Math.cos(listener.cameraYawRad) - dz * Math.sin(listener.cameraYawRad);
+  const normalized = Math.max(-1, Math.min(1, rightDot / 6.5));
+  return Math.round(normalized * MAX_STEREO_PAN * 1000) / 1000;
+}
+
 /** Compute effective music tempo (BPM) with boss phase escalation and low-time +10% urgency. */
 export function computeMusicTempoBpm(
   track: MusicTrackId,
@@ -351,6 +383,7 @@ function mapEventToCue(
   lastBounceAtMs: number,
   nowMs: number,
   profile: SoundBankProfile,
+  listener?: AudioListenerPose,
 ): {
   readonly cue: PlannedSfxCue | null;
   readonly nextBounceChainStep: number;
@@ -360,6 +393,8 @@ function mapEventToCue(
     nextBounceChainStep: bounceChainStep,
     nextLastBounceAtMs: lastBounceAtMs,
   };
+  const panAt = (x: number, y: number): number =>
+    panFromCameraRelative(x, y, profile, listener);
 
   switch (event.type) {
     case "bubblePushed":
@@ -370,7 +405,7 @@ function mapEventToCue(
           priority: "normal",
           durationMs: 100,
           cooldownMs: DEFAULT_SFX_COOLDOWN_MS,
-          pan: panFromArenaX(event.x, profile),
+          pan: panAt(event.x, event.y),
           step: 0,
           variant: event.kind,
         },
@@ -383,7 +418,7 @@ function mapEventToCue(
           priority: "normal",
           durationMs: 75,
           cooldownMs: DEFAULT_SFX_COOLDOWN_MS,
-          pan: panFromArenaX(event.x, profile),
+          pan: panAt(event.x, event.y),
           step: 0,
           variant: event.kind,
         },
@@ -408,7 +443,7 @@ function mapEventToCue(
           priority: "normal",
           durationMs: 95,
           cooldownMs: 30,
-          pan: panFromArenaX(event.x, profile),
+          pan: panAt(event.x, event.y),
           step: chainStep,
           variant: event.kind,
         },
@@ -422,7 +457,7 @@ function mapEventToCue(
           priority: "low",
           durationMs: 50,
           cooldownMs: 50,
-          pan: panFromArenaX(event.x, profile),
+          pan: panAt(event.x, event.y),
           step: 0,
           variant: event.kind,
         },
@@ -435,7 +470,7 @@ function mapEventToCue(
           priority: "normal",
           durationMs: 90,
           cooldownMs: DEFAULT_SFX_COOLDOWN_MS,
-          pan: panFromArenaX(event.x, profile),
+          pan: panAt(event.x, event.y),
           step: 0,
           variant: event.points >= 50 ? "high_bonus" : event.reason,
         },
@@ -448,7 +483,7 @@ function mapEventToCue(
           priority: "normal",
           durationMs: 110,
           cooldownMs: DEFAULT_SFX_COOLDOWN_MS,
-          pan: panFromArenaX(event.x, profile),
+          pan: panAt(event.x, event.y),
           step: 0,
           variant: event.kind,
         },
@@ -461,7 +496,7 @@ function mapEventToCue(
           priority: "high",
           durationMs: event.kind === "dynamite_super" ? 420 : 280,
           cooldownMs: DEFAULT_SFX_COOLDOWN_MS,
-          pan: panFromArenaX(event.x, profile),
+          pan: panAt(event.x, event.y),
           step: 0,
           variant: event.kind === "dynamite_super" ? "super" : "std",
         },
@@ -474,7 +509,7 @@ function mapEventToCue(
           priority: "high",
           durationMs: 220,
           cooldownMs: 30,
-          pan: panFromArenaX(event.x, profile),
+          pan: panAt(event.x, event.y),
           step: Math.max(0, Math.min(4, event.comboCount - 1)),
           variant: event.archetype,
         },
@@ -487,7 +522,7 @@ function mapEventToCue(
           priority: "normal",
           durationMs: 150,
           cooldownMs: DEFAULT_SFX_COOLDOWN_MS,
-          pan: panFromArenaX(event.x, profile),
+          pan: panAt(event.x, event.y),
           step: 0,
           variant: event.source,
         },
@@ -500,7 +535,7 @@ function mapEventToCue(
           priority: "normal",
           durationMs: 140,
           cooldownMs: DEFAULT_SFX_COOLDOWN_MS,
-          pan: panFromArenaX(event.x, profile),
+          pan: panAt(event.x, event.y),
           step: 0,
           variant: event.archetype,
         },
@@ -513,7 +548,7 @@ function mapEventToCue(
           priority: "normal",
           durationMs: 140,
           cooldownMs: DEFAULT_SFX_COOLDOWN_MS,
-          pan: panFromArenaX(event.x, profile),
+          pan: panAt(event.x, event.y),
           step: 0,
           variant: "ink",
         },
@@ -532,7 +567,7 @@ function mapEventToCue(
           priority: "high",
           durationMs: 340,
           cooldownMs: DEFAULT_SFX_COOLDOWN_MS,
-          pan: panFromArenaX(event.tiles[0]?.x ?? 7, profile),
+          pan: panAt(event.tiles[0]?.x ?? 7, event.tiles[0]?.y ?? 6),
           step: tier,
           variant: event.pattern,
         },
@@ -546,7 +581,7 @@ function mapEventToCue(
           priority: "low",
           durationMs: 120,
           cooldownMs: 50,
-          pan: panFromArenaX(event.x, profile),
+          pan: panAt(event.x, event.y),
           step: 0,
           variant: event.kind,
         },
@@ -559,7 +594,7 @@ function mapEventToCue(
           priority: "high",
           durationMs: event.pearlCompleted === true ? 380 : 200,
           cooldownMs: DEFAULT_SFX_COOLDOWN_MS,
-          pan: panFromArenaX(event.x, profile),
+          pan: panAt(event.x, event.y),
           step: 0,
           variant:
             event.pearlCompleted === true ? "pearl_complete" : event.kind,
@@ -586,7 +621,7 @@ function mapEventToCue(
           priority: "high",
           durationMs: 480,
           cooldownMs: DEFAULT_SFX_COOLDOWN_MS,
-          pan: panFromArenaX(event.x, profile),
+          pan: panAt(event.x, event.y),
           step: 0,
           variant: event.cause,
         },
@@ -599,7 +634,7 @@ function mapEventToCue(
           priority: "normal",
           durationMs: 150,
           cooldownMs: DEFAULT_SFX_COOLDOWN_MS,
-          pan: panFromArenaX(event.x, profile),
+          pan: panAt(event.x, event.y),
           step: 0,
           variant: "respawn",
         },
@@ -612,7 +647,7 @@ function mapEventToCue(
           priority: "low",
           durationMs: 80,
           cooldownMs: LOW_PRIORITY_SFX_COOLDOWN_MS,
-          pan: panFromArenaX(event.x, profile),
+          pan: panAt(event.x, event.y),
           step: 0,
           variant: event.kind,
         },
@@ -625,7 +660,7 @@ function mapEventToCue(
           priority: "low",
           durationMs: 70,
           cooldownMs: 50,
-          pan: panFromArenaX(event.x, profile),
+          pan: panAt(event.x, event.y),
           step: Math.min(3, event.deflections),
           variant: event.toDir,
         },
@@ -664,7 +699,7 @@ function mapEventToCue(
           priority: "high",
           durationMs: 320,
           cooldownMs: DEFAULT_SFX_COOLDOWN_MS,
-          pan: panFromArenaX(event.x, profile),
+          pan: panAt(event.x, event.y),
           step: 3 - event.hpRemaining,
           variant: event.source,
         },
@@ -794,6 +829,7 @@ export function planAudioStep(
         lastBounceAtMs,
         nowMs,
         settings.profile,
+        context.listener,
       );
       bounceChainStep = mapped.nextBounceChainStep;
       lastBounceAtMs = mapped.nextLastBounceAtMs;

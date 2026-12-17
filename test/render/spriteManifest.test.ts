@@ -31,6 +31,7 @@ describe("sprite manifest and Zod schema validation", () => {
       reducedMotion: true,
       quality: "balanced",
       cameraMode: "overhead",
+      cameraYawSteps: 0,
       scanlines: true,
       retroScaling: "fit",
     });
