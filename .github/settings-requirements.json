@@ -19,7 +19,7 @@
     {
       "endpoint": "repos/{repo}",
       "expect": {
-        "visibility": "private"
+        "visibility": "public"
       },
       "name": "Visibility"
     },
@@ -46,7 +46,8 @@
       "expect": {
         "patterns_allowed": [
           "ZeleMate/*",
-          "astral-sh/setup-uv@*"
+          "astral-sh/setup-uv@*",
+          "dependabot/fetch-metadata@*"
         ]
       },
       "name": "A selected-actions allowlist allows what the workflows call (else ci.yml fails at startup with no logs)",
@@ -70,12 +71,53 @@
       "name": "Dependabot security updates"
     },
     {
-      "name": "GitHub secret scanning, push protection, private vulnerability reporting and CodeQL",
-      "unavailable": "private repos need a paid GitHub add-on for these; Semgrep, OSV-Scanner and Gitleaks run in CI instead"
+      "body": {
+        "security_and_analysis": {
+          "secret_scanning": {
+            "status": "enabled"
+          },
+          "secret_scanning_push_protection": {
+            "status": "enabled"
+          }
+        }
+      },
+      "endpoint": "repos/{repo}",
+      "method": "PATCH",
+      "name": "Secret scanning and push protection"
     },
     {
-      "name": "Ruleset main",
-      "unavailable": "rulesets on private repos need GitHub Pro; the gap is recorded in docs/THREAT_MODEL.md"
+      "endpoint": "repos/{repo}/private-vulnerability-reporting",
+      "expect": {
+        "enabled": true
+      },
+      "method": "PUT",
+      "name": "Private vulnerability reporting"
+    },
+    {
+      "body": {
+        "query_suite": "default",
+        "state": "configured"
+      },
+      "endpoint": "repos/{repo}/code-scanning/default-setup",
+      "method": "PATCH",
+      "name": "CodeQL default setup"
+    },
+    {
+      "body": {
+        "approval_policy": "all_external_contributors"
+      },
+      "endpoint": "repos/{repo}/actions/permissions/fork-pr-contributor-approval",
+      "method": "PUT",
+      "name": "Fork pull request workflows wait for approval for every outside contributor"
+    },
+    {
+      "body_file": ".github/rulesets/main.json",
+      "endpoint": "repos/{repo}/rulesets",
+      "key": {
+        "name": "main"
+      },
+      "method": "POST",
+      "name": "Ruleset main: PR required, ci-ok required, review threads resolved, no force-push or deletion, linear history"
     },
     {
       "name": "Dependabot malware alerts (Settings, Advanced Security)"

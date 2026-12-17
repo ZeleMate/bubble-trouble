@@ -13,7 +13,7 @@ github_owner: ZeleMate
 github_plan: free
 languages:
 - typescript
-license: Proprietary
+license: MIT
 node_version: '26'
 project_name: Bubble Trouble
 project_slug: bubble-trouble
@@ -21,4 +21,4 @@ publishes: false
 quality_platform: none
 repo_name: bubble-trouble
 ts_linter: eslint
-visibility: private
+visibility: public

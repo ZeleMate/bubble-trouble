@@ -40,6 +40,11 @@ repos:
       - id: check-github-workflows
       - id: check-dependabot
 
+  - repo: https://github.com/fsfe/reuse-tool
+    rev: ea739bff9c6daa1c4c8a5c5dfd069f3fb0374728  # frozen: v6.3.0
+    hooks:
+      - id: reuse
+
   # Local hooks use the project's own pinned toolchains.
   - repo: local
     hooks:
