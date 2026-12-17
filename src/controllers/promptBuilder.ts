@@ -36,10 +36,10 @@ ASCII ARENA LEGEND (x=0..${String(ARENA_WIDTH - 1)} left-to-right, y=0..${String
 
 PHYSICS & TIMING (60 Hz):
 - Pip moves 5.0 tiles/sec (1 tile = 12 ticks). Sliding bubbles move 12.0 tiles/sec (5 ticks/tile).
-- Use short tactical plans (1 to 6 actions) so you can react quickly to moving enemies and rebounds.
+- Plan 1 to 6 actions. When no active enemy is within 3 tiles of Pip, plan 3 to 6 actions that make progress toward a bubble, an enemy or the boss. Keep plans to 1 or 2 actions only while an active enemy is that close or a bubble is rebounding nearby.
 
-SURVIVAL (check before every plan):
-- Enemies keep moving while your plan runs; each enemy's "dir" in TELEMETRY JSON is where it is heading. Never plan a step onto an active enemy ("U", "C", "S", "V") or onto the tile in front of it in its "dir". When it costs little, keep an open tile between Pip and an active enemy.
+SURVIVAL:
+- Each enemy's "dir" in TELEMETRY JSON is where it is heading. Never plan a step onto an active enemy ("U", "C", "S", "V") or onto the tile in front of it in its "dir". When it costs little, keep an open tile between Pip and an active enemy.
 - Never step into the path of a sliding bubble ("@") past its launch grace, an Ink Trap shot ("!") or an explosion ("*").
 - If no step is safe, "wait" briefly or move away from the nearest enemy along open floor.
 
