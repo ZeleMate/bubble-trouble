@@ -242,6 +242,10 @@ function dampAlpha(dtSec: number, tauSec: number): number {
   return clamp01(1 - Math.exp(-dtSec / tauSec));
 }
 
+function normalizeAngleRad(rad: number): number {
+  return Math.atan2(Math.sin(rad), Math.cos(rad));
+}
+
 function stepLinearToward(
   current: number,
   target: number,
@@ -285,7 +289,9 @@ export function advanceCameraState(
         )
       : prev.bossWorldPos;
 
-  const targetOrbitYawRad = options.cameraYawSteps * (Math.PI * 0.5);
+  const targetOrbitYawRad = normalizeAngleRad(
+    options.cameraYawSteps * (Math.PI * 0.5),
+  );
   const targetThirdPerson = options.cameraMode === "third_person" ? 1 : 0;
   const targetBlend =
     options.cameraMode === "overhead"
@@ -324,11 +330,12 @@ export function advanceCameraState(
     : stepLinearToward(prev.thirdPersonWeight, targetThirdPerson, blendStep);
 
   const orbitAlpha = dampAlpha(safeDt, ORBIT_EASE_DURATION_SEC / 3.5);
+  const orbitDelta = normalizeAngleRad(targetOrbitYawRad - prev.orbitYawRad);
   const orbitYawRad = reset
     ? targetOrbitYawRad
-    : Math.abs(targetOrbitYawRad - prev.orbitYawRad) < 1e-4
+    : Math.abs(orbitDelta) < 1e-4
       ? targetOrbitYawRad
-      : lerpNum(prev.orbitYawRad, targetOrbitYawRad, orbitAlpha);
+      : normalizeAngleRad(prev.orbitYawRad + orbitDelta * orbitAlpha);
 
   const followAlpha = dampAlpha(safeDt, 0.085);
   const lookAlpha = dampAlpha(safeDt, 0.14);

@@ -1358,8 +1358,34 @@ describe("createClassicMacGameHost", () => {
     expect(host.getRendererOptions().cameraYawSteps).toBe(1);
     fakeWin.emitKey("keydown", { key: "e", repeat: false });
     expect(host.getRendererOptions().cameraYawSteps).toBe(0);
+    // Wrapping modulo 4 both backward (0 -> 3) and forward (3 -> 0 -> 1 -> 2 -> 3 -> 0 -> 1)
+    fakeWin.emitKey("keydown", { code: "KeyE", repeat: false });
+    expect(host.getRendererOptions().cameraYawSteps).toBe(3);
+    fakeWin.emitKey("keydown", { code: "KeyQ", repeat: false });
+    expect(host.getRendererOptions().cameraYawSteps).toBe(0);
     fakeWin.emitKey("keydown", { code: "KeyQ", repeat: false });
     expect(host.getRendererOptions().cameraYawSteps).toBe(1);
+    fakeWin.emitKey("keydown", { code: "KeyQ", repeat: false });
+    expect(host.getRendererOptions().cameraYawSteps).toBe(2);
+    fakeWin.emitKey("keydown", { code: "KeyQ", repeat: false });
+    expect(host.getRendererOptions().cameraYawSteps).toBe(3);
+    fakeWin.emitKey("keydown", { code: "KeyQ", repeat: false });
+    expect(host.getRendererOptions().cameraYawSteps).toBe(0);
+    fakeWin.emitKey("keydown", { code: "KeyQ", repeat: false });
+    expect(host.getRendererOptions().cameraYawSteps).toBe(1);
+    // Toggling Reef Radar hides modern-reef-radar canvas cleanly without errors
+    const radarInput = mustInput(container, '[data-testid="setting-radar"]');
+    const radarCanvasEl = mustEl(
+      container,
+      '[data-testid="modern-reef-radar"]',
+    );
+    expect(radarCanvasEl.hidden).toBe(false);
+    radarInput.checked = false;
+    radarInput.dispatchEvent(new Event("change"));
+    expect(radarCanvasEl.hidden).toBe(true);
+    radarInput.checked = true;
+    radarInput.dispatchEvent(new Event("change"));
+    expect(radarCanvasEl.hidden).toBe(false);
     // Cycling away from third_person resets yawSteps to 0
     fakeWin.emitKey("keydown", { code: "KeyV", repeat: false });
     expect(host.getRendererOptions().cameraMode).toBe("diorama");

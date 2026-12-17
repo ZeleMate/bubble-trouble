@@ -181,4 +181,84 @@ describe("Astrolabe Reef Radar & Screen-Edge Threat Flares", () => {
     drawAstrolabeRadar(canvas, showcaseSnap, true);
     expect(ctxStub.clearRect).toHaveBeenCalledTimes(2);
   });
+
+  it("caches static map segments per level/phase and supports includeMap: false (edge flares only)", () => {
+    const base = createInitialRunState(SHOWCASE_LEVELS, {
+      mode: "showcase",
+      seed: 7,
+      startLevelIndex: 2,
+    });
+    const state: RunState = {
+      ...base,
+      tick: 12,
+      phase: "playing",
+      arena: {
+        ...base.arena,
+        pip: { ...base.arena.pip, x: 7, y: 7, facing: "up", alive: true },
+        enemies: [
+          {
+            entityId: 911,
+            archetype: "crab",
+            state: "active",
+            x: 7,
+            y: 9.2,
+            dir: "up",
+            stateTicks: 0,
+            cooldownTicks: 0,
+          },
+        ],
+      },
+    };
+
+    // includeMap: false skips static segments, blips, and caldera while keeping threat edge flares
+    const flaresOnly = deriveReefRadarSnapshot(state, 0, {
+      includeMap: false,
+    });
+    expect(flaresOnly.segments).toEqual([]);
+    expect(flaresOnly.blips).toEqual([]);
+    expect(flaresOnly.caldera).toBeNull();
+    expect(flaresOnly.edgeFlares).toHaveLength(1);
+    expect(flaresOnly.edgeFlares[0]?.side).toBe("bottom");
+    expect(flaresOnly.edgeFlares[0]?.color).toBe("crimson");
+    expect(flaresOnly.edgeFlares[0]?.intensity).toBeGreaterThan(0);
+
+    // Consecutive ticks with freshly cloned walls/currentGrid hit the same cached segments reference
+    const snap1 = deriveReefRadarSnapshot(state, 0);
+    const clonedNextTick: RunState = {
+      ...state,
+      tick: 13,
+      arena: {
+        ...state.arena,
+        walls: state.arena.walls.map((row) => [...row]),
+        ...(state.arena.currentGrid !== undefined
+          ? { currentGrid: state.arena.currentGrid.map((row) => [...row]) }
+          : {}),
+      },
+    };
+    const snap2 = deriveReefRadarSnapshot(clonedNextTick, 0);
+    expect(snap2.segments).toBe(snap1.segments);
+
+    // Rotating the camera or advancing boss phase refreshes the cached segments
+    const rotated = deriveReefRadarSnapshot(clonedNextTick, Math.PI * 0.5);
+    expect(rotated.segments).not.toBe(snap1.segments);
+
+    const nextPhaseState: RunState = {
+      ...clonedNextTick,
+      arena: {
+        ...clonedNextTick.arena,
+        ...(clonedNextTick.arena.boss !== undefined
+          ? { boss: { ...clonedNextTick.arena.boss, phase: 2 } }
+          : {}),
+      },
+    };
+    const nextPhaseSnap = deriveReefRadarSnapshot(nextPhaseState, 0);
+    expect(nextPhaseSnap.segments).not.toBe(rotated.segments);
+
+    // Out-of-bounds levelIndex falls back safely without caching
+    const fallbackSnap = deriveReefRadarSnapshot(
+      { ...state, levelIndex: 999 },
+      0,
+    );
+    expect(fallbackSnap.segments.length).toBe(snap1.segments.length);
+  });
 });

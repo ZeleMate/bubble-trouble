@@ -52,6 +52,11 @@ export interface ReefRadarSnapshot {
   readonly edgeFlares: readonly EdgeThreatFlare[];
 }
 
+export interface DeriveReefRadarOptions {
+  /** Include static walls/currents, caldera ring, and entity blips (false computes edge flares only). */
+  readonly includeMap?: boolean;
+}
+
 const MAX_THREAT_DISTANCE_TILES = 4.2;
 const ARENA_CENTER_X = (ARENA_WIDTH - 1) * 0.5;
 const ARENA_CENTER_Y = (ARENA_HEIGHT - 1) * 0.5;
@@ -127,30 +132,37 @@ function pushThreatFlare(
   }
 }
 
-/**
- * Derive a camera-oriented circular astrolabe radar snapshot and screen-edge
- * caustic threat flares from pure simulation state.
- */
-export function deriveReefRadarSnapshot(
-  state: Readonly<RunState>,
-  cameraYawRad = 0,
-): ReefRadarSnapshot {
-  const safeYaw = Number.isFinite(cameraYawRad) ? cameraYawRad : 0;
-  const cosYaw = Math.cos(safeYaw);
-  const sinYaw = Math.sin(safeYaw);
-  const { arena } = state;
+interface RawStaticSegment {
+  readonly x1: number;
+  readonly y1: number;
+  readonly x2: number;
+  readonly y2: number;
+  readonly kind: "wall" | "current";
+}
 
-  const segments: RadarSegment[] = [];
+interface CachedLevelRadarGeometry {
+  readonly rawSegments: readonly RawStaticSegment[];
+  lastYaw: number;
+  rotatedSegments: readonly RadarSegment[];
+}
+
+const staticSegmentCache = new WeakMap<
+  object,
+  Map<number, CachedLevelRadarGeometry>
+>();
+
+function scanStaticSegments(
+  arena: RunState["arena"],
+): readonly RawStaticSegment[] {
+  const raw: RawStaticSegment[] = [];
   for (let y = 0; y < arena.height; y += 1) {
     for (let x = 0; x < arena.width; x += 1) {
       if (arena.walls[y]?.[x] === true) {
-        const p1 = rotateIntoRadar(x - 0.32, y - 0.32, cosYaw, sinYaw);
-        const p2 = rotateIntoRadar(x + 0.32, y + 0.32, cosYaw, sinYaw);
-        segments.push({
-          x1: p1.rx,
-          y1: p1.ry,
-          x2: p2.rx,
-          y2: p2.ry,
+        raw.push({
+          x1: x - 0.32,
+          y1: y - 0.32,
+          x2: x + 0.32,
+          y2: y + 0.32,
           kind: "wall",
         });
       }
@@ -158,18 +170,97 @@ export function deriveReefRadarSnapshot(
       if (cur === "up" || cur === "down" || cur === "left" || cur === "right") {
         const dx = cur === "right" ? 0.35 : cur === "left" ? -0.35 : 0;
         const dy = cur === "down" ? 0.35 : cur === "up" ? -0.35 : 0;
-        const p1 = rotateIntoRadar(x - dx, y - dy, cosYaw, sinYaw);
-        const p2 = rotateIntoRadar(x + dx, y + dy, cosYaw, sinYaw);
-        segments.push({
-          x1: p1.rx,
-          y1: p1.ry,
-          x2: p2.rx,
-          y2: p2.ry,
+        raw.push({
+          x1: x - dx,
+          y1: y - dy,
+          x2: x + dx,
+          y2: y + dy,
           kind: "current",
         });
       }
     }
   }
+  return raw;
+}
+
+function rotateStaticSegments(
+  rawSegments: readonly RawStaticSegment[],
+  cosYaw: number,
+  sinYaw: number,
+): readonly RadarSegment[] {
+  return rawSegments.map((seg) => {
+    const p1 = rotateIntoRadar(seg.x1, seg.y1, cosYaw, sinYaw);
+    const p2 = rotateIntoRadar(seg.x2, seg.y2, cosYaw, sinYaw);
+    return {
+      x1: p1.rx,
+      y1: p1.ry,
+      x2: p2.rx,
+      y2: p2.ry,
+      kind: seg.kind,
+    };
+  });
+}
+
+function getCachedStaticSegments(
+  state: Readonly<RunState>,
+  safeYaw: number,
+  cosYaw: number,
+  sinYaw: number,
+): readonly RadarSegment[] {
+  const levelDef = state.levels[state.levelIndex];
+  const bossPhase = state.arena.boss?.phase ?? -1;
+  if (levelDef === undefined) {
+    return rotateStaticSegments(
+      scanStaticSegments(state.arena),
+      cosYaw,
+      sinYaw,
+    );
+  }
+  let byPhase = staticSegmentCache.get(levelDef);
+  if (byPhase === undefined) {
+    byPhase = new Map<number, CachedLevelRadarGeometry>();
+    staticSegmentCache.set(levelDef, byPhase);
+  }
+  let entry = byPhase.get(bossPhase);
+  if (entry === undefined) {
+    const rawSegments = scanStaticSegments(state.arena);
+    entry = {
+      rawSegments,
+      lastYaw: safeYaw,
+      rotatedSegments: rotateStaticSegments(rawSegments, cosYaw, sinYaw),
+    };
+    byPhase.set(bossPhase, entry);
+    return entry.rotatedSegments;
+  }
+  if (entry.lastYaw !== safeYaw) {
+    entry.lastYaw = safeYaw;
+    entry.rotatedSegments = rotateStaticSegments(
+      entry.rawSegments,
+      cosYaw,
+      sinYaw,
+    );
+  }
+  return entry.rotatedSegments;
+}
+
+/**
+ * Derive a camera-oriented circular astrolabe radar snapshot and screen-edge
+ * caustic threat flares from pure simulation state.
+ */
+export function deriveReefRadarSnapshot(
+  state: Readonly<RunState>,
+  cameraYawRad = 0,
+  options?: DeriveReefRadarOptions,
+): ReefRadarSnapshot {
+  const safeYaw = Number.isFinite(cameraYawRad) ? cameraYawRad : 0;
+  const includeMap = options?.includeMap ?? true;
+  const cosYaw = Math.cos(safeYaw);
+  const sinYaw = Math.sin(safeYaw);
+  const { arena } = state;
+
+  const segments = includeMap
+    ? getCachedStaticSegments(state, safeYaw, cosYaw, sinYaw)
+    : [];
 
   const blips: RadarBlip[] = [];
   const bestBySide = new Map<EdgeFlareSide, EdgeThreatFlare>();
@@ -183,11 +274,15 @@ export function deriveReefRadarSnapshot(
         continue;
       }
       if (b.kind === "jewel") {
-        const pt = rotateIntoRadar(b.x, b.y, cosYaw, sinYaw);
-        blips.push({ rx: pt.rx, ry: pt.ry, kind: "jewel" });
+        if (includeMap) {
+          const pt = rotateIntoRadar(b.x, b.y, cosYaw, sinYaw);
+          blips.push({ rx: pt.rx, ry: pt.ry, kind: "jewel" });
+        }
       } else if (b.fuseTicksRemaining !== undefined) {
-        const pt = rotateIntoRadar(b.x, b.y, cosYaw, sinYaw);
-        blips.push({ rx: pt.rx, ry: pt.ry, kind: "dynamite_lit" });
+        if (includeMap) {
+          const pt = rotateIntoRadar(b.x, b.y, cosYaw, sinYaw);
+          blips.push({ rx: pt.rx, ry: pt.ry, kind: "dynamite_lit" });
+        }
         pushThreatFlare(
           bestBySide,
           b.x,
@@ -203,8 +298,10 @@ export function deriveReefRadarSnapshot(
   }
 
   for (const s of arena.bubbles.sliding) {
-    const pt = rotateIntoRadar(s.x, s.y, cosYaw, sinYaw);
-    blips.push({ rx: pt.rx, ry: pt.ry, kind: "sliding_bubble" });
+    if (includeMap) {
+      const pt = rotateIntoRadar(s.x, s.y, cosYaw, sinYaw);
+      blips.push({ rx: pt.rx, ry: pt.ry, kind: "sliding_bubble" });
+    }
     pushThreatFlare(
       bestBySide,
       s.x,
@@ -218,8 +315,10 @@ export function deriveReefRadarSnapshot(
   }
 
   for (const trap of arena.inkTraps) {
-    const pt = rotateIntoRadar(trap.x, trap.y, cosYaw, sinYaw);
-    blips.push({ rx: pt.rx, ry: pt.ry, kind: "ink_trap" });
+    if (includeMap) {
+      const pt = rotateIntoRadar(trap.x, trap.y, cosYaw, sinYaw);
+      blips.push({ rx: pt.rx, ry: pt.ry, kind: "ink_trap" });
+    }
     pushThreatFlare(
       bestBySide,
       trap.x,
@@ -233,13 +332,15 @@ export function deriveReefRadarSnapshot(
   }
 
   for (const enemy of arena.enemies) {
-    const pt = rotateIntoRadar(enemy.x, enemy.y, cosYaw, sinYaw);
     const trapped = enemy.state === "trapped" || enemy.state === "incubating";
-    blips.push({
-      rx: pt.rx,
-      ry: pt.ry,
-      kind: trapped ? "trapped_enemy" : "enemy",
-    });
+    if (includeMap) {
+      const pt = rotateIntoRadar(enemy.x, enemy.y, cosYaw, sinYaw);
+      blips.push({
+        rx: pt.rx,
+        ry: pt.ry,
+        kind: trapped ? "trapped_enemy" : "enemy",
+      });
+    }
     if (!trapped) {
       pushThreatFlare(
         bestBySide,
@@ -254,14 +355,16 @@ export function deriveReefRadarSnapshot(
     }
   }
 
-  for (const d of arena.drifters) {
-    const pt = rotateIntoRadar(d.x, d.y, cosYaw, sinYaw);
-    blips.push({ rx: pt.rx, ry: pt.ry, kind: "pearl" });
+  if (includeMap) {
+    for (const d of arena.drifters) {
+      const pt = rotateIntoRadar(d.x, d.y, cosYaw, sinYaw);
+      blips.push({ rx: pt.rx, ry: pt.ry, kind: "pearl" });
+    }
   }
 
   const pipPt = rotateIntoRadar(pipX, pipY, cosYaw, sinYaw);
   const caldera =
-    arena.boss !== undefined && arena.boss.hp > 0
+    includeMap && arena.boss !== undefined && arena.boss.hp > 0
       ? {
           ...rotateIntoRadar(
             arena.boss.anchorX + (arena.boss.width - 1) * 0.5,

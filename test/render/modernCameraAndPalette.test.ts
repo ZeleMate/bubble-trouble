@@ -435,5 +435,33 @@ describe("Modern 3D palette, quality matrix, and camera planner", () => {
     });
     expect(snapped.orbitYawRad).toBeCloseTo(-Math.PI * 0.5, 5);
     expect(snapped.fovPunchDeg).toBe(0);
+
+    // Repeated Q presses (steps 0 -> 1 -> 2 -> 3 -> 0) step +90° across the ±PI seam without -270° unwind
+    let cam = advanceCameraState(state, { ...frame, events: [] }, 0.5, {
+      ...DEFAULT_RENDERER_OPTIONS,
+      reducedMotion: true,
+      cameraYawSteps: 2,
+    });
+    expect(Math.abs(cam.orbitYawRad)).toBeCloseTo(Math.PI, 5);
+
+    for (const targetSteps of [3, 0, 1]) {
+      const prevYaw = cam.orbitYawRad;
+      cam = advanceCameraState(cam, { ...frame, events: [] }, 0.08, {
+        ...DEFAULT_RENDERER_OPTIONS,
+        cameraYawSteps: targetSteps,
+      });
+      const signedStep = Math.atan2(
+        Math.sin(cam.orbitYawRad - prevYaw),
+        Math.cos(cam.orbitYawRad - prevYaw),
+      );
+      expect(signedStep).toBeGreaterThan(0.1);
+      expect(signedStep).toBeLessThan(Math.PI * 0.5);
+      // Snap to target before next 90° increment
+      cam = advanceCameraState(cam, { ...frame, events: [] }, 0.016, {
+        ...DEFAULT_RENDERER_OPTIONS,
+        reducedMotion: true,
+        cameraYawSteps: targetSteps,
+      });
+    }
   });
 });

@@ -473,12 +473,17 @@ export function createClassicMacGameHost(
   };
 
   const syncRadarUi = (): void => {
+    if (currentRendererKind !== "modern") {
+      return;
+    }
+    const showRadar = uiSettings.showRadar ?? true;
     mountedShell.updateRadar?.(
       deriveReefRadarSnapshot(
         currState,
         getEffectiveYawSteps() * (Math.PI * 0.5),
+        { includeMap: showRadar },
       ),
-      currentRendererKind === "modern" && (uiSettings.showRadar ?? true),
+      showRadar,
       isReducedMotion(),
     );
   };
@@ -1414,7 +1419,8 @@ export function createClassicMacGameHost(
         keyLower === "e")
     ) {
       event.preventDefault?.();
-      cameraYawSteps += event.code === "KeyQ" || keyLower === "q" ? 1 : -1;
+      const delta = event.code === "KeyQ" || keyLower === "q" ? 1 : -1;
+      cameraYawSteps = (((cameraYawSteps + delta) % 4) + 4) % 4;
       syncCameraYawToControls();
       activeRenderer?.setOptions(buildRendererOptions());
       syncRadarUi();
