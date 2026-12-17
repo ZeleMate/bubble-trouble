@@ -19,7 +19,7 @@ Include what you found, how to reproduce it, and the impact you expect.
 
 ## What to expect
 
-- Acknowledgement within **14 days** (usually much sooner; this is a one-person project).
+- Acknowledgement within **14 days** (usually sooner; this is a one-person project).
 - A fix or mitigation plan once the report is confirmed. Confirmed medium-or-higher issues are fixed within 60 days.
 - Credit in the advisory and changelog, unless you prefer otherwise.
 - Coordinated disclosure: please give us a chance to release a fix before going public.
