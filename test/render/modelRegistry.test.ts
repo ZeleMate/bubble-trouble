@@ -150,6 +150,40 @@ describe("ModelManifest, 23 procedural sculpts, and GlbModelRegistry", () => {
       expect(subGroups.body).not.toBeNull();
       disposeObject3DResources(group);
     }
+
+    // Verify upgraded #95 optical bubble, astrolabe, cut jewel, naval mine, and drifter sub-meshes
+    const clearBubble = buildProceduralModelTemplate("bubble_clear");
+    const clearMetrics = measureObject3DMetrics(clearBubble);
+    expect(clearMetrics.bounds.x).toBeGreaterThanOrEqual(0.86);
+    expect(clearMetrics.bounds.x).toBeLessThanOrEqual(0.9);
+    expect(clearBubble.getObjectByName("bubble_shell")).toBeDefined();
+    disposeObject3DResources(clearBubble);
+
+    const bounce3 = buildProceduralModelTemplate("bubble_bounce_3");
+    expect(bounce3.getObjectByName("astrolabe_core")).toBeDefined();
+    expect(bounce3.getObjectByName("bounce_pip_1")).toBeDefined();
+    expect(bounce3.getObjectByName("bounce_pip_2")).toBeDefined();
+    expect(bounce3.getObjectByName("bounce_pip_3")).toBeDefined();
+    disposeObject3DResources(bounce3);
+
+    const jewel = buildProceduralModelTemplate("jewel");
+    expect(jewel.getObjectByName("jewel_crystal")).toBeDefined();
+    expect(jewel.getObjectByName("jewel_core")).toBeDefined();
+    expect(jewel.getObjectByName("jewel_filigree")).toBeDefined();
+    disposeObject3DResources(jewel);
+
+    const mineSuper = buildProceduralModelTemplate("dynamite_super");
+    expect(mineSuper.getObjectByName("mine_hull")).toBeDefined();
+    expect(mineSuper.getObjectByName("mine_brass_band")).toBeDefined();
+    expect(mineSuper.getObjectByName("mine_ember_vents")).toBeDefined();
+    expect(mineSuper.getObjectByName("mine_spark")).toBeDefined();
+    expect(mineSuper.getObjectByName("mine_super_ring")).toBeDefined();
+    disposeObject3DResources(mineSuper);
+
+    const pearl = buildProceduralModelTemplate("drifter_pearl");
+    expect(pearl.getObjectByName("pearl_decal")).toBeDefined();
+    expect(pearl.getObjectByName("pearl_bezel")).toBeDefined();
+    disposeObject3DResources(pearl);
   });
 
   it("creates dynamic PEARL decal textures in both Canvas2D and headless DataTexture modes", () => {

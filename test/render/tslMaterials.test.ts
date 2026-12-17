@@ -1,4 +1,4 @@
-import { Color, Vector3 } from "three";
+import { Color, FrontSide, Vector3 } from "three";
 import { normalView, positionViewDirection, positionWorld } from "three/tsl";
 import { MeshSSSNodeMaterial, MeshStandardNodeMaterial } from "three/webgpu";
 import { describe, expect, it } from "vitest";
@@ -186,30 +186,42 @@ function bubbleOpacity(
 
 describe("createSharedTslMaterials Bubble opacity & camera-ray proximity fade", () => {
   it.each([0, 1, 2, 3])(
-    "keeps tier %i Bubbles fully covered on high, where transmission does the see-through",
+    "gives tier %i Bubbles crystal-transparent centers and steep pow(2.6) prismatic grazing rims",
     (tier) => {
-      const materials = createSharedTslMaterials(PALETTE, HIGH);
-      materials.setCameraRayTargets(
-        { x: 0, y: 10, z: 12 },
-        { x: 0, y: 0.45, z: 4 },
-      );
-      expect(bubbleOpacity(materials, tier, 1)).toBeCloseTo(1);
-      expect(bubbleOpacity(materials, tier, 0)).toBeCloseTo(1);
-      materials.dispose();
-    },
-  );
-
-  it.each([0, 1, 2, 3])(
-    "gives tier %i Bubbles a translucent centre and a denser rim on balanced",
-    (tier) => {
-      const materials = createSharedTslMaterials(PALETTE, BALANCED);
-      materials.setCameraRayTargets(
-        { x: 0, y: 10, z: 12 },
-        { x: 0, y: 0.45, z: 4 },
-      );
-      expect(bubbleOpacity(materials, tier, 1)).toBeCloseTo(0.28);
-      expect(bubbleOpacity(materials, tier, 0)).toBeCloseTo(0.9);
-      materials.dispose();
+      const expectedCore = tier === 0 ? 0.05 : 0.07;
+      for (const preset of [HIGH, BALANCED]) {
+        const materials = createSharedTslMaterials(PALETTE, preset);
+        materials.setCameraRayTargets(
+          { x: 0, y: 10, z: 12 },
+          { x: 0, y: 0.45, z: 4 },
+        );
+        const mat = materials.getBubbleTierMaterial(tier);
+        expect(mat.side).toBe(FrontSide);
+        expect(mat.ior).toBeCloseTo(1.333, 3);
+        expect(mat.clearcoat).toBe(
+          preset.bubbleMaterialMode === "physical" ? 1 : 0,
+        );
+        expect(mat.depthWrite).toBe(false);
+        expect(mat.roughness).toBeCloseTo(
+          preset.bubbleMaterialMode === "physical" ? 0.015 : 0.045,
+          3,
+        );
+        expect(mat.iridescence).toBeCloseTo(
+          preset.bubbleMaterialMode === "physical" ? 1.0 : 0,
+          2,
+        );
+        expect(bubbleOpacity(materials, tier, 1)).toBeCloseTo(expectedCore, 4);
+        expect(bubbleOpacity(materials, tier, 0)).toBeCloseTo(0.92, 4);
+        // Steep pow(fresnel, 2.6) keeps 45-degree shoulders clear too
+        const midCos = Math.cos(Math.PI / 4);
+        const expectedMid =
+          expectedCore + Math.pow(1 - midCos, 2.6) * (0.92 - expectedCore);
+        expect(bubbleOpacity(materials, tier, midCos)).toBeCloseTo(
+          expectedMid,
+          4,
+        );
+        materials.dispose();
+      }
     },
   );
 
@@ -238,17 +250,30 @@ describe("createSharedTslMaterials Bubble opacity & camera-ray proximity fade", 
 
     expect(fadeOffRay).toBeCloseTo(1, 5);
     expect(fadeOnRay).toBeCloseTo(0.18, 5);
-    expect(bubbleOpacity(materials, 0, 1, midRay)).toBeCloseTo(0.18, 4);
+    expect(bubbleOpacity(materials, 0, 1, midRay)).toBeCloseTo(0.05 * 0.18, 5);
+    expect(bubbleOpacity(materials, 0, 0, midRay)).toBeCloseTo(0.92 * 0.18, 4);
 
     materials.dispose();
   });
 
-  it("follows a preset change on live materials", () => {
+  it("updates physical thin-film roughness & iridescence on preset switches and constructs aim/fissure mats", () => {
     const materials = createSharedTslMaterials(PALETTE, HIGH);
+    expect(materials.bubblePhysical.roughness).toBeCloseTo(0.015, 3);
     materials.update(0, PALETTE, BALANCED);
-    expect(bubbleOpacity(materials, 0, 1)).toBeCloseTo(0.28);
+    expect(materials.bubblePhysical.roughness).toBeCloseTo(0.045, 3);
+    expect(materials.bubblePhysical.clearcoat).toBe(0);
+    expect(materials.bubblePhysical.iridescence).toBe(0);
     materials.update(0, PALETTE, HIGH);
-    expect(bubbleOpacity(materials, 0, 1)).toBeCloseTo(1);
+    expect(materials.bubblePhysical.roughness).toBeCloseTo(0.015, 3);
+    expect(materials.bubblePhysical.clearcoat).toBe(1);
+    expect(materials.bubblePhysical.iridescence).toBeCloseTo(1.0, 2);
+
+    expect(materials.aimThread.transparent).toBe(true);
+    expect(materials.aimThread.depthWrite).toBe(false);
+    expect(materials.aimTargetRipple.transparent).toBe(true);
+    expect(materials.telegraphFissure.transparent).toBe(true);
+    materials.setAimThreadBounceAccent(true);
+    materials.setAimThreadBounceAccent(false);
     materials.dispose();
   });
 });

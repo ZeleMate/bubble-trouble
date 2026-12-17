@@ -93,6 +93,9 @@ function createFakeMaterials(): {
   const godRay = new MeshBasicMaterial({ color: "#ffffff" }) as never;
   const current = new MeshBasicMaterial({ color: "#74F2FF" }) as never;
   const biolum = new MeshStandardMaterial({ color: "#38F2D6" }) as never;
+  const aimThread = new MeshBasicMaterial({ color: "#6BF4FF" }) as never;
+  const aimTargetRipple = new MeshBasicMaterial({ color: "#6BF4FF" }) as never;
+  const telegraphFissure = new MeshBasicMaterial({ color: "#FF4D29" }) as never;
 
   const uCamPos = uniform(new Vector3(0, 24, 24));
   const uPipPos = uniform(new Vector3(0, 0.45, 4));
@@ -115,12 +118,16 @@ function createFakeMaterials(): {
     kelpSway,
     snellsWindowCanopy: canopy,
     godRayCurtain: godRay,
+    aimThread,
+    aimTargetRipple,
+    telegraphFissure,
     currentFlow: current,
     biolumEmissive: biolum,
     setCameraRayTargets: (camPos, pipPos) => {
       uCamPos.value.set(camPos.x, camPos.y, camPos.z);
       uPipPos.value.set(pipPos.x, pipPos.y, pipPos.z);
     },
+    setAimThreadBounceAccent: () => undefined,
     update: () => {
       updates += 1;
     },
@@ -136,6 +143,9 @@ function createFakeMaterials(): {
       (kelpSway as unknown as MeshStandardMaterial).dispose();
       (canopy as unknown as MeshBasicMaterial).dispose();
       (godRay as unknown as MeshBasicMaterial).dispose();
+      (aimThread as unknown as MeshBasicMaterial).dispose();
+      (aimTargetRipple as unknown as MeshBasicMaterial).dispose();
+      (telegraphFissure as unknown as MeshBasicMaterial).dispose();
       (current as unknown as MeshBasicMaterial).dispose();
       (biolum as unknown as MeshStandardMaterial).dispose();
     },
@@ -2120,6 +2130,375 @@ describe("Modern 3D VFX planner and ModernRenderer", () => {
       expect(rings[0]?.visible).toBe(false);
       expect(bursts[0]?.visible).toBe(false);
       expect(popups[0]?.visible).toBe(false);
+
+      renderer.dispose();
+    } finally {
+      vi.unstubAllGlobals();
+      win.close();
+    }
+  });
+
+  it("plans hydrodynamic push-lane aim-thread, elastic bounce deformation, cavitation trail, adjacent jewel links & mine urgency", () => {
+    const base = createInitialRunState(ACT1_CLASSIC_LEVELS, {
+      mode: "classic",
+      seed: 3,
+    });
+    const restingGrid = base.arena.bubbles.resting.map((row, ry) =>
+      row.map((_, rx): (typeof row)[number] => {
+        if (ry === 5 && rx === 4) {
+          return { entityId: 901, kind: "clear", x: 4, y: 5 };
+        }
+        if (ry === 5 && rx === 8) {
+          return { entityId: 902, kind: "bounce2", x: 8, y: 5 };
+        }
+        if (ry === 2 && rx === 2) {
+          return { entityId: 903, kind: "jewel", x: 2, y: 2 };
+        }
+        if (ry === 2 && rx === 3) {
+          return { entityId: 904, kind: "jewel", x: 3, y: 2 };
+        }
+        if (ry === 4 && rx === 10) {
+          return {
+            entityId: 905,
+            kind: "dynamite_super",
+            x: 10,
+            y: 4,
+            fuseTicksRemaining: 10,
+          };
+        }
+        return null;
+      }),
+    );
+
+    const currState: RunState = {
+      ...base,
+      tick: 12,
+      phase: "playing",
+      arena: {
+        ...base.arena,
+        walls: base.arena.walls.map((r) => r.map(() => false)),
+        pip: { ...base.arena.pip, x: 3, y: 5, facing: "right", alive: true },
+        bubbles: {
+          resting: restingGrid,
+          sliding: [
+            {
+              entityId: 906,
+              kind: "bounce3",
+              x: 6,
+              y: 8,
+              dir: "down",
+              remainingBounces: 2,
+              launchGraceTicks: 0,
+              startMultiplier: 1,
+              slideKills: 0,
+              currentDeflections: 0,
+            },
+          ],
+        },
+      },
+    };
+
+    const frame: RenderFrame = {
+      prevState: base,
+      currState,
+      alpha: 0,
+      events: [
+        {
+          type: "bubbleBounced",
+          tick: 12,
+          entityId: 906,
+          kind: "bounce3",
+          x: 6,
+          y: 8,
+          dir: "down",
+          remainingBounces: 2,
+        },
+      ],
+    };
+
+    const vfx = advanceModernVfxState(
+      INITIAL_MODERN_VFX_STATE,
+      frame,
+      0.016,
+      false,
+    );
+    expect(vfx.bubbleDeforms).toHaveLength(1);
+    const plan = planModernScene(frame, vfx, DEFAULT_RENDERER_OPTIONS, false);
+
+    // Push-lane aim-thread points from (4, 5) to (7, 5)
+    expect(plan.pushAimLane).not.toBeNull();
+    expect(plan.pushAimLane?.length).toBeCloseTo(3, 5);
+    expect(plan.pushAimLane?.isBounceRelic).toBe(false);
+
+    const clearPlanned = plan.bubbles.find((b) => b.entityId === 901);
+    const slidingBouncePlanned = plan.bubbles.find((b) => b.entityId === 906);
+    const jewelPlanned = plan.bubbles.find((b) => b.entityId === 903);
+    const minePlanned = plan.bubbles.find((b) => b.entityId === 905);
+
+    expect(clearPlanned?.isInstancedClear).toBe(true);
+    expect(slidingBouncePlanned?.isSliding).toBe(true);
+    expect(slidingBouncePlanned?.isInstancedClear).toBe(false);
+    expect(slidingBouncePlanned?.scaleZ).toBeGreaterThan(1.05);
+    expect(jewelPlanned?.adjacentJewelLink).toBe(true);
+    expect(minePlanned?.fuseFinalUrgency).toBeCloseTo(20 / 30, 4);
+    expect(plan.captureFlashes.some((f) => f.kind === "capture_ring")).toBe(
+      true,
+    );
+    // Cavitation trail + jewel motes + final-30-tick sparks present in particles
+    expect(plan.particles.length).toBeGreaterThan(6);
+
+    // Facing Bounce Relic switches aim accent, and facing blocked bubble suppresses aim-thread
+    const bounceAimState: RunState = {
+      ...currState,
+      arena: {
+        ...currState.arena,
+        pip: { ...currState.arena.pip, x: 7, y: 5, facing: "right" },
+      },
+    };
+    const bounceAimPlan = planModernScene(
+      { prevState: currState, currState: bounceAimState, alpha: 0, events: [] },
+      vfx,
+      DEFAULT_RENDERER_OPTIONS,
+      false,
+    );
+    expect(bounceAimPlan.pushAimLane).not.toBeNull();
+    expect(bounceAimPlan.pushAimLane?.isBounceRelic).toBe(true);
+
+    const blockedAimState: RunState = {
+      ...currState,
+      arena: {
+        ...currState.arena,
+        pip: { ...currState.arena.pip, x: 1, y: 2, facing: "right" }, // right next to 2 adjacent jewels blocking each other
+      },
+    };
+    const blockedPlan = planModernScene(
+      {
+        prevState: currState,
+        currState: blockedAimState,
+        alpha: 0,
+        events: [],
+      },
+      vfx,
+      DEFAULT_RENDERER_OPTIONS,
+      false,
+    );
+    expect(blockedPlan.pushAimLane).toBeNull();
+
+    // bubblePushBlocked creates springy blocked deform, pushes nudged clear bubble out of InstancedMesh,
+    // and reducedMotion / fast-forward suppresses deformations, sliding stretch & prop particles
+    const blockedState: RunState = {
+      ...currState,
+      tick: 13,
+      arena: {
+        ...currState.arena,
+        pip: {
+          ...currState.arena.pip,
+          x: 3,
+          y: 5,
+          facing: "right",
+          alive: true,
+        },
+      },
+    };
+    const pushBlockedFrame: RenderFrame = {
+      prevState: currState,
+      currState: blockedState,
+      alpha: 0,
+      events: [
+        {
+          type: "bubblePushBlocked",
+          tick: 13,
+          entityId: 901,
+          kind: "clear",
+          x: 4,
+          y: 5,
+          dir: "right",
+        },
+      ],
+    };
+    const vfxBlockedInit = advanceModernVfxState(
+      INITIAL_MODERN_VFX_STATE,
+      pushBlockedFrame,
+      0.03,
+      false,
+    );
+    const vfxBlocked = advanceModernVfxState(
+      vfxBlockedInit,
+      { ...pushBlockedFrame, prevState: blockedState, events: [] },
+      0.03,
+      false,
+    );
+    expect(
+      vfxBlocked.bubbleDeforms.some(
+        (d) => d.entityId === 901 && d.kind === "blocked",
+      ),
+    ).toBe(true);
+    const blockedDeformPlan = planModernScene(
+      pushBlockedFrame,
+      vfxBlocked,
+      DEFAULT_RENDERER_OPTIONS,
+      false,
+    );
+    const recoilingClear = blockedDeformPlan.bubbles.find(
+      (b) => b.entityId === 901,
+    );
+    expect(recoilingClear?.isInstancedClear).toBe(false);
+    expect(recoilingClear?.scaleX).not.toBe(1);
+
+    const reducedVfx = advanceModernVfxState(
+      vfx,
+      pushBlockedFrame,
+      0.016,
+      true,
+    );
+    expect(reducedVfx.bubbleDeforms).toHaveLength(0);
+    const reducedPlan = planModernScene(
+      pushBlockedFrame,
+      reducedVfx,
+      { ...DEFAULT_RENDERER_OPTIONS, reducedMotion: true },
+      false,
+    );
+    const reducedSliding = reducedPlan.bubbles.find((b) => b.entityId === 906);
+    expect(reducedSliding?.scaleX).toBe(1);
+    expect(reducedSliding?.scaleZ).toBe(1);
+    expect(reducedPlan.particles).toHaveLength(0);
+
+    const ffVfx = advanceModernVfxState(
+      vfx,
+      { ...pushBlockedFrame, simSpeedMultiplier: 2 },
+      0.016,
+      false,
+    );
+    expect(ffVfx.bubbleDeforms).toHaveLength(0);
+  });
+
+  it("batches resting Clear Bubbles and caustic floor puddles via InstancedMesh and toggles bronze PBR maps across presets", async () => {
+    const win = new Window();
+    const doc = win.document as unknown as Document;
+    const container = doc.createElement("div");
+    const captured: { scene: Scene | null } = { scene: null };
+    const { backend } = createFakeBackend(doc, false);
+
+    vi.stubGlobal("document", doc);
+    try {
+      const renderer = new ModernRenderer({
+        loadManifestOnMount: false,
+        options: { ...DEFAULT_RENDERER_OPTIONS, quality: "high" },
+        createBackend: (_el, scene) => {
+          captured.scene = scene;
+          return Promise.resolve(backend);
+        },
+        createMaterials: () => createFakeMaterials().materials,
+        observeResize: () => () => undefined,
+      });
+      await renderer.mount(container);
+
+      const base = createInitialRunState(ACT1_CLASSIC_LEVELS, {
+        mode: "classic",
+        seed: 7,
+      });
+      const restingRows = base.arena.bubbles.resting.map((row, ry) =>
+        row.map((_, rx): (typeof row)[number] => {
+          if (ry === 5 && rx === 4) {
+            return { entityId: 910, kind: "clear", x: 4, y: 5 };
+          }
+          if (ry === 5 && rx === 8) {
+            return { entityId: 911, kind: "clear", x: 8, y: 5 };
+          }
+          if (ry === 4 && rx === 4) {
+            return {
+              entityId: 912,
+              kind: "dynamite_super",
+              x: 4,
+              y: 4,
+              fuseTicksRemaining: 12,
+            };
+          }
+          if (ry === 3 && rx === 3) {
+            return { entityId: 913, kind: "jewel", x: 3, y: 3 };
+          }
+          if (ry === 3 && rx === 4) {
+            return { entityId: 914, kind: "jewel", x: 4, y: 3 };
+          }
+          if (ry === 2 && rx === 6) {
+            return { entityId: 915, kind: "bounce1", x: 6, y: 2 };
+          }
+          return null;
+        }),
+      );
+      const currState: RunState = {
+        ...base,
+        tick: 10,
+        phase: "playing",
+        arena: {
+          ...base.arena,
+          walls: base.arena.walls.map((r) => r.map(() => false)),
+          pip: { ...base.arena.pip, x: 3, y: 5, facing: "right", alive: true },
+          bubbles: { resting: restingRows, sliding: [] },
+        },
+      };
+      renderer.render({
+        prevState: base,
+        currState,
+        alpha: 0,
+        events: [],
+      });
+
+      const scene = captured.scene;
+      expect(scene).not.toBeNull();
+      const clearInst = scene?.getObjectByName("instanced_clear_bubbles");
+      const puddleInst = scene?.getObjectByName(
+        "instanced_bubble_caustic_puddles",
+      );
+      const aimThread = scene?.getObjectByName("vfx_push_aim_thread");
+      const aimRipple = scene?.getObjectByName("vfx_push_aim_ripple");
+      const brassBand = scene?.getObjectByName("mine_brass_band");
+      const astrolabeRing = scene?.getObjectByName("bounce_pip_1");
+
+      expect(clearInst).toBeInstanceOf(InstancedMesh);
+      if (!(clearInst instanceof InstancedMesh)) {
+        throw new Error("Expected instanced_clear_bubbles InstancedMesh");
+      }
+      expect(clearInst.count).toBeGreaterThanOrEqual(2);
+
+      expect(puddleInst).toBeInstanceOf(InstancedMesh);
+      if (!(puddleInst instanceof InstancedMesh)) {
+        throw new Error(
+          "Expected instanced_bubble_caustic_puddles InstancedMesh",
+        );
+      }
+      expect(puddleInst.count).toBeGreaterThanOrEqual(6);
+
+      expect(aimThread?.visible).toBe(true);
+      expect(aimRipple?.visible).toBe(true);
+
+      expect(brassBand).toBeInstanceOf(Mesh);
+      if (
+        !(brassBand instanceof Mesh) ||
+        !(brassBand.material instanceof MeshStandardMaterial)
+      ) {
+        throw new Error("Expected mine_brass_band MeshStandardMaterial");
+      }
+      expect(brassBand.material.normalMap).not.toBeNull();
+      expect(brassBand.material.roughnessMap).not.toBeNull();
+
+      expect(astrolabeRing).toBeInstanceOf(Mesh);
+      if (
+        !(astrolabeRing instanceof Mesh) ||
+        !(astrolabeRing.material instanceof MeshStandardMaterial)
+      ) {
+        throw new Error("Expected bounce_pip_1 MeshStandardMaterial");
+      }
+      expect(astrolabeRing.material.normalMap).not.toBeNull();
+
+      // Switching to balanced strips bronze maps from astrolabe rings while keeping them on mines
+      renderer.setOptions({ ...DEFAULT_RENDERER_OPTIONS, quality: "balanced" });
+      expect(astrolabeRing.material.normalMap).toBeNull();
+      expect(astrolabeRing.material.roughnessMap).toBeNull();
+      expect(brassBand.material.normalMap).not.toBeNull();
+
+      renderer.setOptions({ ...DEFAULT_RENDERER_OPTIONS, quality: "high" });
+      expect(astrolabeRing.material.normalMap).not.toBeNull();
 
       renderer.dispose();
     } finally {

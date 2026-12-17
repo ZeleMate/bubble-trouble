@@ -4,6 +4,7 @@ import {
   CircleGeometry,
   Color,
   DirectionalLight,
+  DoubleSide,
   DynamicDrawUsage,
   Euler,
   FogExp2,
@@ -28,6 +29,7 @@ import {
   Vector3,
   type BufferGeometry,
   type Material,
+  type Object3D,
   type Texture,
 } from "three";
 import type { LevelTheme, PearlLetter } from "../../sim/index.js";
@@ -114,11 +116,13 @@ import {
   type PlannedBubble3d,
   type PlannedEnemy3d,
   type PlannedPip3d,
+  type PlannedPushAimLane3d,
 } from "./vfxPlanner3d.js";
 import type { ModernRenderBackend } from "./webgpuPipeline.js";
 
 const MAX_FLOOR_INSTANCES = 195;
 const MAX_WALL_INSTANCES = 260;
+const MAX_BUBBLE_INSTANCES = 195;
 const MAX_TELEGRAPH_INSTANCES = 195;
 const MAX_EXPLOSION_INSTANCES = 64;
 const MAX_PARTICLE_INSTANCES = 448;
@@ -186,12 +190,26 @@ async function defaultCreateBackend(
   return createWebGpuRenderBackend(container, scene, camera, options);
 }
 
+interface PooledBubbleRefs {
+  readonly shell: Mesh | null;
+  readonly bronzeMaterials: readonly MeshStandardMaterial[];
+  readonly bouncePips: readonly (Object3D | undefined)[];
+  readonly jewelCore: Mesh | null;
+  readonly jewelFiligree: Object3D | undefined;
+  readonly jewelAura: Mesh | null;
+  readonly mineVents: Mesh | null;
+  readonly mineSpark: Object3D | undefined;
+  readonly mineSuperRing: Object3D | undefined;
+  appliedBronze: boolean | null;
+}
+
 interface PooledEntityEntry {
   readonly instance: ModelInstance;
   readonly modelId: ModelId;
   readonly extraRing: Mesh | null;
   readonly extraGeo: BufferGeometry | null;
   readonly extraMat: Material | null;
+  readonly bubbleRefs: PooledBubbleRefs | null;
 }
 
 interface BrazierRig {
@@ -253,7 +271,11 @@ export class ModernRenderer implements Renderer {
   private innerWallInstanced: InstancedMesh | null = null;
   private currentInstanced: InstancedMesh | null = null;
   private spawnerInstanced: InstancedMesh | null = null;
+  private restingClearBubbleInstanced: InstancedMesh | null = null;
+  private bubbleCausticPuddleInstanced: InstancedMesh | null = null;
   private telegraphInstanced: InstancedMesh | null = null;
+  private aimThreadMesh: Mesh | null = null;
+  private aimTargetRippleMesh: Mesh | null = null;
   private explosionInstanced: InstancedMesh | null = null;
   private particleInstanced: InstancedMesh | null = null;
 
@@ -658,19 +680,55 @@ export class ModernRenderer implements Renderer {
       true,
       "instanced_spawners",
     );
-    this.telegraphInstanced = mkInstanced(
-      new PlaneGeometry(0.88, 0.88),
+    const clearFallbackGeo = new SphereGeometry(0.44, 12, 8);
+    clearFallbackGeo.translate(0, 0.44, 0);
+    this.restingClearBubbleInstanced = mkInstanced(
+      extractModelGeo("bubble_clear", clearFallbackGeo),
+      mats.bubblePhysical,
+      MAX_BUBBLE_INSTANCES,
+      false,
+      false,
+      "instanced_clear_bubbles",
+    );
+    const puddleGeo = new PlaneGeometry(0.92, 0.92);
+    puddleGeo.rotateX(-Math.PI / 2);
+    this.bubbleCausticPuddleInstanced = mkInstanced(
+      puddleGeo,
       new MeshBasicMaterial({
+        map: this.proceduralTextures?.bubbleCausticPuddle ?? null,
         color: "#ffffff",
         transparent: true,
-        opacity: 0.45,
+        opacity: 0.78,
         depthWrite: false,
       }),
+      MAX_BUBBLE_INSTANCES,
+      false,
+      false,
+      "instanced_bubble_caustic_puddles",
+    );
+    this.telegraphInstanced = mkInstanced(
+      new PlaneGeometry(0.9, 0.9),
+      mats.telegraphFissure,
       MAX_TELEGRAPH_INSTANCES,
       false,
       false,
       "instanced_telegraphs",
     );
+    const aimThreadGeo = new PlaneGeometry(0.34, 1);
+    aimThreadGeo.rotateX(-Math.PI / 2);
+    const aimThreadMesh = new Mesh(aimThreadGeo, mats.aimThread);
+    aimThreadMesh.name = "vfx_push_aim_thread";
+    aimThreadMesh.visible = false;
+    scene.add(aimThreadMesh);
+    this.aimThreadMesh = aimThreadMesh;
+
+    const aimRippleGeo = new PlaneGeometry(0.88, 0.88);
+    aimRippleGeo.rotateX(-Math.PI / 2);
+    const aimTargetRippleMesh = new Mesh(aimRippleGeo, mats.aimTargetRipple);
+    aimTargetRippleMesh.name = "vfx_push_aim_ripple";
+    aimTargetRippleMesh.visible = false;
+    scene.add(aimTargetRippleMesh);
+    this.aimTargetRippleMesh = aimTargetRippleMesh;
     this.explosionInstanced = mkInstanced(
       new SphereGeometry(0.42, 10, 8),
       new MeshStandardMaterial({
@@ -948,7 +1006,8 @@ export class ModernRenderer implements Renderer {
     );
     this.syncEnvironmentInstances(plan, palette, braziers);
     this.syncCathedralReactivity(scene, plan, palette, preset, braziers);
-    this.syncBubbles(plan.bubbles);
+    this.syncBubbles(plan, preset);
+    this.syncPushAimLane(plan.pushAimLane);
     this.syncPip(plan.pip);
     this.syncEnemies(plan.enemies);
     this.syncInkTraps(plan);
@@ -1751,6 +1810,7 @@ export class ModernRenderer implements Renderer {
     let extraRing: Mesh | null = null;
     let extraGeo: BufferGeometry | null = null;
     let extraMat: Material | null = null;
+    let bubbleRefs: PooledBubbleRefs | null = null;
     if (withRing) {
       extraGeo = new TorusGeometry(0.41, 0.032, 6, 18);
       extraMat = new MeshBasicMaterial({ color: "#ffffff", transparent: true });
@@ -1759,6 +1819,36 @@ export class ModernRenderer implements Renderer {
       extraRing.position.y = 0.06;
       extraRing.visible = false;
       instance.root.add(extraRing);
+
+      const bronzeMaterialSet = new Set<MeshStandardMaterial>();
+      instance.root.traverse((obj) => {
+        if (
+          obj instanceof Mesh &&
+          obj.userData.bronzeMap === true &&
+          obj.material instanceof MeshStandardMaterial
+        ) {
+          bronzeMaterialSet.add(obj.material);
+        }
+      });
+      const shellObj = instance.root.getObjectByName("bubble_shell");
+      const jewelCoreObj = instance.root.getObjectByName("jewel_core");
+      const jewelAuraObj = instance.root.getObjectByName("jewel_aura");
+      const mineVentsObj = instance.root.getObjectByName("mine_ember_vents");
+      const { limbs } = instance.subGroups;
+      bubbleRefs = {
+        shell: shellObj instanceof Mesh ? shellObj : null,
+        bronzeMaterials: [...bronzeMaterialSet],
+        bouncePips: [1, 2, 3].map((i) =>
+          limbs?.getObjectByName(`bounce_pip_${String(i)}`),
+        ),
+        jewelCore: jewelCoreObj instanceof Mesh ? jewelCoreObj : null,
+        jewelFiligree: instance.root.getObjectByName("jewel_filigree"),
+        jewelAura: jewelAuraObj instanceof Mesh ? jewelAuraObj : null,
+        mineVents: mineVentsObj instanceof Mesh ? mineVentsObj : null,
+        mineSpark: instance.root.getObjectByName("mine_spark"),
+        mineSuperRing: instance.root.getObjectByName("mine_super_ring"),
+        appliedBronze: null,
+      };
     }
 
     this.scene?.add(instance.root);
@@ -1768,6 +1858,7 @@ export class ModernRenderer implements Renderer {
       extraRing,
       extraGeo,
       extraMat,
+      bubbleRefs,
     };
     pool.set(id, entry);
     return entry;
@@ -1791,12 +1882,101 @@ export class ModernRenderer implements Renderer {
     }
   }
 
-  private syncBubbles(bubbles: readonly PlannedBubble3d[]): void {
+  private syncPushAimLane(aim: PlannedPushAimLane3d | null): void {
+    const mats = this.materials;
+    if (mats !== null && aim !== null) {
+      mats.setAimThreadBounceAccent(aim.isBounceRelic);
+    }
+    if (this.aimThreadMesh !== null) {
+      if (aim === null) {
+        this.aimThreadMesh.visible = false;
+      } else {
+        this.aimThreadMesh.visible = true;
+        this.aimThreadMesh.position.set(aim.midX, 0.032, aim.midZ);
+        this.aimThreadMesh.rotation.set(0, aim.yaw, 0);
+        this.aimThreadMesh.scale.set(1, 1, Math.max(0.4, aim.length));
+      }
+    }
+    if (this.aimTargetRippleMesh !== null) {
+      if (aim === null) {
+        this.aimTargetRippleMesh.visible = false;
+      } else {
+        this.aimTargetRippleMesh.visible = true;
+        this.aimTargetRippleMesh.position.set(aim.targetX, 0.034, aim.targetZ);
+      }
+    }
+  }
+
+  private getCausticPuddleTint(b: PlannedBubble3d): string {
+    if (b.modelId === "bubble_clear") {
+      return "#D6F8FF";
+    }
+    if (b.modelId === "jewel") {
+      return "#8EFFEA";
+    }
+    if (b.modelId === "dynamite_std" || b.modelId === "dynamite_super") {
+      return b.fuseLit ? "#FFAE78" : "#8FA0B4";
+    }
+    return b.color;
+  }
+
+  private syncBubbles(
+    plan: ModernScenePlan,
+    preset: ReturnType<typeof resolveQualityPreset>,
+  ): void {
     const activeIds = new Set<number>();
     const mats = this.materials;
     const biolumMat = mats?.biolumEmissive;
+    const tex = this.proceduralTextures;
+    const isHigh = preset.quality === "high";
 
-    for (const b of bubbles) {
+    let clearInstCount = 0;
+    let puddleInstCount = 0;
+
+    for (const b of plan.bubbles) {
+      if (
+        this.bubbleCausticPuddleInstanced !== null &&
+        puddleInstCount < MAX_BUBBLE_INSTANCES
+      ) {
+        this.setInstanceTransform(
+          this.bubbleCausticPuddleInstanced,
+          puddleInstCount,
+          b.x,
+          0.015,
+          b.z,
+          0,
+          b.yaw,
+          0,
+          0.96 * b.scaleX,
+          1,
+          0.96 * b.scaleZ,
+          this.getCausticPuddleTint(b),
+        );
+        puddleInstCount += 1;
+      }
+
+      if (
+        b.isInstancedClear &&
+        this.restingClearBubbleInstanced !== null &&
+        clearInstCount < MAX_BUBBLE_INSTANCES
+      ) {
+        this.setInstanceTransform(
+          this.restingClearBubbleInstanced,
+          clearInstCount,
+          b.x,
+          b.y,
+          b.z,
+          0,
+          0,
+          0,
+          b.scaleX,
+          b.scaleY,
+          b.scaleZ,
+        );
+        clearInstCount += 1;
+        continue;
+      }
+
       activeIds.add(b.entityId);
       const entry = this.acquirePoolEntry(
         this.bubblePool,
@@ -1805,32 +1985,122 @@ export class ModernRenderer implements Renderer {
         true,
       );
       const { root, subGroups } = entry.instance;
+      const refs = entry.bubbleRefs;
       root.position.set(b.x, b.y, b.z);
       root.rotation.set(0, b.yaw, 0);
-      root.scale.setScalar(b.scale);
+      root.scale.set(b.scaleX, b.scaleY, b.scaleZ);
 
-      const shell = root.getObjectByName("bubble_shell");
-      if (shell instanceof Mesh && mats !== null) {
+      if (refs?.shell !== null && refs?.shell !== undefined && mats !== null) {
         const tierMat = mats.getBubbleTierMaterial(b.remainingBounces);
-        if (shell.material !== tierMat) {
-          shell.material = tierMat;
+        if (refs.shell.material !== tierMat) {
+          refs.shell.material = tierMat;
         }
       }
 
-      if (b.modelId === "jewel" && biolumMat !== undefined) {
-        const core = subGroups.limbs?.children[0];
-        if (core instanceof Mesh && core.material !== biolumMat) {
-          core.material = biolumMat;
+      const isMine =
+        b.modelId === "dynamite_std" || b.modelId === "dynamite_super";
+      if (tex !== null && refs !== null && refs.bronzeMaterials.length > 0) {
+        const wantBronze = isHigh || isMine;
+        if (refs.appliedBronze !== wantBronze) {
+          refs.appliedBronze = wantBronze;
+          const targetNormal = wantBronze ? tex.bronze.normalMap : null;
+          const targetRough = wantBronze ? tex.bronze.roughnessMap : null;
+          for (const mat of refs.bronzeMaterials) {
+            mat.normalMap = targetNormal;
+            mat.roughnessMap = targetRough;
+            mat.roughness = wantBronze ? 1.0 : 0.28;
+            mat.needsUpdate = true;
+          }
         }
       }
 
-      if (subGroups.limbs !== null) {
-        for (let i = 1; i <= 3; i += 1) {
-          const pipObj = subGroups.limbs.getObjectByName(
-            `bounce_pip_${String(i)}`,
-          );
+      if (b.modelId === "jewel" && refs !== null) {
+        if (
+          refs.jewelCore !== null &&
+          biolumMat !== undefined &&
+          refs.jewelCore.material !== biolumMat
+        ) {
+          refs.jewelCore.material = biolumMat;
+        }
+        if (refs.jewelFiligree !== undefined && !plan.suppressMotion) {
+          refs.jewelFiligree.rotation.y =
+            plan.elapsedSec * 1.65 + b.entityId * 0.4;
+          refs.jewelFiligree.rotation.x =
+            Math.sin(plan.elapsedSec * 1.2) * 0.16;
+        }
+        if (
+          refs.jewelAura !== null &&
+          refs.jewelAura.material instanceof MeshStandardMaterial
+        ) {
+          const linkPulse =
+            b.adjacentJewelLink && !plan.suppressMotion
+              ? 0.5 + 0.5 * Math.sin(plan.elapsedSec * 6.5)
+              : b.adjacentJewelLink
+                ? 0.8
+                : 0;
+          refs.jewelAura.scale.setScalar(1 + linkPulse * 0.1);
+          refs.jewelAura.material.opacity = b.adjacentJewelLink
+            ? 0.12 + linkPulse * 0.1
+            : 0.08;
+          refs.jewelAura.material.emissiveIntensity = b.adjacentJewelLink
+            ? 0.55 + linkPulse * 0.45
+            : 0.28;
+        }
+      }
+
+      if (isMine && refs !== null) {
+        if (
+          refs.mineVents !== null &&
+          refs.mineVents.material instanceof MeshStandardMaterial
+        ) {
+          const throb =
+            b.fuseLit && !plan.suppressMotion
+              ? 0.5 +
+                0.5 *
+                  Math.sin(
+                    plan.elapsedSec *
+                      (12 + b.fuseUrgency * 16 + b.fuseFinalUrgency * 16),
+                  )
+              : b.fuseLit
+                ? 0.75
+                : 0.25;
+          refs.mineVents.material.emissiveIntensity =
+            0.85 +
+            throb * (0.9 + b.fuseUrgency * 1.2 + b.fuseFinalUrgency * 2.2);
+        }
+        if (refs.mineSpark !== undefined) {
+          refs.mineSpark.visible = b.fuseLit;
+          if (b.fuseLit && !plan.suppressMotion) {
+            const sparkScale =
+              1 +
+              b.fuseUrgency * 0.35 +
+              b.fuseFinalUrgency * 0.85 +
+              Math.sin(plan.elapsedSec * 28) * 0.25;
+            refs.mineSpark.scale.setScalar(sparkScale);
+            refs.mineSpark.rotation.y = plan.elapsedSec * 9.5;
+            refs.mineSpark.rotation.x = plan.elapsedSec * 7.2;
+          }
+        }
+        if (refs.mineSuperRing !== undefined && !plan.suppressMotion) {
+          refs.mineSuperRing.rotation.z =
+            plan.elapsedSec * (b.fuseLit ? 2.4 : 0.6);
+        }
+      }
+
+      if (refs !== null) {
+        for (let i = 0; i < 3; i += 1) {
+          const pipObj = refs.bouncePips[i];
           if (pipObj !== undefined) {
-            pipObj.visible = i <= Math.max(0, b.bouncePipCount);
+            pipObj.visible = i + 1 <= Math.max(0, b.bouncePipCount);
+            if (pipObj.visible && !plan.suppressMotion) {
+              const tierIdx = i + 1;
+              const speed =
+                (b.isSliding ? 2.8 : 1.15) * (tierIdx % 2 === 0 ? -1 : 1);
+              pipObj.rotation.y = plan.elapsedSec * speed + tierIdx * 0.9;
+              pipObj.rotation.x =
+                (tierIdx === 1 ? 0.68 : tierIdx === 2 ? -0.64 : 0.22) +
+                Math.sin(plan.elapsedSec * 1.4 + tierIdx) * 0.14;
+            }
           }
         }
       }
@@ -1845,11 +2115,23 @@ export class ModernRenderer implements Renderer {
       ) {
         if (b.bouncePipCount === -1) {
           entry.extraRing.visible = true;
-          entry.extraRing.position.y = 0.42;
+          entry.extraRing.position.y = 0.44;
           entry.extraMat.color.set(MODERN_ENTITY_COLORS.bubbleHollowRing);
         } else {
           entry.extraRing.visible = false;
         }
+      }
+    }
+
+    if (this.restingClearBubbleInstanced !== null) {
+      this.restingClearBubbleInstanced.count = clearInstCount;
+      this.restingClearBubbleInstanced.instanceMatrix.needsUpdate = true;
+    }
+    if (this.bubbleCausticPuddleInstanced !== null) {
+      this.bubbleCausticPuddleInstanced.count = puddleInstCount;
+      this.bubbleCausticPuddleInstanced.instanceMatrix.needsUpdate = true;
+      if (this.bubbleCausticPuddleInstanced.instanceColor !== null) {
+        this.bubbleCausticPuddleInstanced.instanceColor.needsUpdate = true;
       }
     }
 
@@ -1975,6 +2257,7 @@ export class ModernRenderer implements Renderer {
       emissive: MODERN_ENTITY_COLORS.pearlGold,
       emissiveIntensity: 0.45,
       roughness: 0.25,
+      side: DoubleSide,
     });
     this.pearlMaterials.set(letter, mat);
     return mat;
@@ -2328,6 +2611,8 @@ export class ModernRenderer implements Renderer {
     this.innerWallInstanced?.dispose();
     this.currentInstanced?.dispose();
     this.spawnerInstanced?.dispose();
+    this.restingClearBubbleInstanced?.dispose();
+    this.bubbleCausticPuddleInstanced?.dispose();
     this.telegraphInstanced?.dispose();
     this.explosionInstanced?.dispose();
     this.particleInstanced?.dispose();
@@ -2347,7 +2632,11 @@ export class ModernRenderer implements Renderer {
     this.innerWallInstanced = null;
     this.currentInstanced = null;
     this.spawnerInstanced = null;
+    this.restingClearBubbleInstanced = null;
+    this.bubbleCausticPuddleInstanced = null;
     this.telegraphInstanced = null;
+    this.aimThreadMesh = null;
+    this.aimTargetRippleMesh = null;
     this.explosionInstanced = null;
     this.particleInstanced = null;
     this.columnInstanced = null;
