@@ -1,17 +1,19 @@
 import {
   Box3,
   BoxGeometry,
+  BufferAttribute,
   BufferGeometry,
   CanvasTexture,
+  CatmullRomCurve3,
   ConeGeometry,
   CylinderGeometry,
   DataTexture,
   DoubleSide,
   Float32BufferAttribute,
   Group,
-  IcosahedronGeometry,
   LatheGeometry,
   Mesh,
+  MeshPhysicalMaterial,
   MeshStandardMaterial,
   OctahedronGeometry,
   PlaneGeometry,
@@ -27,6 +29,10 @@ import {
 } from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import type { PearlLetter } from "../../sim/index.js";
+import {
+  createBishopLoftGeometry,
+  normalizeAndMergeGeometries,
+} from "./environmentGeometry.js";
 import type { ModelAssetMetrics, ModelId } from "./modelManifest.js";
 import { MODERN_ENTITY_COLORS } from "./palette3d.js";
 
@@ -109,27 +115,252 @@ function addMesh(
   return mesh;
 }
 
-function addEyesPair(
+function makeMeshNormalized(geometries: BufferGeometry[]): BufferGeometry {
+  return normalizeAndMergeGeometries(geometries);
+}
+
+/**
+ * Construct a parametric sculpted sphere with explicitly welded UV-seam normals
+ * (`j = 0` and `j = widthSegs`) so closed organic hulls have zero dark longitudinal seams.
+ */
+export function createSculptedSphereGeometry(
+  rx: number,
+  ry: number,
+  rz: number,
+  widthSegs: number,
+  heightSegs: number,
+  deformFn?: (
+    x: number,
+    y: number,
+    z: number,
+    u: number,
+    v: number,
+    theta: number,
+    phi: number,
+  ) => readonly [number, number, number],
+  maxPhiRatio = 1,
+): BufferGeometry {
+  const wSegs = Math.max(6, Math.floor(widthSegs));
+  const hSegs = Math.max(4, Math.floor(heightSegs));
+  const stride = wSegs + 1;
+  const ringCount = hSegs + 1;
+  const positions = new Float32Array(ringCount * stride * 3);
+  const uvs = new Float32Array(ringCount * stride * 2);
+  const indices: number[] = [];
+
+  for (let i = 0; i <= hSegs; i += 1) {
+    const v = i / hSegs;
+    const theta = v * Math.PI * maxPhiRatio;
+    const sinT = Math.sin(theta);
+    const cosT = Math.cos(theta);
+
+    for (let j = 0; j <= wSegs; j += 1) {
+      const seamWrap = j === wSegs;
+      const u = seamWrap ? 1 : j / wSegs;
+      const phi = seamWrap ? 0 : u * Math.PI * 2;
+      const bx = rx * sinT * Math.cos(phi);
+      const by = ry * cosT;
+      const bz = rz * sinT * Math.sin(phi);
+      const [dx, dy, dz] =
+        deformFn !== undefined
+          ? deformFn(bx, by, bz, u, v, theta, phi)
+          : [bx, by, bz];
+
+      const idx = i * stride + j;
+      positions[idx * 3] = dx;
+      positions[idx * 3 + 1] = dy;
+      positions[idx * 3 + 2] = dz;
+      uvs[idx * 2] = u;
+      uvs[idx * 2 + 1] = v;
+    }
+  }
+
+  for (let i = 0; i < hSegs; i += 1) {
+    for (let j = 0; j < wSegs; j += 1) {
+      const a = i * stride + j;
+      const b = (i + 1) * stride + j;
+      const c = (i + 1) * stride + (j + 1);
+      const d = i * stride + (j + 1);
+      indices.push(a, b, d, b, c, d);
+    }
+  }
+
+  const geo = new BufferGeometry();
+  geo.setAttribute("position", new Float32BufferAttribute(positions, 3));
+  geo.setAttribute("uv", new Float32BufferAttribute(uvs, 2));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+
+  // Weld seam normals so u = 0 and u = 1 vertices match across the wrap boundary.
+  const normAttr = geo.getAttribute("normal");
+  if (normAttr instanceof BufferAttribute) {
+    for (let i = 0; i <= hSegs; i += 1) {
+      const first = i * stride;
+      const last = i * stride + wSegs;
+      const nx = normAttr.getX(first) + normAttr.getX(last);
+      const ny = normAttr.getY(first) + normAttr.getY(last);
+      const nz = normAttr.getZ(first) + normAttr.getZ(last);
+      const len = Math.hypot(nx, ny, nz) || 1;
+      normAttr.setXYZ(first, nx / len, ny / len, nz / len);
+      normAttr.setXYZ(last, nx / len, ny / len, nz / len);
+    }
+    normAttr.needsUpdate = true;
+  }
+  return geo;
+}
+
+/**
+ * Build a delicately arched, ray-ribbed gossamer veil fin membrane extending along `+Z` (`v: 0 -> 1`).
+ */
+export function createRayRibbedFinGeometry(
+  length: number,
+  width: number,
+  arch: number,
+  ribs: number,
+  segments: number,
+): BufferGeometry {
+  const uSegs = Math.max(4, Math.floor(ribs * 2));
+  const vSegs = Math.max(2, Math.floor(segments));
+  const geo = new PlaneGeometry(width, length, uSegs, vSegs);
+  const posAttr = geo.getAttribute("position");
+  const uvAttr = geo.getAttribute("uv");
+
+  if (posAttr instanceof BufferAttribute && uvAttr instanceof BufferAttribute) {
+    for (let i = 0; i < posAttr.count; i += 1) {
+      const u = uvAttr.getX(i);
+      const v = uvAttr.getY(i);
+      const centeredU = (u - 0.5) * 2; // [-1, 1]
+      const spanTaper = 0.25 + 0.75 * Math.pow(v, 0.65);
+      const scallop = 1 - Math.abs(centeredU) * 0.22 * v;
+      const ribRidge =
+        Math.cos(centeredU * Math.PI * ribs) * 0.012 * (0.2 + 0.8 * v);
+      const px = centeredU * (width * 0.5) * spanTaper;
+      const pz = v * length * scallop;
+      const py = Math.sin(v * Math.PI) * arch + ribRidge;
+      posAttr.setXYZ(i, px, py, pz);
+    }
+    posAttr.needsUpdate = true;
+  }
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/** Multi-layered reflective creature eyes with limbal socket, sclera, luminous iris, pupil & dual catchlights. */
+function addLayeredEyesPair(
   eyes: Group,
-  z: number,
-  y: number,
-  spread: number,
-  radius = 0.075,
+  opts: {
+    readonly z: number;
+    readonly y: number;
+    readonly spread: number;
+    readonly radius?: number;
+    readonly scleraColor?: string;
+    readonly irisColor?: string;
+    readonly socketColor?: string;
+    readonly slitPupil?: boolean;
+    readonly browAngle?: number;
+  },
 ): void {
-  const whiteMat = stdMat(MODERN_ENTITY_COLORS.pipEyeWhite, { roughness: 0.2 });
-  const pupilMat = stdMat(MODERN_ENTITY_COLORS.pipPupil, { roughness: 0.15 });
-  const eyeGeo = new SphereGeometry(radius, 8, 6);
-  const pupilGeo = new SphereGeometry(radius * 0.55, 6, 5);
+  const r = opts.radius ?? 0.068;
+  const socketMat = stdMat(opts.socketColor ?? "#120F1D", {
+    roughness: 0.45,
+    metalness: 0.15,
+  });
+  const scleraMat = stdMat(
+    opts.scleraColor ?? MODERN_ENTITY_COLORS.pipEyeWhite,
+    {
+      roughness: 0.12,
+      metalness: 0.04,
+    },
+  );
+  const irisColor = opts.irisColor ?? "#36B8FF";
+  const irisMat = stdMat(irisColor, {
+    roughness: 0.14,
+    emissive: irisColor,
+    emissiveIntensity: 0.72,
+  });
+  const pupilMat = stdMat(MODERN_ENTITY_COLORS.pipPupil, { roughness: 0.08 });
+  const glintMat = stdMat("#FFFFFF", {
+    emissive: "#FFFFFF",
+    emissiveIntensity: 1.85,
+  });
+
+  const scleraGeo = new SphereGeometry(r, 7, 5);
+  const irisGeo = new SphereGeometry(r * 0.62, 6, 4);
+  const pupilGeo = new SphereGeometry(r * 0.36, 5, 4);
+  const glintGeo = new OctahedronGeometry(r * 0.16, 0);
+  const socketGeo = new SphereGeometry(r * 1.16, 7, 5);
+
   for (const sign of [-1, 1] as const) {
-    addMesh(eyes, eyeGeo, whiteMat, [sign * spread, y, z], [0, 0, 0], false);
+    const x = sign * opts.spread;
     addMesh(
+      eyes,
+      socketGeo,
+      socketMat,
+      [x, opts.y, opts.z - r * 0.12],
+      [0, 0, 0],
+      false,
+      false,
+    );
+    addMesh(
+      eyes,
+      scleraGeo,
+      scleraMat,
+      [x, opts.y, opts.z],
+      [0, 0, 0],
+      false,
+      false,
+    );
+    addMesh(
+      eyes,
+      irisGeo,
+      irisMat,
+      [x, opts.y, opts.z + r * 0.46],
+      [0, 0, 0],
+      false,
+      false,
+    );
+    const pupil = addMesh(
       eyes,
       pupilGeo,
       pupilMat,
-      [sign * spread, y, z + radius * 0.65],
+      [x, opts.y, opts.z + r * 0.76],
       [0, 0, 0],
       false,
+      false,
     );
+    if (opts.slitPupil === true) {
+      pupil.scale.set(0.45, 1.35, 0.8);
+    }
+    addMesh(
+      eyes,
+      glintGeo,
+      glintMat,
+      [x + r * 0.22, opts.y + r * 0.24, opts.z + r * 0.96],
+      [0, 0, 0],
+      false,
+      false,
+    );
+    addMesh(
+      eyes,
+      glintGeo,
+      glintMat,
+      [x - r * 0.16, opts.y - r * 0.14, opts.z + r * 0.94],
+      [0, 0, 0],
+      false,
+      false,
+    );
+    if (opts.browAngle !== undefined) {
+      const brow = addMesh(
+        eyes,
+        new BoxGeometry(r * 2.1, r * 0.44, r * 1.05),
+        socketMat,
+        [x, opts.y + r * 1.04, opts.z + r * 0.1],
+        [0.18, 0, -sign * opts.browAngle],
+        false,
+        false,
+      );
+      brow.name = sign < 0 ? "eye_brow_left" : "eye_brow_right";
+    }
   }
 }
 
@@ -140,7 +371,7 @@ function addTelegraphHalo(
 ): void {
   const ring = addMesh(
     telegraph,
-    new TorusGeometry(radius, 0.03, 6, 18),
+    new TorusGeometry(radius, 0.025, 4, 14),
     stdMat(color ?? MODERN_ENTITY_COLORS.telegraphWarn, {
       emissive: color ?? MODERN_ENTITY_COLORS.telegraphWarn,
       emissiveIntensity: 1.4,
@@ -164,50 +395,191 @@ function buildPip(): Group {
   const eyes = makeSubGroup("eyes", root);
   const telegraph = makeSubGroup("telegraph", root);
 
-  const goldMat = stdMat(MODERN_ENTITY_COLORS.pipBody, { roughness: 0.32 });
-  const trimMat = stdMat(MODERN_ENTITY_COLORS.pipTrim, {
-    roughness: 0.35,
-    metalness: 0.55,
+  const goldMat = stdMat(MODERN_ENTITY_COLORS.pipBody, {
+    roughness: 0.28,
+    metalness: 0.06,
+  });
+  const bellyMat = stdMat("#FFF4D6", { roughness: 0.34, metalness: 0.02 });
+  const bronzeMat = stdMat("#B68240", { roughness: 0.32, metalness: 0.86 });
+  const compassDialMat = stdMat("#0F1D32", {
+    roughness: 0.25,
+    metalness: 0.3,
+  });
+  const needleMat = stdMat("#74F2FF", {
+    emissive: "#74F2FF",
+    emissiveIntensity: 1.4,
+  });
+  const finFallbackMat = stdMat("#FFB35C", {
+    roughness: 0.28,
+    emissive: "#FF8C42",
+    emissiveIntensity: 0.38,
+    transparent: true,
+    opacity: 0.78,
+    depthWrite: false,
+    side: DoubleSide,
   });
 
-  // Plump pufferfish sphere + brass belt trim + dorsal crest
-  addMesh(body, new SphereGeometry(0.35, 14, 10), goldMat, [0, 0.38, 0]);
-  addMesh(
-    body,
-    new TorusGeometry(0.34, 0.032, 6, 16),
-    trimMat,
-    [0, 0.34, 0],
-    [Math.PI / 2, 0, 0],
+  // Streamlined reef pufferfish hull sculpted for close-up back & 3/4 viewing
+  const hullGeo = createSculptedSphereGeometry(
+    0.27,
+    0.24,
+    0.33,
+    18,
+    12,
+    (x, y, z) => {
+      const forward = Math.max(0, z / 0.33);
+      const back = Math.max(0, -z / 0.33);
+      const tailPinch = 1 - back * back * 0.62;
+      const cheekSwell = 1 + Math.sin(forward * Math.PI) * 0.14;
+      const ridge =
+        y > 0.08 ? Math.exp(-x * x * 45) * 0.032 * (1 - back * 0.6) : 0;
+      return [x * tailPinch * cheekSwell, y * (1 - back * 0.42) + ridge, z];
+    },
   );
-  addMesh(
+  const hullMesh = addMesh(body, hullGeo, goldMat, [0, 0.39, 0]);
+  hullMesh.name = "pip_hull";
+
+  const bellyGeo = new SphereGeometry(0.21, 10, 7);
+  bellyGeo.scale(0.95, 0.52, 1.08);
+  const belly = addMesh(
     body,
-    new ConeGeometry(0.09, 0.18, 6),
-    trimMat,
-    [0, 0.74, -0.04],
-    [-0.25, 0, 0],
+    bellyGeo,
+    bellyMat,
+    [0, 0.28, 0.04],
+    [0, 0, 0],
+    false,
+    false,
   );
-  // Snout facing +Z
-  addMesh(
+  belly.name = "pip_belly";
+
+  // Weathered tarnished-brass explorer harness & dorsal compass buckle (hero back silhouette)
+  const beltGeo = new TorusGeometry(0.265, 0.017, 4, 14);
+  beltGeo.rotateX(Math.PI / 2);
+  const belt = addMesh(body, beltGeo, bronzeMat, [0, 0.35, 0.02]);
+  belt.name = "pip_harness_belt";
+  belt.userData.bronzeMap = true;
+
+  const strapCurve = new CatmullRomCurve3([
+    new Vector3(-0.24, 0.36, 0.02),
+    new Vector3(-0.15, 0.56, -0.06),
+    new Vector3(0, 0.62, -0.09),
+    new Vector3(0.15, 0.56, -0.06),
+    new Vector3(0.24, 0.36, 0.02),
+  ]);
+  const strap = addMesh(
     body,
-    new SphereGeometry(0.1, 8, 6),
-    trimMat,
-    [0, 0.33, 0.29],
+    createBishopLoftGeometry(strapCurve, 8, 4, () => 0.016),
+    bronzeMat,
     [0, 0, 0],
   );
+  strap.name = "pip_harness_strap";
+  strap.userData.bronzeMap = true;
 
-  // Side pectoral fins & rear tail fin inside limbs
-  const finGeo = new ConeGeometry(0.09, 0.16, 6);
-  addMesh(limbs, finGeo, goldMat, [-0.33, 0.36, 0.04], [0, 0, Math.PI * 0.48]);
-  addMesh(limbs, finGeo, goldMat, [0.33, 0.36, 0.04], [0, 0, -Math.PI * 0.48]);
-  addMesh(
-    limbs,
-    new ConeGeometry(0.12, 0.18, 6),
-    trimMat,
-    [0, 0.38, -0.33],
-    [-Math.PI / 2, 0, 0],
+  // Antique dorsal compass buckle tilted cleanly toward the 3rd-person camera behind Pip
+  const compassGroup = new Group();
+  compassGroup.name = "pip_compass";
+  compassGroup.position.set(0, 0.56, -0.17);
+  compassGroup.rotation.set(-0.78, 0, 0);
+  body.add(compassGroup);
+
+  const compassBezel = addMesh(
+    compassGroup,
+    new TorusGeometry(0.088, 0.016, 4, 12),
+    bronzeMat,
+    [0, 0, 0],
+    [0, 0, 0],
+    false,
+    false,
   );
+  compassBezel.userData.bronzeMap = true;
+  addMesh(
+    compassGroup,
+    new CylinderGeometry(0.078, 0.078, 0.016, 10),
+    compassDialMat,
+    [0, 0, -0.004],
+    [Math.PI / 2, 0, 0],
+    false,
+    false,
+  );
+  const needle = addMesh(
+    compassGroup,
+    new OctahedronGeometry(0.048, 0),
+    needleMat,
+    [0, 0, 0.01],
+    [0, 0, -0.35],
+    false,
+    false,
+  );
+  needle.scale.set(0.32, 1.15, 0.25);
 
-  addEyesPair(eyes, 0.29, 0.48, 0.14, 0.075);
+  // Delicate backlit coral-gold gossamer veil fins inside limbs
+  const tailFinGeo = createRayRibbedFinGeometry(0.22, 0.26, 0.02, 4, 4);
+  tailFinGeo.rotateX(Math.PI / 2);
+  tailFinGeo.rotateY(Math.PI);
+  const tailFin = addMesh(
+    limbs,
+    tailFinGeo,
+    finFallbackMat,
+    [0, 0.39, -0.31],
+    [0, 0, 0],
+    false,
+    false,
+  );
+  tailFin.name = "pip_tail_fin";
+  tailFin.userData.gossamerFin = true;
+
+  const pecGeo = createRayRibbedFinGeometry(0.18, 0.2, 0.03, 3, 3);
+  pecGeo.rotateZ(-Math.PI * 0.42);
+  pecGeo.rotateY(Math.PI * 0.32);
+  const leftFin = addMesh(
+    limbs,
+    pecGeo,
+    finFallbackMat,
+    [-0.25, 0.36, 0.04],
+    [0, 0, 0],
+    false,
+    false,
+  );
+  leftFin.name = "pip_fin_left";
+  leftFin.userData.gossamerFin = true;
+
+  const rightPecGeo = createRayRibbedFinGeometry(0.18, 0.2, 0.03, 3, 3);
+  rightPecGeo.rotateZ(Math.PI * 0.42);
+  rightPecGeo.rotateY(-Math.PI * 0.32);
+  const rightFin = addMesh(
+    limbs,
+    rightPecGeo,
+    finFallbackMat,
+    [0.25, 0.36, 0.04],
+    [0, 0, 0],
+    false,
+    false,
+  );
+  rightFin.name = "pip_fin_right";
+  rightFin.userData.gossamerFin = true;
+
+  const dorsalFinGeo = createRayRibbedFinGeometry(0.2, 0.14, 0.025, 3, 3);
+  dorsalFinGeo.rotateY(Math.PI);
+  dorsalFinGeo.rotateZ(Math.PI / 2);
+  const dorsalFin = addMesh(
+    limbs,
+    dorsalFinGeo,
+    finFallbackMat,
+    [0, 0.62, 0.02],
+    [0.2, 0, 0],
+    false,
+    false,
+  );
+  dorsalFin.name = "pip_dorsal_fin";
+  dorsalFin.userData.gossamerFin = true;
+
+  addLayeredEyesPair(eyes, {
+    z: 0.24,
+    y: 0.45,
+    spread: 0.155,
+    radius: 0.07,
+    irisColor: "#38B6FF",
+  });
   addTelegraphHalo(telegraph, 0.38, MODERN_ENTITY_COLORS.pipBody);
   return root;
 }
@@ -220,41 +592,78 @@ function buildDriftUrchin(): Group {
   const eyes = makeSubGroup("eyes", root);
   const telegraph = makeSubGroup("telegraph", root);
 
-  const shellMat = stdMat(MODERN_ENTITY_COLORS.urchinBody, { roughness: 0.4 });
-  const spineMat = stdMat(MODERN_ENTITY_COLORS.urchinSpines, {
-    roughness: 0.35,
+  const shellMat = stdMat("#22182D", { roughness: 0.36, metalness: 0.22 });
+  const spineFallbackMat = stdMat("#3C162F", {
+    roughness: 0.34,
+    emissive: "#B8294B",
+    emissiveIntensity: 0.72,
   });
 
-  addMesh(body, new IcosahedronGeometry(0.28, 1), shellMat, [0, 0.36, 0]);
-  const spineGeo = new ConeGeometry(0.055, 0.22, 5);
-  const dirs: readonly (readonly [number, number, number])[] = [
-    [0, 1, 0],
-    [1, 0.4, 0],
-    [-1, 0.4, 0],
-    [0, 0.4, 1],
-    [0, 0.4, -1],
-    [0.7, 0.6, 0.7],
-    [-0.7, 0.6, 0.7],
-    [0.7, 0.6, -0.7],
-    [-0.7, 0.6, -0.7],
-  ];
-  for (const [dx, dy, dz] of dirs) {
-    const len = Math.hypot(dx, dy, dz);
-    const nx = dx / len;
-    const ny = dy / len;
-    const nz = dz / len;
-    const pitch = Math.atan2(Math.hypot(nx, nz), ny);
-    const yaw = Math.atan2(nx, nz);
-    const r = 0.29;
-    addMesh(
-      limbs,
-      spineGeo,
-      spineMat,
-      [nx * r, 0.36 + ny * r, nz * r],
-      [Math.cos(yaw) * pitch * 0.5, yaw, -Math.sin(yaw) * pitch * 0.5],
+  // 5-fold obsidian-plated echinoderm hull
+  const hullGeo = createSculptedSphereGeometry(
+    0.255,
+    0.23,
+    0.255,
+    15,
+    10,
+    (x, y, z, _u, _v, _theta, phi) => {
+      const lobe = 1 + Math.cos(phi * 5) * 0.095;
+      return [x * lobe, y, z * lobe];
+    },
+  );
+  const hull = addMesh(body, hullGeo, shellMat, [0, 0.36, 0]);
+  hull.name = "urchin_hull";
+
+  // 28 Fibonacci-phyllotaxis curved tapered Bishop-lofted spines merged into one mesh
+  const spineParts: BufferGeometry[] = [];
+  const goldenAngle = Math.PI * (3 - Math.sqrt(5));
+  const spineCount = 28;
+  for (let i = 0; i < spineCount; i += 1) {
+    const t = (i + 0.5) / spineCount;
+    const ny = 1 - t * 1.48; // cover upper & equatorial hemisphere
+    const rHoriz = Math.sqrt(Math.max(0, 1 - ny * ny));
+    const phi = i * goldenAngle;
+    const dir = new Vector3(
+      rHoriz * Math.cos(phi),
+      ny,
+      rHoriz * Math.sin(phi),
+    ).normalize();
+    const tangentCurve = new Vector3(-dir.z, 0.25, dir.x).normalize();
+    const basePt = dir.clone().multiplyScalar(0.2);
+    const midPt = dir
+      .clone()
+      .multiplyScalar(0.32)
+      .addScaledVector(tangentCurve, 0.028);
+    const tipPt = dir
+      .clone()
+      .multiplyScalar(0.415)
+      .addScaledVector(tangentCurve, 0.055);
+    const spine = createBishopLoftGeometry(
+      new CatmullRomCurve3([basePt, midPt, tipPt]),
+      3,
+      4,
+      (u) => 0.036 * (1 - u * 0.88),
     );
+    spineParts.push(spine);
   }
-  addEyesPair(eyes, 0.24, 0.39, 0.11, 0.065);
+  limbs.position.set(0, 0.36, 0);
+  const spinesMesh = addMesh(
+    limbs,
+    makeMeshNormalized(spineParts),
+    spineFallbackMat,
+    [0, 0, 0],
+  );
+  spinesMesh.name = "urchin_spines";
+  spinesMesh.userData.urchinSpine = true;
+
+  addLayeredEyesPair(eyes, {
+    z: 0.23,
+    y: 0.4,
+    spread: 0.11,
+    radius: 0.06,
+    irisColor: "#FFD23F",
+    browAngle: 0.34,
+  });
   addTelegraphHalo(telegraph, 0.4, MODERN_ENTITY_COLORS.urchinBody);
   return root;
 }
@@ -267,35 +676,159 @@ function buildPinchCrab(): Group {
   const eyes = makeSubGroup("eyes", root);
   const telegraph = makeSubGroup("telegraph", root);
 
-  const carapaceMat = stdMat(MODERN_ENTITY_COLORS.crabBody, {
-    roughness: 0.38,
+  const carapaceMat = new MeshPhysicalMaterial({
+    color: "#CC442B",
+    roughness: 0.28,
+    metalness: 0.08,
+    clearcoat: 0.72,
+    clearcoatRoughness: 0.18,
   });
-  const clawMat = stdMat(MODERN_ENTITY_COLORS.crabClaws, { roughness: 0.3 });
+  const clawMat = stdMat("#A8391E", { roughness: 0.28, metalness: 0.18 });
+  const bronzeMat = stdMat("#B68240", { roughness: 0.34, metalness: 0.84 });
+  const barnacleMat = stdMat("#D6CCB8", { roughness: 0.65, metalness: 0.04 });
 
-  const carapace = addMesh(
-    body,
-    new SphereGeometry(0.3, 12, 8),
-    carapaceMat,
-    [0, 0.28, 0],
+  // Scalloped crimson-porcelain carapace
+  const carapaceGeo = createSculptedSphereGeometry(
+    0.29,
+    0.155,
+    0.23,
+    16,
+    9,
+    (x, y, z, _u, _v, _theta, phi) => {
+      const frontScallop = z > 0.06 ? Math.sin(phi * 6) * 0.024 : 0;
+      const flattenUnder = y < 0 ? 0.55 : 1;
+      return [
+        x * 1.06,
+        y * flattenUnder + frontScallop * 0.3,
+        z + frontScallop,
+      ];
+    },
   );
-  carapace.scale.set(1.15, 0.65, 0.95);
+  const carapace = addMesh(body, carapaceGeo, carapaceMat, [0, 0.27, -0.02]);
+  carapace.name = "crab_carapace";
+  carapace.userData.coralNormalMap = true;
 
-  const clawGeo = new BoxGeometry(0.14, 0.14, 0.22);
-  addMesh(limbs, clawGeo, clawMat, [-0.28, 0.3, 0.24], [0, 0.3, 0]);
-  addMesh(limbs, clawGeo, clawMat, [0.28, 0.3, 0.24], [0, -0.3, 0]);
-  const legGeo = new CylinderGeometry(0.03, 0.02, 0.24, 5);
+  // Pale barnacle clusters on carapace
+  const barnacleParts: BufferGeometry[] = [];
+  for (const [bx, by, bz, r] of [
+    [-0.12, 0.4, -0.08, 0.036],
+    [0.14, 0.39, -0.1, 0.03],
+    [0.04, 0.42, -0.13, 0.026],
+  ] as const) {
+    const b = new CylinderGeometry(r * 0.55, r, 0.04, 5);
+    b.translate(bx, by, bz);
+    barnacleParts.push(b);
+  }
+  const barnacles = addMesh(
+    body,
+    makeMeshNormalized(barnacleParts),
+    barnacleMat,
+    [0, 0, 0],
+    [0, 0, 0],
+    false,
+  );
+  barnacles.name = "crab_barnacles";
+
+  // Heavy asymmetrical articulated pincers (crusher left + cutter right)
+  const buildPincerGroup = (name: string, isCrusher: boolean): Group => {
+    const g = new Group();
+    g.name = name;
+    const sc = isCrusher ? 1.15 : 0.92;
+    const cuff = addMesh(
+      g,
+      new CylinderGeometry(0.048 * sc, 0.04 * sc, 0.1, 6),
+      bronzeMat,
+      [0, 0, -0.04],
+      [Math.PI / 2, 0, 0],
+    );
+    cuff.userData.bronzeMap = true;
+    const upperCurve = new CatmullRomCurve3([
+      new Vector3(0, 0.015, 0),
+      new Vector3(isCrusher ? 0.04 : -0.03, 0.045, 0.1),
+      new Vector3(0, 0.025, 0.2 * sc),
+    ]);
+    const lowerCurve = new CatmullRomCurve3([
+      new Vector3(0, -0.015, 0),
+      new Vector3(isCrusher ? 0.03 : -0.02, -0.038, 0.09),
+      new Vector3(0, -0.01, 0.18 * sc),
+    ]);
+    addMesh(
+      g,
+      createBishopLoftGeometry(
+        upperCurve,
+        4,
+        5,
+        (u) => (0.062 - u * 0.048) * sc,
+      ),
+      clawMat,
+    );
+    addMesh(
+      g,
+      createBishopLoftGeometry(
+        lowerCurve,
+        4,
+        5,
+        (u) => (0.048 - u * 0.036) * sc,
+      ),
+      clawMat,
+    );
+    return g;
+  };
+
+  const leftClaw = buildPincerGroup("crab_claw_left", true);
+  leftClaw.position.set(-0.27, 0.28, 0.18);
+  leftClaw.rotation.set(0.05, 0.32, 0);
+  limbs.add(leftClaw);
+
+  const rightClaw = buildPincerGroup("crab_claw_right", false);
+  rightClaw.position.set(0.27, 0.27, 0.18);
+  rightClaw.rotation.set(0.05, -0.32, 0);
+  limbs.add(rightClaw);
+
+  // 6 multi-jointed Bishop-lofted walking legs merged into one mesh
+  const legParts: BufferGeometry[] = [];
   for (const side of [-1, 1] as const) {
-    for (const zOff of [-0.14, 0.04]) {
-      addMesh(
-        limbs,
-        legGeo,
-        clawMat,
-        [side * 0.34, 0.14, zOff],
-        [0, 0, side * 0.6],
+    for (const [zOff, splayZ] of [
+      [-0.14, -0.09],
+      [-0.02, -0.02],
+      [0.09, 0.06],
+    ] as const) {
+      legParts.push(
+        createBishopLoftGeometry(
+          new CatmullRomCurve3([
+            new Vector3(side * 0.24, 0.22, zOff),
+            new Vector3(side * 0.38, 0.25, zOff + splayZ * 0.5),
+            new Vector3(side * 0.42, 0.03, zOff + splayZ),
+          ]),
+          4,
+          4,
+          (u) => 0.034 * (1 - u * 0.65),
+        ),
       );
     }
   }
-  addEyesPair(eyes, 0.22, 0.44, 0.12, 0.06);
+  const legs = addMesh(limbs, makeMeshNormalized(legParts), clawMat);
+  legs.name = "crab_legs";
+
+  // Stalked reflective eyes
+  for (const side of [-1, 1] as const) {
+    addMesh(
+      eyes,
+      new CylinderGeometry(0.018, 0.024, 0.11, 5),
+      clawMat,
+      [side * 0.11, 0.39, 0.18],
+      [0.2, 0, -side * 0.2],
+      false,
+      false,
+    );
+  }
+  addLayeredEyesPair(eyes, {
+    z: 0.21,
+    y: 0.45,
+    spread: 0.125,
+    radius: 0.054,
+    irisColor: "#FFBE2E",
+  });
   addTelegraphHalo(telegraph, 0.42, MODERN_ENTITY_COLORS.telegraphWarn);
   return root;
 }
@@ -309,24 +842,112 @@ function buildInkSquid(): Group {
   const eyes = makeSubGroup("eyes", root);
   const telegraph = makeSubGroup("telegraph", root);
 
-  const bodyMat = stdMat(MODERN_ENTITY_COLORS.squidBody, { roughness: 0.3 });
-  const deepMat = stdMat(MODERN_ENTITY_COLORS.squidMantle, { roughness: 0.35 });
+  const mantleMat = stdMat("#523494", {
+    roughness: 0.26,
+    metalness: 0.12,
+    emissive: "#4DF3FF",
+    emissiveIntensity: 0.55,
+  });
+  const collarMat = stdMat("#321C66", { roughness: 0.34, metalness: 0.12 });
+  const tentacleMat = stdMat("#3B2178", { roughness: 0.3, metalness: 0.08 });
+  const spearFinFallbackMat = stdMat("#6DF6FF", {
+    roughness: 0.24,
+    emissive: "#3FA9F5",
+    emissiveIntensity: 0.45,
+    transparent: true,
+    opacity: 0.78,
+    depthWrite: false,
+    side: DoubleSide,
+  });
 
-  addMesh(body, new ConeGeometry(0.28, 0.56, 10), bodyMat, [0, 0.6, -0.02]);
-  addMesh(body, new SphereGeometry(0.24, 10, 8), deepMat, [0, 0.34, 0.02]);
-  const finGeo = new BoxGeometry(0.38, 0.08, 0.14);
-  addMesh(limbs, finGeo, bodyMat, [0, 0.68, -0.04]);
+  // Sleek tapered cephalopod mantle centered at y = 0.56 -> top 0.88
+  const mantleGeo = createSculptedSphereGeometry(
+    0.22,
+    0.31,
+    0.21,
+    16,
+    12,
+    (x, y, z, _u, v) => {
+      const tipTaper = 1 - Math.pow(Math.max(0, 1 - v * 2.1), 1.4) * 0.72;
+      const headBulge = 1 + Math.sin(v * Math.PI) * 0.12;
+      return [x * tipTaper * headBulge, y, z * tipTaper * headBulge];
+    },
+  );
+  const mantle = addMesh(body, mantleGeo, mantleMat, [0, 0.57, -0.02]);
+  mantle.name = "squid_mantle";
+  mantle.userData.chromatophore = true;
 
-  const tentGeo = new CylinderGeometry(0.04, 0.02, 0.26, 6);
-  for (const [tx, tz] of [
-    [-0.14, 0.14],
-    [0.14, 0.14],
-    [-0.12, -0.14],
-    [0.12, -0.14],
-  ] as const) {
-    addMesh(tentacles, tentGeo, deepMat, [tx, 0.14, tz]);
+  addMesh(
+    body,
+    new CylinderGeometry(0.18, 0.2, 0.1, 10),
+    collarMat,
+    [0, 0.31, 0],
+  );
+
+  // Translucent SSS spear fins on upper mantle
+  const spearL = createRayRibbedFinGeometry(0.22, 0.16, 0.02, 3, 4);
+  spearL.rotateZ(Math.PI * 0.48);
+  spearL.rotateX(Math.PI * 0.65);
+  const finL = addMesh(
+    limbs,
+    spearL,
+    spearFinFallbackMat,
+    [-0.14, 0.72, -0.06],
+    [0, 0, 0.35],
+    false,
+    false,
+  );
+  finL.name = "squid_fin_left";
+  finL.userData.gossamerFin = true;
+
+  const spearR = createRayRibbedFinGeometry(0.22, 0.16, 0.02, 3, 4);
+  spearR.rotateZ(-Math.PI * 0.48);
+  spearR.rotateX(Math.PI * 0.65);
+  const finR = addMesh(
+    limbs,
+    spearR,
+    spearFinFallbackMat,
+    [0.14, 0.72, -0.06],
+    [0, 0, -0.35],
+    false,
+    false,
+  );
+  finR.name = "squid_fin_right";
+  finR.userData.gossamerFin = true;
+
+  // 6 sinuous Bishop-lofted tentacles merged into one mesh
+  const tentParts: BufferGeometry[] = [];
+  for (let i = 0; i < 6; i += 1) {
+    const a = (i / 6) * Math.PI * 2;
+    const bx = Math.cos(a) * 0.14;
+    const bz = Math.sin(a) * 0.14;
+    tentParts.push(
+      createBishopLoftGeometry(
+        new CatmullRomCurve3([
+          new Vector3(bx, 0.28, bz),
+          new Vector3(bx * 1.65, 0.16, bz * 1.65),
+          new Vector3(bx * 2.15, 0.05, bz * 2.15),
+        ]),
+        5,
+        4,
+        (u) => 0.036 * (1 - u * 0.72),
+      ),
+    );
   }
-  addEyesPair(eyes, 0.22, 0.36, 0.11, 0.068);
+  const tentMesh = addMesh(
+    tentacles,
+    makeMeshNormalized(tentParts),
+    tentacleMat,
+  );
+  tentMesh.name = "squid_tentacles";
+
+  addLayeredEyesPair(eyes, {
+    z: 0.19,
+    y: 0.37,
+    spread: 0.105,
+    radius: 0.064,
+    irisColor: "#74F2FF",
+  });
   addTelegraphHalo(telegraph, 0.42, MODERN_ENTITY_COLORS.inkTrap);
   return root;
 }
@@ -336,41 +957,125 @@ function buildVoltJelly(): Group {
   root.name = "volt_jelly";
   const body = makeSubGroup("body", root);
   const limbs = makeSubGroup("limbs", root);
+  const tentacles = makeSubGroup("tentacles", root);
   const eyes = makeSubGroup("eyes", root);
   const telegraph = makeSubGroup("telegraph", root);
 
-  const domeMat = stdMat(MODERN_ENTITY_COLORS.jellyBody, {
-    roughness: 0.22,
-    emissive: MODERN_ENTITY_COLORS.jellyBody,
-    emissiveIntensity: 0.8,
+  const bellMat = stdMat("#36D8FF", {
+    roughness: 0.18,
+    metalness: 0.08,
+    emissive: "#1EA8E8",
+    emissiveIntensity: 0.42,
     transparent: true,
-    opacity: 0.88,
+    opacity: 0.46,
+    depthWrite: false,
+    side: DoubleSide,
   });
-  const coreMat = stdMat(MODERN_ENTITY_COLORS.jellyCore, {
-    roughness: 0.3,
-    emissive: MODERN_ENTITY_COLORS.jellyBody,
-    emissiveIntensity: 0.4,
+  const nucleusMat = stdMat("#B574FF", {
+    roughness: 0.2,
+    emissive: "#74F2FF",
+    emissiveIntensity: 1.05,
+  });
+  const strandMat = stdMat("#6DF6FF", {
+    roughness: 0.24,
+    emissive: "#4DF3FF",
+    emissiveIntensity: 0.75,
   });
 
-  const dome = addMesh(
-    body,
-    new SphereGeometry(0.32, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.62),
-    domeMat,
-    [0, 0.44, 0],
+  // Scalloped translucent medusa bell dome
+  const bellGeo = createSculptedSphereGeometry(
+    0.34,
+    0.24,
+    0.34,
+    16,
+    8,
+    (x, y, z, _u, v, _theta, phi) => {
+      const flute = 1 + Math.cos(phi * 8) * 0.065 * v;
+      const skirtWave = Math.sin(phi * 8) * 0.025 * Math.pow(v, 2);
+      return [x * flute, y + skirtWave, z * flute];
+    },
+    0.64,
   );
-  dome.scale.set(1, 0.92, 1);
-  addMesh(body, new SphereGeometry(0.18, 10, 8), coreMat, [0, 0.42, 0]);
+  const bell = addMesh(
+    body,
+    bellGeo,
+    bellMat,
+    [0, 0.52, 0],
+    [0, 0, 0],
+    false,
+    false,
+  );
+  bell.name = "jelly_bell";
 
-  const strandGeo = new CylinderGeometry(0.03, 0.015, 0.34, 5);
-  for (const [lx, lz] of [
-    [-0.14, 0.1],
-    [0.14, 0.1],
-    [-0.1, -0.14],
-    [0.1, -0.14],
-  ] as const) {
-    addMesh(limbs, strandGeo, domeMat, [lx, 0.2, lz]);
+  // 4-lobed inner bio-nucleus suspended clearly inside bell
+  const lobeParts: BufferGeometry[] = [];
+  for (let i = 0; i < 4; i += 1) {
+    const a = (i * Math.PI) / 2 + Math.PI / 4;
+    const lobe = new SphereGeometry(0.095, 8, 6);
+    lobe.translate(Math.cos(a) * 0.08, 0.52, Math.sin(a) * 0.08);
+    lobeParts.push(lobe);
   }
-  addEyesPair(eyes, 0.22, 0.5, 0.1, 0.055);
+  const nucleus = addMesh(
+    body,
+    makeMeshNormalized(lobeParts),
+    nucleusMat,
+    [0, 0, 0],
+    [0, 0, 0],
+    false,
+    false,
+  );
+  nucleus.name = "jelly_nucleus";
+
+  // 6 undulating plasma-silk tendrils
+  const tendrilParts: BufferGeometry[] = [];
+  for (let i = 0; i < 6; i += 1) {
+    const a = (i / 6) * Math.PI * 2;
+    const r = 0.16;
+    tendrilParts.push(
+      createBishopLoftGeometry(
+        new CatmullRomCurve3([
+          new Vector3(Math.cos(a) * r, 0.44, Math.sin(a) * r),
+          new Vector3(
+            Math.cos(a + 0.35) * (r + 0.05),
+            0.24,
+            Math.sin(a + 0.35) * (r + 0.05),
+          ),
+          new Vector3(Math.cos(a) * (r * 0.8), 0.05, Math.sin(a) * (r * 0.8)),
+        ]),
+        5,
+        4,
+        (u) => 0.026 * (1 - u * 0.68),
+      ),
+    );
+  }
+  const tendrils = addMesh(
+    tentacles,
+    makeMeshNormalized(tendrilParts),
+    strandMat,
+    [0, 0, 0],
+    [0, 0, 0],
+    false,
+    false,
+  );
+  tendrils.name = "jelly_tendrils";
+  // Keep subtle stabilizer halo inside limbs so limbs rotation adds phase
+  addMesh(
+    limbs,
+    new TorusGeometry(0.18, 0.015, 4, 12),
+    nucleusMat,
+    [0, 0.46, 0],
+    [Math.PI / 2, 0, 0],
+    false,
+    false,
+  );
+
+  addLayeredEyesPair(eyes, {
+    z: 0.21,
+    y: 0.52,
+    spread: 0.095,
+    radius: 0.048,
+    irisColor: "#4DF3FF",
+  });
   addTelegraphHalo(telegraph, 0.42, MODERN_ENTITY_COLORS.jellyBody);
   return root;
 }
@@ -384,69 +1089,182 @@ function buildAbyssalKraken(): Group {
   const eyes = makeSubGroup("eyes", root);
   const telegraph = makeSubGroup("telegraph", root);
 
-  const bodyMat = stdMat(MODERN_ENTITY_COLORS.krakenBody, { roughness: 0.35 });
-  const armorMat = stdMat(MODERN_ENTITY_COLORS.krakenArmor, {
-    roughness: 0.28,
-    metalness: 0.45,
+  const volcanicBodyMat = stdMat("#4A1E36", {
+    roughness: 0.48,
+    metalness: 0.14,
+    emissive: "#FF5A1F",
+    emissiveIntensity: 0.45,
   });
-  const glowMat = stdMat(MODERN_ENTITY_COLORS.krakenGlow, {
-    emissive: MODERN_ENTITY_COLORS.krakenGlow,
-    emissiveIntensity: 1.35,
+  const obsidianCrownMat = stdMat("#1D1322", {
+    roughness: 0.36,
+    metalness: 0.32,
+  });
+  const pauldronMat = stdMat("#321828", { roughness: 0.34, metalness: 0.45 });
+  const bronzeTrimMat = stdMat("#C8923E", { roughness: 0.28, metalness: 0.88 });
+  const crownGemMat = stdMat("#FFD23F", {
+    emissive: "#FF9E22",
+    emissiveIntensity: 1.85,
+    flatShading: true,
+  });
+  const suckerGlowMat = stdMat("#FF7838", {
+    emissive: "#FF5A1F",
+    emissiveIntensity: 1.25,
+    flatShading: true,
   });
 
-  // Domed mantle (fits safely inside 2.8 x 2.4 x 2.8!)
-  const mantle = addMesh(
-    body,
-    new SphereGeometry(0.95, 16, 12),
-    bodyMat,
-    [0, 1.05, 0],
+  // Towering weathered volcanic-slate cranium & torso rising out of magma caldera (y <= 2.34)
+  const mantleGeo = createSculptedSphereGeometry(
+    0.86,
+    0.96,
+    0.84,
+    20,
+    14,
+    (x, y, z, _u, _v, _theta, phi) => {
+      const armorRib = 1 + Math.cos(phi * 6) * 0.045;
+      const topNarrow = y > 0.25 ? 1 - ((y - 0.25) / 0.72) * 0.22 : 1;
+      return [x * armorRib * topNarrow, y, z * armorRib * topNarrow];
+    },
   );
-  mantle.scale.set(1.05, 1.15, 1.05);
-  addMesh(
+  const mantle = addMesh(body, mantleGeo, volcanicBodyMat, [0, 1.04, -0.04]);
+  mantle.name = "kraken_mantle";
+  mantle.userData.volcanicMap = true;
+
+  const baseSkirt = addMesh(
     body,
-    new CylinderGeometry(0.86, 1.08, 0.65, 12),
-    bodyMat,
-    [0, 0.34, 0],
+    new CylinderGeometry(0.76, 0.96, 0.54, 12),
+    volcanicBodyMat,
+    [0, 0.28, -0.04],
   );
+  baseSkirt.name = "kraken_base_skirt";
+  baseSkirt.userData.volcanicMap = true;
 
-  // 3 segmented armor plates around crown (represent 3 HP / phase breaks)
-  const plateGeo = new BoxGeometry(0.75, 0.46, 0.22);
-  const plateAngles = [0, (Math.PI * 2) / 3, (Math.PI * 4) / 3] as const;
-  for (const [i, a] of plateAngles.entries()) {
-    const plate = addMesh(
-      armorPlates,
-      plateGeo,
-      armorMat,
-      [Math.sin(a) * 0.96, 1.05, Math.cos(a) * 0.96],
-      [0, a, 0],
-    );
-    plate.name = `armor_plate_${String(i + 1)}`;
-  }
-
-  // Glowing dorsal fissure crown
-  addMesh(
-    body,
-    new TorusGeometry(0.56, 0.07, 6, 18),
-    glowMat,
-    [0, 1.85, 0],
-    [Math.PI / 2, 0, 0],
-  );
-
-  // 6 sweeping base tentacles staying within [-1.35, 1.35] XZ
-  const tentGeo = new ConeGeometry(0.2, 0.72, 8);
+  // Jagged obsidian crown spires rising cleanly to y = 2.32
+  const spireParts: BufferGeometry[] = [];
   for (let i = 0; i < 6; i += 1) {
-    const a = (i / 6) * Math.PI * 2 + 0.3;
-    const r = 0.94;
-    addMesh(
-      tentacles,
-      tentGeo,
-      bodyMat,
-      [Math.sin(a) * r, 0.34, Math.cos(a) * r],
-      [Math.cos(a) * 0.52, 0, -Math.sin(a) * 0.52],
+    const a = (i / 6) * Math.PI * 2;
+    const h = i % 2 === 0 ? 0.56 : 0.44;
+    const s = new ConeGeometry(0.16, h, 5);
+    s.rotateZ(-Math.cos(a) * 0.28);
+    s.rotateX(Math.sin(a) * 0.28);
+    s.translate(Math.cos(a) * 0.38, 1.98 + h * 0.26, Math.sin(a) * 0.38 - 0.04);
+    spireParts.push(s);
+  }
+  const crownSpires = addMesh(
+    body,
+    makeMeshNormalized(spireParts),
+    obsidianCrownMat,
+  );
+  crownSpires.name = "kraken_crown_spires";
+
+  // Burning solar-amber crown gem
+  const crownGem = addMesh(
+    body,
+    new OctahedronGeometry(0.16, 0),
+    crownGemMat,
+    [0, 2.02, 0.34],
+    [0, Math.PI / 4, 0],
+    false,
+    false,
+  );
+  crownGem.scale.set(0.85, 1.35, 0.72);
+  crownGem.name = "kraken_crown_gem";
+
+  // Sculpted downward-hooked obsidian beak below eyes
+  const beakUpper = addMesh(
+    body,
+    new ConeGeometry(0.19, 0.34, 6),
+    obsidianCrownMat,
+    [0, 0.62, 0.8],
+    [Math.PI * 0.72, 0, 0],
+  );
+  beakUpper.name = "kraken_beak";
+
+  // 3 gilded-obsidian cathedral shoulder pauldrons (`armor_plate_1..3`) matching 3 HP breaks
+  const plateConfigs: readonly {
+    readonly pos: readonly [number, number, number];
+    readonly rot: readonly [number, number, number];
+  }[] = [
+    { pos: [-0.88, 1.18, 0.28], rot: [0.18, -0.58, 0.26] },
+    { pos: [0.88, 1.18, 0.28], rot: [0.18, 0.58, -0.26] },
+    { pos: [0, 1.24, -0.9], rot: [-0.24, Math.PI, 0] },
+  ];
+  for (let i = 0; i < plateConfigs.length; i += 1) {
+    const cfg = plateConfigs[i];
+    if (cfg === undefined) continue;
+    const plateGroup = new Group();
+    plateGroup.name = `armor_plate_${String(i + 1)}`;
+    plateGroup.position.set(cfg.pos[0], cfg.pos[1], cfg.pos[2]);
+    plateGroup.rotation.set(cfg.rot[0], cfg.rot[1], cfg.rot[2]);
+
+    const shield = addMesh(
+      plateGroup,
+      new BoxGeometry(0.68, 0.48, 0.16),
+      pauldronMat,
     );
+    shield.userData.volcanicMap = true;
+    const ridge = addMesh(
+      plateGroup,
+      new BoxGeometry(0.72, 0.12, 0.2),
+      bronzeTrimMat,
+      [0, 0.22, 0.02],
+    );
+    ridge.userData.bronzeMap = true;
+    armorPlates.add(plateGroup);
   }
 
-  addEyesPair(eyes, 0.92, 0.86, 0.36, 0.16);
+  // 8 sweeping lofted tentacles (front pair kept LOW y <= 0.56 so face & beak stay completely unobstructed)
+  const tentParts: BufferGeometry[] = [];
+  const suckerParts: BufferGeometry[] = [];
+  for (let i = 0; i < 8; i += 1) {
+    const a = (i / 8) * Math.PI * 2 + Math.PI / 8;
+    const isFront = Math.sin(a) > 0.35; // +Z side faces viewer
+    const peakY = isFront ? 0.42 : 0.72;
+    const tipY = isFront ? 0.54 : 1.02;
+    const curve = new CatmullRomCurve3([
+      new Vector3(Math.cos(a) * 0.76, 0.22, Math.sin(a) * 0.76),
+      new Vector3(Math.cos(a) * 1.12, peakY, Math.sin(a) * 1.12),
+      new Vector3(Math.cos(a + 0.18) * 1.24, tipY, Math.sin(a + 0.18) * 1.24),
+    ]);
+    tentParts.push(
+      createBishopLoftGeometry(curve, 8, 5, (u) => 0.17 * (1 - u * 0.76)),
+    );
+    for (const sT of [0.35, 0.62, 0.85] as const) {
+      const p = curve.getPointAt(sT);
+      const pip = new OctahedronGeometry(0.055 * (1.2 - sT * 0.5), 0);
+      pip.translate(p.x, p.y - 0.06, p.z);
+      suckerParts.push(pip);
+    }
+  }
+  const krakenTents = addMesh(
+    tentacles,
+    makeMeshNormalized(tentParts),
+    volcanicBodyMat,
+  );
+  krakenTents.name = "kraken_tentacles";
+  krakenTents.userData.volcanicMap = true;
+
+  const suckers = addMesh(
+    tentacles,
+    makeMeshNormalized(suckerParts),
+    suckerGlowMat,
+    [0, 0, 0],
+    [0, 0, 0],
+    false,
+    false,
+  );
+  suckers.name = "kraken_suckers";
+
+  addLayeredEyesPair(eyes, {
+    z: 0.76,
+    y: 1.04,
+    spread: 0.36,
+    radius: 0.145,
+    scleraColor: "#260B18",
+    irisColor: "#FFB32C",
+    socketColor: "#14070D",
+    slitPupil: true,
+    browAngle: 0.3,
+  });
   addTelegraphHalo(telegraph, 1.24, MODERN_ENTITY_COLORS.krakenGlow);
   return root;
 }
@@ -458,21 +1276,39 @@ function buildKrakenTentacle(): Group {
   const limbs = makeSubGroup("limbs", root);
   const telegraph = makeSubGroup("telegraph", root);
 
-  const tentMat = stdMat(MODERN_ENTITY_COLORS.tentacleBody, {
-    roughness: 0.34,
+  const tentMat = stdMat("#5E2244", {
+    roughness: 0.42,
+    metalness: 0.12,
+    emissive: "#FF5A1F",
+    emissiveIntensity: 0.32,
   });
   const dangerMat = stdMat(MODERN_ENTITY_COLORS.tentacleDanger, {
     emissive: MODERN_ENTITY_COLORS.tentacleDanger,
-    emissiveIntensity: 1.2,
+    emissiveIntensity: 1.35,
   });
 
-  addMesh(body, new ConeGeometry(0.26, 0.96, 10), tentMat, [0, 0.48, 0]);
+  const slamCurve = new CatmullRomCurve3([
+    new Vector3(0, 0.02, 0),
+    new Vector3(0.08, 0.42, 0.06),
+    new Vector3(-0.04, 0.78, -0.04),
+    new Vector3(0.02, 1.02, 0.02),
+  ]);
+  const tentMesh = addMesh(
+    body,
+    createBishopLoftGeometry(slamCurve, 8, 6, (u) => 0.24 * (1 - u * 0.8)),
+    tentMat,
+  );
+  tentMesh.name = "slam_tentacle";
+  tentMesh.userData.volcanicMap = true;
+
   addMesh(
     limbs,
-    new TorusGeometry(0.2, 0.04, 6, 12),
+    new TorusGeometry(0.24, 0.042, 5, 12),
     dangerMat,
-    [0, 0.24, 0],
+    [0, 0.14, 0],
     [Math.PI / 2, 0, 0],
+    false,
+    false,
   );
   addTelegraphHalo(telegraph, 0.41, MODERN_ENTITY_COLORS.tentacleDanger);
   return root;

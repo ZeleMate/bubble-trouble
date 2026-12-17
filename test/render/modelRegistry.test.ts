@@ -1,12 +1,19 @@
 import {
+  AnimationClip,
   Group,
   Mesh,
+  NumberKeyframeTrack,
+  Skeleton,
+  SkinnedMesh,
+  Bone,
   BoxGeometry,
+  BufferAttribute,
   MeshStandardMaterial,
   DataTexture,
   RGBAFormat,
   BufferGeometry,
   Float32BufferAttribute,
+  Uint16BufferAttribute,
 } from "three";
 import { describe, expect, it, vi } from "vitest";
 import {
@@ -23,6 +30,7 @@ import { GlbModelRegistry } from "../../src/render/modern/modelRegistry.js";
 import {
   buildProceduralModelTemplate,
   createPearlDecalTexture,
+  createSculptedSphereGeometry,
   disposeObject3DResources,
   findModelSubGroups,
   measureObject3DMetrics,
@@ -184,6 +192,109 @@ describe("ModelManifest, 23 procedural sculpts, and GlbModelRegistry", () => {
     expect(pearl.getObjectByName("pearl_decal")).toBeDefined();
     expect(pearl.getObjectByName("pearl_bezel")).toBeDefined();
     disposeObject3DResources(pearl);
+
+    // Verify upgraded #96 bio-luminous sculpted cast & towering Abyssal Kraken
+    const pip = buildProceduralModelTemplate("pip");
+    expect(pip.getObjectByName("pip_compass")).toBeDefined();
+    expect(pip.getObjectByName("pip_tail_fin")).toBeDefined();
+    expect(pip.getObjectByName("pip_fin_left")).toBeDefined();
+    expect(pip.getObjectByName("pip_dorsal_fin")).toBeDefined();
+    disposeObject3DResources(pip);
+
+    const urchin = buildProceduralModelTemplate("drift_urchin");
+    expect(urchin.getObjectByName("urchin_spines")).toBeDefined();
+    disposeObject3DResources(urchin);
+
+    const crab = buildProceduralModelTemplate("pinch_crab");
+    expect(crab.getObjectByName("crab_claw_left")).toBeDefined();
+    expect(crab.getObjectByName("crab_claw_right")).toBeDefined();
+    expect(crab.getObjectByName("crab_legs")).toBeDefined();
+    disposeObject3DResources(crab);
+
+    const squid = buildProceduralModelTemplate("ink_squid");
+    expect(squid.getObjectByName("squid_mantle")).toBeDefined();
+    expect(squid.getObjectByName("squid_tentacles")).toBeDefined();
+    disposeObject3DResources(squid);
+
+    const jelly = buildProceduralModelTemplate("volt_jelly");
+    expect(jelly.getObjectByName("jelly_bell")).toBeDefined();
+    expect(jelly.getObjectByName("jelly_nucleus")).toBeDefined();
+    disposeObject3DResources(jelly);
+
+    const kraken = buildProceduralModelTemplate("abyssal_kraken");
+    const krakenMetrics = measureObject3DMetrics(kraken);
+    expect(krakenMetrics.bounds.y).toBeGreaterThanOrEqual(2.1);
+    expect(kraken.getObjectByName("kraken_crown_gem")).toBeDefined();
+    expect(kraken.getObjectByName("armor_plate_1")).toBeDefined();
+    expect(kraken.getObjectByName("armor_plate_3")).toBeDefined();
+    disposeObject3DResources(kraken);
+
+    // UV-seam normal welding keeps u=0 and u=1 ring normals identical
+    const seamSphere = createSculptedSphereGeometry(0.3, 0.3, 0.3, 8, 6);
+    const normAttr = seamSphere.getAttribute("normal");
+    expect(normAttr).toBeInstanceOf(BufferAttribute);
+    if (normAttr instanceof BufferAttribute) {
+      const midStart = 3 * 9;
+      const midEnd = midStart + 8;
+      expect(normAttr.getX(midStart)).toBeCloseTo(normAttr.getX(midEnd), 5);
+      expect(normAttr.getZ(midStart)).toBeCloseTo(normAttr.getZ(midEnd), 5);
+    }
+    seamSphere.dispose();
+  });
+
+  it("clones SkinnedMesh .glb overrides via SkeletonUtils and preserves AnimationClips", async () => {
+    const validGlb = buildMinimalValidGlbWithTriangle();
+    const skinnedRoot = new Group();
+    const bone = new Bone();
+    skinnedRoot.add(bone);
+    const geo = new BoxGeometry(0.2, 0.4, 0.2);
+    const vertCount = geo.getAttribute("position").count;
+    geo.setAttribute(
+      "skinIndex",
+      new Uint16BufferAttribute(new Uint16Array(vertCount * 4), 4),
+    );
+    const weights = new Float32Array(vertCount * 4);
+    for (let i = 0; i < vertCount; i += 1) {
+      weights[i * 4] = 1;
+    }
+    geo.setAttribute("skinWeight", new Float32BufferAttribute(weights, 4));
+    const skinned = new SkinnedMesh(geo, new MeshStandardMaterial());
+    skinned.bind(new Skeleton([bone]));
+    skinnedRoot.add(skinned);
+    const clip = new AnimationClip("idle", 1, [
+      new NumberKeyframeTrack(".position[y]", [0, 1], [0, 0.1]),
+    ]);
+
+    const reg = new GlbModelRegistry({
+      fetchFn: (url) => {
+        if (url === "/assets/models/manifest.json") {
+          return Promise.resolve(
+            new Response(
+              JSON.stringify({
+                schemaVersion: 1,
+                models: { pip: { src: "/assets/models/pip_rigged.glb" } },
+              }),
+              { status: 200 },
+            ),
+          );
+        }
+        return Promise.resolve(new Response(validGlb, { status: 200 }));
+      },
+      parseGlbFn: () =>
+        Promise.resolve({ scene: skinnedRoot, animations: [clip] }),
+    });
+    const res = await reg.load();
+    expect(res.overriddenCount).toBe(1);
+    const inst = reg.createInstance("pip");
+    expect(inst.clips).toHaveLength(1);
+    expect(inst.clips[0]?.name).toBe("idle");
+    let hasSkinned = false;
+    inst.root.traverse((o) => {
+      if (o instanceof SkinnedMesh) hasSkinned = true;
+    });
+    expect(hasSkinned).toBe(true);
+    inst.dispose();
+    reg.dispose();
   });
 
   it("creates dynamic PEARL decal textures in both Canvas2D and headless DataTexture modes", () => {

@@ -75,6 +75,9 @@ export interface SharedTslMaterials {
   readonly aimThread: MeshBasicNodeMaterial;
   readonly aimTargetRipple: MeshBasicNodeMaterial;
   readonly telegraphFissure: MeshBasicNodeMaterial;
+  readonly finGossamerSss: MeshStandardNodeMaterial;
+  readonly urchinSpineSss: MeshStandardNodeMaterial;
+  readonly magmaCaldera: MeshBasicNodeMaterial;
   readonly currentFlow: MeshBasicNodeMaterial;
   readonly biolumEmissive: MeshStandardNodeMaterial;
   setCameraRayTargets(camPos: Vec3Tuple, pipPos: Vec3Tuple): void;
@@ -549,6 +552,109 @@ export function createSharedTslMaterials(
     .add(tfInnerGlow)
     .clamp(0.0, 0.92);
 
+  // 11. Translucent Backlit Coral-Gold Gossamer Veil Fins (Pip & Ink Squid spear fins)
+  let finGossamerSss: MeshStandardNodeMaterial;
+  if (initialPreset.quality === "high") {
+    const sss = new MeshSSSNodeMaterial({
+      color: "#FFD280",
+      emissive: "#FF8C42",
+      emissiveIntensity: 0.42,
+      roughness: 0.28,
+      metalness: 0.04,
+      side: DoubleSide,
+      transparent: true,
+      opacity: 0.78,
+      depthWrite: false,
+    });
+    sss.thicknessColorNode = vec3(1.0, 0.62, 0.34);
+    sss.thicknessDistortionNode = float(0.2);
+    sss.thicknessAttenuationNode = float(0.55);
+    sss.thicknessPowerNode = float(2.4);
+    sss.thicknessScaleNode = float(0.45);
+    finGossamerSss = sss;
+  } else {
+    finGossamerSss = new MeshStandardNodeMaterial({
+      color: "#FFD280",
+      emissive: "#FF8C42",
+      emissiveIntensity: 0.42,
+      roughness: 0.32,
+      metalness: 0.04,
+      side: DoubleSide,
+      transparent: true,
+      opacity: 0.78,
+      depthWrite: false,
+    });
+  }
+  finGossamerSss.name = "FinGossamerSSSMaterial";
+
+  // 12. Urchin Obsidian-to-Ruby SSS Spines (uv().y ramps from 0 base -> 1 glowing tip)
+  let urchinSpineSss: MeshStandardNodeMaterial;
+  if (initialPreset.quality === "high") {
+    const sss = new MeshSSSNodeMaterial({
+      color: "#22192E",
+      roughness: 0.34,
+      metalness: 0.16,
+    });
+    sss.thicknessColorNode = vec3(1.0, 0.29, 0.43);
+    sss.thicknessDistortionNode = float(0.16);
+    sss.thicknessAttenuationNode = float(0.5);
+    sss.thicknessPowerNode = float(2.8);
+    sss.thicknessScaleNode = float(0.35);
+    urchinSpineSss = sss;
+  } else {
+    urchinSpineSss = new MeshStandardNodeMaterial({
+      color: "#22192E",
+      roughness: 0.38,
+      metalness: 0.14,
+    });
+  }
+  urchinSpineSss.name = "UrchinSpineSSSMaterial";
+  const spineTipGlow = pow(clamp(uv().y, 0.0, 1.0), 2.1);
+  urchinSpineSss.emissiveNode = mix(
+    vec3(0.08, 0.04, 0.12),
+    vec3(1.0, 0.34, 0.42),
+    spineTipGlow,
+  ).mul(spineTipGlow.mul(1.45).add(0.15));
+
+  // 13. Animated Voronoi Molten Magma Caldera Rift (showcase-03 3x3 central fissure pit)
+  const magmaCaldera = new MeshBasicNodeMaterial({
+    color: "#ffffff",
+  });
+  magmaCaldera.name = "MagmaCalderaRiftMaterial";
+  const magmaTime = uTime.mul(0.55).mul(uMotionEnabled);
+  const magmaUv1 = vec2(positionWorld.x, positionWorld.z).mul(1.45);
+  const magmaNoise1 = voronoi2d(magmaUv1, magmaTime);
+  const magmaNoise =
+    initialPreset.causticLayers >= 2
+      ? mix(
+          magmaNoise1,
+          magmaNoise1
+            .mul(0.65)
+            .add(
+              voronoi2d(
+                vec2(positionWorld.x, positionWorld.z).mul(2.8),
+                magmaTime.mul(-0.7),
+              ).mul(0.45),
+            ),
+          smoothstep(1.2, 1.8, uCausticLayers),
+        )
+      : magmaNoise1;
+  const magmaCentered = uv().sub(vec2(0.5, 0.5)).mul(2.0);
+  const magmaRadFade = smoothstep(1.08, 0.25, length(magmaCentered));
+  const crackHeat = pow(clamp(magmaNoise.mul(1.28), 0.0, 1.0), 2.2).mul(
+    magmaRadFade.mul(0.7).add(0.3),
+  );
+  const calderaColor = mix(
+    vec3(0.11, 0.03, 0.05),
+    vec3(0.88, 0.18, 0.04),
+    smoothstep(0.12, 0.55, crackHeat),
+  );
+  magmaCaldera.colorNode = mix(
+    calderaColor,
+    vec3(1.0, 0.78, 0.24),
+    smoothstep(0.52, 0.92, crackHeat),
+  ).mul(magmaRadFade.mul(0.65).add(0.65));
+
   let currentBubbleMode = initialPreset.bubbleMaterialMode;
 
   return {
@@ -572,6 +678,9 @@ export function createSharedTslMaterials(
     aimThread,
     aimTargetRipple,
     telegraphFissure,
+    finGossamerSss,
+    urchinSpineSss,
+    magmaCaldera,
     currentFlow,
     biolumEmissive,
     setCameraRayTargets(camPos, pipPos) {
@@ -624,6 +733,9 @@ export function createSharedTslMaterials(
       aimThread.dispose();
       aimTargetRipple.dispose();
       telegraphFissure.dispose();
+      finGossamerSss.dispose();
+      urchinSpineSss.dispose();
+      magmaCaldera.dispose();
       currentFlow.dispose();
       biolumEmissive.dispose();
     },

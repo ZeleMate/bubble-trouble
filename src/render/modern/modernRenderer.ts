@@ -60,6 +60,7 @@ import {
   createAbyssalSeabedBowlGeometry,
   createAnemoneRosetteGeometry,
   createBrokenArchGeometry,
+  createCalderaRimGeometry,
   createFlutedColumnGeometry,
   createKelpRibbonGeometry,
   createMantaSilhouetteGeometry,
@@ -71,6 +72,10 @@ import {
   createTableCoralGeometry,
   createTemplePlinthGeometry,
 } from "./environmentGeometry.js";
+import {
+  ModelAnimationController,
+  type CanonicalAnimClipState,
+} from "./animationMixer.js";
 import {
   computeFlagstoneVariation,
   planBrazierCelebrationBubbles,
@@ -123,6 +128,7 @@ import type { ModernRenderBackend } from "./webgpuPipeline.js";
 const MAX_FLOOR_INSTANCES = 195;
 const MAX_WALL_INSTANCES = 260;
 const MAX_BUBBLE_INSTANCES = 195;
+const MAX_ACTOR_SHADOWS = 64;
 const MAX_TELEGRAPH_INSTANCES = 195;
 const MAX_EXPLOSION_INSTANCES = 64;
 const MAX_PARTICLE_INSTANCES = 448;
@@ -203,13 +209,62 @@ interface PooledBubbleRefs {
   appliedBronze: boolean | null;
 }
 
+interface PooledEnemyRefs {
+  readonly gossamerFins: readonly Object3D[];
+  readonly urchinSpines: Mesh | null;
+  readonly chromatophoreMaterials: readonly MeshStandardMaterial[];
+  readonly bronzeMaterials: readonly MeshStandardMaterial[];
+  readonly coralMaterials: readonly MeshStandardMaterial[];
+  readonly volcanicMaterials: readonly MeshStandardMaterial[];
+  readonly crabClawLeft: Object3D | undefined;
+  readonly crabClawRight: Object3D | undefined;
+  readonly jellyBell: Mesh | null;
+  readonly jellyNucleus: Mesh | null;
+  appliedChromatophore: boolean;
+  appliedBronze: boolean | null;
+  appliedCoral: boolean | null;
+  appliedVolcanic: boolean | null;
+}
+
+interface PipAlphaMaterialState {
+  readonly mat: MeshStandardMaterial;
+  readonly baseEmissiveHex: string;
+  readonly baseEmissiveIntensity: number;
+}
+
+interface PipRigRefs {
+  readonly tailFin: Object3D | undefined;
+  readonly finLeft: Object3D | undefined;
+  readonly finRight: Object3D | undefined;
+  readonly dorsalFin: Object3D | undefined;
+  readonly gossamerFins: readonly Object3D[];
+  readonly bronzeMaterials: readonly MeshStandardMaterial[];
+  readonly alphaMaterials: readonly PipAlphaMaterialState[];
+  appliedBronze: boolean | null;
+  readonly mixer: ModelAnimationController | null;
+}
+
+interface BossRigRefs {
+  readonly volcanicMaterials: readonly MeshStandardMaterial[];
+  readonly bronzeMaterials: readonly MeshStandardMaterial[];
+  readonly armorPlates: readonly (Object3D | undefined)[];
+  readonly crownGem: Mesh | null;
+  appliedBronze: boolean | null;
+  appliedVolcanic: boolean | null;
+  readonly mixer: ModelAnimationController | null;
+}
+
 interface PooledEntityEntry {
   readonly instance: ModelInstance;
   readonly modelId: ModelId;
   readonly extraRing: Mesh | null;
   readonly extraGeo: BufferGeometry | null;
   readonly extraMat: Material | null;
+  readonly trappedBubble: Mesh | null;
+  readonly trappedBubbleGeo: BufferGeometry | null;
   readonly bubbleRefs: PooledBubbleRefs | null;
+  readonly enemyRefs: PooledEnemyRefs | null;
+  readonly mixer: ModelAnimationController | null;
 }
 
 interface BrazierRig {
@@ -273,9 +328,15 @@ export class ModernRenderer implements Renderer {
   private spawnerInstanced: InstancedMesh | null = null;
   private restingClearBubbleInstanced: InstancedMesh | null = null;
   private bubbleCausticPuddleInstanced: InstancedMesh | null = null;
+  private actorContactShadowInstanced: InstancedMesh | null = null;
   private telegraphInstanced: InstancedMesh | null = null;
   private aimThreadMesh: Mesh | null = null;
   private aimTargetRippleMesh: Mesh | null = null;
+  private calderaRiftMesh: Mesh | null = null;
+  private calderaRimMesh: Mesh | null = null;
+  private calderaMat: MeshStandardMaterial | null = null;
+  private calderaUnderLight: PointLight | null = null;
+  private appliedCalderaHigh: boolean | null = null;
   private explosionInstanced: InstancedMesh | null = null;
   private particleInstanced: InstancedMesh | null = null;
 
@@ -298,7 +359,9 @@ export class ModernRenderer implements Renderer {
   private fishInstanced: InstancedMesh | null = null;
 
   private pipInstance: ModelInstance | null = null;
+  private pipRefs: PipRigRefs | null = null;
   private bossInstance: ModelInstance | null = null;
+  private bossRefs: BossRigRefs | null = null;
   private bossShieldMesh: Mesh | null = null;
   private tentaclePool: ModelInstance[] = [];
   private bubblePool = new Map<number, PooledEntityEntry>();
@@ -706,6 +769,48 @@ export class ModernRenderer implements Renderer {
       false,
       "instanced_bubble_caustic_puddles",
     );
+    const contactShadowGeo = new PlaneGeometry(1, 1);
+    contactShadowGeo.rotateX(-Math.PI / 2);
+    this.actorContactShadowInstanced = mkInstanced(
+      contactShadowGeo,
+      new MeshBasicMaterial({
+        map: this.proceduralTextures?.contactShadow ?? null,
+        color: "#ffffff",
+        transparent: true,
+        opacity: 0.76,
+        depthWrite: false,
+      }),
+      MAX_ACTOR_SHADOWS,
+      false,
+      false,
+      "instanced_actor_contact_shadows",
+    );
+
+    const calderaRiftGeo = new PlaneGeometry(3.05, 3.05);
+    calderaRiftGeo.rotateX(-Math.PI / 2);
+    const calderaRiftMesh = new Mesh(calderaRiftGeo, mats.magmaCaldera);
+    calderaRiftMesh.name = "kraken_caldera_rift";
+    calderaRiftMesh.position.set(0, -0.22, 0);
+    calderaRiftMesh.visible = false;
+    scene.add(calderaRiftMesh);
+    this.calderaRiftMesh = calderaRiftMesh;
+
+    const texCaldera = this.proceduralTextures;
+    const calderaMat = new MeshStandardMaterial({
+      color: "#1B131D",
+      roughness: 0.65,
+      metalness: 0.25,
+      normalMap: texCaldera?.volcanicBasalt.normalMap ?? null,
+      roughnessMap: texCaldera?.volcanicBasalt.roughnessMap ?? null,
+      emissive: "#FF420E",
+      emissiveIntensity: 0.14,
+    });
+    this.calderaMat = calderaMat;
+    const calderaRimMesh = new Mesh(createCalderaRimGeometry(), calderaMat);
+    calderaRimMesh.name = "kraken_caldera_rim";
+    calderaRimMesh.visible = false;
+    scene.add(calderaRimMesh);
+    this.calderaRimMesh = calderaRimMesh;
     this.telegraphInstanced = mkInstanced(
       new PlaneGeometry(0.9, 0.9),
       mats.telegraphFissure,
@@ -1006,13 +1111,15 @@ export class ModernRenderer implements Renderer {
     );
     this.syncEnvironmentInstances(plan, palette, braziers);
     this.syncCathedralReactivity(scene, plan, palette, preset, braziers);
+    this.syncCaldera(scene, plan, preset);
     this.syncBubbles(plan, preset);
     this.syncPushAimLane(plan.pushAimLane);
-    this.syncPip(plan.pip);
-    this.syncEnemies(plan.enemies);
+    this.syncPip(plan.pip, plan, preset, dtSec);
+    this.syncEnemies(plan.enemies, plan, preset, dtSec);
     this.syncInkTraps(plan);
     this.syncDrifters(plan);
-    this.syncBossAndTentacles(plan);
+    this.syncActorContactShadows(plan);
+    this.syncBossAndTentacles(plan, preset, dtSec);
     this.syncArcadeVfx(plan);
     this.syncDynamicLights(plan);
 
@@ -1796,13 +1903,13 @@ export class ModernRenderer implements Renderer {
     pool: Map<number, PooledEntityEntry>,
     id: number,
     modelId: ModelId,
-    withRing = false,
+    mode: "none" | "bubble" | "enemy" = "none",
   ): PooledEntityEntry {
     const existing = pool.get(id);
-    if (existing?.modelId === modelId) {
-      return existing;
-    }
     if (existing !== undefined) {
+      if (existing.modelId === modelId) {
+        return existing;
+      }
       this.disposePoolEntry(existing);
     }
 
@@ -1810,8 +1917,12 @@ export class ModernRenderer implements Renderer {
     let extraRing: Mesh | null = null;
     let extraGeo: BufferGeometry | null = null;
     let extraMat: Material | null = null;
+    let trappedBubble: Mesh | null = null;
+    let trappedBubbleGeo: BufferGeometry | null = null;
     let bubbleRefs: PooledBubbleRefs | null = null;
-    if (withRing) {
+    let enemyRefs: PooledEnemyRefs | null = null;
+
+    if (mode !== "none") {
       extraGeo = new TorusGeometry(0.41, 0.032, 6, 18);
       extraMat = new MeshBasicMaterial({ color: "#ffffff", transparent: true });
       extraRing = new Mesh(extraGeo, extraMat);
@@ -1821,35 +1932,93 @@ export class ModernRenderer implements Renderer {
       instance.root.add(extraRing);
 
       const bronzeMaterialSet = new Set<MeshStandardMaterial>();
+      const coralMaterialSet = new Set<MeshStandardMaterial>();
+      const volcanicMaterialSet = new Set<MeshStandardMaterial>();
+      const chromatophoreMaterialSet = new Set<MeshStandardMaterial>();
+      const gossamerFins: Object3D[] = [];
+
       instance.root.traverse((obj) => {
-        if (
-          obj instanceof Mesh &&
-          obj.userData.bronzeMap === true &&
-          obj.material instanceof MeshStandardMaterial
-        ) {
-          bronzeMaterialSet.add(obj.material);
+        if (!(obj instanceof Mesh)) {
+          return;
+        }
+        if (obj.userData.gossamerFin === true) {
+          gossamerFins.push(obj);
+        }
+        if (obj.material instanceof MeshStandardMaterial) {
+          if (obj.userData.bronzeMap === true) {
+            bronzeMaterialSet.add(obj.material);
+          }
+          if (obj.userData.coralNormalMap === true) {
+            coralMaterialSet.add(obj.material);
+          }
+          if (obj.userData.volcanicMap === true) {
+            volcanicMaterialSet.add(obj.material);
+          }
+          if (obj.userData.chromatophore === true) {
+            chromatophoreMaterialSet.add(obj.material);
+          }
         }
       });
-      const shellObj = instance.root.getObjectByName("bubble_shell");
-      const jewelCoreObj = instance.root.getObjectByName("jewel_core");
-      const jewelAuraObj = instance.root.getObjectByName("jewel_aura");
-      const mineVentsObj = instance.root.getObjectByName("mine_ember_vents");
-      const { limbs } = instance.subGroups;
-      bubbleRefs = {
-        shell: shellObj instanceof Mesh ? shellObj : null,
-        bronzeMaterials: [...bronzeMaterialSet],
-        bouncePips: [1, 2, 3].map((i) =>
-          limbs?.getObjectByName(`bounce_pip_${String(i)}`),
-        ),
-        jewelCore: jewelCoreObj instanceof Mesh ? jewelCoreObj : null,
-        jewelFiligree: instance.root.getObjectByName("jewel_filigree"),
-        jewelAura: jewelAuraObj instanceof Mesh ? jewelAuraObj : null,
-        mineVents: mineVentsObj instanceof Mesh ? mineVentsObj : null,
-        mineSpark: instance.root.getObjectByName("mine_spark"),
-        mineSuperRing: instance.root.getObjectByName("mine_super_ring"),
-        appliedBronze: null,
-      };
+
+      if (mode === "bubble") {
+        const shellObj = instance.root.getObjectByName("bubble_shell");
+        const jewelCoreObj = instance.root.getObjectByName("jewel_core");
+        const jewelAuraObj = instance.root.getObjectByName("jewel_aura");
+        const mineVentsObj = instance.root.getObjectByName("mine_ember_vents");
+        const { limbs } = instance.subGroups;
+        bubbleRefs = {
+          shell: shellObj instanceof Mesh ? shellObj : null,
+          bronzeMaterials: [...bronzeMaterialSet],
+          bouncePips: [1, 2, 3].map((i) =>
+            limbs?.getObjectByName(`bounce_pip_${String(i)}`),
+          ),
+          jewelCore: jewelCoreObj instanceof Mesh ? jewelCoreObj : null,
+          jewelFiligree: instance.root.getObjectByName("jewel_filigree"),
+          jewelAura: jewelAuraObj instanceof Mesh ? jewelAuraObj : null,
+          mineVents: mineVentsObj instanceof Mesh ? mineVentsObj : null,
+          mineSpark: instance.root.getObjectByName("mine_spark"),
+          mineSuperRing: instance.root.getObjectByName("mine_super_ring"),
+          appliedBronze: null,
+        };
+      } else {
+        const spinesObj = instance.root.getObjectByName("urchin_spines");
+        const jellyBellObj = instance.root.getObjectByName("jelly_bell");
+        const jellyNucObj = instance.root.getObjectByName("jelly_nucleus");
+        trappedBubbleGeo = new SphereGeometry(0.42, 12, 8);
+        trappedBubble = new Mesh(
+          trappedBubbleGeo,
+          this.materials?.bubblePhysical ?? extraMat,
+        );
+        trappedBubble.name = "enemy_trapped_bubble";
+        trappedBubble.position.y = 0.42;
+        trappedBubble.castShadow = false;
+        trappedBubble.receiveShadow = false;
+        trappedBubble.visible = false;
+        instance.root.add(trappedBubble);
+
+        enemyRefs = {
+          gossamerFins,
+          urchinSpines: spinesObj instanceof Mesh ? spinesObj : null,
+          chromatophoreMaterials: [...chromatophoreMaterialSet],
+          bronzeMaterials: [...bronzeMaterialSet],
+          coralMaterials: [...coralMaterialSet],
+          volcanicMaterials: [...volcanicMaterialSet],
+          crabClawLeft: instance.root.getObjectByName("crab_claw_left"),
+          crabClawRight: instance.root.getObjectByName("crab_claw_right"),
+          jellyBell: jellyBellObj instanceof Mesh ? jellyBellObj : null,
+          jellyNucleus: jellyNucObj instanceof Mesh ? jellyNucObj : null,
+          appliedChromatophore: false,
+          appliedBronze: null,
+          appliedCoral: null,
+          appliedVolcanic: null,
+        };
+      }
     }
+
+    const mixer =
+      instance.clips.length > 0
+        ? new ModelAnimationController(instance.root, instance.clips)
+        : null;
 
     this.scene?.add(instance.root);
     const entry: PooledEntityEntry = {
@@ -1858,16 +2027,22 @@ export class ModernRenderer implements Renderer {
       extraRing,
       extraGeo,
       extraMat,
+      trappedBubble,
+      trappedBubbleGeo,
       bubbleRefs,
+      enemyRefs,
+      mixer,
     };
     pool.set(id, entry);
     return entry;
   }
 
   private disposePoolEntry(entry: PooledEntityEntry): void {
+    entry.mixer?.dispose();
     entry.instance.dispose();
     entry.extraGeo?.dispose();
     entry.extraMat?.dispose();
+    entry.trappedBubbleGeo?.dispose();
   }
 
   private pruneUnusedPool(
@@ -1982,7 +2157,7 @@ export class ModernRenderer implements Renderer {
         this.bubblePool,
         b.entityId,
         b.modelId,
-        true,
+        "bubble",
       );
       const { root, subGroups } = entry.instance;
       const refs = entry.bubbleRefs;
@@ -2138,45 +2313,270 @@ export class ModernRenderer implements Renderer {
     this.pruneUnusedPool(this.bubblePool, activeIds);
   }
 
-  private syncPip(pip: PlannedPip3d): void {
+  private syncCaldera(
+    scene: Scene,
+    plan: ModernScenePlan,
+    preset: ReturnType<typeof resolveQualityPreset>,
+  ): void {
+    const center = plan.calderaCenter;
+    const active = center !== null;
+    const isHigh = preset.quality === "high";
+
+    if (this.calderaRiftMesh !== null) {
+      this.calderaRiftMesh.visible = active;
+      if (center !== null) {
+        this.calderaRiftMesh.position.set(center.x, -0.22, center.z);
+      }
+    }
+    if (this.calderaRimMesh !== null) {
+      this.calderaRimMesh.visible = active;
+      if (center !== null) {
+        this.calderaRimMesh.position.set(center.x, 0, center.z);
+      }
+    }
+    if (
+      this.calderaMat !== null &&
+      this.proceduralTextures !== null &&
+      this.appliedCalderaHigh !== isHigh
+    ) {
+      this.appliedCalderaHigh = isHigh;
+      const basalt = this.proceduralTextures.volcanicBasalt;
+      this.calderaMat.normalMap = isHigh ? basalt.normalMap : null;
+      this.calderaMat.roughnessMap = isHigh ? basalt.roughnessMap : null;
+      this.calderaMat.needsUpdate = true;
+    }
+
+    if (center !== null && isHigh) {
+      if (this.calderaUnderLight === null) {
+        const light = new PointLight("#FF5A1F", 3.2, 8.5, 1.8);
+        light.name = "kraken_caldera_underlight";
+        scene.add(light);
+        this.calderaUnderLight = light;
+      }
+      const pulse = plan.suppressMotion
+        ? 3.2
+        : 2.9 + 0.55 * Math.sin(plan.elapsedSec * 4.2);
+      this.calderaUnderLight.intensity = pulse;
+      this.calderaUnderLight.position.set(center.x, 0.32, center.z);
+    } else if (this.calderaUnderLight !== null) {
+      this.calderaUnderLight.removeFromParent();
+      this.calderaUnderLight.dispose();
+      this.calderaUnderLight = null;
+    }
+  }
+
+  private syncActorContactShadows(plan: ModernScenePlan): void {
+    const inst = this.actorContactShadowInstanced;
+    if (inst === null) {
+      return;
+    }
+    let count = 0;
+    const addShadow = (x: number, z: number, scale: number): void => {
+      if (count >= MAX_ACTOR_SHADOWS) return;
+      this.setInstanceTransform(
+        inst,
+        count,
+        x,
+        0.012,
+        z,
+        0,
+        0,
+        0,
+        scale,
+        1,
+        scale,
+      );
+      count += 1;
+    };
+
+    if (plan.pip.alpha > 0.05) {
+      addShadow(plan.pip.x, plan.pip.z, 0.72 * plan.pip.scale);
+    }
+    for (const enemy of plan.enemies) {
+      addShadow(enemy.x, enemy.z, 0.74 * enemy.scale);
+    }
+    for (const drifter of plan.drifters) {
+      addShadow(drifter.x, drifter.z, 0.64);
+    }
+    for (const tentacle of plan.tentacles) {
+      addShadow(tentacle.x, tentacle.z, 0.78);
+    }
+    inst.count = count;
+    inst.instanceMatrix.needsUpdate = true;
+  }
+
+  private syncPip(
+    pip: PlannedPip3d,
+    plan: ModernScenePlan,
+    preset: ReturnType<typeof resolveQualityPreset>,
+    dtSec: number,
+  ): void {
     if (this.scene === null) {
       return;
     }
-    this.pipInstance ??= (() => {
+    if (this.pipInstance === null) {
       const inst = this.modelRegistry.createInstance("pip");
       this.scene.add(inst.root);
-      return inst;
-    })();
+      this.pipInstance = inst;
+
+      const bronzeSet = new Set<MeshStandardMaterial>();
+      const alphaMap = new Map<MeshStandardMaterial, PipAlphaMaterialState>();
+      const gossamerFins: Object3D[] = [];
+      inst.root.traverse((obj) => {
+        if (!(obj instanceof Mesh)) {
+          return;
+        }
+        if (obj.userData.gossamerFin === true) {
+          gossamerFins.push(obj);
+        }
+        if (obj.material instanceof MeshStandardMaterial) {
+          if (!alphaMap.has(obj.material)) {
+            alphaMap.set(obj.material, {
+              mat: obj.material,
+              baseEmissiveHex: `#${obj.material.emissive.getHexString()}`,
+              baseEmissiveIntensity: obj.material.emissiveIntensity,
+            });
+          }
+          if (obj.userData.bronzeMap === true) {
+            bronzeSet.add(obj.material);
+          }
+        }
+      });
+      this.pipRefs = {
+        tailFin: inst.root.getObjectByName("pip_tail_fin"),
+        finLeft: inst.root.getObjectByName("pip_fin_left"),
+        finRight: inst.root.getObjectByName("pip_fin_right"),
+        dorsalFin: inst.root.getObjectByName("pip_dorsal_fin"),
+        gossamerFins,
+        bronzeMaterials: [...bronzeSet],
+        alphaMaterials: [...alphaMap.values()],
+        appliedBronze: null,
+        mixer:
+          inst.clips.length > 0
+            ? new ModelAnimationController(inst.root, inst.clips)
+            : null,
+      };
+    }
 
     const { root, subGroups } = this.pipInstance;
-    root.position.set(pip.x, pip.y, pip.z);
-    root.rotation.set(0, pip.yaw, 0);
-    root.scale.setScalar(pip.scale);
+    const refs = this.pipRefs;
+    const isHigh = preset.quality === "high";
+    const tex = this.proceduralTextures;
+    const mats = this.materials;
 
-    if (subGroups.limbs !== null) {
-      const flap =
-        pip.animState === "move"
-          ? Math.sin(pip.animPhase * 12) * 0.25
-          : pip.animState === "push"
-            ? 0.4
-            : Math.sin(pip.animPhase * 3) * 0.08;
-      subGroups.limbs.rotation.z = flap;
+    root.position.set(pip.x, pip.y, pip.z);
+    if (pip.celebrating && !plan.suppressMotion) {
+      root.rotation.set(
+        Math.sin(plan.elapsedSec * 5) * 0.14,
+        pip.yaw,
+        plan.elapsedSec * Math.PI * 2.2,
+      );
+    } else if (pip.animState === "push" && !plan.suppressMotion) {
+      root.rotation.set(0.14, pip.yaw, 0);
+    } else {
+      root.rotation.set(0, pip.yaw, 0);
+    }
+
+    if (pip.animState === "push" && !plan.suppressMotion) {
+      root.scale.set(pip.scale * 1.1, pip.scale * 1.04, pip.scale * 0.94);
+    } else {
+      root.scale.setScalar(pip.scale);
+    }
+
+    if (mats !== null && refs !== null) {
+      for (const fin of refs.gossamerFins) {
+        if (fin instanceof Mesh && fin.material !== mats.finGossamerSss) {
+          fin.material = mats.finGossamerSss;
+        }
+      }
+    }
+    if (tex !== null && refs !== null && refs.appliedBronze !== isHigh) {
+      refs.appliedBronze = isHigh;
+      for (const mat of refs.bronzeMaterials) {
+        mat.normalMap = isHigh ? tex.bronze.normalMap : null;
+        mat.roughnessMap = isHigh ? tex.bronze.roughnessMap : null;
+        mat.roughness = isHigh ? 1.0 : 0.32;
+        mat.needsUpdate = true;
+      }
+    }
+
+    if (refs !== null) {
+      const finFreq = pip.celebrating
+        ? 18
+        : pip.animState === "move"
+          ? 13
+          : 3.5;
+      const finAmp = pip.celebrating
+        ? 0.42
+        : pip.animState === "move"
+          ? 0.32
+          : 0.1;
+      const wave = plan.suppressMotion
+        ? 0
+        : Math.sin(pip.animPhase * finFreq) * finAmp;
+      if (refs.tailFin !== undefined) {
+        refs.tailFin.rotation.y = wave * 1.25;
+      }
+      if (refs.finLeft !== undefined) {
+        refs.finLeft.rotation.z = wave;
+      }
+      if (refs.finRight !== undefined) {
+        refs.finRight.rotation.z = -wave;
+      }
+      if (refs.dorsalFin !== undefined) {
+        refs.dorsalFin.rotation.z = wave * 0.45;
+      }
+      if (subGroups.limbs !== null) {
+        subGroups.limbs.rotation.z = pip.animState === "push" ? 0.18 : 0;
+      }
+      for (const state of refs.alphaMaterials) {
+        const wantTrans = pip.alpha < 1;
+        if (
+          state.mat.transparent !== wantTrans ||
+          state.mat.opacity !== pip.alpha
+        ) {
+          state.mat.transparent = wantTrans;
+          state.mat.opacity = pip.alpha;
+        }
+        if (pip.isInvisible) {
+          state.mat.emissive.set(MODERN_ENTITY_COLORS.invisViolet);
+          state.mat.emissiveIntensity = Math.max(
+            0.35,
+            state.baseEmissiveIntensity,
+          );
+        } else {
+          state.mat.emissive.set(state.baseEmissiveHex);
+          state.mat.emissiveIntensity = state.baseEmissiveIntensity;
+        }
+      }
+      if (refs.mixer !== null) {
+        const clipState: CanonicalAnimClipState =
+          pip.animState === "dying"
+            ? "hit"
+            : pip.animState === "push"
+              ? "telegraph"
+              : pip.animState === "move"
+                ? "move"
+                : "idle";
+        refs.mixer.update(clipState, dtSec, plan.suppressMotion);
+      }
     }
 
     if (subGroups.telegraph !== null) {
       subGroups.telegraph.visible = pip.statusColor !== null;
     }
-
-    root.traverse((obj) => {
-      if (obj instanceof Mesh && obj.material instanceof MeshStandardMaterial) {
-        obj.material.transparent = pip.alpha < 1;
-        obj.material.opacity = pip.alpha;
-      }
-    });
   }
 
-  private syncEnemies(enemies: readonly PlannedEnemy3d[]): void {
+  private syncEnemies(
+    enemies: readonly PlannedEnemy3d[],
+    plan: ModernScenePlan,
+    preset: ReturnType<typeof resolveQualityPreset>,
+    dtSec: number,
+  ): void {
     const activeIds = new Set<number>();
+    const mats = this.materials;
+    const tex = this.proceduralTextures;
+    const isHigh = preset.quality === "high";
 
     for (const enemy of enemies) {
       activeIds.add(enemy.entityId);
@@ -2184,17 +2584,109 @@ export class ModernRenderer implements Renderer {
         this.enemyPool,
         enemy.entityId,
         enemy.modelId,
-        true,
+        "enemy",
       );
       const { root, subGroups } = entry.instance;
+      const refs = entry.enemyRefs;
       root.position.set(enemy.x, enemy.y, enemy.z);
       root.rotation.set(0, enemy.yaw, 0);
       root.scale.setScalar(enemy.scale);
 
+      if (mats !== null && refs !== null) {
+        if (
+          refs.urchinSpines !== null &&
+          refs.urchinSpines.material !== mats.urchinSpineSss
+        ) {
+          refs.urchinSpines.material = mats.urchinSpineSss;
+        }
+        for (const fin of refs.gossamerFins) {
+          if (fin instanceof Mesh && fin.material !== mats.finGossamerSss) {
+            fin.material = mats.finGossamerSss;
+          }
+        }
+      }
+
+      if (tex !== null && refs !== null) {
+        if (
+          !refs.appliedChromatophore &&
+          refs.chromatophoreMaterials.length > 0
+        ) {
+          refs.appliedChromatophore = true;
+          for (const mat of refs.chromatophoreMaterials) {
+            mat.map = tex.chromatophore.map;
+            mat.emissiveMap = tex.chromatophore.emissiveMap;
+            mat.needsUpdate = true;
+          }
+        }
+        if (refs.appliedBronze !== isHigh && refs.bronzeMaterials.length > 0) {
+          refs.appliedBronze = isHigh;
+          for (const mat of refs.bronzeMaterials) {
+            mat.normalMap = isHigh ? tex.bronze.normalMap : null;
+            mat.roughnessMap = isHigh ? tex.bronze.roughnessMap : null;
+            mat.needsUpdate = true;
+          }
+        }
+        if (refs.appliedCoral !== isHigh && refs.coralMaterials.length > 0) {
+          refs.appliedCoral = isHigh;
+          for (const mat of refs.coralMaterials) {
+            mat.normalMap = isHigh ? tex.coralStone.normalMap : null;
+            mat.roughnessMap = isHigh ? tex.coralStone.roughnessMap : null;
+            mat.needsUpdate = true;
+          }
+        }
+        if (
+          refs.appliedVolcanic !== isHigh &&
+          refs.volcanicMaterials.length > 0
+        ) {
+          refs.appliedVolcanic = isHigh;
+          for (const mat of refs.volcanicMaterials) {
+            mat.normalMap = isHigh ? tex.volcanicBasalt.normalMap : null;
+            mat.roughnessMap = isHigh ? tex.volcanicBasalt.roughnessMap : null;
+            mat.needsUpdate = true;
+          }
+        }
+      }
+
+      if (refs !== null) {
+        for (const mat of refs.chromatophoreMaterials) {
+          mat.emissiveIntensity =
+            enemy.telegraphKind === "spit"
+              ? 1.15 + enemy.telegraphIntensity * 1.45
+              : 0.55;
+        }
+        if (
+          enemy.archetype === "crab" &&
+          refs.crabClawLeft !== undefined &&
+          refs.crabClawRight !== undefined
+        ) {
+          const pinch =
+            enemy.telegraphKind === "push"
+              ? -0.35 - Math.sin(enemy.animPhase * 22) * 0.25
+              : Math.sin(enemy.animPhase * 6) * 0.12;
+          refs.crabClawLeft.rotation.x = pinch;
+          refs.crabClawRight.rotation.x = pinch;
+        }
+        if (enemy.archetype === "jelly") {
+          const bellPulse = plan.suppressMotion
+            ? 1
+            : 1 + Math.sin(enemy.animPhase * 5.2) * 0.12;
+          if (refs.jellyBell !== null) {
+            refs.jellyBell.scale.set(
+              bellPulse,
+              1 / Math.max(0.85, bellPulse),
+              bellPulse,
+            );
+          }
+          if (refs.jellyNucleus !== null && !plan.suppressMotion) {
+            refs.jellyNucleus.rotation.y = enemy.animPhase * 1.8;
+          }
+        }
+      }
+
       if (subGroups.limbs !== null) {
         subGroups.limbs.rotation.y =
           enemy.archetype === "urchin"
-            ? enemy.animPhase * 1.4
+            ? enemy.animPhase * (enemy.telegraphKind !== null ? 2.6 : 1.4)
             : Math.sin(enemy.animPhase * 8) * 0.22;
       }
       if (subGroups.tentacles !== null) {
@@ -2203,11 +2695,34 @@ export class ModernRenderer implements Renderer {
       if (subGroups.telegraph !== null) {
         subGroups.telegraph.visible = enemy.telegraphKind !== null;
       }
+
+      const isCaged =
+        enemy.lifecycle === "trapped" || enemy.lifecycle === "incubating";
+      if (entry.trappedBubble !== null) {
+        entry.trappedBubble.visible = isCaged;
+        if (isCaged) {
+          const bubbleMat = mats?.getBubbleTierMaterial(
+            enemy.lifecycle === "incubating" ? 1 : 0,
+          );
+          if (
+            bubbleMat !== undefined &&
+            entry.trappedBubble.material !== bubbleMat
+          ) {
+            entry.trappedBubble.material = bubbleMat;
+          }
+          const wobble =
+            enemy.trappedWarning && !plan.suppressMotion
+              ? 1 + Math.sin(plan.elapsedSec * 28) * 0.08
+              : 1;
+          entry.trappedBubble.scale.setScalar(wobble);
+        }
+      }
+
       if (
         entry.extraRing !== null &&
         entry.extraMat instanceof MeshBasicMaterial
       ) {
-        if (enemy.lifecycle === "trapped" || enemy.lifecycle === "incubating") {
+        if (isCaged) {
           entry.extraRing.visible = true;
           entry.extraRing.position.y = 0.35;
           entry.extraMat.color.set(
@@ -2220,6 +2735,15 @@ export class ModernRenderer implements Renderer {
         } else {
           entry.extraRing.visible = false;
         }
+      }
+
+      if (entry.mixer !== null) {
+        const clipState: CanonicalAnimClipState = isCaged
+          ? "trapped"
+          : enemy.telegraphKind !== null
+            ? "telegraph"
+            : "move";
+        entry.mixer.update(clipState, dtSec, plan.suppressMotion);
       }
     }
 
@@ -2284,14 +2808,21 @@ export class ModernRenderer implements Renderer {
     this.pruneUnusedPool(this.drifterPool, activeIds);
   }
 
-  private syncBossAndTentacles(plan: ModernScenePlan): void {
+  private syncBossAndTentacles(
+    plan: ModernScenePlan,
+    preset: ReturnType<typeof resolveQualityPreset>,
+    dtSec: number,
+  ): void {
+    const tex = this.proceduralTextures;
+    const isHigh = preset.quality === "high";
+
     if (plan.boss === null) {
       if (this.bossInstance !== null) {
         this.bossInstance.root.visible = false;
       }
     } else {
       if (this.bossInstance === null && this.scene !== null) {
-        this.bossInstance = this.modelRegistry.createInstance("abyssal_kraken");
+        const inst = this.modelRegistry.createInstance("abyssal_kraken");
         const shieldGeo = new SphereGeometry(1.42, 16, 12);
         const shieldMat = new MeshBasicMaterial({
           color: MODERN_ENTITY_COLORS.krakenShield,
@@ -2300,27 +2831,98 @@ export class ModernRenderer implements Renderer {
           wireframe: true,
         });
         this.bossShieldMesh = new Mesh(shieldGeo, shieldMat);
-        this.bossShieldMesh.position.y = 1.05;
-        this.bossInstance.root.add(this.bossShieldMesh);
-        this.scene.add(this.bossInstance.root);
+        this.bossShieldMesh.position.y = 1.15;
+        inst.root.add(this.bossShieldMesh);
+        this.scene.add(inst.root);
+        this.bossInstance = inst;
+
+        const volcanicSet = new Set<MeshStandardMaterial>();
+        const bronzeSet = new Set<MeshStandardMaterial>();
+        inst.root.traverse((obj) => {
+          if (
+            obj instanceof Mesh &&
+            obj.material instanceof MeshStandardMaterial
+          ) {
+            if (obj.userData.volcanicMap === true) {
+              volcanicSet.add(obj.material);
+            }
+            if (obj.userData.bronzeMap === true) {
+              bronzeSet.add(obj.material);
+            }
+          }
+        });
+        const gemObj = inst.root.getObjectByName("kraken_crown_gem");
+        this.bossRefs = {
+          volcanicMaterials: [...volcanicSet],
+          bronzeMaterials: [...bronzeSet],
+          armorPlates: [1, 2, 3].map((i) =>
+            inst.subGroups.armorPlates?.getObjectByName(
+              `armor_plate_${String(i)}`,
+            ),
+          ),
+          crownGem: gemObj instanceof Mesh ? gemObj : null,
+          appliedBronze: null,
+          appliedVolcanic: null,
+          mixer:
+            inst.clips.length > 0
+              ? new ModelAnimationController(inst.root, inst.clips)
+              : null,
+        };
       }
       if (this.bossInstance !== null) {
         const b = plan.boss;
         const { root, subGroups } = this.bossInstance;
+        const refs = this.bossRefs;
         root.visible = true;
         root.position.set(b.x, b.y, b.z);
         root.rotation.y = Math.sin(b.animPhase * 1.4) * 0.08;
 
-        if (subGroups.armorPlates !== null) {
-          for (let i = 1; i <= 3; i += 1) {
-            const plate = subGroups.armorPlates.getObjectByName(
-              `armor_plate_${String(i)}`,
-            );
-            if (plate !== undefined) {
-              plate.visible = i <= b.hp;
+        if (tex !== null && refs !== null) {
+          if (refs.appliedVolcanic !== isHigh) {
+            refs.appliedVolcanic = isHigh;
+            for (const mat of refs.volcanicMaterials) {
+              mat.normalMap = isHigh ? tex.volcanicBasalt.normalMap : null;
+              mat.roughnessMap = isHigh
+                ? tex.volcanicBasalt.roughnessMap
+                : null;
+              mat.needsUpdate = true;
+            }
+          }
+          if (refs.appliedBronze !== isHigh) {
+            refs.appliedBronze = isHigh;
+            for (const mat of refs.bronzeMaterials) {
+              mat.normalMap = isHigh ? tex.bronze.normalMap : null;
+              mat.roughnessMap = isHigh ? tex.bronze.roughnessMap : null;
+              mat.needsUpdate = true;
             }
           }
         }
+
+        if (refs !== null) {
+          for (let i = 0; i < 3; i += 1) {
+            const plate = refs.armorPlates[i];
+            if (plate !== undefined) {
+              plate.visible = i + 1 <= b.hp;
+            }
+          }
+          for (const mat of refs.volcanicMaterials) {
+            mat.emissiveIntensity = b.hurtFlash
+              ? 1.95
+              : 0.12 + (b.phase - 1) * 0.18;
+          }
+          if (refs.crownGem !== null && !plan.suppressMotion) {
+            refs.crownGem.rotation.y = plan.elapsedSec * 2.1;
+          }
+          if (refs.mixer !== null) {
+            const clipState: CanonicalAnimClipState = b.hurtFlash
+              ? "hit"
+              : plan.tentacles.length > 0
+                ? "telegraph"
+                : "idle";
+            refs.mixer.update(clipState, dtSec, plan.suppressMotion);
+          }
+        }
+
         if (subGroups.tentacles !== null) {
           subGroups.tentacles.rotation.y = Math.sin(b.animPhase * 2.1) * 0.14;
         }
@@ -2556,6 +3158,8 @@ export class ModernRenderer implements Renderer {
     }
     this.tentaclePool = [];
 
+    this.pipRefs?.mixer?.dispose();
+    this.pipRefs = null;
     this.pipInstance?.dispose();
     this.pipInstance = null;
 
@@ -2564,6 +3168,8 @@ export class ModernRenderer implements Renderer {
       this.bossShieldMesh.removeFromParent();
       this.bossShieldMesh = null;
     }
+    this.bossRefs?.mixer?.dispose();
+    this.bossRefs = null;
     this.bossInstance?.dispose();
     this.bossInstance = null;
 
@@ -2613,6 +3219,7 @@ export class ModernRenderer implements Renderer {
     this.spawnerInstanced?.dispose();
     this.restingClearBubbleInstanced?.dispose();
     this.bubbleCausticPuddleInstanced?.dispose();
+    this.actorContactShadowInstanced?.dispose();
     this.telegraphInstanced?.dispose();
     this.explosionInstanced?.dispose();
     this.particleInstanced?.dispose();
@@ -2634,9 +3241,16 @@ export class ModernRenderer implements Renderer {
     this.spawnerInstanced = null;
     this.restingClearBubbleInstanced = null;
     this.bubbleCausticPuddleInstanced = null;
+    this.actorContactShadowInstanced = null;
     this.telegraphInstanced = null;
     this.aimThreadMesh = null;
     this.aimTargetRippleMesh = null;
+    this.calderaRiftMesh = null;
+    this.calderaRimMesh = null;
+    this.calderaMat = null;
+    this.calderaUnderLight?.dispose();
+    this.calderaUnderLight = null;
+    this.appliedCalderaHigh = null;
     this.explosionInstanced = null;
     this.particleInstanced = null;
     this.columnInstanced = null;
