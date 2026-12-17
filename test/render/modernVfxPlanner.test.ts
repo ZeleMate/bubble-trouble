@@ -85,6 +85,11 @@ function createFakeMaterials(): {
   };
   const floor = new MeshStandardMaterial({ color: "#ffffff" }) as never;
   const wall = new MeshStandardMaterial({ color: "#ffffff" }) as never;
+  const innerWall = new MeshStandardMaterial({ color: "#ffffff" }) as never;
+  const coralSss = new MeshStandardMaterial({ color: "#ffffff" }) as never;
+  const kelpSway = new MeshStandardMaterial({ color: "#ffffff" }) as never;
+  const canopy = new MeshBasicMaterial({ color: "#ffffff" }) as never;
+  const godRay = new MeshBasicMaterial({ color: "#ffffff" }) as never;
   const current = new MeshBasicMaterial({ color: "#74F2FF" }) as never;
   const biolum = new MeshStandardMaterial({ color: "#38F2D6" }) as never;
 
@@ -104,6 +109,11 @@ function createFakeMaterials(): {
     },
     reefCausticsFloor: floor,
     reefCausticsWall: wall,
+    reefCausticsInnerWall: innerWall,
+    coralSss,
+    kelpSway,
+    snellsWindowCanopy: canopy,
+    godRayCurtain: godRay,
     currentFlow: current,
     biolumEmissive: biolum,
     setCameraRayTargets: (camPos, pipPos) => {
@@ -120,6 +130,11 @@ function createFakeMaterials(): {
       }
       (floor as unknown as MeshStandardMaterial).dispose();
       (wall as unknown as MeshStandardMaterial).dispose();
+      (innerWall as unknown as MeshStandardMaterial).dispose();
+      (coralSss as unknown as MeshStandardMaterial).dispose();
+      (kelpSway as unknown as MeshStandardMaterial).dispose();
+      (canopy as unknown as MeshBasicMaterial).dispose();
+      (godRay as unknown as MeshBasicMaterial).dispose();
       (current as unknown as MeshBasicMaterial).dispose();
       (biolum as unknown as MeshStandardMaterial).dispose();
     },
@@ -470,6 +485,41 @@ describe("Modern 3D VFX planner and ModernRenderer", () => {
     expect(highPlan.dynamicLights.length).toBeLessThanOrEqual(8);
     expect(highPlan.boss?.hurtFlash).toBe(true);
     expect(highPlan.tentacles).toHaveLength(6);
+    expect(vfx.brazierCelebrationSec).toBeGreaterThan(0);
+    expect(vfx.wildlifeScareSec).toBeGreaterThan(0);
+    expect(highPlan.brazierCelebrationSec).toBe(vfx.brazierCelebrationSec);
+    expect(highPlan.wildlifeScareSec).toBe(vfx.wildlifeScareSec);
+
+    // PEARL completion and bossSlam also drive brazierCelebrationSec and wildlifeScareSec
+    const pearlSlamVfx = advanceModernVfxState(
+      INITIAL_MODERN_VFX_STATE,
+      {
+        ...frame,
+        events: [
+          {
+            type: "drifterCollected",
+            tick: 30,
+            entityId: 930,
+            kind: "pearl",
+            x: 4,
+            y: 10,
+            points: 5000,
+            letter: "L",
+            pearlCompleted: true,
+          },
+          {
+            type: "bossSlam",
+            tick: 30,
+            lanes: ["N"],
+            tiles: [{ x: 10, y: 4 }],
+          },
+        ],
+      },
+      0.016,
+      false,
+    );
+    expect(pearlSlamVfx.brazierCelebrationSec).toBe(2.4);
+    expect(pearlSlamVfx.wildlifeScareSec).toBe(2.5);
 
     const balancedPlan = planModernScene(
       frame,
@@ -769,6 +819,18 @@ describe("Modern 3D VFX planner and ModernRenderer", () => {
       "act1_shallows",
       "showcase_volcanic",
     ]);
+    expect(
+      captured.scene?.getObjectByName("cathedral_temple_plinth"),
+    ).toBeDefined();
+    expect(
+      captured.scene?.getObjectByName("cathedral_overhead_canopy"),
+    ).toBeDefined();
+    expect(
+      captured.scene?.getObjectByName("instanced_cathedral_columns"),
+    ).toBeInstanceOf(InstancedMesh);
+    expect(
+      captured.scene?.getObjectByName("sanctuary_brazier_bronze_0"),
+    ).toBeInstanceOf(Mesh);
     expect(fakeMats.materials.uPipPos.value.z).toBeCloseTo(
       arenaTileToWorld(bossPlaying.arena.pip.x, bossPlaying.arena.pip.y, 0.45)
         .z,
@@ -1268,7 +1330,7 @@ describe("Modern 3D VFX planner and ModernRenderer", () => {
         innerGeo.computeBoundingBox();
         const outerBox = outerGeo.boundingBox ?? new Box3();
         const innerBox = innerGeo.boundingBox ?? new Box3();
-        expect(outerBox.max.y).toBeCloseTo(0.85, 4);
+        expect(outerBox.max.y).toBeCloseTo(0.24, 4);
         expect(innerBox.max.y).toBeCloseTo(0.68, 4);
         expect(
           (outerWalls.material as MeshStandardMaterial).color.getHexString(),

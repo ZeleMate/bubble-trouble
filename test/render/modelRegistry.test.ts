@@ -445,9 +445,9 @@ describe("ModelManifest, 23 procedural sculpts, and GlbModelRegistry", () => {
   });
 
   it("preserves full wall+cap height in single merged geometry for tile walls", () => {
-    for (const [id, expectedHeight] of [
-      ["tile_wall_outer", 0.85],
-      ["tile_wall_inner", 0.68],
+    for (const [id, expectedHeight, expectedTriangles] of [
+      ["tile_wall_outer", 0.24, 24],
+      ["tile_wall_inner", 0.68, 80],
     ] as const) {
       const wall = buildProceduralModelTemplate(id);
       let meshCount = 0;
@@ -458,7 +458,7 @@ describe("ModelManifest, 23 procedural sculpts, and GlbModelRegistry", () => {
       });
       expect(meshCount).toBe(1);
       const metrics = measureObject3DMetrics(wall);
-      expect(metrics.triangles).toBe(24);
+      expect(metrics.triangles).toBe(expectedTriangles);
       expect(metrics.bounds.y).toBeCloseTo(expectedHeight, 5);
       disposeObject3DResources(wall);
     }

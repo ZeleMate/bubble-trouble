@@ -93,6 +93,8 @@ export interface ModernVfxState {
   readonly captureFlashes: readonly ActiveCaptureFlash3d[];
   readonly scorePopups: readonly ActiveScorePopup3d[];
   readonly bossHurtFlashSec: number;
+  readonly brazierCelebrationSec: number;
+  readonly wildlifeScareSec: number;
 }
 
 export const INITIAL_MODERN_VFX_STATE: ModernVfxState = Object.freeze({
@@ -104,6 +106,8 @@ export const INITIAL_MODERN_VFX_STATE: ModernVfxState = Object.freeze({
   captureFlashes: [],
   scorePopups: [],
   bossHurtFlashSec: 0,
+  brazierCelebrationSec: 0,
+  wildlifeScareSec: 0,
 });
 
 export interface PlannedTile3d {
@@ -289,6 +293,11 @@ export interface PlannedDynamicLight3d {
 export interface ModernScenePlan {
   readonly theme: LevelTheme;
   readonly elapsedSec: number;
+  readonly bonusMultiplier: number;
+  readonly brazierCelebrationSec: number;
+  readonly wildlifeScareSec: number;
+  readonly celebrationActive: boolean;
+  readonly suppressMotion: boolean;
   readonly floorTiles: readonly PlannedTile3d[];
   readonly outerWalls: readonly PlannedTile3d[];
   readonly innerWalls: readonly PlannedTile3d[];
@@ -376,6 +385,12 @@ export function advanceModernVfxState(
 
   let bossHurtFlashSec =
     reset || fastForward ? 0 : Math.max(0, prev.bossHurtFlashSec - safeDt);
+  let brazierCelebrationSec =
+    reset || suppressMotion
+      ? 0
+      : Math.max(0, prev.brazierCelebrationSec - safeDt);
+  let wildlifeScareSec =
+    reset || suppressMotion ? 0 : Math.max(0, prev.wildlifeScareSec - safeDt);
 
   for (const event of events) {
     if (suppressMotion) {
@@ -515,6 +530,7 @@ export function advanceModernVfxState(
         break;
       }
       case "dynamiteDetonated": {
+        wildlifeScareSec = 2.5;
         const pt = arenaTileToWorld(event.x, event.y, 0.45);
         agedBursts.push({
           kind: "blast",
@@ -533,6 +549,7 @@ export function advanceModernVfxState(
         break;
       }
       case "jewelFused": {
+        brazierCelebrationSec = 2.4;
         let sumX = 0;
         let sumZ = 0;
         for (const tile of event.tiles) {
@@ -568,6 +585,9 @@ export function advanceModernVfxState(
         break;
       }
       case "drifterCollected": {
+        if (event.pearlCompleted === true) {
+          brazierCelebrationSec = 2.4;
+        }
         const pt = arenaTileToWorld(event.x, event.y, 0.45);
         agedCaptureFlashes.push({
           kind: "capture_ring",
@@ -666,6 +686,7 @@ export function advanceModernVfxState(
         break;
       }
       case "bossDefeated": {
+        brazierCelebrationSec = 2.4;
         const boss = currState.arena.boss;
         if (boss !== undefined) {
           const pt = arenaTileToWorld(
@@ -701,6 +722,10 @@ export function advanceModernVfxState(
         }
         break;
       }
+      case "bossSlam": {
+        wildlifeScareSec = 2.5;
+        break;
+      }
       default:
         break;
     }
@@ -715,6 +740,8 @@ export function advanceModernVfxState(
     captureFlashes: agedCaptureFlashes,
     scorePopups: agedScorePopups,
     bossHurtFlashSec,
+    brazierCelebrationSec,
+    wildlifeScareSec,
   };
 }
 
@@ -1709,6 +1736,13 @@ export function planModernScene(
   return {
     theme: frame.currState.arena.theme,
     elapsedSec: vfx.elapsedSec,
+    bonusMultiplier: frame.currState.bonusMultiplier,
+    brazierCelebrationSec: vfx.brazierCelebrationSec,
+    wildlifeScareSec: vfx.wildlifeScareSec,
+    celebrationActive:
+      frame.currState.phase === "level_clear" ||
+      frame.currState.phase === "run_won",
+    suppressMotion,
     floorTiles,
     outerWalls,
     innerWalls,

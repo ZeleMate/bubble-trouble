@@ -1,5 +1,8 @@
 import type { LevelTheme } from "../../sim/index.js";
 
+export type OverheadCanopyKind =
+  "snells_window" | "biolum_spores" | "hydrothermal_plumes";
+
 /** Curated 3D PBR lighting, water, and reef material theme for ModernRenderer. */
 export interface ModernThemePalette {
   readonly theme: LevelTheme;
@@ -13,6 +16,13 @@ export interface ModernThemePalette {
   readonly wallOuterCap: string;
   readonly wallInner: string;
   readonly wallInnerCap: string;
+  readonly colonnadeColor: string;
+  readonly coralPrimary: string;
+  readonly coralAccent: string;
+  readonly kelpColor: string;
+  readonly godRayColor: string;
+  readonly canopyColor: string;
+  readonly canopyKind: OverheadCanopyKind;
   readonly causticTint: string;
   readonly causticIntensity: number;
   readonly causticArenaGain: number;
@@ -176,6 +186,13 @@ export const MODERN_THEME_PALETTES: Readonly<
     wallOuterCap: "#5BB8AE",
     wallInner: "#1A4D53",
     wallInnerCap: "#4CA39C",
+    colonnadeColor: "#1B4652",
+    coralPrimary: "#E86E5A",
+    coralAccent: "#FFAC6B",
+    kelpColor: "#2E8A6E",
+    godRayColor: "#9CF0FF",
+    canopyColor: "#B8F6FF",
+    canopyKind: "snells_window",
     causticTint: "#7AEFFF",
     causticIntensity: 0.82,
     causticArenaGain: 0.22,
@@ -210,6 +227,13 @@ export const MODERN_THEME_PALETTES: Readonly<
     wallOuterCap: "#D97577",
     wallInner: "#5E2637",
     wallInnerCap: "#C2656A",
+    colonnadeColor: "#3D263E",
+    coralPrimary: "#F0607E",
+    coralAccent: "#FFB885",
+    kelpColor: "#5C4C8A",
+    godRayColor: "#FFD4CE",
+    canopyColor: "#FFE2D4",
+    canopyKind: "snells_window",
     causticTint: "#FFB0C4",
     causticIntensity: 0.78,
     causticArenaGain: 0.2,
@@ -244,6 +268,13 @@ export const MODERN_THEME_PALETTES: Readonly<
     wallOuterCap: "#5EA86A",
     wallInner: "#184032",
     wallInnerCap: "#4D915A",
+    colonnadeColor: "#193830",
+    coralPrimary: "#4EC48E",
+    coralAccent: "#A6FFB8",
+    kelpColor: "#2D7A4D",
+    godRayColor: "#B5FFD9",
+    canopyColor: "#CCFFE6",
+    canopyKind: "snells_window",
     causticTint: "#7CF5B4",
     causticIntensity: 0.76,
     causticArenaGain: 0.19,
@@ -278,6 +309,13 @@ export const MODERN_THEME_PALETTES: Readonly<
     wallOuterCap: "#7A6FD1",
     wallInner: "#231E42",
     wallInnerCap: "#665BB8",
+    colonnadeColor: "#1B1B3D",
+    coralPrimary: "#6B5CE6",
+    coralAccent: "#A899FF",
+    kelpColor: "#2B326B",
+    godRayColor: "#8098FF",
+    canopyColor: "#8F9CFF",
+    canopyKind: "biolum_spores",
     causticTint: "#9B8CFF",
     causticIntensity: 0.72,
     causticArenaGain: 0.16,
@@ -312,6 +350,13 @@ export const MODERN_THEME_PALETTES: Readonly<
     wallOuterCap: "#38F2D6",
     wallInner: "#1E2045",
     wallInnerCap: "#38F2D6",
+    colonnadeColor: "#181E42",
+    coralPrimary: "#2CE6C8",
+    coralAccent: "#6EFFF0",
+    kelpColor: "#1C5C6E",
+    godRayColor: "#38F2D6",
+    canopyColor: "#54FFE8",
+    canopyKind: "biolum_spores",
     causticTint: "#38F2D6",
     causticIntensity: 0.92,
     causticArenaGain: 0.21,
@@ -346,6 +391,13 @@ export const MODERN_THEME_PALETTES: Readonly<
     wallOuterCap: "#FF7838",
     wallInner: "#3A1614",
     wallInnerCap: "#FF6328",
+    colonnadeColor: "#28191B",
+    coralPrimary: "#D94C2B",
+    coralAccent: "#FF9B42",
+    kelpColor: "#4A2218",
+    godRayColor: "#FF8442",
+    canopyColor: "#FF7838",
+    canopyKind: "hydrothermal_plumes",
     causticTint: "#FF8E42",
     causticIntensity: 0.88,
     causticArenaGain: 0.2,

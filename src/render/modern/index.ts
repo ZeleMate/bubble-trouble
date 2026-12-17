@@ -1,5 +1,7 @@
 export * from "./palette3d.js";
 export * from "./cameraPlanner.js";
+export * from "./environmentPlanner.js";
+export * from "./environmentGeometry.js";
 export * from "./modelManifest.js";
 export * from "./proceduralModels.js";
 export * from "./proceduralTextures.js";

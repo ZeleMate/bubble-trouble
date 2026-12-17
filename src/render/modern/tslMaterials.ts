@@ -1,15 +1,25 @@
-import { Color, DoubleSide, Vector2, Vector3 } from "three";
+import {
+  AdditiveBlending,
+  Color,
+  DoubleSide,
+  FrontSide,
+  Vector2,
+  Vector3,
+} from "three";
 import { voronoi2d } from "three/addons/tsl/math/voronoiNoise.js";
 import {
   abs,
   clamp,
+  cos,
   dot,
   float,
   fract,
+  instanceIndex,
   length,
   max,
   mix,
   normalView,
+  positionLocal,
   positionViewDirection,
   positionWorld,
   pow,
@@ -23,6 +33,7 @@ import {
 import {
   MeshBasicNodeMaterial,
   MeshPhysicalNodeMaterial,
+  MeshSSSNodeMaterial,
   MeshStandardNodeMaterial,
   type Node,
   type UniformNode,
@@ -56,6 +67,11 @@ export interface SharedTslMaterials {
   ) => MeshPhysicalNodeMaterial;
   readonly reefCausticsFloor: MeshStandardNodeMaterial;
   readonly reefCausticsWall: MeshStandardNodeMaterial;
+  readonly reefCausticsInnerWall: MeshStandardNodeMaterial;
+  readonly coralSss: MeshSSSNodeMaterial;
+  readonly kelpSway: MeshSSSNodeMaterial;
+  readonly snellsWindowCanopy: MeshBasicNodeMaterial;
+  readonly godRayCurtain: MeshBasicNodeMaterial;
   readonly currentFlow: MeshBasicNodeMaterial;
   readonly biolumEmissive: MeshStandardNodeMaterial;
   setCameraRayTargets(camPos: Vec3Tuple, pipPos: Vec3Tuple): void;
@@ -63,6 +79,7 @@ export interface SharedTslMaterials {
     elapsedSec: number,
     palette: ModernThemePalette,
     preset: QualityPresetConfig,
+    suppressMotion?: boolean,
   ): void;
   dispose(): void;
 }
@@ -108,6 +125,13 @@ export function createSharedTslMaterials(
   );
   const uFlowColor = uniform(new Color(initialPalette.currentColor));
   const uBiolumColor = uniform(new Color(initialPalette.spawnerGlow));
+  const uCoralAccentColor = uniform(new Color(initialPalette.coralAccent));
+  const uCanopyColor = uniform(new Color(initialPalette.canopyColor));
+  const uGodRayColor = uniform(new Color(initialPalette.godRayColor));
+  const canopyKindValue = (kind: ModernThemePalette["canopyKind"]): number =>
+    kind === "biolum_spores" ? 1 : kind === "hydrothermal_plumes" ? 2 : 0;
+  const uCanopyMode = uniform(canopyKindValue(initialPalette.canopyKind));
+  const uMotionEnabled = uniform(1);
   const uCamPos = uniform(new Vector3(0, 24, 24));
   const uPipPos = uniform(new Vector3(0, 0.45, 4));
   const cameraRayFadeNode = createCameraRayFadeNode(uCamPos, uPipPos);
@@ -228,6 +252,12 @@ export function createSharedTslMaterials(
     textures !== undefined ? 1.0 : 0.58,
     "ReefCausticsMaterial_Wall",
   );
+  const reefCausticsInnerWall = buildCausticMaterial(
+    textures !== undefined ? 1.0 : 0.58,
+    "ReefCausticsMaterial_InnerWall",
+  );
+  reefCausticsInnerWall.transparent = true;
+  reefCausticsInnerWall.opacityNode = cameraRayFadeNode;
 
   let boundVolcanicMaps: boolean | null = null;
   const syncPbrSurfaceMaps = (theme: ModernThemePalette["theme"]): void => {
@@ -249,14 +279,21 @@ export function createSharedTslMaterials(
     reefCausticsFloor.needsUpdate = true;
 
     const wallSet = useVolcanic ? textures.volcanicBasalt : textures.coralStone;
-    reefCausticsWall.map = wallSet.map;
-    reefCausticsWall.normalMap = wallSet.normalMap;
-    reefCausticsWall.roughnessMap = wallSet.roughnessMap;
-    reefCausticsWall.roughness = 1.0;
-    reefCausticsWall.normalScale = new Vector2(0.75, 0.75);
-    reefCausticsWall.needsUpdate = true;
+    for (const wallMat of [reefCausticsWall, reefCausticsInnerWall]) {
+      wallMat.map = wallSet.map;
+      wallMat.normalMap = wallSet.normalMap;
+      wallMat.roughnessMap = wallSet.roughnessMap;
+      wallMat.roughness = 1.0;
+      wallMat.normalScale = new Vector2(0.75, 0.75);
+      wallMat.needsUpdate = true;
+    }
+
+    coralSss.normalMap = wallSet.normalMap;
+    coralSss.roughnessMap = wallSet.roughnessMap;
+    coralSss.roughness = 1.0;
+    coralSss.normalScale = new Vector2(0.85, 0.85);
+    coralSss.needsUpdate = true;
   };
-  syncPbrSurfaceMaps(initialPalette.theme);
 
   // 3. CurrentFlowMaterial (scrolling UV chevrons pointing along +Z)
   const currentFlow = new MeshBasicNodeMaterial({
@@ -287,6 +324,98 @@ export function createSharedTslMaterials(
   const biolumPulse = sin(uTime.mul(3.4)).mul(0.25).add(1.15);
   biolumEmissive.emissiveNode = uBiolumColor.mul(biolumPulse);
 
+  // 5. CoralSSS Material (backlit translucent MeshSSSNodeMaterial for branching corals & anemones)
+  const coralSss = new MeshSSSNodeMaterial({
+    color: "#ffffff",
+    roughness: 0.62,
+    metalness: 0.04,
+    clearcoat: 0.25,
+  });
+  coralSss.name = "CoralSSSMaterial";
+  coralSss.thicknessColorNode = uCoralAccentColor;
+  coralSss.thicknessDistortionNode = float(0.14);
+  coralSss.thicknessAttenuationNode = float(0.45);
+  coralSss.thicknessPowerNode = float(3.2);
+  coralSss.thicknessScaleNode = float(0.28);
+  syncPbrSurfaceMaps(initialPalette.theme);
+
+  // 6. KelpSway Material (anchored UV.y^2 current-wave vertex sway + SSS backlit translucency)
+  const kelpSway = new MeshSSSNodeMaterial({
+    color: "#ffffff",
+    roughness: 0.56,
+    metalness: 0.02,
+    side: DoubleSide,
+  });
+  kelpSway.name = "KelpSwaySSSMaterial";
+  kelpSway.thicknessColorNode = uCoralAccentColor;
+  kelpSway.thicknessDistortionNode = float(0.18);
+  kelpSway.thicknessAttenuationNode = float(0.5);
+  kelpSway.thicknessPowerNode = float(3.0);
+  kelpSway.thicknessScaleNode = float(0.34);
+  const swayPhase = uTime
+    .mul(1.65)
+    .add(instanceIndex.toFloat().mul(1.37))
+    .add(uv().y.mul(4.2));
+  const swayAmp = uv().y.mul(uv().y).mul(0.38).mul(uMotionEnabled);
+  kelpSway.positionNode = positionLocal.add(
+    vec3(
+      sin(swayPhase).mul(swayAmp),
+      float(0),
+      cos(swayPhase.mul(0.83)).mul(swayAmp.mul(0.65)),
+    ),
+  );
+
+  // 7. Overhead Snell's Window / Biolum Spore / Hydrothermal Canopy
+  // FrontSide faces -Y after rotateX(+PI/2) so steep top-down cameras cull it cleanly
+  // while low-angle 3rd-person cameras looking upward see the shimmering surface.
+  const snellsWindowCanopy = new MeshBasicNodeMaterial({
+    color: "#ffffff",
+    transparent: true,
+    depthWrite: false,
+    side: FrontSide,
+  });
+  snellsWindowCanopy.name = "SnellsWindowCanopyMaterial";
+  const canopyCentered = uv().sub(vec2(0.5, 0.5)).mul(2.0);
+  const canopyRad = length(canopyCentered);
+  const canopyTime = uTime.mul(0.55).mul(uMotionEnabled);
+  const canopyRipple = voronoi2d(canopyCentered.mul(5.2), canopyTime);
+  const snellCore = smoothstep(0.96, 0.14, canopyRad);
+  const rimRing = smoothstep(0.98, 0.68, canopyRad).mul(
+    smoothstep(0.35, 0.68, canopyRad),
+  );
+  const canopyFilament = pow(clamp(canopyRipple.mul(1.25), 0.0, 1.0), 2.8);
+  const canopyPattern = mix(
+    snellCore.mul(0.32).add(canopyFilament.mul(0.45).mul(snellCore)),
+    canopyFilament.mul(0.7).add(0.15).mul(snellCore),
+    smoothstep(0.5, 1.5, uCanopyMode),
+  );
+  snellsWindowCanopy.colorNode = uCanopyColor.mul(
+    canopyPattern.mul(1.6).add(0.4),
+  );
+  snellsWindowCanopy.opacityNode = snellCore.mul(0.44).add(rimRing.mul(0.16));
+
+  // 8. Soft-edge Additive Cathedral God-Ray Curtain (faded near camera lens)
+  const godRayCurtain = new MeshBasicNodeMaterial({
+    color: "#ffffff",
+    transparent: true,
+    depthWrite: false,
+    side: DoubleSide,
+    blending: AdditiveBlending,
+  });
+  godRayCurtain.name = "GodRayCurtainMaterial";
+  const rayHoriz = pow(clamp(sin(uv().x.mul(Math.PI)), 0.0, 1.0), 2.4);
+  const rayVert = smoothstep(0.0, 0.25, uv().y).mul(
+    smoothstep(1.0, 0.72, uv().y),
+  );
+  const rayCamFade = smoothstep(4.0, 13.0, length(positionWorld.sub(uCamPos)));
+  const rayShimmer = sin(
+    uv().x.mul(9.0).add(uTime.mul(0.85).mul(uMotionEnabled)),
+  )
+    .mul(0.18)
+    .add(0.82);
+  godRayCurtain.colorNode = uGodRayColor.mul(rayShimmer);
+  godRayCurtain.opacityNode = rayHoriz.mul(rayVert).mul(rayCamFade).mul(0.095);
+
   let currentBubbleMode = initialPreset.bubbleMaterialMode;
 
   return {
@@ -302,14 +431,20 @@ export function createSharedTslMaterials(
     },
     reefCausticsFloor,
     reefCausticsWall,
+    reefCausticsInnerWall,
+    coralSss,
+    kelpSway,
+    snellsWindowCanopy,
+    godRayCurtain,
     currentFlow,
     biolumEmissive,
     setCameraRayTargets(camPos, pipPos) {
       uCamPos.value.set(camPos.x, camPos.y, camPos.z);
       uPipPos.value.set(pipPos.x, pipPos.y, pipPos.z);
     },
-    update(elapsedSec, palette, preset) {
+    update(elapsedSec, palette, preset, suppressMotion = false) {
       uTime.value = elapsedSec;
+      uMotionEnabled.value = suppressMotion ? 0 : 1;
       uCausticTint.value.set(palette.causticTint);
       uCausticIntensity.value = palette.causticIntensity;
       uCausticArenaGain.value = palette.causticArenaGain;
@@ -317,6 +452,10 @@ export function createSharedTslMaterials(
       uCausticLayers.value = preset.causticLayers;
       uFlowColor.value.set(palette.currentColor);
       uBiolumColor.value.set(palette.spawnerGlow);
+      uCoralAccentColor.value.set(palette.coralAccent);
+      uCanopyColor.value.set(palette.canopyColor);
+      uCanopyMode.value = canopyKindValue(palette.canopyKind);
+      uGodRayColor.value.set(palette.godRayColor);
 
       biolumEmissive.color.set(palette.spawnerGlow);
       syncPbrSurfaceMaps(palette.theme);
@@ -339,6 +478,11 @@ export function createSharedTslMaterials(
       }
       reefCausticsFloor.dispose();
       reefCausticsWall.dispose();
+      reefCausticsInnerWall.dispose();
+      coralSss.dispose();
+      kelpSway.dispose();
+      snellsWindowCanopy.dispose();
+      godRayCurtain.dispose();
       currentFlow.dispose();
       biolumEmissive.dispose();
     },

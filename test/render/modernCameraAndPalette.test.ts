@@ -54,6 +54,17 @@ describe("Modern 3D palette, quality matrix, and camera planner", () => {
       expect(p.iblNadirColor).toMatch(/^#[0-9A-Fa-f]{6}$/);
       expect(p.iblWarmBounceColor).toMatch(/^#[0-9A-Fa-f]{6}$/);
       expect(p.iblCoolBounceColor).toMatch(/^#[0-9A-Fa-f]{6}$/);
+      expect(p.colonnadeColor).toMatch(/^#[0-9A-Fa-f]{6}$/);
+      expect(p.coralPrimary).toMatch(/^#[0-9A-Fa-f]{6}$/);
+      expect(p.coralAccent).toMatch(/^#[0-9A-Fa-f]{6}$/);
+      expect(p.kelpColor).toMatch(/^#[0-9A-Fa-f]{6}$/);
+      expect(p.godRayColor).toMatch(/^#[0-9A-Fa-f]{6}$/);
+      expect(p.canopyColor).toMatch(/^#[0-9A-Fa-f]{6}$/);
+      expect([
+        "snells_window",
+        "biolum_spores",
+        "hydrothermal_plumes",
+      ]).toContain(p.canopyKind);
       expect(p.fogDensity).toBeGreaterThan(0);
       expect(p.ambientIntensity).toBeGreaterThanOrEqual(0.18);
       expect(p.ambientIntensity).toBeLessThanOrEqual(0.28);
