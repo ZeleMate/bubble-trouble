@@ -196,6 +196,8 @@ export interface PlannedPip3d {
   readonly scale: number;
   readonly alpha: number;
   readonly statusColor: string | null;
+  readonly isInvisible: boolean;
+  readonly celebrating: boolean;
 }
 
 export interface PlannedEnemy3d {
@@ -331,6 +333,7 @@ export interface ModernScenePlan {
   readonly wildlifeScareSec: number;
   readonly celebrationActive: boolean;
   readonly suppressMotion: boolean;
+  readonly calderaCenter: { readonly x: number; readonly z: number } | null;
   readonly floorTiles: readonly PlannedTile3d[];
   readonly outerWalls: readonly PlannedTile3d[];
   readonly innerWalls: readonly PlannedTile3d[];
@@ -768,6 +771,41 @@ export function advanceModernVfxState(
         });
         break;
       }
+      case "bossPhaseChanged": {
+        const boss = currState.arena.boss;
+        if (boss !== undefined) {
+          const pt = arenaTileToWorld(
+            boss.anchorX + (boss.width - 1) * 0.5,
+            boss.anchorY + (boss.height - 1) * 0.5,
+            1.35,
+          );
+          agedCaptureFlashes.push({
+            kind: "capture_ring",
+            x: pt.x,
+            y: pt.y,
+            z: pt.z,
+            ageSec: 0,
+            durationSec: 0.36,
+            color: MODERN_ENTITY_COLORS.bubbleBounce3,
+          });
+          agedBursts.push({
+            kind: "boss_hit",
+            x: pt.x,
+            y: pt.y,
+            z: pt.z,
+            ageSec: 0,
+            durationSec: 0.58,
+            seeds: buildBurstSeeds(
+              "boss_hit",
+              MODERN_ENTITY_COLORS.krakenGlow,
+              14,
+              3.8,
+              ["#FFBE2E", "#FF6B2B", "#3C192C", "#FFD23F"],
+            ),
+          });
+        }
+        break;
+      }
       case "bossDefeated": {
         brazierCelebrationSec = 2.4;
         const boss = currState.arena.boss;
@@ -907,10 +945,23 @@ function planArenaTilesAndWalls(state: Readonly<RunState>): {
   readonly floorTiles: PlannedTile3d[];
   readonly outerWalls: PlannedTile3d[];
   readonly innerWalls: PlannedTile3d[];
+  readonly calderaCenter: { readonly x: number; readonly z: number } | null;
 } {
   const floorTiles: PlannedTile3d[] = [];
   const outerWalls: PlannedTile3d[] = [];
   const innerWalls: PlannedTile3d[] = [];
+  const boss = state.arena.boss;
+  const calderaCenter =
+    boss !== undefined
+      ? (() => {
+          const c = arenaTileToWorld(
+            boss.anchorX + (boss.width - 1) * 0.5,
+            boss.anchorY + (boss.height - 1) * 0.5,
+            0,
+          );
+          return { x: c.x, z: c.z };
+        })()
+      : null;
 
   for (let iy = -1; iy <= ARENA_HEIGHT; iy += 1) {
     for (let ix = -1; ix <= ARENA_WIDTH; ix += 1) {
@@ -924,7 +975,13 @@ function planArenaTilesAndWalls(state: Readonly<RunState>): {
 
       if (state.arena.walls[iy]?.[ix] === true) {
         innerWalls.push({ x: world.x, y: 0, z: world.z, checker: 0 });
-      } else {
+      } else if (
+        boss === undefined ||
+        ix < boss.anchorX ||
+        ix >= boss.anchorX + boss.width ||
+        iy < boss.anchorY ||
+        iy >= boss.anchorY + boss.height
+      ) {
         floorTiles.push({
           x: world.x,
           y: 0,
@@ -935,7 +992,7 @@ function planArenaTilesAndWalls(state: Readonly<RunState>): {
     }
   }
 
-  return { floorTiles, outerWalls, innerWalls };
+  return { floorTiles, outerWalls, innerWalls, calderaCenter };
 }
 
 function planCurrents3d(state: Readonly<RunState>): PlannedCurrent3d[] {
@@ -1493,6 +1550,8 @@ function planPip3d(
       scale: Math.max(0.25, 1 - progress * 0.75),
       alpha: 1,
       statusColor: null,
+      isInvisible: false,
+      celebrating: false,
     };
   }
 
@@ -1539,6 +1598,9 @@ function planPip3d(
     scale: pushedRecently && !options.reducedMotion ? 1.08 : 1,
     alpha: drawAlpha,
     statusColor,
+    isInvisible: pip.invisTicks > 0,
+    celebrating:
+      currState.phase === "level_clear" || currState.phase === "run_won",
   };
 }
 
@@ -1805,6 +1867,8 @@ function planParticles3d(
 function planPropVfxParticles3d(
   state: Readonly<RunState>,
   bubbles: readonly PlannedBubble3d[],
+  pip: PlannedPip3d,
+  enemies: readonly PlannedEnemy3d[],
   vfx: ModernVfxState,
   particleScale: number,
   suppressMotion: boolean,
@@ -1883,6 +1947,35 @@ function planPropVfxParticles3d(
           });
         }
       }
+    }
+  }
+
+  // 4. Pip swim cavitation micro-bubbles + Ink Squid abyssal ink wisps
+  if (pip.animState === "move") {
+    const backX = -Math.sin(pip.yaw);
+    const backZ = -Math.cos(pip.yaw);
+    for (let i = 0; i < 2; i += 1) {
+      const phase = (vfx.elapsedSec * 4.2 + i * 0.5) % 1;
+      extra.push({
+        x: pip.x + backX * (0.28 + phase * 0.42) + (i === 0 ? -0.07 : 0.07),
+        y: 0.34 + phase * 0.24,
+        z: pip.z + backZ * (0.28 + phase * 0.42),
+        scale: (0.045 - phase * 0.02) * particleScale,
+        color: "#A8F6FF",
+      });
+    }
+  }
+
+  for (const e of enemies) {
+    if (e.modelId === "ink_squid" && e.lifecycle === "active") {
+      const phase = (vfx.elapsedSec * 2.6 + e.entityId * 0.23) % 1;
+      extra.push({
+        x: e.x - Math.sin(e.yaw) * (0.22 + phase * 0.32),
+        y: e.y + 0.2 + phase * 0.16,
+        z: e.z - Math.cos(e.yaw) * (0.22 + phase * 0.32),
+        scale: (0.055 - phase * 0.028) * particleScale,
+        color: "#4C2B99",
+      });
     }
   }
 
@@ -2075,10 +2168,10 @@ export function planModernScene(
 ): ModernScenePlan {
   const interpolate = canInterpolateStates(frame.prevState, frame.currState);
   const preset = resolveQualityPreset(options.quality, isWebGLFallback);
-  const { floorTiles, outerWalls, innerWalls } = planArenaTilesAndWalls(
-    frame.currState,
-  );
+  const { floorTiles, outerWalls, innerWalls, calderaCenter } =
+    planArenaTilesAndWalls(frame.currState);
   const bubbles = planBubbles3d(frame, vfx, options, interpolate);
+  const pip = planPip3d(frame, vfx, options, interpolate);
   const enemies = planEnemies3d(frame, vfx, options, interpolate);
   const drifters = planDrifters3d(frame, vfx, options, interpolate);
   const boss = planBoss3d(frame.currState, vfx, options);
@@ -2097,6 +2190,7 @@ export function planModernScene(
       frame.currState.phase === "level_clear" ||
       frame.currState.phase === "run_won",
     suppressMotion,
+    calderaCenter,
     floorTiles,
     outerWalls,
     innerWalls,
@@ -2108,7 +2202,7 @@ export function planModernScene(
     ),
     pushAimLane: planPushAimLane3d(frame.currState),
     bubbles,
-    pip: planPip3d(frame, vfx, options, interpolate),
+    pip,
     enemies,
     inkTraps: planInkTraps3d(frame, vfx, options, interpolate),
     drifters,
@@ -2120,6 +2214,8 @@ export function planModernScene(
       ...planPropVfxParticles3d(
         frame.currState,
         bubbles,
+        pip,
+        enemies,
         vfx,
         preset.particleScale,
         suppressMotion,

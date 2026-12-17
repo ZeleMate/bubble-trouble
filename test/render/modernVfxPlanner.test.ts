@@ -1,5 +1,6 @@
 import { Window } from "happy-dom";
 import {
+  AnimationClip,
   Box3,
   BoxGeometry,
   Color,
@@ -11,6 +12,7 @@ import {
   MeshBasicMaterial,
   MeshPhysicalMaterial,
   MeshStandardMaterial,
+  NumberKeyframeTrack,
   PointLight,
   Sprite,
   Vector3,
@@ -19,6 +21,7 @@ import {
   type PerspectiveCamera,
   type Scene,
 } from "three";
+import { MeshStandardNodeMaterial } from "three/webgpu";
 import { uniform } from "three/tsl";
 import { describe, expect, it, vi } from "vitest";
 import {
@@ -96,6 +99,13 @@ function createFakeMaterials(): {
   const aimThread = new MeshBasicMaterial({ color: "#6BF4FF" }) as never;
   const aimTargetRipple = new MeshBasicMaterial({ color: "#6BF4FF" }) as never;
   const telegraphFissure = new MeshBasicMaterial({ color: "#FF4D29" }) as never;
+  const finGossamerSss = new MeshStandardMaterial({
+    color: "#FFD280",
+  }) as never;
+  const urchinSpineSss = new MeshStandardMaterial({
+    color: "#22192E",
+  }) as never;
+  const magmaCaldera = new MeshBasicMaterial({ color: "#FF5A1F" }) as never;
 
   const uCamPos = uniform(new Vector3(0, 24, 24));
   const uPipPos = uniform(new Vector3(0, 0.45, 4));
@@ -121,6 +131,9 @@ function createFakeMaterials(): {
     aimThread,
     aimTargetRipple,
     telegraphFissure,
+    finGossamerSss,
+    urchinSpineSss,
+    magmaCaldera,
     currentFlow: current,
     biolumEmissive: biolum,
     setCameraRayTargets: (camPos, pipPos) => {
@@ -146,6 +159,9 @@ function createFakeMaterials(): {
       (aimThread as unknown as MeshBasicMaterial).dispose();
       (aimTargetRipple as unknown as MeshBasicMaterial).dispose();
       (telegraphFissure as unknown as MeshBasicMaterial).dispose();
+      (finGossamerSss as unknown as MeshStandardMaterial).dispose();
+      (urchinSpineSss as unknown as MeshStandardMaterial).dispose();
+      (magmaCaldera as unknown as MeshBasicMaterial).dispose();
       (current as unknown as MeshBasicMaterial).dispose();
       (biolum as unknown as MeshStandardMaterial).dispose();
     },
@@ -465,18 +481,19 @@ describe("Modern 3D VFX planner and ModernRenderer", () => {
       DEFAULT_RENDERER_OPTIONS,
       false,
     );
+    const { boss } = frame.currState.arena;
+    if (boss === undefined) {
+      throw new Error("Expected boss in frame");
+    }
+    expect(highPlan.calderaCenter).not.toBeNull();
     expect(highPlan.floorTiles.length + highPlan.innerWalls.length).toBe(
-      ARENA_WIDTH * ARENA_HEIGHT,
+      ARENA_WIDTH * ARENA_HEIGHT - boss.width * boss.height,
     );
     expect(highPlan.outerWalls).toHaveLength(
       (ARENA_WIDTH + 2) * (ARENA_HEIGHT + 2) - ARENA_WIDTH * ARENA_HEIGHT,
     );
     expect(highPlan.currents.length).toBeGreaterThan(0);
     expect(highPlan.ammoSpawners).toHaveLength(4);
-    const { boss } = frame.currState.arena;
-    if (boss === undefined) {
-      throw new Error("Expected boss in frame");
-    }
     const defeatedPlan = planModernScene(
       {
         ...frame,
@@ -2502,6 +2519,335 @@ describe("Modern 3D VFX planner and ModernRenderer", () => {
 
       renderer.dispose();
     } finally {
+      vi.unstubAllGlobals();
+      win.close();
+    }
+  });
+
+  it("plans caldera magma cutout, bossPhaseChanged shatter bursts, Pip cavitation, and drives AnimationMixer on override clips", async () => {
+    const win = new Window();
+    const doc = win.document as unknown as Document;
+    const container = doc.createElement("div");
+    const captured: { scene: Scene | null } = { scene: null };
+    const { backend } = createFakeBackend(doc, false);
+
+    const bossBase = createInitialRunState(SHOWCASE_LEVELS, {
+      mode: "showcase",
+      seed: 17,
+      startLevelIndex: 2,
+    });
+    const prevMove: RunState = {
+      ...bossBase,
+      tick: 24,
+      phase: "playing",
+    };
+    const currPlay: RunState = {
+      ...prevMove,
+      tick: 25,
+      arena: {
+        ...prevMove.arena,
+        pip: { ...prevMove.arena.pip, x: prevMove.arena.pip.x + 0.5 },
+        enemies: [
+          {
+            entityId: 991,
+            archetype: "squid",
+            state: "active",
+            x: 3,
+            y: 3,
+            dir: "down",
+            stateTicks: 0,
+            cooldownTicks: 0,
+            telegraphKind: "spit",
+            telegraphTicksRemaining: 10,
+          },
+          {
+            entityId: 992,
+            archetype: "crab",
+            state: "trapped",
+            x: 5,
+            y: 3,
+            dir: "right",
+            stateTicks: 15,
+            cooldownTicks: 0,
+          },
+        ],
+      },
+    };
+
+    const vfx = advanceModernVfxState(
+      INITIAL_MODERN_VFX_STATE,
+      {
+        prevState: prevMove,
+        currState: currPlay,
+        alpha: 0.5,
+        events: [{ type: "bossPhaseChanged", tick: 25, phase: 2 }],
+      },
+      0.016,
+      false,
+    );
+    const plan = planModernScene(
+      { prevState: prevMove, currState: currPlay, alpha: 0.5, events: [] },
+      vfx,
+      DEFAULT_RENDERER_OPTIONS,
+      false,
+    );
+    expect(plan.calderaCenter).not.toBeNull();
+    expect(vfx.bursts.some((b) => b.kind === "boss_hit")).toBe(true);
+    // Pip cavitation micro-bubbles + Squid ink wisp particles included
+    expect(plan.particles.length).toBeGreaterThan(2);
+
+    vi.stubGlobal("document", doc);
+    try {
+      const fakeReg = new GlbModelRegistry();
+      const origCreate = fakeReg.createInstance.bind(fakeReg);
+      const overrideReg = {
+        load: () => Promise.resolve({ overriddenCount: 1, warnings: [] }),
+        dispose: () => {
+          fakeReg.dispose();
+        },
+        createInstance: (id: Parameters<typeof origCreate>[0]) => {
+          const baseInst = origCreate(id);
+          if (id === "pip" || id === "ink_squid" || id === "abyssal_kraken") {
+            const track = new NumberKeyframeTrack(
+              ".position[y]",
+              [0, 1],
+              [0, 0.2],
+            );
+            return {
+              ...baseInst,
+              isOverride: true,
+              clips: [new AnimationClip("move", 1, [track])],
+            };
+          }
+          return baseInst;
+        },
+      };
+
+      const renderer = new ModernRenderer({
+        loadManifestOnMount: false,
+        modelRegistry: overrideReg,
+        options: { ...DEFAULT_RENDERER_OPTIONS, quality: "high" },
+        createBackend: (_el, scene) => {
+          captured.scene = scene;
+          return Promise.resolve(backend);
+        },
+        createMaterials: () => createFakeMaterials().materials,
+        observeResize: () => () => undefined,
+      });
+      await renderer.mount(container);
+
+      renderer.render({
+        prevState: prevMove,
+        currState: currPlay,
+        alpha: 0.5,
+        events: [{ type: "bossPhaseChanged", tick: 25, phase: 2 }],
+      });
+
+      const scene = captured.scene;
+      expect(scene).not.toBeNull();
+      const rift = scene?.getObjectByName("kraken_caldera_rift");
+      const rim = scene?.getObjectByName("kraken_caldera_rim");
+      const underLight = scene?.getObjectByName("kraken_caldera_underlight");
+      const shadowInst = scene?.getObjectByName(
+        "instanced_actor_contact_shadows",
+      );
+      const squidMantle = scene?.getObjectByName("squid_mantle");
+      let visibleTrappedBubbles = 0;
+      scene?.traverse((obj) => {
+        if (obj.name === "enemy_trapped_bubble" && obj.visible) {
+          visibleTrappedBubbles += 1;
+        }
+      });
+
+      expect(rift?.visible).toBe(true);
+      expect(rim?.visible).toBe(true);
+      expect(underLight).toBeInstanceOf(PointLight);
+      expect(shadowInst).toBeInstanceOf(InstancedMesh);
+      if (!(shadowInst instanceof InstancedMesh)) {
+        throw new Error("Expected instanced_actor_contact_shadows");
+      }
+      expect(shadowInst.count).toBeGreaterThanOrEqual(3);
+
+      expect(squidMantle).toBeInstanceOf(Mesh);
+      if (
+        !(squidMantle instanceof Mesh) ||
+        !(squidMantle.material instanceof MeshStandardMaterial)
+      ) {
+        throw new Error("Expected squid_mantle MeshStandardMaterial");
+      }
+      expect(squidMantle.material.map).not.toBeNull();
+      expect(squidMantle.material.emissiveMap).not.toBeNull();
+      expect(visibleTrappedBubbles).toBe(1);
+
+      // Switching to balanced detaches calderaUnderLight
+      renderer.setOptions({ ...DEFAULT_RENDERER_OPTIONS, quality: "balanced" });
+      expect(
+        scene?.getObjectByName("kraken_caldera_underlight"),
+      ).toBeUndefined();
+
+      renderer.dispose();
+    } finally {
+      vi.unstubAllGlobals();
+      win.close();
+    }
+  });
+
+  it("isolates per-instance squid chromatophore glow and syncs Pip fin alpha/invisibility independently", async () => {
+    const win = new Window();
+    const doc = win.document as unknown as Document;
+    const container = doc.createElement("div");
+    const captured: { scene: Scene | null } = { scene: null };
+    const { backend } = createFakeBackend(doc, false);
+
+    const base = createInitialRunState(ACT1_CLASSIC_LEVELS, {
+      mode: "classic",
+      seed: 9,
+      startLevelIndex: 1,
+    });
+
+    const nodeFinMat = new MeshStandardNodeMaterial({
+      color: "#FFD280",
+      emissive: "#FF8C42",
+      emissiveIntensity: 0.42,
+      transparent: true,
+      opacity: 0.78,
+    });
+    const fakeBundle = createFakeMaterials();
+    const matsWithNodeFin = {
+      ...fakeBundle.materials,
+      finGossamerSss: nodeFinMat,
+    };
+
+    const baseState: RunState = {
+      ...base,
+      tick: 12,
+      phase: "playing",
+      arena: {
+        ...base.arena,
+        pip: {
+          ...base.arena.pip,
+          x: 4,
+          y: 6,
+          facing: "right",
+          alive: true,
+          invisTicks: 0,
+        },
+        enemies: [
+          {
+            entityId: 9101,
+            archetype: "squid",
+            state: "active",
+            x: 7,
+            y: 4,
+            dir: "down",
+            stateTicks: 0,
+            cooldownTicks: 0,
+            telegraphKind: "spit",
+            telegraphTicksRemaining: 6,
+          },
+          {
+            entityId: 9102,
+            archetype: "squid",
+            state: "active",
+            x: 10,
+            y: 4,
+            dir: "down",
+            stateTicks: 0,
+            cooldownTicks: 0,
+          },
+        ],
+      },
+    };
+
+    vi.stubGlobal("document", doc);
+    try {
+      const renderer = new ModernRenderer({
+        loadManifestOnMount: false,
+        options: { ...DEFAULT_RENDERER_OPTIONS, quality: "high" },
+        createBackend: (_el, scene) => {
+          captured.scene = scene;
+          return Promise.resolve(backend);
+        },
+        createMaterials: () => matsWithNodeFin,
+        observeResize: () => () => undefined,
+      });
+      await renderer.mount(container);
+
+      // Frame 1: Pip visible + squid A spitting while squid B is idle
+      renderer.render({
+        prevState: baseState,
+        currState: baseState,
+        alpha: 0,
+        events: [],
+      });
+
+      const scene = captured.scene;
+      expect(scene).not.toBeNull();
+      if (scene === null) {
+        throw new Error("Expected mounted Three.js Scene");
+      }
+
+      const mantles: MeshStandardMaterial[] = [];
+      scene.traverse((obj) => {
+        if (
+          obj.name === "squid_mantle" &&
+          obj instanceof Mesh &&
+          obj.material instanceof MeshStandardMaterial
+        ) {
+          mantles.push(obj.material);
+        }
+      });
+      expect(mantles).toHaveLength(2);
+      const [matA, matB] = mantles;
+      if (matA === undefined || matB === undefined) {
+        throw new Error("Expected two squid mantle materials");
+      }
+      expect(matA).not.toBe(matB);
+      const intensities = [matA.emissiveIntensity, matB.emissiveIntensity].sort(
+        (a, b) => a - b,
+      );
+      expect(intensities[0]).toBeCloseTo(0.55, 2);
+      expect(intensities[1]).toBeGreaterThan(1.1);
+
+      const pipTail = scene.getObjectByName("pip_tail_fin");
+      expect(pipTail).toBeInstanceOf(Mesh);
+      if (
+        !(pipTail instanceof Mesh) ||
+        !(pipTail.material instanceof MeshStandardNodeMaterial)
+      ) {
+        throw new Error("Expected pip_tail_fin MeshStandardNodeMaterial");
+      }
+      expect(pipTail.material).not.toBe(nodeFinMat);
+      expect(pipTail.material.opacity).toBeCloseTo(0.78, 2);
+
+      // Frame 2: Pip invisible -> Pip fin opacity & emissive change, shared nodeFinMat stays untouched
+      const invisState: RunState = {
+        ...baseState,
+        tick: 14,
+        arena: {
+          ...baseState.arena,
+          pip: {
+            ...baseState.arena.pip,
+            invisTicks: 60,
+          },
+        },
+      };
+      renderer.render({
+        prevState: baseState,
+        currState: invisState,
+        alpha: 0,
+        events: [],
+      });
+
+      expect(pipTail.material.transparent).toBe(true);
+      expect(pipTail.material.opacity).toBeLessThan(0.5);
+      expect(`#${pipTail.material.emissive.getHexString()}`).toBe("#d6a8ff");
+      expect(nodeFinMat.opacity).toBeCloseTo(0.78, 2);
+      expect(`#${nodeFinMat.emissive.getHexString()}`).toBe("#ff8c42");
+
+      renderer.dispose();
+    } finally {
+      nodeFinMat.dispose();
       vi.unstubAllGlobals();
       win.close();
     }

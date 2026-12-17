@@ -1,5 +1,13 @@
-import { Box3, Group, Vector3, type AnimationClip, type Object3D } from "three";
+import {
+  Box3,
+  Group,
+  SkinnedMesh,
+  Vector3,
+  type AnimationClip,
+  type Object3D,
+} from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+import * as SkeletonUtils from "three/addons/utils/SkeletonUtils.js";
 import {
   inspectGlbBuffer,
   parseModelManifest,
@@ -62,7 +70,18 @@ async function defaultParseGlb(buffer: ArrayBuffer): Promise<ParsedGlbAsset> {
 interface CachedTemplate {
   readonly root: Group;
   readonly isOverride: boolean;
+  readonly hasSkinnedMesh: boolean;
   readonly clips: readonly AnimationClip[];
+}
+
+function containsSkinnedMesh(root: Object3D): boolean {
+  let found = false;
+  root.traverse((obj) => {
+    if (obj instanceof SkinnedMesh) {
+      found = true;
+    }
+  });
+  return found;
 }
 
 function normalizeOverridePivot(
@@ -206,6 +225,7 @@ export class GlbModelRegistry implements ModelRegistry {
         this.overrideCache.set(modelId, {
           root: normalized,
           isOverride: true,
+          hasSkinnedMesh: containsSkinnedMesh(normalized),
           clips: [...asset.animations],
         });
       } catch (err) {
@@ -238,6 +258,7 @@ export class GlbModelRegistry implements ModelRegistry {
         template = {
           root: buildProceduralModelTemplate(modelId),
           isOverride: false,
+          hasSkinnedMesh: false,
           clips: [],
         };
         if (!this.disposed) {
@@ -246,7 +267,15 @@ export class GlbModelRegistry implements ModelRegistry {
       }
     }
 
-    const cloned = template.root.clone(true);
+    let cloned: Group;
+    if (template.hasSkinnedMesh) {
+      const wrapper = new Group();
+      wrapper.name = modelId;
+      wrapper.add(SkeletonUtils.clone(template.root));
+      cloned = wrapper;
+    } else {
+      cloned = template.root.clone(true);
+    }
     return {
       modelId,
       root: cloned,

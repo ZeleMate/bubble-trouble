@@ -307,6 +307,12 @@ describe("createSharedTslMaterials chromatic Voronoi caustics and PBR map bindin
     expect(materials.kelpSway.positionNode).not.toBeNull();
     expect(materials.snellsWindowCanopy.transparent).toBe(true);
     expect(materials.godRayCurtain.transparent).toBe(true);
+    expect(materials.finGossamerSss).toBeInstanceOf(MeshSSSNodeMaterial);
+    expect(materials.urchinSpineSss).toBeInstanceOf(MeshSSSNodeMaterial);
+    expect(materials.urchinSpineSss.emissiveNode).not.toBeNull();
+    expect(
+      countShaderCallNodes(materials.magmaCaldera.colorNode),
+    ).toBeGreaterThanOrEqual(2);
 
     // Balanced preset uses lightweight single-layer caustics and standard node materials
     const balancedMats = createSharedTslMaterials(PALETTE, BALANCED);
@@ -315,6 +321,17 @@ describe("createSharedTslMaterials chromatic Voronoi caustics and PBR map bindin
     expect(balancedMats.kelpSway).toBeInstanceOf(MeshStandardNodeMaterial);
     expect(balancedMats.kelpSway).not.toBeInstanceOf(MeshSSSNodeMaterial);
     expect(balancedMats.kelpSway.positionNode).not.toBeNull();
+    expect(balancedMats.finGossamerSss).toBeInstanceOf(
+      MeshStandardNodeMaterial,
+    );
+    expect(balancedMats.finGossamerSss).not.toBeInstanceOf(MeshSSSNodeMaterial);
+    expect(balancedMats.urchinSpineSss).toBeInstanceOf(
+      MeshStandardNodeMaterial,
+    );
+    expect(balancedMats.urchinSpineSss).not.toBeInstanceOf(MeshSSSNodeMaterial);
+    expect(
+      countShaderCallNodes(balancedMats.magmaCaldera.colorNode),
+    ).toBeLessThan(countShaderCallNodes(materials.magmaCaldera.colorNode));
     // Single caustic layer × 3 chromatic channels (+ shared inner hash2d) = 4 shader calls
     expect(
       countShaderCallNodes(balancedMats.reefCausticsFloor.emissiveNode),
