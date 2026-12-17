@@ -519,11 +519,15 @@ function buildBubbleTemplate(
     transparent: true,
     opacity: 0.72,
   });
+  const isClear = id === "bubble_clear";
   const shell = addMesh(
     body,
     new SphereGeometry(0.39, 14, 10),
     shellMat,
     [0, 0.42, 0],
+    [0, 0, 0],
+    !isClear,
+    !isClear,
   );
   shell.name = "bubble_shell";
 
@@ -718,17 +722,18 @@ function buildTileFloor(): Group {
   const root = new Group();
   root.name = "tile_floor";
   const body = makeSubGroup("body", root);
-  const geo = new BoxGeometry(0.9, 0.04, 0.9);
-  geo.translate(0, -0.02, 0);
-  addMesh(
-    body,
-    geo,
-    stdMat("#144B5E", { roughness: 0.72 }),
-    [0, 0, 0],
-    [0, 0, 0],
-    false,
-    true,
-  );
+  const floorMat = stdMat("#132A38", { roughness: 0.28 });
+
+  // Chamfered beveled carved dais flagstone (0.90 × 0.08 × 0.90, top flush at y = 0)
+  const lower = new BoxGeometry(0.9, 0.05, 0.9);
+  lower.translate(0, -0.055, 0);
+  const upper = new BoxGeometry(0.84, 0.03, 0.84);
+  upper.translate(0, -0.015, 0);
+  const merged = mergeGeometries([lower, upper], false);
+  lower.dispose();
+  upper.dispose();
+
+  addMesh(body, merged, floorMat, [0, 0, 0], [0, 0, 0], false, true);
   return root;
 }
 
@@ -740,15 +745,54 @@ function buildTileWall(
   const root = new Group();
   root.name = id;
   const body = makeSubGroup("body", root);
-  const wallMat = stdMat("#2E8B8B", { roughness: 0.62 });
+  const wallMat = stdMat("#1E5B61", { roughness: 0.82 });
 
-  const baseGeo = new BoxGeometry(footprint, height - 0.1, footprint);
-  baseGeo.translate(0, (height - 0.1) * 0.5, 0);
-  const capGeo = new BoxGeometry(footprint * 0.92, 0.1, footprint * 0.92);
-  capGeo.translate(0, height - 0.05, 0);
-  const merged = mergeGeometries([baseGeo, capGeo], false);
-  baseGeo.dispose();
-  capGeo.dispose();
+  if (id === "tile_wall_outer") {
+    // Low-profile stepped carved curb coping (y <= 0.24, zero low-angle camera clipping)
+    const lowerCurb = new BoxGeometry(footprint, height * 0.58, footprint);
+    lowerCurb.translate(0, height * 0.29, 0);
+    const upperCurb = new BoxGeometry(
+      footprint * 0.88,
+      height * 0.42,
+      footprint * 0.88,
+    );
+    upperCurb.translate(0, height * 0.79, 0);
+    const merged = mergeGeometries([lowerCurb, upperCurb], false);
+    lowerCurb.dispose();
+    upperCurb.dispose();
+    addMesh(body, merged, wallMat, [0, 0, 0]);
+    return root;
+  }
+
+  // Sculpted stratified reef/obsidian interior outcrop (3 stepped organic strata tiers)
+  const tier1 = new CylinderGeometry(
+    footprint * 0.46,
+    footprint * 0.5,
+    height * 0.38,
+    7,
+  );
+  tier1.translate(0, height * 0.19, 0);
+  const tier2 = new CylinderGeometry(
+    footprint * 0.38,
+    footprint * 0.45,
+    height * 0.36,
+    7,
+  );
+  tier2.rotateY(0.45);
+  tier2.translate(0.02, height * 0.54, -0.02);
+  const tier3 = new CylinderGeometry(
+    footprint * 0.24,
+    footprint * 0.36,
+    height * 0.3,
+    6,
+  );
+  tier3.rotateY(-0.32);
+  tier3.translate(-0.02, height * 0.85, 0.02);
+
+  const merged = mergeGeometries([tier1, tier2, tier3], false);
+  tier1.dispose();
+  tier2.dispose();
+  tier3.dispose();
   addMesh(body, merged, wallMat, [0, 0, 0]);
   return root;
 }
@@ -844,7 +888,7 @@ export function buildProceduralModelTemplate(modelId: ModelId): Group {
     case "tile_floor":
       return buildTileFloor();
     case "tile_wall_outer":
-      return buildTileWall("tile_wall_outer", 0.85, 0.9);
+      return buildTileWall("tile_wall_outer", 0.24, 0.9);
     case "tile_wall_inner":
       return buildTileWall("tile_wall_inner", 0.68, 0.86);
     case "current_ribbon":

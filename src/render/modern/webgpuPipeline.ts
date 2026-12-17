@@ -201,9 +201,12 @@ export async function createWebGpuRenderBackend(
   canvas.style.width = "100%";
   canvas.style.height = "100%";
 
+  const hasWebGpu =
+    typeof navigator !== "undefined" &&
+    (navigator as { readonly gpu?: unknown }).gpu !== undefined;
   const renderer = new WebGPURenderer({
     canvas,
-    antialias: true,
+    antialias: hasWebGpu,
     powerPreference: "high-performance",
   });
   renderer.toneMapping = ACESFilmicToneMapping;
@@ -257,6 +260,7 @@ export async function createWebGpuRenderBackend(
       preset.bloomRadius,
       preset.bloomThreshold,
     );
+    bloomPass.setResolutionScale(isWebGLFallback ? 0.25 : 0.5);
     disposableNodes.push(scenePass, bloomPass);
 
     if (preset.gtaoEnabled) {

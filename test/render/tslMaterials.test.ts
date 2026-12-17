@@ -1,5 +1,6 @@
 import { Color, Vector3 } from "three";
 import { normalView, positionViewDirection, positionWorld } from "three/tsl";
+import { MeshSSSNodeMaterial, MeshStandardNodeMaterial } from "three/webgpu";
 import { describe, expect, it } from "vitest";
 import {
   getModernThemePalette,
@@ -253,7 +254,11 @@ describe("createSharedTslMaterials Bubble opacity & camera-ray proximity fade", 
 });
 
 describe("createSharedTslMaterials chromatic Voronoi caustics and PBR map binding", () => {
-  it.each(["reefCausticsFloor", "reefCausticsWall"] as const)(
+  it.each([
+    "reefCausticsFloor",
+    "reefCausticsWall",
+    "reefCausticsInnerWall",
+  ] as const)(
     "wires chromatic voronoi2d caustics and keeps white base tint on %s",
     (name) => {
       const materials = createSharedTslMaterials(PALETTE, HIGH);
@@ -262,9 +267,45 @@ describe("createSharedTslMaterials chromatic Voronoi caustics and PBR map bindin
       expect(mat.emissiveNode).not.toBeNull();
       // 3 chromatic RGB channels × 2 Voronoi scales = 6 voronoi2d shader calls (+ inner hash2d)
       expect(countShaderCallNodes(mat.emissiveNode)).toBeGreaterThanOrEqual(6);
+      if (name === "reefCausticsInnerWall") {
+        expect(mat.transparent).toBe(true);
+        expect(mat.opacityNode).toBe(materials.cameraRayFadeNode);
+      }
       materials.dispose();
     },
   );
+
+  it("constructs MeshSSSNodeMaterial corals & swaying kelp, Snell's canopy, and god-rays", () => {
+    const materials = createSharedTslMaterials(PALETTE, HIGH);
+    expect(materials.coralSss).toBeInstanceOf(MeshSSSNodeMaterial);
+    expect(materials.kelpSway).toBeInstanceOf(MeshSSSNodeMaterial);
+    expect(materials.kelpSway.positionNode).not.toBeNull();
+    expect(materials.snellsWindowCanopy.transparent).toBe(true);
+    expect(materials.godRayCurtain.transparent).toBe(true);
+
+    // Balanced preset uses lightweight single-layer caustics and standard node materials
+    const balancedMats = createSharedTslMaterials(PALETTE, BALANCED);
+    expect(balancedMats.coralSss).toBeInstanceOf(MeshStandardNodeMaterial);
+    expect(balancedMats.coralSss).not.toBeInstanceOf(MeshSSSNodeMaterial);
+    expect(balancedMats.kelpSway).toBeInstanceOf(MeshStandardNodeMaterial);
+    expect(balancedMats.kelpSway).not.toBeInstanceOf(MeshSSSNodeMaterial);
+    expect(balancedMats.kelpSway.positionNode).not.toBeNull();
+    // Single caustic layer × 3 chromatic channels (+ shared inner hash2d) = 4 shader calls
+    expect(
+      countShaderCallNodes(balancedMats.reefCausticsFloor.emissiveNode),
+    ).toBe(4);
+    balancedMats.dispose();
+
+    // Updating across all canopy modes & reducedMotion freezes motion safely
+    materials.update(1.5, getModernThemePalette("act4_abyss"), HIGH, true);
+    materials.update(
+      2.5,
+      getModernThemePalette("showcase_volcanic"),
+      BALANCED,
+      false,
+    );
+    materials.dispose();
+  });
 
   it("binds procedural PBR maps and swaps volcanicBasalt on showcase_volcanic", () => {
     const textures = createProceduralPbrTextureSet(4);

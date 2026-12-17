@@ -1,6 +1,7 @@
 import {
   BoxGeometry,
   CanvasTexture,
+  CircleGeometry,
   Color,
   DirectionalLight,
   DynamicDrawUsage,
@@ -11,7 +12,9 @@ import {
   Matrix4,
   Mesh,
   MeshBasicMaterial,
+  MeshLambertMaterial,
   MeshStandardMaterial,
+  OctahedronGeometry,
   PerspectiveCamera,
   PlaneGeometry,
   PointLight,
@@ -51,6 +54,31 @@ import {
   type ModernCameraState,
   type Vec3Tuple,
 } from "./cameraPlanner.js";
+import {
+  createAbyssalSeabedBowlGeometry,
+  createAnemoneRosetteGeometry,
+  createBrokenArchGeometry,
+  createFlutedColumnGeometry,
+  createKelpRibbonGeometry,
+  createMantaSilhouetteGeometry,
+  createPearlClamGeometry,
+  createReefFishGeometry,
+  createSanctuaryBrazierGeometries,
+  createStaghornCoralGeometry,
+  createStrataLedgeGeometry,
+  createTableCoralGeometry,
+  createTemplePlinthGeometry,
+} from "./environmentGeometry.js";
+import {
+  computeFlagstoneVariation,
+  planBrazierCelebrationBubbles,
+  planCathedralEnvironment,
+  planDistantWildlife,
+  planPlanktonMotes,
+  planSanctuaryBraziers,
+  SANCTUARY_BRAZIER_COORDS,
+  type PlannedBrazier3d,
+} from "./environmentPlanner.js";
 import type { ModelId } from "./modelManifest.js";
 import {
   DEFAULT_MODEL_MANIFEST_URL,
@@ -93,11 +121,19 @@ const MAX_FLOOR_INSTANCES = 195;
 const MAX_WALL_INSTANCES = 260;
 const MAX_TELEGRAPH_INSTANCES = 195;
 const MAX_EXPLOSION_INSTANCES = 64;
-const MAX_PARTICLE_INSTANCES = 384;
+const MAX_PARTICLE_INSTANCES = 448;
 const MAX_SPAWNER_INSTANCES = 16;
 const MAX_DYNAMIC_LIGHT_POOL = 8;
 const MAX_CAPTURE_FLASH_POOL = 12;
 const MAX_SCORE_POPUP_POOL = 12;
+const MAX_COLONNADE_COLUMNS = 32;
+const MAX_COLONNADE_ARCHES = 16;
+const MAX_STRATA_LEDGES = 28;
+const MAX_CORAL_INSTANCES = 36;
+const MAX_KELP_INSTANCES = 48;
+const MAX_PLANKTON_MOTES = 64;
+const MAX_MANTA_INSTANCES = 4;
+const MAX_REEF_FISH_INSTANCES = 32;
 
 /** Optional dependency injection hooks for ModernRenderer testing and custom hosts. */
 export interface ModernRendererConfig {
@@ -158,6 +194,13 @@ interface PooledEntityEntry {
   readonly extraMat: Material | null;
 }
 
+interface BrazierRig {
+  readonly pedestalMesh: Mesh;
+  readonly bronzeRingMesh: Mesh;
+  readonly flameMesh: Mesh;
+  light: PointLight | null;
+}
+
 /** The key light. `syncThemeAndLighting` sets its colour, intensity and shadow switch. */
 function createSunLight(shadowMapSize: number): DirectionalLight {
   const sun = new DirectionalLight();
@@ -214,6 +257,24 @@ export class ModernRenderer implements Renderer {
   private explosionInstanced: InstancedMesh | null = null;
   private particleInstanced: InstancedMesh | null = null;
 
+  private plinthMesh: Mesh | null = null;
+  private seabedBowlMesh: Mesh | null = null;
+  private canopyMesh: Mesh | null = null;
+  private godRayMeshes: Mesh[] = [];
+  private brazierRigs: BrazierRig[] = [];
+  private colonnadeMat: MeshStandardMaterial | null = null;
+  private columnInstanced: InstancedMesh | null = null;
+  private archInstanced: InstancedMesh | null = null;
+  private ledgeInstanced: InstancedMesh | null = null;
+  private staghornInstanced: InstancedMesh | null = null;
+  private tableCoralInstanced: InstancedMesh | null = null;
+  private anemoneInstanced: InstancedMesh | null = null;
+  private clamInstanced: InstancedMesh | null = null;
+  private kelpInstanced: InstancedMesh | null = null;
+  private planktonInstanced: InstancedMesh | null = null;
+  private mantaInstanced: InstancedMesh | null = null;
+  private fishInstanced: InstancedMesh | null = null;
+
   private pipInstance: ModelInstance | null = null;
   private bossInstance: ModelInstance | null = null;
   private bossShieldMesh: Mesh | null = null;
@@ -237,6 +298,8 @@ export class ModernRenderer implements Renderer {
   private lastRenderMs: number | null = null;
   private lastFrame: RenderFrame | null = null;
   private activeTheme: LevelTheme = "act1_shallows";
+  private activeCathedralQuality: "high" | "balanced" | null = null;
+  private lastStaticArenaKey = "";
   private mountVersion = 0;
   private disposed = false;
 
@@ -564,7 +627,7 @@ export class ModernRenderer implements Renderer {
       "instanced_floor_tiles",
     );
     this.outerWallInstanced = mkInstanced(
-      extractModelGeo("tile_wall_outer", new BoxGeometry(0.9, 0.85, 0.9)),
+      extractModelGeo("tile_wall_outer", new BoxGeometry(0.9, 0.24, 0.9)),
       mats.reefCausticsWall,
       MAX_WALL_INSTANCES,
       true,
@@ -573,7 +636,7 @@ export class ModernRenderer implements Renderer {
     );
     this.innerWallInstanced = mkInstanced(
       extractModelGeo("tile_wall_inner", new BoxGeometry(0.86, 0.68, 0.86)),
-      mats.reefCausticsWall,
+      mats.reefCausticsInnerWall,
       MAX_WALL_INSTANCES,
       true,
       true,
@@ -630,6 +693,208 @@ export class ModernRenderer implements Renderer {
       false,
       "instanced_particles",
     );
+
+    // 360° Flooded Sunken Cathedral Dais, Colonnades, Sanctuary Braziers & Living Reef Biomes
+    const tex = this.proceduralTextures;
+    const isHigh = preset.quality === "high";
+    const colonnadeMat = new MeshStandardMaterial({
+      color: "#ffffff",
+      roughness: 0.84,
+      metalness: 0.04,
+      map: tex?.coralStone.map ?? null,
+      normalMap: isHigh ? (tex?.coralStone.normalMap ?? null) : null,
+      roughnessMap: isHigh ? (tex?.coralStone.roughnessMap ?? null) : null,
+    });
+    this.colonnadeMat = colonnadeMat;
+
+    const plinthMat = new MeshStandardMaterial({
+      color: palette.colonnadeColor,
+      roughness: 0.8,
+      metalness: 0.05,
+      map: tex?.coralStone.map ?? null,
+      normalMap: isHigh ? (tex?.coralStone.normalMap ?? null) : null,
+      roughnessMap: isHigh ? (tex?.coralStone.roughnessMap ?? null) : null,
+    });
+    const plinthMesh = new Mesh(createTemplePlinthGeometry(), plinthMat);
+    plinthMesh.name = "cathedral_temple_plinth";
+    plinthMesh.receiveShadow = true;
+    scene.add(plinthMesh);
+    this.plinthMesh = plinthMesh;
+
+    const bowlMat = isHigh
+      ? slabMat
+      : new MeshLambertMaterial({
+          color: palette.bedrock,
+        });
+    const seabedBowlMesh = new Mesh(createAbyssalSeabedBowlGeometry(), bowlMat);
+    seabedBowlMesh.name = "cathedral_seabed_bowl";
+    seabedBowlMesh.receiveShadow = false;
+    scene.add(seabedBowlMesh);
+    this.seabedBowlMesh = seabedBowlMesh;
+
+    // 4 Corner Sanctuary Braziers (carved stone chalice + tarnished bronze collar + crystal flame)
+    const brazierGeos = createSanctuaryBrazierGeometries();
+    const bronzeMat = new MeshStandardMaterial({
+      color: "#B58246",
+      metalness: 0.86,
+      roughness: tex !== null ? 1.0 : 0.28,
+      normalMap: tex?.bronze.normalMap ?? null,
+      roughnessMap: tex?.bronze.roughnessMap ?? null,
+    });
+    const flameMat = new MeshStandardMaterial({
+      color: palette.brazierColor,
+      emissive: palette.brazierColor,
+      emissiveIntensity: 1.85,
+      roughness: 0.2,
+    });
+    const useBrazierLights = isHigh;
+    this.brazierRigs = SANCTUARY_BRAZIER_COORDS.map((coord, i) => {
+      const pedestalMesh = new Mesh(brazierGeos.pedestalGeo, plinthMat);
+      pedestalMesh.name = `sanctuary_brazier_pedestal_${String(i)}`;
+      pedestalMesh.position.set(coord.x, coord.y, coord.z);
+      pedestalMesh.castShadow = false;
+      pedestalMesh.receiveShadow = true;
+
+      const bronzeRingMesh = new Mesh(brazierGeos.bronzeRingGeo, bronzeMat);
+      bronzeRingMesh.name = `sanctuary_brazier_bronze_${String(i)}`;
+      bronzeRingMesh.position.set(coord.x, coord.y, coord.z);
+
+      const flameMesh = new Mesh(brazierGeos.flameGeo, flameMat);
+      flameMesh.name = `sanctuary_brazier_flame_${String(i)}`;
+      flameMesh.position.set(coord.x, coord.y, coord.z);
+
+      scene.add(pedestalMesh, bronzeRingMesh, flameMesh);
+      let light: PointLight | null = null;
+      if (useBrazierLights) {
+        light = new PointLight(palette.brazierColor, 1.15, 9, 2);
+        light.name = `sanctuary_brazier_light_${String(i)}`;
+        light.position.set(coord.x, coord.y + 0.85, coord.z);
+        scene.add(light);
+      }
+      return { pedestalMesh, bronzeRingMesh, flameMesh, light };
+    });
+
+    this.columnInstanced = mkInstanced(
+      createFlutedColumnGeometry(),
+      colonnadeMat,
+      MAX_COLONNADE_COLUMNS,
+      false,
+      false,
+      "instanced_cathedral_columns",
+    );
+    this.archInstanced = mkInstanced(
+      createBrokenArchGeometry(),
+      colonnadeMat,
+      MAX_COLONNADE_ARCHES,
+      false,
+      false,
+      "instanced_cathedral_arches",
+    );
+    this.ledgeInstanced = mkInstanced(
+      createStrataLedgeGeometry(),
+      colonnadeMat,
+      MAX_STRATA_LEDGES,
+      false,
+      false,
+      "instanced_strata_ledges",
+    );
+    this.staghornInstanced = mkInstanced(
+      createStaghornCoralGeometry(),
+      mats.coralSss,
+      MAX_CORAL_INSTANCES,
+      false,
+      false,
+      "instanced_staghorn_corals",
+    );
+    this.tableCoralInstanced = mkInstanced(
+      createTableCoralGeometry(),
+      mats.coralSss,
+      MAX_CORAL_INSTANCES,
+      false,
+      false,
+      "instanced_table_corals",
+    );
+    this.anemoneInstanced = mkInstanced(
+      createAnemoneRosetteGeometry(),
+      mats.coralSss,
+      MAX_CORAL_INSTANCES,
+      false,
+      false,
+      "instanced_anemone_rosettes",
+    );
+    this.clamInstanced = mkInstanced(
+      createPearlClamGeometry(),
+      colonnadeMat,
+      MAX_CORAL_INSTANCES,
+      false,
+      false,
+      "instanced_pearl_clams",
+    );
+    this.kelpInstanced = mkInstanced(
+      createKelpRibbonGeometry(),
+      mats.kelpSway,
+      MAX_KELP_INSTANCES,
+      false,
+      false,
+      "instanced_kelp_curtains",
+    );
+    this.planktonInstanced = mkInstanced(
+      new OctahedronGeometry(1, 0),
+      new MeshBasicMaterial({
+        color: "#ffffff",
+        transparent: true,
+        opacity: 0.7,
+      }),
+      MAX_PLANKTON_MOTES,
+      false,
+      false,
+      "instanced_plankton_motes",
+    );
+    const wildlifeMat = new MeshStandardMaterial({
+      color: "#ffffff",
+      roughness: 0.65,
+      metalness: 0.15,
+    });
+    this.mantaInstanced = mkInstanced(
+      createMantaSilhouetteGeometry(),
+      wildlifeMat,
+      MAX_MANTA_INSTANCES,
+      false,
+      false,
+      "instanced_manta_rays",
+    );
+    this.fishInstanced = mkInstanced(
+      createReefFishGeometry(),
+      wildlifeMat,
+      MAX_REEF_FISH_INSTANCES,
+      false,
+      false,
+      "instanced_reef_fish",
+    );
+
+    // Overhead Snell's Window / Biolum Spore / Hydrothermal Canopy (gated to high preset)
+    const canopyGeo = new CircleGeometry(38, 40);
+    canopyGeo.rotateX(Math.PI / 2);
+    const canopyMesh = new Mesh(canopyGeo, mats.snellsWindowCanopy);
+    canopyMesh.name = "cathedral_overhead_canopy";
+    canopyMesh.position.set(0, 22.5, 0);
+    canopyMesh.visible = isHigh;
+    scene.add(canopyMesh);
+    this.canopyMesh = canopyMesh;
+
+    // 8 Soft-edge Additive Cathedral God-Ray Curtains (gated to high preset)
+    const rayGeo = new PlaneGeometry(1, 1);
+    this.godRayMeshes = [];
+    for (let i = 0; i < 8; i += 1) {
+      const ray = new Mesh(rayGeo, mats.godRayCurtain);
+      ray.name = `cathedral_god_ray_${String(i)}`;
+      ray.visible = isHigh;
+      scene.add(ray);
+      this.godRayMeshes.push(ray);
+    }
+
+    this.activeTheme = palette.theme;
+    this.syncCathedralBiome(palette, preset);
   }
 
   private drawFrame(frame: RenderFrame, dtSec: number): void {
@@ -667,8 +932,22 @@ export class ModernRenderer implements Renderer {
 
     this.lastPipPos = { x: plan.pip.x, y: plan.pip.y + 0.45, z: plan.pip.z };
     this.syncThemeAndLighting(scene, palette, preset, plan);
-    this.materials?.update(plan.elapsedSec, palette, preset);
-    this.syncEnvironmentInstances(plan, palette);
+    this.materials?.update(
+      plan.elapsedSec,
+      palette,
+      preset,
+      plan.suppressMotion,
+    );
+    const braziers = planSanctuaryBraziers(
+      palette,
+      plan.bonusMultiplier,
+      plan.brazierCelebrationSec,
+      plan.celebrationActive,
+      plan.elapsedSec,
+      plan.suppressMotion,
+    );
+    this.syncEnvironmentInstances(plan, palette, braziers);
+    this.syncCathedralReactivity(scene, plan, palette, preset, braziers);
     this.syncBubbles(plan.bubbles);
     this.syncPip(plan.pip);
     this.syncEnemies(plan.enemies);
@@ -746,7 +1025,9 @@ export class ModernRenderer implements Renderer {
     preset: ReturnType<typeof resolveQualityPreset>,
     plan: ModernScenePlan,
   ): void {
-    if (this.activeTheme !== plan.theme) {
+    const themeChanged = this.activeTheme !== plan.theme;
+    const qualityChanged = this.activeCathedralQuality !== preset.quality;
+    if (themeChanged) {
       this.activeTheme = plan.theme;
       if (scene.background instanceof Color) {
         scene.background.set(palette.waterBackground);
@@ -764,6 +1045,9 @@ export class ModernRenderer implements Renderer {
         slab.material.color.set(palette.bedrock);
         this.applySeabedSlabTextures(slab.material, plan.theme);
       }
+    }
+    if (themeChanged || qualityChanged) {
+      this.syncCathedralBiome(palette, preset);
     }
 
     if (this.hemiLight !== null) {
@@ -817,36 +1101,401 @@ export class ModernRenderer implements Renderer {
     }
   }
 
+  private syncCathedralBiome(
+    palette: ModernThemePalette,
+    preset: ReturnType<typeof resolveQualityPreset>,
+  ): void {
+    this.activeCathedralQuality = preset.quality;
+    const isHigh = preset.quality === "high";
+    const tex = this.proceduralTextures;
+    const isVolcanic = palette.theme === "showcase_volcanic";
+
+    if (this.colonnadeMat !== null && tex !== null) {
+      const stoneSet = isVolcanic ? tex.volcanicBasalt : tex.coralStone;
+      this.colonnadeMat.map = stoneSet.map;
+      this.colonnadeMat.normalMap = isHigh ? stoneSet.normalMap : null;
+      this.colonnadeMat.roughnessMap = isHigh ? stoneSet.roughnessMap : null;
+      this.colonnadeMat.needsUpdate = true;
+    }
+
+    if (
+      this.plinthMesh !== null &&
+      this.plinthMesh.material instanceof MeshStandardMaterial
+    ) {
+      this.plinthMesh.material.color.set(palette.colonnadeColor);
+      if (tex !== null) {
+        const plinthSet = isVolcanic ? tex.volcanicBasalt : tex.coralStone;
+        this.plinthMesh.material.map = plinthSet.map;
+        this.plinthMesh.material.normalMap = isHigh
+          ? plinthSet.normalMap
+          : null;
+        this.plinthMesh.material.roughnessMap = isHigh
+          ? plinthSet.roughnessMap
+          : null;
+        this.plinthMesh.material.needsUpdate = true;
+      }
+    }
+
+    if (
+      this.seabedBowlMesh !== null &&
+      (this.seabedBowlMesh.material instanceof MeshStandardMaterial ||
+        this.seabedBowlMesh.material instanceof MeshLambertMaterial) &&
+      !isHigh
+    ) {
+      this.seabedBowlMesh.material.color.set(palette.bedrock);
+    }
+
+    const layout = planCathedralEnvironment(palette.theme);
+    const keepArchCol = (x: number, z: number): boolean =>
+      isHigh || Math.hypot(x, z) <= 18.5;
+    const keepLedgeProp = (x: number, z: number): boolean =>
+      isHigh || Math.hypot(x, z) <= 15.0;
+
+    if (this.columnInstanced !== null) {
+      const columns = isHigh
+        ? layout.columns
+        : layout.columns.filter((c) => keepArchCol(c.x, c.z));
+      const count = Math.min(columns.length, MAX_COLONNADE_COLUMNS);
+      for (let i = 0; i < count; i += 1) {
+        const c = columns[i];
+        if (c === undefined) continue;
+        this.setInstanceTransform(
+          this.columnInstanced,
+          i,
+          c.x,
+          c.yBase,
+          c.z,
+          0,
+          c.yaw,
+          0,
+          c.radius,
+          c.height,
+          c.radius,
+          palette.colonnadeColor,
+        );
+      }
+      this.columnInstanced.count = count;
+      this.columnInstanced.instanceMatrix.needsUpdate = true;
+      if (this.columnInstanced.instanceColor !== null) {
+        this.columnInstanced.instanceColor.needsUpdate = true;
+      }
+    }
+
+    if (this.archInstanced !== null) {
+      const arches = isHigh
+        ? layout.arches
+        : layout.arches.filter((a) => keepArchCol(a.x, a.z));
+      const count = Math.min(arches.length, MAX_COLONNADE_ARCHES);
+      for (let i = 0; i < count; i += 1) {
+        const a = arches[i];
+        if (a === undefined) continue;
+        this.setInstanceTransform(
+          this.archInstanced,
+          i,
+          a.x,
+          a.y,
+          a.z,
+          0,
+          a.yaw,
+          0,
+          a.span,
+          a.height,
+          1,
+          palette.colonnadeColor,
+        );
+      }
+      this.archInstanced.count = count;
+      this.archInstanced.instanceMatrix.needsUpdate = true;
+      if (this.archInstanced.instanceColor !== null) {
+        this.archInstanced.instanceColor.needsUpdate = true;
+      }
+    }
+
+    if (this.ledgeInstanced !== null) {
+      const ledges = isHigh
+        ? layout.strataLedges
+        : layout.strataLedges.filter((l) => keepLedgeProp(l.x, l.z));
+      const count = Math.min(ledges.length, MAX_STRATA_LEDGES);
+      for (let i = 0; i < count; i += 1) {
+        const l = ledges[i];
+        if (l === undefined) continue;
+        this.setInstanceTransform(
+          this.ledgeInstanced,
+          i,
+          l.x,
+          l.yTop,
+          l.z,
+          0,
+          l.yaw,
+          0,
+          l.scaleXZ,
+          l.scaleY,
+          l.scaleXZ,
+          palette.colonnadeColor,
+        );
+      }
+      this.ledgeInstanced.count = count;
+      this.ledgeInstanced.instanceMatrix.needsUpdate = true;
+      if (this.ledgeInstanced.instanceColor !== null) {
+        this.ledgeInstanced.instanceColor.needsUpdate = true;
+      }
+    }
+
+    const writeProps = (
+      inst: InstancedMesh | null,
+      items: readonly {
+        readonly x: number;
+        readonly y: number;
+        readonly z: number;
+        readonly scale: number;
+        readonly yaw: number;
+        readonly tint: string;
+      }[],
+    ): void => {
+      if (inst === null) return;
+      const filtered = isHigh
+        ? items
+        : items.filter((p) => keepLedgeProp(p.x, p.z));
+      const count = Math.min(filtered.length, MAX_CORAL_INSTANCES);
+      for (let i = 0; i < count; i += 1) {
+        const p = filtered[i];
+        if (p === undefined) continue;
+        this.setInstanceTransform(
+          inst,
+          i,
+          p.x,
+          p.y,
+          p.z,
+          0,
+          p.yaw,
+          0,
+          p.scale,
+          p.scale,
+          p.scale,
+          p.tint,
+        );
+      }
+      inst.count = count;
+      inst.instanceMatrix.needsUpdate = true;
+      if (inst.instanceColor !== null) {
+        inst.instanceColor.needsUpdate = true;
+      }
+    };
+
+    writeProps(this.staghornInstanced, layout.staghornCorals);
+    writeProps(this.tableCoralInstanced, layout.tableCorals);
+    writeProps(this.anemoneInstanced, layout.anemones);
+    writeProps(this.clamInstanced, layout.pearlClams);
+
+    if (this.kelpInstanced !== null) {
+      const kelpList = isHigh
+        ? layout.kelpCurtains
+        : layout.kelpCurtains.filter((k) => keepLedgeProp(k.x, k.z));
+      const count = Math.min(kelpList.length, MAX_KELP_INSTANCES);
+      for (let i = 0; i < count; i += 1) {
+        const k = kelpList[i];
+        if (k === undefined) continue;
+        this.setInstanceTransform(
+          this.kelpInstanced,
+          i,
+          k.x,
+          k.y,
+          k.z,
+          0,
+          k.yaw,
+          0,
+          k.widthScale,
+          k.height,
+          k.widthScale,
+          k.tint,
+        );
+      }
+      this.kelpInstanced.count = count;
+      this.kelpInstanced.instanceMatrix.needsUpdate = true;
+      if (this.kelpInstanced.instanceColor !== null) {
+        this.kelpInstanced.instanceColor.needsUpdate = true;
+      }
+    }
+
+    for (let i = 0; i < this.godRayMeshes.length; i += 1) {
+      const ray = this.godRayMeshes[i];
+      const spec = layout.godRays[i];
+      if (ray === undefined) continue;
+      if (spec === undefined) {
+        ray.visible = false;
+        continue;
+      }
+      ray.position.set(spec.x, spec.y, spec.z);
+      ray.rotation.set(spec.tiltX, spec.yaw, spec.tiltZ);
+      ray.scale.set(spec.width, spec.height, 1);
+    }
+  }
+
+  private syncCathedralReactivity(
+    scene: Scene,
+    plan: ModernScenePlan,
+    palette: ModernThemePalette,
+    preset: ReturnType<typeof resolveQualityPreset>,
+    braziers: readonly PlannedBrazier3d[],
+  ): void {
+    const isHigh = preset.quality === "high";
+    if (this.canopyMesh !== null) {
+      this.canopyMesh.visible = isHigh;
+    }
+    for (const ray of this.godRayMeshes) {
+      ray.visible = isHigh;
+    }
+    const wantBrazierLights = isHigh;
+    for (let i = 0; i < this.brazierRigs.length; i += 1) {
+      const rig = this.brazierRigs[i];
+      const spec = braziers[i];
+      if (rig === undefined || spec === undefined) continue;
+      rig.flameMesh.scale.setScalar(spec.flameScale);
+      if (wantBrazierLights) {
+        if (rig.light === null) {
+          const coord = SANCTUARY_BRAZIER_COORDS[i];
+          const light = new PointLight(
+            spec.flameColor,
+            spec.lightIntensity,
+            spec.lightDistance,
+            2,
+          );
+          light.name = `sanctuary_brazier_light_${String(i)}`;
+          if (coord !== undefined) {
+            light.position.set(coord.x, coord.y + 0.85, coord.z);
+          }
+          scene.add(light);
+          rig.light = light;
+        } else {
+          rig.light.color.set(spec.flameColor);
+          rig.light.intensity = spec.lightIntensity;
+          rig.light.distance = spec.lightDistance;
+        }
+      } else if (rig.light !== null) {
+        rig.light.removeFromParent();
+        rig.light.dispose();
+        rig.light = null;
+      }
+    }
+    const sharedFlameMat = this.brazierRigs[0]?.flameMesh.material;
+    const leadSpec = braziers[0];
+    if (
+      sharedFlameMat instanceof MeshStandardMaterial &&
+      leadSpec !== undefined
+    ) {
+      sharedFlameMat.color.set(leadSpec.flameColor);
+      sharedFlameMat.emissive.set(leadSpec.flameColor);
+      sharedFlameMat.emissiveIntensity = 1.45 + leadSpec.lightIntensity * 0.45;
+    }
+
+    const wildlife = planDistantWildlife(
+      plan.elapsedSec,
+      plan.wildlifeScareSec,
+      plan.suppressMotion,
+    );
+    if (this.mantaInstanced !== null) {
+      const count = Math.min(wildlife.mantas.length, MAX_MANTA_INSTANCES);
+      for (let i = 0; i < count; i += 1) {
+        const m = wildlife.mantas[i];
+        if (m === undefined) continue;
+        this.setInstanceTransform(
+          this.mantaInstanced,
+          i,
+          m.x,
+          m.y,
+          m.z,
+          0,
+          m.yaw,
+          m.roll,
+          m.scale,
+          m.scale,
+          m.scale,
+          palette.colonnadeColor,
+        );
+      }
+      this.mantaInstanced.count = count;
+      this.mantaInstanced.instanceMatrix.needsUpdate = true;
+      if (this.mantaInstanced.instanceColor !== null) {
+        this.mantaInstanced.instanceColor.needsUpdate = true;
+      }
+    }
+
+    if (this.fishInstanced !== null) {
+      const count = Math.min(wildlife.reefFish.length, MAX_REEF_FISH_INSTANCES);
+      for (let i = 0; i < count; i += 1) {
+        const f = wildlife.reefFish[i];
+        if (f === undefined) continue;
+        this.setInstanceTransform(
+          this.fishInstanced,
+          i,
+          f.x,
+          f.y,
+          f.z,
+          0,
+          f.yaw,
+          f.roll,
+          f.scale,
+          f.scale,
+          f.scale,
+          "#C8F0FF",
+        );
+      }
+      this.fishInstanced.count = count;
+      this.fishInstanced.instanceMatrix.needsUpdate = true;
+      if (this.fishInstanced.instanceColor !== null) {
+        this.fishInstanced.instanceColor.needsUpdate = true;
+      }
+    }
+
+    if (this.planktonInstanced !== null) {
+      const motes = planPlanktonMotes(
+        palette,
+        plan.elapsedSec,
+        plan.suppressMotion,
+      );
+      const count = Math.min(motes.length, MAX_PLANKTON_MOTES);
+      for (let i = 0; i < count; i += 1) {
+        const m = motes[i];
+        if (m === undefined) continue;
+        this.setInstanceTransform(
+          this.planktonInstanced,
+          i,
+          m.x,
+          m.y,
+          m.z,
+          0,
+          0,
+          0,
+          m.scale,
+          m.scale,
+          m.scale,
+          m.tint,
+        );
+      }
+      this.planktonInstanced.count = count;
+      this.planktonInstanced.instanceMatrix.needsUpdate = true;
+      if (this.planktonInstanced.instanceColor !== null) {
+        this.planktonInstanced.instanceColor.needsUpdate = true;
+      }
+    }
+  }
+
   private syncEnvironmentInstances(
     plan: ModernScenePlan,
     palette: ModernThemePalette,
+    braziers: readonly PlannedBrazier3d[],
   ): void {
-    if (this.floorInstanced !== null) {
-      const count = Math.min(plan.floorTiles.length, MAX_FLOOR_INSTANCES);
-      for (let i = 0; i < count; i += 1) {
-        const t = plan.floorTiles[i];
-        if (t === undefined) continue;
-        this.setInstanceTransform(
-          this.floorInstanced,
-          i,
-          t.x,
-          0,
-          t.z,
-          0,
-          0,
-          0,
-          1,
-          1,
-          1,
-          t.checker === 0 ? palette.floorPrimary : palette.floorAlt,
-        );
-      }
-      this.floorInstanced.count = count;
-      this.floorInstanced.instanceMatrix.needsUpdate = true;
-      if (this.floorInstanced.instanceColor !== null) {
-        this.floorInstanced.instanceColor.needsUpdate = true;
-      }
+    let coordSum = 0;
+    for (const t of plan.floorTiles) {
+      coordSum += (t.x + 16) * 31 + (t.z + 16);
     }
+    for (const w of plan.outerWalls) {
+      coordSum += (w.x + 16) * 97 + (w.z + 16) * 3;
+    }
+    for (const w of plan.innerWalls) {
+      coordSum += (w.x + 16) * 131 + (w.z + 16) * 7;
+    }
+    const arenaKey = `${plan.theme}:${String(plan.floorTiles.length)}:${String(plan.outerWalls.length)}:${String(plan.innerWalls.length)}:${String(Math.round(coordSum * 100))}`;
 
     const writeWalls = (
       inst: InstancedMesh | null,
@@ -880,8 +1529,39 @@ export class ModernRenderer implements Renderer {
       }
     };
 
-    writeWalls(this.outerWallInstanced, plan.outerWalls, palette.wallOuter);
-    writeWalls(this.innerWallInstanced, plan.innerWalls, palette.wallInner);
+    if (this.lastStaticArenaKey !== arenaKey) {
+      this.lastStaticArenaKey = arenaKey;
+      if (this.floorInstanced !== null) {
+        const count = Math.min(plan.floorTiles.length, MAX_FLOOR_INSTANCES);
+        for (let i = 0; i < count; i += 1) {
+          const t = plan.floorTiles[i];
+          if (t === undefined) continue;
+          const v = computeFlagstoneVariation(t.x, t.z);
+          this.setInstanceTransform(
+            this.floorInstanced,
+            i,
+            t.x,
+            v.dy,
+            t.z,
+            v.rx,
+            v.yaw,
+            v.rz,
+            1,
+            1,
+            1,
+            t.checker === 0 ? palette.floorPrimary : palette.floorAlt,
+          );
+        }
+        this.floorInstanced.count = count;
+        this.floorInstanced.instanceMatrix.needsUpdate = true;
+        if (this.floorInstanced.instanceColor !== null) {
+          this.floorInstanced.instanceColor.needsUpdate = true;
+        }
+      }
+
+      writeWalls(this.outerWallInstanced, plan.outerWalls, palette.wallOuter);
+      writeWalls(this.innerWallInstanced, plan.innerWalls, palette.wallInner);
+    }
 
     if (this.currentInstanced !== null) {
       const count = Math.min(plan.currents.length, MAX_FLOOR_INSTANCES);
@@ -1020,6 +1700,28 @@ export class ModernRenderer implements Renderer {
           s,
           s,
           MODERN_ENTITY_COLORS.bubbleClear,
+        );
+        particleCount += 1;
+      }
+      for (const bb of planBrazierCelebrationBubbles(
+        braziers,
+        plan.elapsedSec,
+        plan.suppressMotion,
+      )) {
+        if (particleCount >= MAX_PARTICLE_INSTANCES) break;
+        this.setInstanceTransform(
+          this.particleInstanced,
+          particleCount,
+          bb.x,
+          bb.y,
+          bb.z,
+          0,
+          0,
+          0,
+          bb.scale,
+          bb.scale,
+          bb.scale,
+          "#74F2FF",
         );
         particleCount += 1;
       }
@@ -1629,6 +2331,17 @@ export class ModernRenderer implements Renderer {
     this.telegraphInstanced?.dispose();
     this.explosionInstanced?.dispose();
     this.particleInstanced?.dispose();
+    this.columnInstanced?.dispose();
+    this.archInstanced?.dispose();
+    this.ledgeInstanced?.dispose();
+    this.staghornInstanced?.dispose();
+    this.tableCoralInstanced?.dispose();
+    this.anemoneInstanced?.dispose();
+    this.clamInstanced?.dispose();
+    this.kelpInstanced?.dispose();
+    this.planktonInstanced?.dispose();
+    this.mantaInstanced?.dispose();
+    this.fishInstanced?.dispose();
     this.floorInstanced = null;
     this.outerWallInstanced = null;
     this.innerWallInstanced = null;
@@ -1637,6 +2350,29 @@ export class ModernRenderer implements Renderer {
     this.telegraphInstanced = null;
     this.explosionInstanced = null;
     this.particleInstanced = null;
+    this.columnInstanced = null;
+    this.archInstanced = null;
+    this.ledgeInstanced = null;
+    this.staghornInstanced = null;
+    this.tableCoralInstanced = null;
+    this.anemoneInstanced = null;
+    this.clamInstanced = null;
+    this.kelpInstanced = null;
+    this.planktonInstanced = null;
+    this.mantaInstanced = null;
+    this.fishInstanced = null;
+
+    for (const rig of this.brazierRigs) {
+      rig.light?.dispose();
+    }
+    this.brazierRigs = [];
+    this.godRayMeshes = [];
+    this.canopyMesh = null;
+    this.plinthMesh = null;
+    this.seabedBowlMesh = null;
+    this.colonnadeMat = null;
+    this.activeCathedralQuality = null;
+    this.lastStaticArenaKey = "";
 
     for (const pl of this.dynamicLights) {
       pl.dispose();
