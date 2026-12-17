@@ -1,4 +1,4 @@
-# Threat model — Bubble Trouble
+# Threat model for Bubble Trouble
 
 Living document. Update it when a new entry point, data store, external service or agent tool is added. Last reviewed: 2026-12-15.
 
