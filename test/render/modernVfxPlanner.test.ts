@@ -2283,9 +2283,96 @@ describe("Modern 3D VFX planner and ModernRenderer", () => {
       false,
     );
     expect(blockedPlan.pushAimLane).toBeNull();
+
+    // bubblePushBlocked creates springy blocked deform, pushes nudged clear bubble out of InstancedMesh,
+    // and reducedMotion / fast-forward suppresses deformations, sliding stretch & prop particles
+    const blockedState: RunState = {
+      ...currState,
+      tick: 13,
+      arena: {
+        ...currState.arena,
+        pip: {
+          ...currState.arena.pip,
+          x: 3,
+          y: 5,
+          facing: "right",
+          alive: true,
+        },
+      },
+    };
+    const pushBlockedFrame: RenderFrame = {
+      prevState: currState,
+      currState: blockedState,
+      alpha: 0,
+      events: [
+        {
+          type: "bubblePushBlocked",
+          tick: 13,
+          entityId: 901,
+          kind: "clear",
+          x: 4,
+          y: 5,
+          dir: "right",
+        },
+      ],
+    };
+    const vfxBlockedInit = advanceModernVfxState(
+      INITIAL_MODERN_VFX_STATE,
+      pushBlockedFrame,
+      0.03,
+      false,
+    );
+    const vfxBlocked = advanceModernVfxState(
+      vfxBlockedInit,
+      { ...pushBlockedFrame, prevState: blockedState, events: [] },
+      0.03,
+      false,
+    );
+    expect(
+      vfxBlocked.bubbleDeforms.some(
+        (d) => d.entityId === 901 && d.kind === "blocked",
+      ),
+    ).toBe(true);
+    const blockedDeformPlan = planModernScene(
+      pushBlockedFrame,
+      vfxBlocked,
+      DEFAULT_RENDERER_OPTIONS,
+      false,
+    );
+    const recoilingClear = blockedDeformPlan.bubbles.find(
+      (b) => b.entityId === 901,
+    );
+    expect(recoilingClear?.isInstancedClear).toBe(false);
+    expect(recoilingClear?.scaleX).not.toBe(1);
+
+    const reducedVfx = advanceModernVfxState(
+      vfx,
+      pushBlockedFrame,
+      0.016,
+      true,
+    );
+    expect(reducedVfx.bubbleDeforms).toHaveLength(0);
+    const reducedPlan = planModernScene(
+      pushBlockedFrame,
+      reducedVfx,
+      { ...DEFAULT_RENDERER_OPTIONS, reducedMotion: true },
+      false,
+    );
+    const reducedSliding = reducedPlan.bubbles.find((b) => b.entityId === 906);
+    expect(reducedSliding?.scaleX).toBe(1);
+    expect(reducedSliding?.scaleZ).toBe(1);
+    expect(reducedPlan.particles).toHaveLength(0);
+
+    const ffVfx = advanceModernVfxState(
+      vfx,
+      { ...pushBlockedFrame, simSpeedMultiplier: 2 },
+      0.016,
+      false,
+    );
+    expect(ffVfx.bubbleDeforms).toHaveLength(0);
   });
 
-  it("batches resting Clear Bubbles and caustic floor puddles via InstancedMesh and binds bronze PBR maps on Naval Mines", async () => {
+  it("batches resting Clear Bubbles and caustic floor puddles via InstancedMesh and toggles bronze PBR maps across presets", async () => {
     const win = new Window();
     const doc = win.document as unknown as Document;
     const container = doc.createElement("div");
@@ -2296,6 +2383,7 @@ describe("Modern 3D VFX planner and ModernRenderer", () => {
     try {
       const renderer = new ModernRenderer({
         loadManifestOnMount: false,
+        options: { ...DEFAULT_RENDERER_OPTIONS, quality: "high" },
         createBackend: (_el, scene) => {
           captured.scene = scene;
           return Promise.resolve(backend);
@@ -2332,6 +2420,9 @@ describe("Modern 3D VFX planner and ModernRenderer", () => {
           if (ry === 3 && rx === 4) {
             return { entityId: 914, kind: "jewel", x: 4, y: 3 };
           }
+          if (ry === 2 && rx === 6) {
+            return { entityId: 915, kind: "bounce1", x: 6, y: 2 };
+          }
           return null;
         }),
       );
@@ -2362,24 +2453,52 @@ describe("Modern 3D VFX planner and ModernRenderer", () => {
       const aimThread = scene?.getObjectByName("vfx_push_aim_thread");
       const aimRipple = scene?.getObjectByName("vfx_push_aim_ripple");
       const brassBand = scene?.getObjectByName("mine_brass_band");
+      const astrolabeRing = scene?.getObjectByName("bounce_pip_1");
 
       expect(clearInst).toBeInstanceOf(InstancedMesh);
+      if (!(clearInst instanceof InstancedMesh)) {
+        throw new Error("Expected instanced_clear_bubbles InstancedMesh");
+      }
+      expect(clearInst.count).toBeGreaterThanOrEqual(2);
+
       expect(puddleInst).toBeInstanceOf(InstancedMesh);
-      if (clearInst instanceof InstancedMesh) {
-        expect(clearInst.count).toBeGreaterThanOrEqual(2);
+      if (!(puddleInst instanceof InstancedMesh)) {
+        throw new Error(
+          "Expected instanced_bubble_caustic_puddles InstancedMesh",
+        );
       }
-      if (puddleInst instanceof InstancedMesh) {
-        expect(puddleInst.count).toBeGreaterThanOrEqual(5);
-      }
+      expect(puddleInst.count).toBeGreaterThanOrEqual(6);
+
       expect(aimThread?.visible).toBe(true);
       expect(aimRipple?.visible).toBe(true);
+
+      expect(brassBand).toBeInstanceOf(Mesh);
       if (
-        brassBand instanceof Mesh &&
-        brassBand.material instanceof MeshStandardMaterial
+        !(brassBand instanceof Mesh) ||
+        !(brassBand.material instanceof MeshStandardMaterial)
       ) {
-        expect(brassBand.material.normalMap).not.toBeNull();
-        expect(brassBand.material.roughnessMap).not.toBeNull();
+        throw new Error("Expected mine_brass_band MeshStandardMaterial");
       }
+      expect(brassBand.material.normalMap).not.toBeNull();
+      expect(brassBand.material.roughnessMap).not.toBeNull();
+
+      expect(astrolabeRing).toBeInstanceOf(Mesh);
+      if (
+        !(astrolabeRing instanceof Mesh) ||
+        !(astrolabeRing.material instanceof MeshStandardMaterial)
+      ) {
+        throw new Error("Expected bounce_pip_1 MeshStandardMaterial");
+      }
+      expect(astrolabeRing.material.normalMap).not.toBeNull();
+
+      // Switching to balanced strips bronze maps from astrolabe rings while keeping them on mines
+      renderer.setOptions({ ...DEFAULT_RENDERER_OPTIONS, quality: "balanced" });
+      expect(astrolabeRing.material.normalMap).toBeNull();
+      expect(astrolabeRing.material.roughnessMap).toBeNull();
+      expect(brassBand.material.normalMap).not.toBeNull();
+
+      renderer.setOptions({ ...DEFAULT_RENDERER_OPTIONS, quality: "high" });
+      expect(astrolabeRing.material.normalMap).not.toBeNull();
 
       renderer.dispose();
     } finally {

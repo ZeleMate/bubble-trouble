@@ -176,11 +176,11 @@ export function createSharedTslMaterials(
       roughness: isPhysical ? 0.015 : 0.045,
       metalness: 0.0,
       ior: 1.333,
-      iridescence: isPhysical ? 1.0 : 0.55,
+      iridescence: isPhysical ? 1.0 : 0,
       iridescenceIOR: 1.3,
       iridescenceThicknessMinimum: 180,
       iridescenceThicknessMaximum: 640,
-      clearcoat: 1.0,
+      clearcoat: isPhysical ? 1.0 : 0,
       clearcoatRoughness: 0.02,
       transparent: true,
       depthWrite: false,
@@ -190,14 +190,13 @@ export function createSharedTslMaterials(
       bubbleFresnel.mul(float(0.92 - coreOpacity)),
     );
     mat.opacityNode = baseOpacity.mul(cameraRayFadeNode);
-    mat.emissiveNode = mix(
-      vec3(tintColor.r, tintColor.g, tintColor.b),
-      prismRgb,
-      float(prismMix),
-    )
-      .mul(0.72)
-      .mul(bubbleFresnel)
-      .mul(bubbleShimmer);
+    const baseTintVec = vec3(tintColor.r, tintColor.g, tintColor.b);
+    mat.emissiveNode = isPhysical
+      ? mix(baseTintVec, prismRgb, float(prismMix))
+          .mul(0.72)
+          .mul(bubbleFresnel)
+          .mul(bubbleShimmer)
+      : baseTintVec.mul(0.55).mul(bubbleFresnel);
     return mat;
   };
 
@@ -605,7 +604,8 @@ export function createSharedTslMaterials(
         const isPhysical = currentBubbleMode === "physical";
         for (const mat of Object.values(bubbleTiers)) {
           mat.roughness = isPhysical ? 0.015 : 0.045;
-          mat.iridescence = isPhysical ? 1.0 : 0.55;
+          mat.clearcoat = isPhysical ? 1.0 : 0;
+          mat.iridescence = isPhysical ? 1.0 : 0;
           mat.needsUpdate = true;
         }
       }

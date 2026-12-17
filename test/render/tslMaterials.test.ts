@@ -198,14 +198,16 @@ describe("createSharedTslMaterials Bubble opacity & camera-ray proximity fade", 
         const mat = materials.getBubbleTierMaterial(tier);
         expect(mat.side).toBe(FrontSide);
         expect(mat.ior).toBeCloseTo(1.333, 3);
-        expect(mat.clearcoat).toBe(1);
+        expect(mat.clearcoat).toBe(
+          preset.bubbleMaterialMode === "physical" ? 1 : 0,
+        );
         expect(mat.depthWrite).toBe(false);
         expect(mat.roughness).toBeCloseTo(
           preset.bubbleMaterialMode === "physical" ? 0.015 : 0.045,
           3,
         );
         expect(mat.iridescence).toBeCloseTo(
-          preset.bubbleMaterialMode === "physical" ? 1.0 : 0.55,
+          preset.bubbleMaterialMode === "physical" ? 1.0 : 0,
           2,
         );
         expect(bubbleOpacity(materials, tier, 1)).toBeCloseTo(expectedCore, 4);
@@ -259,9 +261,11 @@ describe("createSharedTslMaterials Bubble opacity & camera-ray proximity fade", 
     expect(materials.bubblePhysical.roughness).toBeCloseTo(0.015, 3);
     materials.update(0, PALETTE, BALANCED);
     expect(materials.bubblePhysical.roughness).toBeCloseTo(0.045, 3);
-    expect(materials.bubblePhysical.iridescence).toBeCloseTo(0.55, 2);
+    expect(materials.bubblePhysical.clearcoat).toBe(0);
+    expect(materials.bubblePhysical.iridescence).toBe(0);
     materials.update(0, PALETTE, HIGH);
     expect(materials.bubblePhysical.roughness).toBeCloseTo(0.015, 3);
+    expect(materials.bubblePhysical.clearcoat).toBe(1);
     expect(materials.bubblePhysical.iridescence).toBeCloseTo(1.0, 2);
 
     expect(materials.aimThread.transparent).toBe(true);

@@ -29,6 +29,7 @@ import {
   Vector3,
   type BufferGeometry,
   type Material,
+  type Object3D,
   type Texture,
 } from "three";
 import type { LevelTheme, PearlLetter } from "../../sim/index.js";
@@ -189,12 +190,26 @@ async function defaultCreateBackend(
   return createWebGpuRenderBackend(container, scene, camera, options);
 }
 
+interface PooledBubbleRefs {
+  readonly shell: Mesh | null;
+  readonly bronzeMaterials: readonly MeshStandardMaterial[];
+  readonly bouncePips: readonly (Object3D | undefined)[];
+  readonly jewelCore: Mesh | null;
+  readonly jewelFiligree: Object3D | undefined;
+  readonly jewelAura: Mesh | null;
+  readonly mineVents: Mesh | null;
+  readonly mineSpark: Object3D | undefined;
+  readonly mineSuperRing: Object3D | undefined;
+  appliedBronze: boolean | null;
+}
+
 interface PooledEntityEntry {
   readonly instance: ModelInstance;
   readonly modelId: ModelId;
   readonly extraRing: Mesh | null;
   readonly extraGeo: BufferGeometry | null;
   readonly extraMat: Material | null;
+  readonly bubbleRefs: PooledBubbleRefs | null;
 }
 
 interface BrazierRig {
@@ -665,7 +680,7 @@ export class ModernRenderer implements Renderer {
       true,
       "instanced_spawners",
     );
-    const clearFallbackGeo = new SphereGeometry(0.435, 16, 12);
+    const clearFallbackGeo = new SphereGeometry(0.44, 12, 8);
     clearFallbackGeo.translate(0, 0.44, 0);
     this.restingClearBubbleInstanced = mkInstanced(
       extractModelGeo("bubble_clear", clearFallbackGeo),
@@ -1795,6 +1810,7 @@ export class ModernRenderer implements Renderer {
     let extraRing: Mesh | null = null;
     let extraGeo: BufferGeometry | null = null;
     let extraMat: Material | null = null;
+    let bubbleRefs: PooledBubbleRefs | null = null;
     if (withRing) {
       extraGeo = new TorusGeometry(0.41, 0.032, 6, 18);
       extraMat = new MeshBasicMaterial({ color: "#ffffff", transparent: true });
@@ -1803,6 +1819,36 @@ export class ModernRenderer implements Renderer {
       extraRing.position.y = 0.06;
       extraRing.visible = false;
       instance.root.add(extraRing);
+
+      const bronzeMaterialSet = new Set<MeshStandardMaterial>();
+      instance.root.traverse((obj) => {
+        if (
+          obj instanceof Mesh &&
+          obj.userData.bronzeMap === true &&
+          obj.material instanceof MeshStandardMaterial
+        ) {
+          bronzeMaterialSet.add(obj.material);
+        }
+      });
+      const shellObj = instance.root.getObjectByName("bubble_shell");
+      const jewelCoreObj = instance.root.getObjectByName("jewel_core");
+      const jewelAuraObj = instance.root.getObjectByName("jewel_aura");
+      const mineVentsObj = instance.root.getObjectByName("mine_ember_vents");
+      const { limbs } = instance.subGroups;
+      bubbleRefs = {
+        shell: shellObj instanceof Mesh ? shellObj : null,
+        bronzeMaterials: [...bronzeMaterialSet],
+        bouncePips: [1, 2, 3].map((i) =>
+          limbs?.getObjectByName(`bounce_pip_${String(i)}`),
+        ),
+        jewelCore: jewelCoreObj instanceof Mesh ? jewelCoreObj : null,
+        jewelFiligree: instance.root.getObjectByName("jewel_filigree"),
+        jewelAura: jewelAuraObj instanceof Mesh ? jewelAuraObj : null,
+        mineVents: mineVentsObj instanceof Mesh ? mineVentsObj : null,
+        mineSpark: instance.root.getObjectByName("mine_spark"),
+        mineSuperRing: instance.root.getObjectByName("mine_super_ring"),
+        appliedBronze: null,
+      };
     }
 
     this.scene?.add(instance.root);
@@ -1812,6 +1858,7 @@ export class ModernRenderer implements Renderer {
       extraRing,
       extraGeo,
       extraMat,
+      bubbleRefs,
     };
     pool.set(id, entry);
     return entry;
@@ -1938,61 +1985,52 @@ export class ModernRenderer implements Renderer {
         true,
       );
       const { root, subGroups } = entry.instance;
+      const refs = entry.bubbleRefs;
       root.position.set(b.x, b.y, b.z);
       root.rotation.set(0, b.yaw, 0);
       root.scale.set(b.scaleX, b.scaleY, b.scaleZ);
 
-      const shell = root.getObjectByName("bubble_shell");
-      if (shell instanceof Mesh && mats !== null) {
+      if (refs?.shell !== null && refs?.shell !== undefined && mats !== null) {
         const tierMat = mats.getBubbleTierMaterial(b.remainingBounces);
-        if (shell.material !== tierMat) {
-          shell.material = tierMat;
+        if (refs.shell.material !== tierMat) {
+          refs.shell.material = tierMat;
         }
       }
 
       const isMine =
         b.modelId === "dynamite_std" || b.modelId === "dynamite_super";
-      if (tex !== null) {
+      if (tex !== null && refs !== null && refs.bronzeMaterials.length > 0) {
         const wantBronze = isHigh || isMine;
-        root.traverse((obj) => {
-          if (
-            obj instanceof Mesh &&
-            obj.userData.bronzeMap === true &&
-            obj.material instanceof MeshStandardMaterial
-          ) {
-            const targetNormal = wantBronze ? tex.bronze.normalMap : null;
-            const targetRough = wantBronze ? tex.bronze.roughnessMap : null;
-            if (
-              obj.material.normalMap !== targetNormal ||
-              obj.material.roughnessMap !== targetRough
-            ) {
-              obj.material.normalMap = targetNormal;
-              obj.material.roughnessMap = targetRough;
-              obj.material.roughness = wantBronze ? 1.0 : 0.28;
-              obj.material.needsUpdate = true;
-            }
+        if (refs.appliedBronze !== wantBronze) {
+          refs.appliedBronze = wantBronze;
+          const targetNormal = wantBronze ? tex.bronze.normalMap : null;
+          const targetRough = wantBronze ? tex.bronze.roughnessMap : null;
+          for (const mat of refs.bronzeMaterials) {
+            mat.normalMap = targetNormal;
+            mat.roughnessMap = targetRough;
+            mat.roughness = wantBronze ? 1.0 : 0.28;
+            mat.needsUpdate = true;
           }
-        });
+        }
       }
 
-      if (b.modelId === "jewel") {
-        const core = root.getObjectByName("jewel_core");
+      if (b.modelId === "jewel" && refs !== null) {
         if (
-          core instanceof Mesh &&
+          refs.jewelCore !== null &&
           biolumMat !== undefined &&
-          core.material !== biolumMat
+          refs.jewelCore.material !== biolumMat
         ) {
-          core.material = biolumMat;
+          refs.jewelCore.material = biolumMat;
         }
-        const filigree = root.getObjectByName("jewel_filigree");
-        if (filigree !== undefined && !plan.suppressMotion) {
-          filigree.rotation.y = plan.elapsedSec * 1.65 + b.entityId * 0.4;
-          filigree.rotation.x = Math.sin(plan.elapsedSec * 1.2) * 0.16;
+        if (refs.jewelFiligree !== undefined && !plan.suppressMotion) {
+          refs.jewelFiligree.rotation.y =
+            plan.elapsedSec * 1.65 + b.entityId * 0.4;
+          refs.jewelFiligree.rotation.x =
+            Math.sin(plan.elapsedSec * 1.2) * 0.16;
         }
-        const aura = root.getObjectByName("jewel_aura");
         if (
-          aura instanceof Mesh &&
-          aura.material instanceof MeshStandardMaterial
+          refs.jewelAura !== null &&
+          refs.jewelAura.material instanceof MeshStandardMaterial
         ) {
           const linkPulse =
             b.adjacentJewelLink && !plan.suppressMotion
@@ -2000,21 +2038,20 @@ export class ModernRenderer implements Renderer {
               : b.adjacentJewelLink
                 ? 0.8
                 : 0;
-          aura.scale.setScalar(1 + linkPulse * 0.1);
-          aura.material.opacity = b.adjacentJewelLink
+          refs.jewelAura.scale.setScalar(1 + linkPulse * 0.1);
+          refs.jewelAura.material.opacity = b.adjacentJewelLink
             ? 0.12 + linkPulse * 0.1
             : 0.08;
-          aura.material.emissiveIntensity = b.adjacentJewelLink
+          refs.jewelAura.material.emissiveIntensity = b.adjacentJewelLink
             ? 0.55 + linkPulse * 0.45
             : 0.28;
         }
       }
 
-      if (isMine) {
-        const vents = root.getObjectByName("mine_ember_vents");
+      if (isMine && refs !== null) {
         if (
-          vents instanceof Mesh &&
-          vents.material instanceof MeshStandardMaterial
+          refs.mineVents !== null &&
+          refs.mineVents.material instanceof MeshStandardMaterial
         ) {
           const throb =
             b.fuseLit && !plan.suppressMotion
@@ -2027,43 +2064,42 @@ export class ModernRenderer implements Renderer {
               : b.fuseLit
                 ? 0.75
                 : 0.25;
-          vents.material.emissiveIntensity =
+          refs.mineVents.material.emissiveIntensity =
             0.85 +
             throb * (0.9 + b.fuseUrgency * 1.2 + b.fuseFinalUrgency * 2.2);
         }
-        const spark = root.getObjectByName("mine_spark");
-        if (spark !== undefined) {
-          spark.visible = b.fuseLit;
+        if (refs.mineSpark !== undefined) {
+          refs.mineSpark.visible = b.fuseLit;
           if (b.fuseLit && !plan.suppressMotion) {
             const sparkScale =
               1 +
               b.fuseUrgency * 0.35 +
               b.fuseFinalUrgency * 0.85 +
               Math.sin(plan.elapsedSec * 28) * 0.25;
-            spark.scale.setScalar(sparkScale);
-            spark.rotation.y = plan.elapsedSec * 9.5;
-            spark.rotation.x = plan.elapsedSec * 7.2;
+            refs.mineSpark.scale.setScalar(sparkScale);
+            refs.mineSpark.rotation.y = plan.elapsedSec * 9.5;
+            refs.mineSpark.rotation.x = plan.elapsedSec * 7.2;
           }
         }
-        const superRing = root.getObjectByName("mine_super_ring");
-        if (superRing !== undefined && !plan.suppressMotion) {
-          superRing.rotation.z = plan.elapsedSec * (b.fuseLit ? 2.4 : 0.6);
+        if (refs.mineSuperRing !== undefined && !plan.suppressMotion) {
+          refs.mineSuperRing.rotation.z =
+            plan.elapsedSec * (b.fuseLit ? 2.4 : 0.6);
         }
       }
 
-      if (subGroups.limbs !== null) {
-        for (let i = 1; i <= 3; i += 1) {
-          const pipObj = subGroups.limbs.getObjectByName(
-            `bounce_pip_${String(i)}`,
-          );
+      if (refs !== null) {
+        for (let i = 0; i < 3; i += 1) {
+          const pipObj = refs.bouncePips[i];
           if (pipObj !== undefined) {
-            pipObj.visible = i <= Math.max(0, b.bouncePipCount);
+            pipObj.visible = i + 1 <= Math.max(0, b.bouncePipCount);
             if (pipObj.visible && !plan.suppressMotion) {
-              const speed = (b.isSliding ? 2.8 : 1.15) * (i % 2 === 0 ? -1 : 1);
-              pipObj.rotation.y = plan.elapsedSec * speed + i * 0.9;
+              const tierIdx = i + 1;
+              const speed =
+                (b.isSliding ? 2.8 : 1.15) * (tierIdx % 2 === 0 ? -1 : 1);
+              pipObj.rotation.y = plan.elapsedSec * speed + tierIdx * 0.9;
               pipObj.rotation.x =
-                (i === 1 ? 0.68 : i === 2 ? -0.64 : 0.22) +
-                Math.sin(plan.elapsedSec * 1.4 + i) * 0.14;
+                (tierIdx === 1 ? 0.68 : tierIdx === 2 ? -0.64 : 0.22) +
+                Math.sin(plan.elapsedSec * 1.4 + tierIdx) * 0.14;
             }
           }
         }

@@ -525,9 +525,7 @@ function buildBubbleTemplate(
     opacity: isClear ? 0.22 : 0.28,
     depthWrite: false,
   });
-  const shellGeo = isClear
-    ? new SphereGeometry(0.435, 16, 12)
-    : new SphereGeometry(0.43, 12, 9);
+  const shellGeo = new SphereGeometry(isClear ? 0.44 : 0.435, 12, 8);
   const shell = addMesh(
     body,
     shellGeo,
