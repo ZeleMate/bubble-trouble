@@ -20,7 +20,8 @@ export interface RenderFrame {
 export interface RendererOptions {
   readonly reducedMotion: boolean;
   readonly quality: "high" | "balanced";
-  readonly cameraMode: "diorama" | "overhead";
+  readonly cameraMode: "third_person" | "diorama" | "overhead";
+  readonly cameraYawSteps?: number;
   readonly scanlines: boolean;
   readonly retroScaling?: "integer" | "fit";
 }
@@ -36,7 +37,7 @@ export interface Renderer {
 ### Decoupling & Host-Side Hit-Stop
 
 - **Independent Toggles**: **Mode** (`classic` vs. `showcase`) and **Renderer** (`retro` vs. `modern`) switch independently at any moment, including mid-**Run** during human or **Agent Run** play. `createRenderer("modern")` dynamically `import()`s Three.js so `Retro` mode pays zero 3D bundle cost. `dispose()` tears down all GPU resources before mounting the replacement **Adapter**.
-- **Outer Shell Transformation**: Toggling `Retro` ↔ `Modern` swaps both the in-**Arena** `Renderer`, the outer HTML shell (borderless `640 × 480` Retro arcade frame with a slim external utility bar ↔ full-bleed glassmorphic 3D HUD), and the `AudioSink` `SoundBank` profile (`retro` ↔ `modern`).
+- **Outer Shell Transformation**: Toggling `Retro` ↔ `Modern` swaps both the in-**Arena** `Renderer`, the outer HTML shell (borderless `640 × 480` Retro arcade frame with a slim external utility bar ↔ full-bleed frameless editorial 3D HUD with collapsible utility drawers & Astrolabe Reef Radar), and the `AudioSink` `SoundBank` profile (`retro` ↔ `modern`).
 - **Host-Side Hit-Stop (`src/app/`)**: Reconciled in Ticket `#19` — `src/app/` pauses simulation **Tick** stepping while keeping rendering alive for **`2` Frames** on normal enemy crush / standard **Dynamite** detonation in both eras, escalating to **`4` Frames** in `Modern` on peak spectacle events (`3+` multi-kill, Super **Dynamite**, **Jewel Fusion**, **Abyssal Kraken** phase break). Disabled under `prefers-reduced-motion` and replay fast-forward (`> 1×`), leaving `src/sim/` 100% deterministic.
 
 ---
@@ -84,7 +85,9 @@ Standardized across Ticket `#13`, Ticket `#14`, Ticket `#19`, and `#89`: Retro t
 ## 3. Modern WebGPU 3D Stack (`src/render/modern/`)
 
 - **Engine**: Lazy-loaded Three.js `three/webgpu` (`WebGPURenderer` + `three/tsl` node shaders + native `RenderPipeline`) with transparent WebGL2 fallback and zero runtime sub-dependencies.
-- **Diorama Camera & Shell**: ~62° tilted 3D perspective camera (`32°` narrow FOV for pinpoint lane reads, `V` toggle to `85°` overhead, 1.5 s `ready` fly-in, subtle trauma shake disabled under `prefers-reduced-motion`). Full-bleed widescreen glassmorphic HUD shell.
+- **Atmosphere, Architecture & Materials**: Chiaroscuro underwater lighting with procedural PMREM environment IBL, dual-layer Voronoi water caustics, and multi-channel PBR procedural surface textures; 360° sunken cathedral dais, ruined colonnades, and living reef biomes per **Act**/theme.
+- **Panoramic 3rd-Person Camera, Q/E Orbit & Editorial HUD (`src/render/modern/cameraPlanner.ts`, `src/app/reefRadar.ts`)**: Defaults to a low-angle panoramic `18°` 3rd-person follow-cam (`57°` FOV, `6.2`-tile follow distance, `1.0`-tile look-ahead, boss-framing pull, FOV punch, `0.28 s` shortest-path `Q`/`E` 90° orbit, plus automatic `KeyboardController` directional remapping). `V` cycles `3rd-Person (18°) → Diorama (50°, 32° FOV) → Overhead (85°, 32° FOV)`; includes 1.5 s `ready` fly-in and subtle trauma shake (disabled under `prefers-reduced-motion`). Full-bleed frameless editorial HTML HUD with diamond life pips, **PEARL** beads, centered **Abyssal Kraken** hairline bar, transparent wireframe Canvas 2D Astrolabe Reef Radar (`setting-radar` toggle, static map geometry cached per level/phase), and 4 viewport caustic edge-flare strips.
+- **Kinetic Combat Juice (`src/render/modern/vfxPlanner3d.ts`, `src/render/modern/modernRenderer.ts`)**: Expanding shockwave rings, scorch decals, frost-sweep waves, sliding-**Bubble** cavitation wakes, scaled 3D combo/fusion/**PEARL**/boss floating callouts, and `cameraRayFadeNode` occlusion fading on outer boundary walls.
 - **`ModelRegistry` Seam**: `load(manifestUrl?)`, `createInstance(modelId)`, `dispose()`.
   - Right-handed Y-up tile units (`1` unit = `1` tile), floor `y = 0`, forward `+Z`, pivot `(0, 0, 0)`, bounding envelope `≤ 0.9 × 1.1 × 0.9` (`≤ 2.8 × 2.4 × 2.8` for **Abyssal Kraken**).
   - Named sub-groups (`body`, `limbs`, `telegraph`, plus `armor_plates`, `eyes`, `tentacles`) driven procedurally, plus optional glTF `AnimationClip`s (`idle`, `move`, `telegraph`, `trapped`, `hit`).
@@ -115,6 +118,13 @@ export interface AudioSyncState {
   readonly lowTime: boolean;
   readonly paused: boolean;
   readonly simSpeedMultiplier: number;
+  readonly agentWaiting?: boolean;
+  readonly listener?: {
+    readonly x: number;
+    readonly y: number;
+    readonly cameraYawRad: number;
+    readonly thirdPerson: boolean;
+  };
 }
 ```
 

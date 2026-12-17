@@ -1,6 +1,6 @@
 # Threat model for Bubble Trouble
 
-Living document. Update it when a new entry point, data store, external service or agent tool is added. Last reviewed: 2026-12-15.
+Living document. Update it when a new entry point, data store, external service or agent tool is added. Last reviewed: 2026-12-17.
 
 ## 1. System overview
 
@@ -62,4 +62,4 @@ NIST SP 800-218A tasks covered: PW.1.1 (this section), PW.4.4 (pinned models/MCP
 | No non-author review | Solo maintainer (ADR 0002) | When a second maintainer joins |
 | Claude Code's `Read` deny rules for `.env*` and key files don't stop shell commands (`cat`, `python -c`) reading them | A `Bash(...)` deny list can't cover every way to read a file; Claude Code's sandbox is the real boundary | When the sandbox is enabled for this repo |
 | Timed-out, aborted and failed requests are not counted towards the **Run** and session USD caps | They report no `usage.cost`, and OpenRouter may or may not bill them. The 5-strike breaker and the `$5/day` OpenRouter key cap limit the exposure | If OpenRouter reports the cost of cancelled requests |
-| No server-side rulesets, CodeQL or secret scanning | Private repo on GitHub Free | If the repo goes public or the plan changes |
+| No server-side rulesets, CodeQL or secret scanning | Private repo on GitHub Free (`.github/rulesets/main.json` is ready to apply upon switching to public) | If the repo goes public or the plan changes |
