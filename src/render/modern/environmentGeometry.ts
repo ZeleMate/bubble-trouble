@@ -185,9 +185,9 @@ function deformPositions(
   geo.computeVertexNormals();
 }
 
-/** Sculpted 360° abyssal seabed bowl surrounding the sunken cathedral dais (radius ~48). */
+/** Sculpted 360° abyssal seabed bowl surrounding the sunken cathedral dais (radius ~42). */
 export function createAbyssalSeabedBowlGeometry(): BufferGeometry {
-  const geo = new PlaneGeometry(96, 96, 36, 36);
+  const geo = new PlaneGeometry(84, 84, 24, 24);
   geo.rotateX(-Math.PI / 2);
   deformPositions(geo, (x, _y, z, set) => {
     const dist = Math.hypot(x / 1.15, z);

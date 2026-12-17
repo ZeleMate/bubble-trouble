@@ -75,6 +75,7 @@ import {
   planPlanktonMotes,
   planSanctuaryBraziers,
   SANCTUARY_BRAZIER_COORDS,
+  type PlannedBrazier3d,
 } from "./environmentPlanner.js";
 import type { ModelId } from "./modelManifest.js";
 import {
@@ -195,7 +196,7 @@ interface BrazierRig {
   readonly pedestalMesh: Mesh;
   readonly bronzeRingMesh: Mesh;
   readonly flameMesh: Mesh;
-  readonly light: PointLight;
+  light: PointLight | null;
 }
 
 /** The key light. `syncThemeAndLighting` sets its colour, intensity and shadow switch. */
@@ -715,16 +716,9 @@ export class ModernRenderer implements Renderer {
     scene.add(plinthMesh);
     this.plinthMesh = plinthMesh;
 
-    const bowlMat = new MeshStandardMaterial({
-      color: palette.bedrock,
-      roughness: 0.92,
-      map: tex?.sand.map ?? null,
-      normalMap: tex?.sand.normalMap ?? null,
-      roughnessMap: tex?.sand.roughnessMap ?? null,
-    });
-    const seabedBowlMesh = new Mesh(createAbyssalSeabedBowlGeometry(), bowlMat);
+    const seabedBowlMesh = new Mesh(createAbyssalSeabedBowlGeometry(), slabMat);
     seabedBowlMesh.name = "cathedral_seabed_bowl";
-    seabedBowlMesh.receiveShadow = true;
+    seabedBowlMesh.receiveShadow = false;
     scene.add(seabedBowlMesh);
     this.seabedBowlMesh = seabedBowlMesh;
 
@@ -737,14 +731,15 @@ export class ModernRenderer implements Renderer {
       normalMap: tex?.bronze.normalMap ?? null,
       roughnessMap: tex?.bronze.roughnessMap ?? null,
     });
-    const brazierStoneMat = new MeshStandardMaterial({
-      color: palette.colonnadeColor,
-      roughness: 0.82,
-      map: tex?.coralStone.map ?? null,
-      normalMap: tex?.coralStone.normalMap ?? null,
+    const flameMat = new MeshStandardMaterial({
+      color: palette.brazierColor,
+      emissive: palette.brazierColor,
+      emissiveIntensity: 1.85,
+      roughness: 0.2,
     });
+    const useBrazierLights = preset.quality === "high";
     this.brazierRigs = SANCTUARY_BRAZIER_COORDS.map((coord, i) => {
-      const pedestalMesh = new Mesh(brazierGeos.pedestalGeo, brazierStoneMat);
+      const pedestalMesh = new Mesh(brazierGeos.pedestalGeo, plinthMat);
       pedestalMesh.name = `sanctuary_brazier_pedestal_${String(i)}`;
       pedestalMesh.position.set(coord.x, coord.y, coord.z);
       pedestalMesh.castShadow = true;
@@ -754,20 +749,18 @@ export class ModernRenderer implements Renderer {
       bronzeRingMesh.name = `sanctuary_brazier_bronze_${String(i)}`;
       bronzeRingMesh.position.set(coord.x, coord.y, coord.z);
 
-      const flameMat = new MeshStandardMaterial({
-        color: palette.brazierColor,
-        emissive: palette.brazierColor,
-        emissiveIntensity: 1.85,
-        roughness: 0.2,
-      });
       const flameMesh = new Mesh(brazierGeos.flameGeo, flameMat);
       flameMesh.name = `sanctuary_brazier_flame_${String(i)}`;
       flameMesh.position.set(coord.x, coord.y, coord.z);
 
-      const light = new PointLight(palette.brazierColor, 1.15, 9, 2);
-      light.position.set(coord.x, coord.y + 0.85, coord.z);
-
-      scene.add(pedestalMesh, bronzeRingMesh, flameMesh, light);
+      scene.add(pedestalMesh, bronzeRingMesh, flameMesh);
+      let light: PointLight | null = null;
+      if (useBrazierLights) {
+        light = new PointLight(palette.brazierColor, 1.15, 9, 2);
+        light.name = `sanctuary_brazier_light_${String(i)}`;
+        light.position.set(coord.x, coord.y + 0.85, coord.z);
+        scene.add(light);
+      }
       return { pedestalMesh, bronzeRingMesh, flameMesh, light };
     });
 
@@ -776,7 +769,7 @@ export class ModernRenderer implements Renderer {
       colonnadeMat,
       MAX_COLONNADE_COLUMNS,
       false,
-      true,
+      false,
       "instanced_cathedral_columns",
     );
     this.archInstanced = mkInstanced(
@@ -784,7 +777,7 @@ export class ModernRenderer implements Renderer {
       colonnadeMat,
       MAX_COLONNADE_ARCHES,
       false,
-      true,
+      false,
       "instanced_cathedral_arches",
     );
     this.ledgeInstanced = mkInstanced(
@@ -792,7 +785,7 @@ export class ModernRenderer implements Renderer {
       colonnadeMat,
       MAX_STRATA_LEDGES,
       false,
-      true,
+      false,
       "instanced_strata_ledges",
     );
     this.staghornInstanced = mkInstanced(
@@ -800,7 +793,7 @@ export class ModernRenderer implements Renderer {
       mats.coralSss,
       MAX_CORAL_INSTANCES,
       false,
-      true,
+      false,
       "instanced_staghorn_corals",
     );
     this.tableCoralInstanced = mkInstanced(
@@ -808,7 +801,7 @@ export class ModernRenderer implements Renderer {
       mats.coralSss,
       MAX_CORAL_INSTANCES,
       false,
-      true,
+      false,
       "instanced_table_corals",
     );
     this.anemoneInstanced = mkInstanced(
@@ -816,7 +809,7 @@ export class ModernRenderer implements Renderer {
       mats.coralSss,
       MAX_CORAL_INSTANCES,
       false,
-      true,
+      false,
       "instanced_anemone_rosettes",
     );
     this.clamInstanced = mkInstanced(
@@ -824,7 +817,7 @@ export class ModernRenderer implements Renderer {
       colonnadeMat,
       MAX_CORAL_INSTANCES,
       false,
-      true,
+      false,
       "instanced_pearl_clams",
     );
     this.kelpInstanced = mkInstanced(
@@ -932,8 +925,16 @@ export class ModernRenderer implements Renderer {
       preset,
       plan.suppressMotion,
     );
-    this.syncEnvironmentInstances(plan, palette);
-    this.syncCathedralReactivity(plan, palette);
+    const braziers = planSanctuaryBraziers(
+      palette,
+      plan.bonusMultiplier,
+      plan.brazierCelebrationSec,
+      plan.celebrationActive,
+      plan.elapsedSec,
+      plan.suppressMotion,
+    );
+    this.syncEnvironmentInstances(plan, palette, braziers);
+    this.syncCathedralReactivity(scene, plan, palette, preset, braziers);
     this.syncBubbles(plan.bubbles);
     this.syncPip(plan.pip);
     this.syncEnemies(plan.enemies);
@@ -1109,19 +1110,6 @@ export class ModernRenderer implements Renderer {
       }
     }
 
-    if (
-      this.seabedBowlMesh !== null &&
-      this.seabedBowlMesh.material instanceof MeshStandardMaterial
-    ) {
-      this.seabedBowlMesh.material.color.set(palette.bedrock);
-      this.applySeabedSlabTextures(this.seabedBowlMesh.material, palette.theme);
-    }
-
-    const firstPedestalMat = this.brazierRigs[0]?.pedestalMesh.material;
-    if (firstPedestalMat instanceof MeshStandardMaterial) {
-      firstPedestalMat.color.set(palette.colonnadeColor);
-    }
-
     const layout = planCathedralEnvironment(palette.theme);
 
     if (this.columnInstanced !== null) {
@@ -1291,31 +1279,53 @@ export class ModernRenderer implements Renderer {
   }
 
   private syncCathedralReactivity(
+    scene: Scene,
     plan: ModernScenePlan,
     palette: ModernThemePalette,
+    preset: ReturnType<typeof resolveQualityPreset>,
+    braziers: readonly PlannedBrazier3d[],
   ): void {
-    const braziers = planSanctuaryBraziers(
-      palette,
-      plan.bonusMultiplier,
-      plan.brazierCelebrationSec,
-      plan.celebrationActive,
-      plan.elapsedSec,
-      plan.suppressMotion,
-    );
+    const wantBrazierLights = preset.quality === "high";
     for (let i = 0; i < this.brazierRigs.length; i += 1) {
       const rig = this.brazierRigs[i];
       const spec = braziers[i];
       if (rig === undefined || spec === undefined) continue;
       rig.flameMesh.scale.setScalar(spec.flameScale);
-      if (rig.flameMesh.material instanceof MeshStandardMaterial) {
-        rig.flameMesh.material.color.set(spec.flameColor);
-        rig.flameMesh.material.emissive.set(spec.flameColor);
-        rig.flameMesh.material.emissiveIntensity =
-          1.45 + spec.lightIntensity * 0.45;
+      if (wantBrazierLights) {
+        if (rig.light === null) {
+          const coord = SANCTUARY_BRAZIER_COORDS[i];
+          const light = new PointLight(
+            spec.flameColor,
+            spec.lightIntensity,
+            spec.lightDistance,
+            2,
+          );
+          light.name = `sanctuary_brazier_light_${String(i)}`;
+          if (coord !== undefined) {
+            light.position.set(coord.x, coord.y + 0.85, coord.z);
+          }
+          scene.add(light);
+          rig.light = light;
+        } else {
+          rig.light.color.set(spec.flameColor);
+          rig.light.intensity = spec.lightIntensity;
+          rig.light.distance = spec.lightDistance;
+        }
+      } else if (rig.light !== null) {
+        rig.light.removeFromParent();
+        rig.light.dispose();
+        rig.light = null;
       }
-      rig.light.color.set(spec.flameColor);
-      rig.light.intensity = spec.lightIntensity;
-      rig.light.distance = spec.lightDistance;
+    }
+    const sharedFlameMat = this.brazierRigs[0]?.flameMesh.material;
+    const leadSpec = braziers[0];
+    if (
+      sharedFlameMat instanceof MeshStandardMaterial &&
+      leadSpec !== undefined
+    ) {
+      sharedFlameMat.color.set(leadSpec.flameColor);
+      sharedFlameMat.emissive.set(leadSpec.flameColor);
+      sharedFlameMat.emissiveIntensity = 1.45 + leadSpec.lightIntensity * 0.45;
     }
 
     const wildlife = planDistantWildlife(
@@ -1413,6 +1423,7 @@ export class ModernRenderer implements Renderer {
   private syncEnvironmentInstances(
     plan: ModernScenePlan,
     palette: ModernThemePalette,
+    braziers: readonly PlannedBrazier3d[],
   ): void {
     if (this.floorInstanced !== null) {
       const count = Math.min(plan.floorTiles.length, MAX_FLOOR_INSTANCES);
@@ -1617,14 +1628,6 @@ export class ModernRenderer implements Renderer {
         );
         particleCount += 1;
       }
-      const braziers = planSanctuaryBraziers(
-        palette,
-        plan.bonusMultiplier,
-        plan.brazierCelebrationSec,
-        plan.celebrationActive,
-        plan.elapsedSec,
-        plan.suppressMotion,
-      );
       for (const bb of planBrazierCelebrationBubbles(
         braziers,
         plan.elapsedSec,
@@ -2285,7 +2288,7 @@ export class ModernRenderer implements Renderer {
     this.fishInstanced = null;
 
     for (const rig of this.brazierRigs) {
-      rig.light.dispose();
+      rig.light?.dispose();
     }
     this.brazierRigs = [];
     this.godRayMeshes = [];

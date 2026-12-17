@@ -11,6 +11,7 @@ import {
   MeshBasicMaterial,
   MeshPhysicalMaterial,
   MeshStandardMaterial,
+  PointLight,
   Sprite,
   Vector3,
   type Object3D,
@@ -941,6 +942,77 @@ describe("Modern 3D VFX planner and ModernRenderer", () => {
     });
     expect(fakeBackend.calls.applyOptions).toBeGreaterThanOrEqual(2);
     expect(fakeBackend.calls.render).toBe(6);
+
+    // Balanced quality detaches brazier PointLights while keeping wildlife/plankton counts & emissive flames live;
+    // toggling back to high restores PointLights and reactive brazier intensity/color flares.
+    expect(
+      captured.scene?.getObjectByName("sanctuary_brazier_light_0"),
+    ).toBeUndefined();
+    const mantasInst = captured.scene?.getObjectByName("instanced_manta_rays");
+    const fishInst = captured.scene?.getObjectByName("instanced_reef_fish");
+    const planktonInst = captured.scene?.getObjectByName(
+      "instanced_plankton_motes",
+    );
+    expect(mantasInst).toBeInstanceOf(InstancedMesh);
+    expect(fishInst).toBeInstanceOf(InstancedMesh);
+    expect(planktonInst).toBeInstanceOf(InstancedMesh);
+    if (
+      mantasInst instanceof InstancedMesh &&
+      fishInst instanceof InstancedMesh &&
+      planktonInst instanceof InstancedMesh
+    ) {
+      expect(mantasInst.count).toBe(3);
+      expect(fishInst.count).toBe(24);
+      expect(planktonInst.count).toBe(48);
+    }
+
+    const baseFlameHex = (
+      (
+        captured.scene?.getObjectByName("sanctuary_brazier_flame_0") as
+          Mesh | undefined
+      )?.material as MeshStandardMaterial | undefined
+    )?.emissive.getHexString();
+    renderer.setOptions({
+      ...DEFAULT_RENDERER_OPTIONS,
+      cameraMode: "overhead",
+      quality: "high",
+      reducedMotion: false,
+    });
+    const restoredLight = captured.scene?.getObjectByName(
+      "sanctuary_brazier_light_0",
+    );
+    expect(restoredLight).toBeInstanceOf(PointLight);
+    const baseIntensity =
+      restoredLight instanceof PointLight ? restoredLight.intensity : 0;
+
+    clockMs += 16.67;
+    const flaredState: RunState = {
+      ...bossPlaying,
+      score: 1200,
+      bonusMultiplier: 5,
+    };
+    renderer.render({
+      prevState: bossPlaying,
+      currState: flaredState,
+      alpha: 0.5,
+      events: [
+        {
+          type: "jewelFused",
+          tick: 20,
+          tiles: [{ x: 5, y: 5 }],
+          points: 500,
+          pattern: "edge",
+        },
+      ],
+    });
+    if (restoredLight instanceof PointLight) {
+      expect(restoredLight.intensity).toBeGreaterThan(baseIntensity);
+    }
+    const flaredFlameMat = (
+      captured.scene?.getObjectByName("sanctuary_brazier_flame_0") as
+        Mesh | undefined
+    )?.material as MeshStandardMaterial | undefined;
+    expect(flaredFlameMat?.emissive.getHexString()).not.toBe(baseFlameHex);
 
     // Trigger ResizeObserver
     resizeRef.cb?.();
