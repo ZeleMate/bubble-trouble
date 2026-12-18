@@ -29,4 +29,5 @@ Chosen option 3.
 - Good: Retro only downloads two small PNG files and never loads Three.js.
 - Good: the bake uses software rendering and no random values, so repeated runs on one machine give identical files.
 - Bad: the PNG files must be baked again by hand after a model changes. CI does not do this, because another machine or Chromium version may differ by a few pixels.
-- Neutral: the sheets are not shown in the game yet. Issue [`#117`](https://github.com/ZeleMate/bubble-trouble/issues/117) connects them and adds the new sprite IDs.
+- Neutral: the game loads the sheets at start ([`#117`](https://github.com/ZeleMate/bubble-trouble/issues/117)). Any sprite without a valid sheet entry falls back to the procedural drawing.
+- Neutral: the owner approved the live `classic-01` look on 2026-12-18 ([`#117`](https://github.com/ZeleMate/bubble-trouble/issues/117)): the animated **Pip** and **Drift Urchin**, the marbled **Bubbles** and the original Act 1 seabed. A darker seabed tuned to the 1996 colour targets in [`#116`](https://github.com/ZeleMate/bubble-trouble/issues/116) was shown beside it and not chosen.

@@ -6,17 +6,25 @@ export const KRAKEN_SPRITE_SIZE = 120;
 
 /** Canonical pixel-art sprite IDs across Classic, Showcase, tiles, and VFX. */
 export const SPRITE_IDS = [
-  // Pip (8)
+  // Pip (12)
   "pip_idle",
+  "pip_idle_h",
+  "pip_idle_up",
   "pip_swim_h",
   "pip_swim_up",
   "pip_swim_down",
+  "pip_turn_up_h",
+  "pip_turn_down_h",
   "pip_push_h",
   "pip_push_up",
   "pip_push_down",
   "pip_dying",
-  // Enemies & Ink Trap (15)
+  // Enemies & Ink Trap (19)
   "urchin_move",
+  "urchin_move_h",
+  "urchin_move_up",
+  "urchin_turn_up_h",
+  "urchin_turn_down_h",
   "urchin_trapped",
   "crab_move_h",
   "crab_move_v",
@@ -91,6 +99,7 @@ export type SpriteId = (typeof SPRITE_IDS)[number];
 
 /** Metadata describing frame count and pixel dimensions for a SpriteId. */
 export interface SpriteDefinition {
+  /** Frames drawn by the procedural fallback. Sheets may have more or fewer. */
   readonly frameCount: number;
   readonly width: number;
   readonly height: number;
@@ -114,15 +123,23 @@ const S120 = (frameCount: number): SpriteDefinition =>
 export const SPRITE_DEFINITIONS: Readonly<Record<SpriteId, SpriteDefinition>> =
   Object.freeze({
     pip_idle: S40(2),
+    pip_idle_h: S40(4),
+    pip_idle_up: S40(4),
     pip_swim_h: S40(4),
     pip_swim_up: S40(4),
     pip_swim_down: S40(4),
+    pip_turn_up_h: S40(4),
+    pip_turn_down_h: S40(2),
     pip_push_h: S40(2),
     pip_push_up: S40(2),
     pip_push_down: S40(2),
     pip_dying: S40(4),
 
     urchin_move: S40(4),
+    urchin_move_h: S40(4),
+    urchin_move_up: S40(4),
+    urchin_turn_up_h: S40(4),
+    urchin_turn_down_h: S40(4),
     urchin_trapped: S40(2),
     crab_move_h: S40(4),
     crab_move_v: S40(4),
@@ -193,6 +210,26 @@ export const SPRITE_DEFINITIONS: Readonly<Record<SpriteId, SpriteDefinition>> =
     vfx_push_glint: S40(2),
   });
 
+/** Most frames one animated sprite may have in a sheet. */
+export const MAX_SHEET_FRAMES = 32;
+
+/**
+ * Views that only the baked sheets draw. Without a sheet, the procedural atlas
+ * shows the nearest view it has; both entries have the same frame count.
+ */
+export const PROCEDURAL_STAND_INS: Readonly<
+  Partial<Record<SpriteId, SpriteId>>
+> = Object.freeze({
+  pip_idle_h: "pip_swim_h",
+  pip_idle_up: "pip_swim_up",
+  pip_turn_up_h: "pip_swim_up",
+  pip_turn_down_h: "pip_idle",
+  urchin_move_h: "urchin_move",
+  urchin_move_up: "urchin_move",
+  urchin_turn_up_h: "urchin_move",
+  urchin_turn_down_h: "urchin_move",
+});
+
 const SPRITE_ID_SET: ReadonlySet<string> = new Set<string>(SPRITE_IDS);
 
 /** Check whether an arbitrary string is a valid canonical SpriteId. */
@@ -241,6 +278,10 @@ export interface SpriteAtlas {
   readonly tileSize: number;
   getFrame(spriteId: SpriteId, frameIndex: number): SpriteFrame;
   getFrameCount(spriteId: SpriteId): number;
+  /** Whether a loaded sheet, not the procedural fallback, draws this sprite. */
+  hasOverride?(spriteId: SpriteId): boolean;
+  /** Loaded seabed for a theme, or null to use the procedural one. */
+  getSeabedTile?(theme: LevelTheme): SpriteSource | null;
 }
 
 /** Wrap a frame index cleanly into [0, frameCount). */
@@ -297,6 +338,7 @@ export const SpriteManifestHeaderSchema = z
     schemaVersion: z.literal(1),
     tileSize: z.literal(RETRO_TILE_SIZE),
     sheets: z.record(z.string().min(1), SheetSourceSchema),
+    seabeds: z.record(z.string(), z.string().min(1)).optional(),
     sprites: z.record(z.string(), z.unknown()),
   })
   .strict();
@@ -305,6 +347,19 @@ export type SheetSourceMetadata = z.infer<typeof SheetSourceSchema>;
 export type SpriteFrameRect = z.infer<typeof SpriteFrameRectSchema>;
 export type SpriteOverrideEntry = z.infer<typeof SpriteOverrideEntrySchema>;
 
+const VALID_LEVEL_THEMES = new Set<string>([
+  "act1_shallows",
+  "act2_coral",
+  "act3_kelp",
+  "act4_abyss",
+  "showcase_biolum",
+  "showcase_volcanic",
+]);
+
+function isLevelThemeKey(value: string): value is LevelTheme {
+  return VALID_LEVEL_THEMES.has(value);
+}
+
 /** Result of parsing an optional /assets/sprites/manifest.json with per-sprite validation. */
 export interface ParsedSpriteManifest {
   readonly ok: boolean;
@@ -312,6 +367,7 @@ export interface ParsedSpriteManifest {
   readonly validSprites: Readonly<
     Partial<Record<SpriteId, SpriteOverrideEntry>>
   >;
+  readonly validSeabeds: Readonly<Partial<Record<LevelTheme, string>>>;
   readonly warnings: readonly string[];
 }
 
@@ -331,13 +387,31 @@ export function parseSpriteManifest(input: unknown): ParsedSpriteManifest {
       ok: false,
       sheets: {},
       validSprites: {},
+      validSeabeds: {},
       warnings,
     };
   }
 
-  const { sheets, sprites } = topParsed.data;
+  const { sheets, seabeds, sprites } = topParsed.data;
   const validSprites: Partial<Record<SpriteId, SpriteOverrideEntry>> = {};
+  const validSeabeds: Partial<Record<LevelTheme, string>> = {};
   const warnings: string[] = [];
+
+  if (seabeds !== undefined) {
+    for (const [themeKey, sheetId] of Object.entries(seabeds)) {
+      if (!isLevelThemeKey(themeKey)) {
+        warnings.push(`Unknown seabed theme "${themeKey}" ignored.`);
+        continue;
+      }
+      if (!Object.hasOwn(sheets, sheetId)) {
+        warnings.push(
+          `Seabed "${themeKey}" references unknown sheet "${sheetId}"; falling back.`,
+        );
+        continue;
+      }
+      validSeabeds[themeKey] = sheetId;
+    }
+  }
 
   for (const [key, rawEntry] of Object.entries(sprites)) {
     if (!isSpriteId(key)) {
@@ -365,9 +439,11 @@ export function parseSpriteManifest(input: unknown): ParsedSpriteManifest {
     }
 
     const def = SPRITE_DEFINITIONS[key];
-    if (entry.frames.length !== def.frameCount) {
+    // Animated sprites may use as many frames as their art needs; stills have one.
+    const maxFrames = def.frameCount === 1 ? 1 : MAX_SHEET_FRAMES;
+    if (entry.frames.length > maxFrames) {
       warnings.push(
-        `Sprite "${key}" expected ${String(def.frameCount)} frames, got ${String(entry.frames.length)}; falling back.`,
+        `Sprite "${key}" allows at most ${String(maxFrames)} frames, got ${String(entry.frames.length)}; falling back.`,
       );
       continue;
     }
@@ -393,6 +469,7 @@ export function parseSpriteManifest(input: unknown): ParsedSpriteManifest {
     ok: true,
     sheets,
     validSprites,
+    validSeabeds,
     warnings,
   };
 }

@@ -50,7 +50,7 @@ export const DEFAULT_RENDERER_OPTIONS: ResolvedRendererOptions = Object.freeze({
   cameraMode: "third_person",
   cameraYawSteps: 0,
   scanlines: false,
-  retroScaling: "integer",
+  retroScaling: "fit",
 });
 
 /** Normalize RendererOptions with default values for optional fields. */

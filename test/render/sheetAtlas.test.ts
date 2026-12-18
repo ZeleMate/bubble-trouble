@@ -44,6 +44,10 @@ describe("SheetSpriteAtlas and loadSheetSpriteAtlas", () => {
                 height: 80,
               },
             },
+            seabeds: {
+              act1_shallows: "actors",
+              act2_coral: "missing_img",
+            },
             sprites: {
               pip_idle: {
                 sheet: "actors",
@@ -58,7 +62,21 @@ describe("SheetSpriteAtlas and loadSheetSpriteAtlas", () => {
               },
               jewel: {
                 sheet: "actors",
-                frames: [{ sx: 0, sy: 0, sw: 40, sh: 40 }],
+                frames: Array.from({ length: 33 }, () => ({
+                  sx: 0,
+                  sy: 0,
+                  sw: 40,
+                  sh: 40,
+                })),
+              },
+              urchin_trapped: {
+                sheet: "actors",
+                frames: [0, 40, 80].map((sx) => ({
+                  sx,
+                  sy: 0,
+                  sw: 40,
+                  sh: 40,
+                })),
               },
             },
           },
@@ -66,13 +84,22 @@ describe("SheetSpriteAtlas and loadSheetSpriteAtlas", () => {
           fallback,
         );
 
-      expect(overriddenCount).toBe(1);
-      expect(warnings.length).toBe(2);
+      expect(overriddenCount).toBe(3);
+      expect(warnings.length).toBe(3);
 
       expect(atlas).toBeInstanceOf(SheetSpriteAtlas);
       expect(atlas.hasOverride("pip_idle")).toBe(true);
       expect(atlas.hasOverride("bubble_clear")).toBe(false);
+      expect(atlas.getSeabedTile("act1_shallows")).toBe(sheetSource);
+      expect(atlas.getSeabedTile("act2_coral")).toBeNull();
       expect(atlas.getFrameCount("pip_idle")).toBe(2);
+      // A sheet may hold more frames than the procedural sprite it replaces.
+      expect(atlas.getFrameCount("urchin_trapped")).toBe(3);
+      expect(fallback.getFrameCount("urchin_trapped")).toBe(2);
+      // Views without a sheet borrow the nearest procedural sprite.
+      expect(atlas.getFrame("pip_idle_up", 0)).toEqual(
+        fallback.getFrame("pip_swim_up", 0),
+      );
 
       expect(atlas.getFrame("pip_idle", 1)).toEqual({
         source: sheetSource,

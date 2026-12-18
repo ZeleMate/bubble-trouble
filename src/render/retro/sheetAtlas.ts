@@ -1,7 +1,7 @@
+import type { LevelTheme } from "../../sim/index.js";
 import { ProceduralSpriteAtlas } from "./proceduralAtlas.js";
 import {
   RETRO_TILE_SIZE,
-  SPRITE_DEFINITIONS,
   normalizeFrameIndex,
   parseSpriteManifest,
   type ParsedSpriteManifest,
@@ -64,6 +64,7 @@ export class SheetSpriteAtlas implements SpriteAtlas {
     SpriteId,
     { readonly source: SpriteSource; readonly entry: SpriteOverrideEntry }
   >;
+  private readonly seabeds: ReadonlyMap<LevelTheme, SpriteSource>;
 
   constructor(
     overrides: ReadonlyMap<
@@ -71,9 +72,11 @@ export class SheetSpriteAtlas implements SpriteAtlas {
       { readonly source: SpriteSource; readonly entry: SpriteOverrideEntry }
     >,
     fallback: SpriteAtlas = new ProceduralSpriteAtlas(),
+    seabeds: ReadonlyMap<LevelTheme, SpriteSource> = new Map(),
   ) {
     this.overrides = overrides;
     this.fallback = fallback;
+    this.seabeds = seabeds;
   }
 
   /** Build a SheetSpriteAtlas synchronously from an untrusted manifest object and loaded sheets. */
@@ -120,9 +123,29 @@ export class SheetSpriteAtlas implements SpriteAtlas {
       resolved.set(spriteId, { source, entry });
     }
 
+    const resolvedSeabeds = new Map<LevelTheme, SpriteSource>();
+    for (const [theme, sheetId] of Object.entries(parsed.validSeabeds) as [
+      LevelTheme,
+      string | undefined,
+    ][]) {
+      if (sheetId === undefined) {
+        continue;
+      }
+      const source = Object.hasOwn(loadedSheets, sheetId)
+        ? loadedSheets[sheetId]
+        : undefined;
+      if (source === undefined) {
+        warnings.push(
+          `Seabed sheet "${sheetId}" failed to load for "${theme}"; falling back.`,
+        );
+        continue;
+      }
+      resolvedSeabeds.set(theme, source);
+    }
+
     return {
-      atlas: new SheetSpriteAtlas(resolved, fallback),
-      overriddenCount: resolved.size,
+      atlas: new SheetSpriteAtlas(resolved, fallback, resolvedSeabeds),
+      overriddenCount: resolved.size + resolvedSeabeds.size,
       warnings,
     };
   }
@@ -131,8 +154,15 @@ export class SheetSpriteAtlas implements SpriteAtlas {
     return this.overrides.has(spriteId);
   }
 
+  getSeabedTile(theme: LevelTheme): SpriteSource | null {
+    return this.seabeds.get(theme) ?? null;
+  }
+
   getFrameCount(spriteId: SpriteId): number {
-    return SPRITE_DEFINITIONS[spriteId].frameCount;
+    return (
+      this.overrides.get(spriteId)?.entry.frames.length ??
+      this.fallback.getFrameCount(spriteId)
+    );
   }
 
   getFrame(spriteId: SpriteId, frameIndex: number): SpriteFrame {
@@ -201,6 +231,9 @@ export async function loadSheetSpriteAtlas(
   const referencedSheets = new Set<string>();
   for (const entry of Object.values(parsed.validSprites)) {
     referencedSheets.add(entry.sheet);
+  }
+  for (const sheetId of Object.values(parsed.validSeabeds)) {
+    referencedSheets.add(sheetId);
   }
 
   const loadedSheets: Record<string, SpriteSource> = {};

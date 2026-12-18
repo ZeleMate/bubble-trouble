@@ -358,6 +358,87 @@ export function mountTitleScreen(
       ? emblemCanvas.getContext("2d")
       : null;
   let emblemPainted = false;
+  let seabedImg: HTMLImageElement | null = null;
+  let seabedImgLoaded = false;
+  let seabedBackdropCanvas: HTMLCanvasElement | null = null;
+  let cleanupSeabedImg: (() => void) | null = null;
+
+  if (typeof Image !== "undefined") {
+    seabedImg = new Image();
+    const handleLoad = (): void => {
+      seabedImgLoaded = true;
+      seabedBackdropCanvas = null;
+      needsRedraw = true;
+      if (visible) {
+        drawCanvas();
+      }
+    };
+    seabedImg.onload = handleLoad;
+    seabedImg.onerror = () => {
+      seabedImgLoaded = false;
+    };
+    seabedImg.src = "/assets/sprites/seabed-act1.png";
+    cleanupSeabedImg = () => {
+      if (seabedImg !== null) {
+        seabedImg.onload = null;
+        seabedImg.onerror = null;
+        seabedImg = null;
+      }
+    };
+  }
+
+  const getCustomSeabedBackdrop = (): HTMLCanvasElement | null => {
+    if (seabedBackdropCanvas !== null) {
+      return seabedBackdropCanvas;
+    }
+    if (
+      seabedImg === null ||
+      !seabedImgLoaded ||
+      seabedImg.naturalWidth <= 0 ||
+      seabedImg.naturalHeight <= 0
+    ) {
+      return null;
+    }
+    const off = doc.createElement("canvas");
+    off.width = LOGICAL_CANVAS_WIDTH;
+    off.height = LOGICAL_CANVAS_HEIGHT;
+    const offCtx =
+      typeof off.getContext === "function" ? off.getContext("2d") : null;
+    if (offCtx === null) {
+      return null;
+    }
+    const tw = seabedImg.naturalWidth;
+    const th = seabedImg.naturalHeight;
+    for (let y = 0; y < LOGICAL_CANVAS_HEIGHT; y += th) {
+      for (let x = 0; x < LOGICAL_CANVAS_WIDTH; x += tw) {
+        offCtx.drawImage(seabedImg, x, y);
+      }
+    }
+    const rad = offCtx.createRadialGradient(
+      LOGICAL_CANVAS_WIDTH * 0.5,
+      LOGICAL_CANVAS_HEIGHT * 0.34,
+      LOGICAL_CANVAS_WIDTH * 0.14,
+      LOGICAL_CANVAS_WIDTH * 0.5,
+      LOGICAL_CANVAS_HEIGHT * 0.44,
+      LOGICAL_CANVAS_WIDTH * 0.62,
+    );
+    rad.addColorStop(0, "rgba(0, 0, 0, 0.08)");
+    rad.addColorStop(1, "rgba(2, 6, 14, 0.68)");
+    offCtx.fillStyle = rad;
+    offCtx.fillRect(0, 0, LOGICAL_CANVAS_WIDTH, LOGICAL_CANVAS_HEIGHT);
+    const menuShade = offCtx.createLinearGradient(
+      0,
+      LOGICAL_CANVAS_HEIGHT * 0.42,
+      0,
+      LOGICAL_CANVAS_HEIGHT,
+    );
+    menuShade.addColorStop(0, "rgba(2, 6, 14, 0)");
+    menuShade.addColorStop(1, "rgba(2, 6, 14, 0.56)");
+    offCtx.fillStyle = menuShade;
+    offCtx.fillRect(0, 0, LOGICAL_CANVAS_WIDTH, LOGICAL_CANVAS_HEIGHT);
+    seabedBackdropCanvas = off;
+    return off;
+  };
 
   const resolveBufferCanvas = (buf: PixelBuffer): HTMLCanvasElement | null => {
     const cached = bufferCanvasCache.get(buf);
@@ -400,9 +481,11 @@ export function mountTitleScreen(
     ctx.imageSmoothingEnabled = false;
     ctx.clearRect(0, 0, LOGICAL_CANVAS_WIDTH, LOGICAL_CANVAS_HEIGHT);
 
-    const backdrop = resolveBufferCanvas(
-      renderTitleBackdropBuffer(LOGICAL_CANVAS_WIDTH, LOGICAL_CANVAS_HEIGHT),
-    );
+    const backdrop =
+      getCustomSeabedBackdrop() ??
+      resolveBufferCanvas(
+        renderTitleBackdropBuffer(LOGICAL_CANVAS_WIDTH, LOGICAL_CANVAS_HEIGHT),
+      );
     if (backdrop !== null) {
       ctx.drawImage(backdrop, 0, 0);
     }
@@ -605,6 +688,8 @@ export function mountTitleScreen(
       return trail.length;
     },
     dispose(): void {
+      cleanupSeabedImg?.();
+      cleanupSeabedImg = null;
       for (const cleanup of cleanups) {
         cleanup();
       }

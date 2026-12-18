@@ -377,7 +377,7 @@ export function createClassicMacGameHost(
   let healthAbortController: AbortController | null = null;
 
   let uiSettings: ShellUiSettings = {
-    scaling: "integer",
+    scaling: "fit",
     scanlines: false,
     reducedMotion: "auto",
     masterVolume: DEFAULT_AUDIO_SETTINGS.masterVolume,

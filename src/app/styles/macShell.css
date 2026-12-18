@@ -74,11 +74,10 @@
 /* --retro-canvas-w and --retro-canvas-h are set by the shell from the Retro canvas size, in pixels without a unit. */
 .mac-arena-stage {
   width: min(
-    calc(var(--retro-canvas-w) * 2px),
     calc(100vw - 32px),
-    calc((100vh - 96px) * var(--retro-canvas-w) / var(--retro-canvas-h))
+    calc((100vh - 110px) * var(--retro-canvas-w) / var(--retro-canvas-h))
   );
-  max-height: calc(100vh - 96px);
+  max-height: calc(100vh - 110px);
   aspect-ratio: var(--retro-canvas-w) / var(--retro-canvas-h);
   min-width: calc(var(--retro-canvas-w) * 1px);
   min-height: calc(var(--retro-canvas-h) * 1px);
@@ -91,9 +90,8 @@
 
 .retro-shell--agent-open .mac-arena-stage {
   width: min(
-    calc(var(--retro-canvas-w) * 2px),
     calc(100vw - 292px),
-    calc((100vh - 96px) * var(--retro-canvas-w) / var(--retro-canvas-h))
+    calc((100vh - 110px) * var(--retro-canvas-w) / var(--retro-canvas-h))
   );
 }
 

@@ -915,6 +915,9 @@ describe("Borderless Retro shell and slim outer utility bar", () => {
           data: new Uint8ClampedArray(w * h * 4),
         }),
         putImageData: putImageDataSpy,
+        fillRect: vi.fn(),
+        createRadialGradient: () => ({ addColorStop: vi.fn() }),
+        createLinearGradient: () => ({ addColorStop: vi.fn() }),
       } as unknown as CanvasRenderingContext2D;
       const getContextSpy = vi
         .spyOn(HTMLCanvasElement.prototype, "getContext")
@@ -957,7 +960,40 @@ describe("Borderless Retro shell and slim outer utility bar", () => {
         title.setReducedMotion(true);
         expect(title.getTrailLength()).toBe(0);
         title.dispose();
+
+        // Once the seabed image has loaded, it is tiled over the whole backdrop.
+        const images: HTMLImageElement[] = [];
+        class FakeImage {
+          readonly naturalWidth = 256;
+          readonly naturalHeight = 256;
+          onload: (() => void) | null = null;
+          onerror: (() => void) | null = null;
+          src = "";
+          constructor() {
+            images.push(this as unknown as HTMLImageElement);
+          }
+        }
+        vi.stubGlobal("Image", FakeImage);
+        const seabedTitle = mountTitleScreen(container, {
+          variant: "retro",
+          callbacks: { onStartClassic: callbacks.onTitleStartClassic },
+        });
+        seabedTitle.setVisible(true);
+        const [seabed] = images;
+        expect(seabed?.src).toBe("/assets/sprites/seabed-act1.png");
+        const seabedDraws = (): number =>
+          drawImageSpy.mock.calls.filter(([source]) => source === seabed)
+            .length;
+        seabed?.onerror?.(new Event("error"));
+        expect(seabedDraws()).toBe(0);
+        seabed?.onload?.(new Event("load"));
+        expect(seabedDraws()).toBe(6);
+        seabedTitle.stepAnimation();
+        expect(seabedDraws()).toBe(6);
+        seabedTitle.dispose();
+        expect(seabed?.onload).toBeNull();
       } finally {
+        vi.unstubAllGlobals();
         getContextSpy.mockRestore();
       }
     } finally {

@@ -19,6 +19,15 @@ import {
 } from "../../sim/index.js";
 import type { RenderFrame, ResolvedRendererOptions } from "../renderer.js";
 import {
+  INITIAL_CAST_MOTION,
+  PIP_PUSH_TICKS,
+  SWIM_HOLD_TICKS,
+  advanceCastMotion,
+  viewForDir,
+  type CastMotion,
+  type CastView,
+} from "./castMotion.js";
+import {
   HUD_DIVIDER_Y,
   RETRO_PLAYFIELD_WIDTH,
   canInterpolateStates,
@@ -52,6 +61,105 @@ const POP_VFX_FRAMES = 12;
 const FUSION_VFX_FRAMES = 18;
 const BOSS_HURT_FLASH_FRAMES = 12;
 const SQUID_SPIT_LOS_MAX = 8;
+
+// Length of one whole animation loop in ticks, however many frames it has.
+const PIP_SWIM_CYCLE_TICKS = 24;
+const PIP_IDLE_CYCLE_TICKS = 144;
+const URCHIN_CYCLE_TICKS = 80;
+const URCHIN_TRAPPED_CYCLE_TICKS = 48;
+const ENEMY_MOVE_CYCLE_TICKS = 28;
+const ENEMY_TELEGRAPH_CYCLE_TICKS = 8;
+const ENEMY_TRAPPED_CYCLE_TICKS = 20;
+
+type ViewSprites = readonly [
+  right: SpriteId,
+  upRight: SpriteId,
+  up: SpriteId,
+  downRight: SpriteId,
+  down: SpriteId,
+];
+const PIP_IDLE_VIEWS: ViewSprites = [
+  "pip_idle_h",
+  "pip_turn_up_h",
+  "pip_idle_up",
+  "pip_turn_down_h",
+  "pip_idle",
+];
+const PIP_SWIM_VIEWS: ViewSprites = [
+  "pip_swim_h",
+  "pip_turn_up_h",
+  "pip_swim_up",
+  "pip_turn_down_h",
+  "pip_swim_down",
+];
+const URCHIN_VIEWS: ViewSprites = [
+  "urchin_move_h",
+  "urchin_turn_up_h",
+  "urchin_move_up",
+  "urchin_turn_down_h",
+  "urchin_move",
+];
+
+/** Reads how many frames a sprite has from the active atlas. */
+export type FrameCounter = (spriteId: SpriteId) => number;
+
+const proceduralFrameCount: FrameCounter = (spriteId) =>
+  SPRITE_DEFINITIONS[spriteId].frameCount;
+
+/** Renderer options plus the frame counts of the active atlas. */
+interface PlanOptions extends ResolvedRendererOptions {
+  readonly frameCount: FrameCounter;
+}
+
+/** Frame of a loop that takes `cycleTicks`, spread evenly over all its frames. */
+function loopFrame(
+  options: PlanOptions,
+  spriteId: SpriteId,
+  tick: number,
+  cycleTicks: number,
+): number {
+  if (options.reducedMotion) {
+    return 0;
+  }
+  const progress = (tick % cycleTicks) / cycleTicks;
+  return Math.floor(progress * options.frameCount(spriteId));
+}
+
+/** Frame of an animation that plays once over `totalTicks` and holds its last frame. */
+function playOnceFrame(
+  count: number,
+  elapsedTicks: number,
+  totalTicks: number,
+): number {
+  const progress = Math.max(0, elapsedTicks) / Math.max(1, totalTicks);
+  return Math.min(count - 1, Math.floor(progress * count));
+}
+
+/** Sprite and mirroring for a drawn heading. Only right-facing views exist. */
+function spriteForView(
+  views: ViewSprites,
+  view: CastView,
+): { readonly spriteId: SpriteId; readonly flipX: boolean } {
+  const [right, upRight, up, downRight, down] = views;
+  switch (view) {
+    case 0:
+      return { spriteId: right, flipX: false };
+    case 1:
+      return { spriteId: upRight, flipX: false };
+    case 2:
+      return { spriteId: up, flipX: false };
+    case 3:
+      return { spriteId: upRight, flipX: true };
+    case 4:
+      return { spriteId: right, flipX: true };
+    case 5:
+      return { spriteId: downRight, flipX: true };
+    case 6:
+      return { spriteId: down, flipX: false };
+    case 7:
+      return { spriteId: downRight, flipX: false };
+  }
+}
 
 /** Active transient cosmetic VFX sprite produced by SimEvents. */
 export interface ActiveVfxEffect {
@@ -124,6 +232,8 @@ export interface RetroVfxState {
   readonly scorePopups: readonly ActiveScorePopupVfx[];
   readonly flashes: readonly ActiveCaptureFlashVfx[];
   readonly ambientTick: number;
+  /** Drawn headings and recent actions of Pip and the Drift Urchins. */
+  readonly cast: CastMotion;
 }
 
 export const INITIAL_RETRO_VFX_STATE: RetroVfxState = Object.freeze({
@@ -137,6 +247,7 @@ export const INITIAL_RETRO_VFX_STATE: RetroVfxState = Object.freeze({
   scorePopups: [],
   flashes: [],
   ambientTick: 0,
+  cast: INITIAL_CAST_MOTION,
 });
 
 /** Geometric Bounce Tier pip overlay rendered atop Bounce Bubbles. */
@@ -705,6 +816,12 @@ export function advanceVfxState(
     scorePopups: agedScorePopups,
     flashes: agedFlashes,
     ambientTick,
+    cast: advanceCastMotion(
+      reset ? INITIAL_CAST_MOTION : prevVfx.cast,
+      frame.prevState,
+      currState,
+      reducedMotion,
+    ),
   };
 }
 
@@ -712,7 +829,7 @@ function getBubbleSpriteAndFrame(
   kind: BubbleKind,
   fuseTicksRemaining: number | undefined,
   tick: number,
-  reducedMotion: boolean,
+  options: PlanOptions,
 ): { readonly spriteId: SpriteId; readonly frameIndex: number } {
   switch (kind) {
     case "clear":
@@ -727,7 +844,7 @@ function getBubbleSpriteAndFrame(
       if (fuseTicksRemaining !== undefined) {
         return {
           spriteId: "dynamite_std_fuse",
-          frameIndex: reducedMotion ? 0 : Math.floor(tick / 4) % 4,
+          frameIndex: loopFrame(options, "dynamite_std_fuse", tick, 16),
         };
       }
       return { spriteId: "dynamite_std_idle", frameIndex: 0 };
@@ -735,14 +852,14 @@ function getBubbleSpriteAndFrame(
       if (fuseTicksRemaining !== undefined) {
         return {
           spriteId: "dynamite_super_fuse",
-          frameIndex: reducedMotion ? 0 : Math.floor(tick / 4) % 4,
+          frameIndex: loopFrame(options, "dynamite_super_fuse", tick, 16),
         };
       }
       return { spriteId: "dynamite_super_idle", frameIndex: 0 };
     case "jewel":
       return {
         spriteId: "jewel",
-        frameIndex: reducedMotion ? 0 : Math.floor(tick / 10) % 4,
+        frameIndex: loopFrame(options, "jewel", tick, 40),
       };
   }
 }
@@ -824,7 +941,7 @@ function currentDirToSpriteId(dir: CardinalDir): SpriteId {
 
 function planCurrents(
   state: Readonly<RunState>,
-  reducedMotion: boolean,
+  options: PlanOptions,
 ): PlannedSpriteDraw[] {
   const { currentGrid } = state.arena;
   if (currentGrid === undefined) {
@@ -832,7 +949,6 @@ function planCurrents(
   }
 
   const draws: PlannedSpriteDraw[] = [];
-  const frameIndex = reducedMotion ? 0 : Math.floor(state.tick / 6) % 4;
   for (let y = 0; y < ARENA_HEIGHT; y += 1) {
     const row = currentGrid[y];
     if (row === undefined) {
@@ -844,9 +960,10 @@ function planCurrents(
         continue;
       }
       const pt = interiorCellToLogicalPixels(x, y);
+      const spriteId = currentDirToSpriteId(dir);
       draws.push({
-        spriteId: currentDirToSpriteId(dir),
-        frameIndex,
+        spriteId,
+        frameIndex: loopFrame(options, spriteId, state.tick, 24),
         x: pt.x,
         y: pt.y,
         flipX: false,
@@ -859,7 +976,7 @@ function planCurrents(
 
 function planAmmoSpawners(
   state: Readonly<RunState>,
-  reducedMotion: boolean,
+  options: PlanOptions,
 ): PlannedSpriteDraw[] {
   const level = state.levels[state.levelIndex];
   if (level?.mode !== "showcase" || level.boss === undefined) {
@@ -870,7 +987,7 @@ function planAmmoSpawners(
     return [];
   }
 
-  const frameIndex = reducedMotion ? 0 : Math.floor(state.tick / 12) % 2;
+  const frameIndex = loopFrame(options, "ammo_spawner", state.tick, 24);
   return level.boss.ammoSpawners.map((coord) => {
     const pt = interiorCellToLogicalPixels(coord.x, coord.y);
     return {
@@ -1036,7 +1153,7 @@ function planFloorHighlights(
 function planBubbles(
   frame: RenderFrame,
   vfxState: RetroVfxState,
-  options: ResolvedRendererOptions,
+  options: PlanOptions,
   interpolate: boolean,
 ): PlannedBubbleDraw[] {
   const { prevState, currState, alpha } = frame;
@@ -1066,7 +1183,7 @@ function planBubbles(
         bubble.kind,
         bubble.fuseTicksRemaining,
         tick,
-        options.reducedMotion,
+        options,
       );
 
       planned.push({
@@ -1101,7 +1218,7 @@ function planBubbles(
       bubble.kind,
       bubble.fuseTicksRemaining,
       tick,
-      options.reducedMotion,
+      options,
     );
 
     planned.push({
@@ -1118,117 +1235,97 @@ function planBubbles(
   return planned;
 }
 
-function getEnemySpriteChoice(
-  enemy: EnemyState,
-  state: Readonly<RunState>,
-  reducedMotion: boolean,
-): {
+interface EnemySpriteChoice {
   readonly spriteId: SpriteId;
   readonly frameIndex: number;
   readonly flipX: boolean;
   readonly telegraphDir: CardinalDir | null;
-} {
+}
+
+function getEnemySpriteChoice(
+  enemy: EnemyState,
+  state: Readonly<RunState>,
+  cast: CastMotion,
+  options: PlanOptions,
+): EnemySpriteChoice {
   const { tick, rules } = state;
+  // Offset by ID so a group of Urchins does not ripple and blink in step.
+  const urchinTick = tick + enemy.entityId * 23;
 
   if (enemy.state === "incubating") {
-    const span = Math.max(1, Math.floor(rules.incubationTicks / 3));
-    const elapsed = Math.max(0, rules.incubationTicks - enemy.stateTicks);
     return {
       spriteId: "enemy_incubating",
-      frameIndex: Math.min(2, Math.floor(elapsed / span)),
+      frameIndex: playOnceFrame(
+        options.frameCount("enemy_incubating"),
+        rules.incubationTicks - enemy.stateTicks,
+        rules.incubationTicks,
+      ),
       flipX: false,
       telegraphDir: null,
     };
   }
 
   if (enemy.state === "trapped") {
-    const frameIndex = reducedMotion ? 0 : Math.floor(tick / 10) % 2;
+    const spriteId = `${enemy.archetype}_trapped` as const;
     return {
-      spriteId: `${enemy.archetype}_trapped`,
-      frameIndex,
+      spriteId,
+      frameIndex:
+        enemy.archetype === "urchin"
+          ? loopFrame(options, spriteId, urchinTick, URCHIN_TRAPPED_CYCLE_TICKS)
+          : loopFrame(options, spriteId, tick, ENEMY_TRAPPED_CYCLE_TICKS),
       flipX: false,
       telegraphDir: null,
     };
   }
 
-  if (enemy.telegraphKind !== undefined) {
-    const frameIndex = reducedMotion ? 0 : Math.floor(tick / 4) % 2;
-    const flipX = enemy.dir === "left";
-    switch (enemy.archetype) {
-      case "crab":
-        return {
-          spriteId: "crab_telegraph",
-          frameIndex,
-          flipX,
-          telegraphDir: enemy.dir,
-        };
-      case "jelly":
-        return {
-          spriteId: "jelly_telegraph",
-          frameIndex,
-          flipX,
-          telegraphDir: enemy.dir,
-        };
-      case "squid":
-        return {
-          spriteId:
-            enemy.telegraphKind === "spit"
-              ? "squid_spit_telegraph"
-              : "squid_push_telegraph",
-          frameIndex,
-          flipX,
-          telegraphDir: enemy.dir,
-        };
-      case "urchin":
-        return {
-          spriteId: "urchin_move",
-          frameIndex,
-          flipX,
-          telegraphDir: enemy.dir,
-        };
-    }
+  const telegraphDir = enemy.telegraphKind !== undefined ? enemy.dir : null;
+  if (enemy.archetype === "urchin") {
+    const view =
+      cast.urchins.get(enemy.entityId)?.view ?? viewForDir(enemy.dir);
+    const { spriteId, flipX } = spriteForView(URCHIN_VIEWS, view);
+    return {
+      spriteId,
+      frameIndex: loopFrame(options, spriteId, urchinTick, URCHIN_CYCLE_TICKS),
+      flipX,
+      telegraphDir,
+    };
   }
 
-  const flipX = enemy.dir === "left";
-  const frameIndex = reducedMotion ? 0 : Math.floor(tick / 7) % 4;
-  switch (enemy.archetype) {
-    case "urchin":
-      return {
-        spriteId: "urchin_move",
-        frameIndex,
-        flipX,
-        telegraphDir: null,
-      };
-    case "crab":
-      return {
-        spriteId:
-          enemy.dir === "up" || enemy.dir === "down"
-            ? "crab_move_v"
-            : "crab_move_h",
-        frameIndex,
-        flipX,
-        telegraphDir: null,
-      };
-    case "squid":
-      return {
-        spriteId: "squid_move",
-        frameIndex,
-        flipX,
-        telegraphDir: null,
-      };
-    case "jelly":
-      return {
-        spriteId: "jelly_move",
-        frameIndex,
-        flipX,
-        telegraphDir: null,
-      };
+  let spriteId: SpriteId;
+  if (telegraphDir !== null) {
+    spriteId =
+      enemy.archetype !== "squid"
+        ? `${enemy.archetype}_telegraph`
+        : enemy.telegraphKind === "spit"
+          ? "squid_spit_telegraph"
+          : "squid_push_telegraph";
+  } else if (enemy.archetype === "crab") {
+    spriteId =
+      enemy.dir === "up" || enemy.dir === "down"
+        ? "crab_move_v"
+        : "crab_move_h";
+  } else {
+    spriteId = `${enemy.archetype}_move`;
   }
+  return {
+    spriteId,
+    frameIndex: loopFrame(
+      options,
+      spriteId,
+      tick,
+      telegraphDir !== null
+        ? ENEMY_TELEGRAPH_CYCLE_TICKS
+        : ENEMY_MOVE_CYCLE_TICKS,
+    ),
+    flipX: enemy.dir === "left",
+    telegraphDir,
+  };
 }
 
 function planEnemies(
   frame: RenderFrame,
-  options: ResolvedRendererOptions,
+  cast: CastMotion,
+  options: PlanOptions,
   interpolate: boolean,
 ): PlannedEnemyDraw[] {
   const { prevState, currState, alpha } = frame;
@@ -1249,11 +1346,7 @@ function planEnemies(
       alpha,
       interpolate && enemy.state === "active",
     );
-    const choice = getEnemySpriteChoice(
-      enemy,
-      currState,
-      options.reducedMotion,
-    );
+    const choice = getEnemySpriteChoice(enemy, currState, cast, options);
     const trappedWarning =
       enemy.state === "trapped" &&
       enemy.stateTicks <= currState.rules.trappedWarningTicks;
@@ -1285,12 +1378,94 @@ function planEnemies(
   });
 }
 
+/** Pick Pip's sprite for swimming, pushing, turning or idling. */
+function getPipSpriteChoice(
+  frame: RenderFrame,
+  cast: CastMotion,
+  options: PlanOptions,
+): Pick<PlannedPipDraw, "spriteId" | "frameIndex" | "flipX"> {
+  const { prevState, currState, events } = frame;
+  const { pip } = currState.arena;
+  const prevPip = prevState.arena.pip;
+  const { rules, tick } = currState;
+  const motion = cast.pip;
+  const facingView = viewForDir(pip.facing);
+  const view = motion?.turn.view ?? facingView;
+
+  // Without motion history, the push cooldown tells how long ago Pip pushed.
+  const cooldownElapsed = rules.pushCooldownTicks - pip.pushCooldownTicks;
+  const pushElapsed =
+    motion === null
+      ? cooldownElapsed < 5
+        ? cooldownElapsed
+        : Infinity
+      : motion.push !== null && motion.push.dir === pip.facing
+        ? tick - motion.push.startTick
+        : Infinity;
+  // A push that starts mid-turn waits for Pip to face the Bubble.
+  if (pushElapsed < PIP_PUSH_TICKS && view === facingView) {
+    const spriteId =
+      pip.facing === "up"
+        ? "pip_push_up"
+        : pip.facing === "down"
+          ? "pip_push_down"
+          : "pip_push_h";
+    return {
+      spriteId,
+      frameIndex: options.reducedMotion
+        ? 0
+        : playOnceFrame(
+            options.frameCount(spriteId),
+            pushElapsed,
+            PIP_PUSH_TICKS,
+          ),
+      flipX: pip.facing === "left",
+    };
+  }
+
+  const lastMovedTick = motion?.lastMovedTick ?? -Infinity;
+  const swimming =
+    events.some((e) => e.type === "pipMoved") ||
+    Math.abs(pip.x - prevPip.x) + Math.abs(pip.y - prevPip.y) > EPS ||
+    tick - lastMovedTick <= SWIM_HOLD_TICKS;
+  const turning = view % 2 === 1;
+  const { spriteId, flipX } = spriteForView(
+    swimming ? PIP_SWIM_VIEWS : PIP_IDLE_VIEWS,
+    view,
+  );
+  if (swimming || turning) {
+    return {
+      spriteId,
+      frameIndex: loopFrame(options, spriteId, tick, PIP_SWIM_CYCLE_TICKS),
+      flipX,
+    };
+  }
+  // Each rest starts the idle loop from its first frame, so the glances and
+  // the blink always come within one loop.
+  const idleSince = Math.max(
+    0,
+    lastMovedTick + SWIM_HOLD_TICKS,
+    motion?.push != null ? motion.push.startTick + PIP_PUSH_TICKS : 0,
+  );
+  return {
+    spriteId,
+    frameIndex: loopFrame(
+      options,
+      spriteId,
+      Math.max(0, tick - idleSince),
+      PIP_IDLE_CYCLE_TICKS,
+    ),
+    flipX,
+  };
+}
+
 function planPip(
   frame: RenderFrame,
-  options: ResolvedRendererOptions,
+  cast: CastMotion,
+  options: PlanOptions,
   interpolate: boolean,
 ): PlannedPipDraw {
-  const { prevState, currState, alpha, events } = frame;
+  const { prevState, currState, alpha } = frame;
   const { pip } = currState.arena;
   const prevPip = prevState.arena.pip;
   const { rules, tick } = currState;
@@ -1303,54 +1478,21 @@ function planPip(
     alpha,
     interpolate,
   );
-  const flipX = pip.facing === "left";
 
   if (currState.phase === "player_dying" || !pip.alive) {
-    const step = Math.max(1, Math.floor(rules.playerDyingTicks / 4));
-    const elapsed = Math.max(
-      0,
-      rules.playerDyingTicks - currState.phaseTicksRemaining,
-    );
     return {
       spriteId: "pip_dying",
-      frameIndex: Math.min(3, Math.floor(elapsed / step)),
+      frameIndex: playOnceFrame(
+        options.frameCount("pip_dying"),
+        rules.playerDyingTicks - currState.phaseTicksRemaining,
+        rules.playerDyingTicks,
+      ),
       x: pos.x,
       y: pos.y,
       flipX: false,
       alpha: 1,
       statusRingColor: null,
     };
-  }
-
-  const pushedRecently =
-    pip.pushCooldownTicks > Math.max(0, rules.pushCooldownTicks - 5);
-
-  const movedRecently =
-    events.some((e) => e.type === "pipMoved") ||
-    Math.abs(pip.x - prevPip.x) + Math.abs(pip.y - prevPip.y) > EPS;
-
-  let spriteId: SpriteId;
-  let frameIndex: number;
-
-  if (pushedRecently) {
-    spriteId =
-      pip.facing === "up"
-        ? "pip_push_up"
-        : pip.facing === "down"
-          ? "pip_push_down"
-          : "pip_push_h";
-    frameIndex = options.reducedMotion ? 0 : Math.floor(tick / 4) % 2;
-  } else if (movedRecently) {
-    spriteId =
-      pip.facing === "up"
-        ? "pip_swim_up"
-        : pip.facing === "down"
-          ? "pip_swim_down"
-          : "pip_swim_h";
-    frameIndex = options.reducedMotion ? 0 : Math.floor(tick / 5) % 4;
-  } else {
-    spriteId = "pip_idle";
-    frameIndex = options.reducedMotion ? 0 : Math.floor(tick / 16) % 2;
   }
 
   let drawAlpha = 1;
@@ -1375,11 +1517,9 @@ function planPip(
   }
 
   return {
-    spriteId,
-    frameIndex,
+    ...getPipSpriteChoice(frame, cast, options),
     x: pos.x,
     y: pos.y,
-    flipX,
     alpha: drawAlpha,
     statusRingColor,
   };
@@ -1387,7 +1527,7 @@ function planPip(
 
 function planInkTraps(
   frame: RenderFrame,
-  options: ResolvedRendererOptions,
+  options: PlanOptions,
   interpolate: boolean,
 ): PlannedSpriteDraw[] {
   const { prevState, currState, alpha } = frame;
@@ -1397,9 +1537,7 @@ function planInkTraps(
   const traps = [...currState.arena.inkTraps].sort(
     (a, b) => a.entityId - b.entityId,
   );
-  const frameIndex = options.reducedMotion
-    ? 0
-    : Math.floor(currState.tick / 5) % 2;
+  const frameIndex = loopFrame(options, "ink_trap", currState.tick, 10);
 
   return traps.map((trap) => {
     const prev = prevById.get(trap.entityId);
@@ -1424,7 +1562,7 @@ function planInkTraps(
 
 function planDrifters(
   frame: RenderFrame,
-  options: ResolvedRendererOptions,
+  options: PlanOptions,
   interpolate: boolean,
 ): PlannedSpriteDraw[] {
   const { prevState, currState, alpha } = frame;
@@ -1434,9 +1572,6 @@ function planDrifters(
   const drifters = [...currState.arena.drifters].sort(
     (a, b) => a.entityId - b.entityId,
   );
-  const frameIndex = options.reducedMotion
-    ? 0
-    : Math.floor(currState.tick / 10) % 2;
 
   return drifters.map((drifter) => {
     const prev = prevById.get(drifter.entityId);
@@ -1459,7 +1594,7 @@ function planDrifters(
     }
     return {
       spriteId,
-      frameIndex,
+      frameIndex: loopFrame(options, spriteId, currState.tick, 20),
       x: pos.x,
       y: pos.y,
       flipX: false,
@@ -1468,15 +1603,18 @@ function planDrifters(
   });
 }
 
-function planExplosions(state: Readonly<RunState>): PlannedSpriteDraw[] {
+function planExplosions(
+  state: Readonly<RunState>,
+  options: PlanOptions,
+): PlannedSpriteDraw[] {
   const total = Math.max(1, state.rules.blastLethalTicks);
   return state.arena.explosions.map((tile) => {
     const pt = interiorCellToLogicalPixels(tile.x, tile.y);
     const elapsed = Math.max(0, total - tile.ticksRemaining);
-    const frameIndex = Math.min(3, Math.floor((elapsed / total) * 4));
+    const spriteId = tile.isCore ? "vfx_blast_core" : "vfx_blast_arm";
     return {
-      spriteId: tile.isCore ? "vfx_blast_core" : "vfx_blast_arm",
-      frameIndex,
+      spriteId,
+      frameIndex: playOnceFrame(options.frameCount(spriteId), elapsed, total),
       x: pt.x,
       y: pt.y,
       flipX: false,
@@ -1485,13 +1623,15 @@ function planExplosions(state: Readonly<RunState>): PlannedSpriteDraw[] {
   });
 }
 
-function planVfxDraws(vfxState: RetroVfxState): PlannedSpriteDraw[] {
+function planVfxDraws(
+  vfxState: RetroVfxState,
+  options: PlanOptions,
+): PlannedSpriteDraw[] {
   return vfxState.effects.map((fx) => {
-    const frameCount = SPRITE_DEFINITIONS[fx.spriteId].frameCount;
-    const progress = fx.ageFrames / Math.max(1, fx.durationFrames);
-    const frameIndex = Math.min(
-      frameCount - 1,
-      Math.floor(progress * frameCount),
+    const frameIndex = playOnceFrame(
+      options.frameCount(fx.spriteId),
+      fx.ageFrames,
+      fx.durationFrames,
     );
     return {
       spriteId: fx.spriteId,
@@ -1507,7 +1647,7 @@ function planVfxDraws(vfxState: RetroVfxState): PlannedSpriteDraw[] {
 function planBoss(
   state: Readonly<RunState>,
   vfxState: RetroVfxState,
-  options: ResolvedRendererOptions,
+  options: PlanOptions,
 ): PlannedBossDraw | null {
   const { boss } = state.arena;
   if (boss === undefined || boss.hp <= 0) {
@@ -1521,7 +1661,7 @@ function planBoss(
       : boss.phase === 2
         ? "kraken_phase2"
         : "kraken_phase3";
-  const frameIndex = options.reducedMotion ? 0 : Math.floor(state.tick / 8) % 4;
+  const frameIndex = loopFrame(options, spriteId, state.tick, 32);
   const hurtFlash =
     vfxState.bossHurtFlashFrames > 0 &&
     (options.reducedMotion || vfxState.bossHurtFlashFrames % 4 < 2);
@@ -1536,7 +1676,7 @@ function planBoss(
         : 0.85;
     shield = {
       spriteId: "kraken_shield",
-      frameIndex: options.reducedMotion ? 0 : Math.floor(state.tick / 5) % 2,
+      frameIndex: loopFrame(options, "kraken_shield", state.tick, 10),
       x: pt.x,
       y: pt.y,
       flipX: false,
@@ -1561,7 +1701,7 @@ function planBoss(
 
 function planTentacles(
   state: Readonly<RunState>,
-  options: ResolvedRendererOptions,
+  options: PlanOptions,
 ): PlannedSpriteDraw[] {
   const { boss } = state.arena;
   const level = state.levels[state.levelIndex];
@@ -1582,14 +1722,12 @@ function planTentacles(
   const frameIndex = options.reducedMotion
     ? 0
     : isStriking
-      ? Math.min(
-          2,
-          Math.max(
-            0,
-            Math.floor(((12 - boss.slamState.ticksRemaining) / 12) * 3),
-          ),
+      ? playOnceFrame(
+          options.frameCount(spriteId),
+          12 - boss.slamState.ticksRemaining,
+          12,
         )
-      : Math.floor(state.tick / 4) % 2;
+      : loopFrame(options, spriteId, state.tick, 8);
 
   const draws: PlannedSpriteDraw[] = [];
   for (const laneId of boss.slamState.activeLanes) {
@@ -1610,7 +1748,7 @@ function planTentacles(
 
 function planAmbientBubbles(
   vfxState: RetroVfxState,
-  options: ResolvedRendererOptions,
+  options: PlanOptions,
   fastForward: boolean,
 ): PlannedAmbientBubbleDraw[] {
   if (options.reducedMotion || fastForward) {
@@ -1653,7 +1791,7 @@ function planAmbientBubbles(
 
 function planFlashes(
   vfxState: RetroVfxState,
-  options: ResolvedRendererOptions,
+  options: PlanOptions,
   fastForward: boolean,
 ): PlannedCaptureFlashDraw[] {
   if (options.reducedMotion || fastForward) {
@@ -1677,7 +1815,7 @@ function planFlashes(
 
 function planStarbursts(
   vfxState: RetroVfxState,
-  options: ResolvedRendererOptions,
+  options: PlanOptions,
   fastForward: boolean,
 ): PlannedStarburstDraw[] {
   if (options.reducedMotion || fastForward) {
@@ -1701,7 +1839,7 @@ function planStarbursts(
 
 function planScatterStars(
   vfxState: RetroVfxState,
-  options: ResolvedRendererOptions,
+  options: PlanOptions,
   fastForward: boolean,
 ): PlannedScatterStarDraw[] {
   if (options.reducedMotion || fastForward) {
@@ -1738,7 +1876,7 @@ function planScatterStars(
 
 function planScorePopups(
   vfxState: RetroVfxState,
-  options: ResolvedRendererOptions,
+  options: PlanOptions,
   fastForward: boolean,
 ): PlannedScorePopupDraw[] {
   if (fastForward) {
@@ -1762,15 +1900,17 @@ function planScorePopups(
 export function planRetroScene(
   frame: RenderFrame,
   vfxState: RetroVfxState,
-  options: ResolvedRendererOptions,
+  rendererOptions: ResolvedRendererOptions,
+  frameCount: FrameCounter = proceduralFrameCount,
 ): RetroScenePlan {
+  const options: PlanOptions = { ...rendererOptions, frameCount };
   const interpolate = canInterpolateStates(frame.prevState, frame.currState);
   const fastForward = (frame.simSpeedMultiplier ?? 1) > 1;
 
   return {
     tiles: planTiles(frame.currState),
-    currents: planCurrents(frame.currState, options.reducedMotion),
-    ammoSpawners: planAmmoSpawners(frame.currState, options.reducedMotion),
+    currents: planCurrents(frame.currState, options),
+    ammoSpawners: planAmmoSpawners(frame.currState, options),
     floorHighlights: planFloorHighlights(
       frame.currState,
       options.reducedMotion,
@@ -1778,13 +1918,13 @@ export function planRetroScene(
     ambientBubbles: planAmbientBubbles(vfxState, options, fastForward),
     bubbles: planBubbles(frame, vfxState, options, interpolate),
     boss: planBoss(frame.currState, vfxState, options),
-    enemies: planEnemies(frame, options, interpolate),
+    enemies: planEnemies(frame, vfxState.cast, options, interpolate),
     inkTraps: planInkTraps(frame, options, interpolate),
-    pip: planPip(frame, options, interpolate),
+    pip: planPip(frame, vfxState.cast, options, interpolate),
     drifters: planDrifters(frame, options, interpolate),
     tentacles: planTentacles(frame.currState, options),
-    explosions: planExplosions(frame.currState),
-    vfx: planVfxDraws(vfxState),
+    explosions: planExplosions(frame.currState, options),
+    vfx: planVfxDraws(vfxState, options),
     flashes: planFlashes(vfxState, options, fastForward),
     starbursts: planStarbursts(vfxState, options, fastForward),
     scatterStars: planScatterStars(vfxState, options, fastForward),

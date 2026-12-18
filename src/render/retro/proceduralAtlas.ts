@@ -1,6 +1,7 @@
 import type { RgbaColor } from "./palette.js";
 import { blitBuffer, createPixelBuffer } from "./pixelSurface.js";
 import {
+  PROCEDURAL_STAND_INS,
   RETRO_TILE_SIZE,
   SPRITE_DEFINITIONS,
   SPRITE_IDS,
@@ -41,6 +42,9 @@ function bakeAllSprites(ditherStrength: number): BakedAtlasData {
   }[] = [];
 
   for (const spriteId of SPRITE_IDS) {
+    if (PROCEDURAL_STAND_INS[spriteId] !== undefined) {
+      continue;
+    }
     const def = SPRITE_DEFINITIONS[spriteId];
     for (let f = 0; f < def.frameCount; f += 1) {
       rawFrames.push({
@@ -122,7 +126,7 @@ export class ProceduralSpriteAtlas implements SpriteAtlas {
   }
 
   getFrame(spriteId: SpriteId, frameIndex: number): SpriteFrame {
-    const frames = this.slots.get(spriteId);
+    const frames = this.slots.get(PROCEDURAL_STAND_INS[spriteId] ?? spriteId);
     const count = this.getFrameCount(spriteId);
     const normalized = normalizeFrameIndex(frameIndex, count);
     const slot = frames?.[normalized];

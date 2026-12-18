@@ -249,12 +249,18 @@ export class RetroRenderer implements Renderer {
     ctx: CanvasRenderingContext2D,
     theme: LevelTheme,
   ): void {
-    const seabed = getSeabedTile(theme);
+    const seabed = this.atlas.getSeabedTile?.(theme) ?? getSeabedTile(theme);
     const drawable = this.resolveDrawableSource(seabed);
-    for (let y = 0; y < LOGICAL_CANVAS_HEIGHT; y += SEABED_TILE_SIZE) {
-      const drawH = Math.min(SEABED_TILE_SIZE, LOGICAL_CANVAS_HEIGHT - y);
-      for (let x = 0; x < LOGICAL_CANVAS_WIDTH; x += SEABED_TILE_SIZE) {
-        const drawW = Math.min(SEABED_TILE_SIZE, LOGICAL_CANVAS_WIDTH - x);
+    const rawW = "width" in seabed ? seabed.width : SEABED_TILE_SIZE;
+    const rawH = "height" in seabed ? seabed.height : SEABED_TILE_SIZE;
+    const tileW =
+      typeof rawW === "number" && rawW > 0 ? rawW : SEABED_TILE_SIZE;
+    const tileH =
+      typeof rawH === "number" && rawH > 0 ? rawH : SEABED_TILE_SIZE;
+    for (let y = 0; y < LOGICAL_CANVAS_HEIGHT; y += tileH) {
+      const drawH = Math.min(tileH, LOGICAL_CANVAS_HEIGHT - y);
+      for (let x = 0; x < LOGICAL_CANVAS_WIDTH; x += tileW) {
+        const drawW = Math.min(tileW, LOGICAL_CANVAS_WIDTH - x);
         ctx.drawImage(drawable, 0, 0, drawW, drawH, x, y, drawW, drawH);
       }
     }
@@ -271,7 +277,9 @@ export class RetroRenderer implements Renderer {
 
     this.drawSeabedBackground(ctx, frame.currState.arena.theme);
 
-    const scene = planRetroScene(frame, vfxState, this.options);
+    const scene = planRetroScene(frame, vfxState, this.options, (id) =>
+      this.atlas.getFrameCount(id),
+    );
 
     for (const tile of scene.tiles) {
       if (!tile.spriteId.startsWith("tile_floor_")) {
@@ -310,7 +318,12 @@ export class RetroRenderer implements Renderer {
 
     for (const enemy of scene.enemies) {
       this.drawPlannedSprite(ctx, enemy);
-      if (enemy.silhouetteArchetype !== null && enemy.silhouetteMode !== null) {
+      // Baked sheets already show the creature, so only procedural sprites need the overlay.
+      if (
+        enemy.silhouetteArchetype !== null &&
+        enemy.silhouetteMode !== null &&
+        this.atlas.hasOverride?.(enemy.spriteId) !== true
+      ) {
         this.drawPixelBufferAt(
           ctx,
           getEnemySilhouetteBuffer(
@@ -599,7 +612,31 @@ export class RetroRenderer implements Renderer {
     ctx.fillRect(0, HUD_DIVIDER_Y + 2, LOGICAL_CANVAS_WIDTH, 1);
 
     const plannedHud = planRetroHud(state, this.options);
+    const useOverrideHudPip = this.atlas.hasOverride?.("pip_idle") === true;
     for (const item of plannedHud.draws) {
+      if (
+        useOverrideHudPip &&
+        item.zone === "lives" &&
+        item.buffer.width === 28 &&
+        item.buffer.height === 28
+      ) {
+        const pipFrame = this.atlas.getFrame("pip_idle", 0);
+        const pipDrawable = this.resolveDrawableSource(pipFrame.source);
+        ctx.imageSmoothingEnabled = true;
+        ctx.drawImage(
+          pipDrawable,
+          pipFrame.sx,
+          pipFrame.sy,
+          pipFrame.sw,
+          pipFrame.sh,
+          item.x,
+          item.y,
+          28,
+          28,
+        );
+        ctx.imageSmoothingEnabled = false;
+        continue;
+      }
       const drawable = this.resolveDrawableSource(item.buffer);
       ctx.drawImage(
         drawable,
