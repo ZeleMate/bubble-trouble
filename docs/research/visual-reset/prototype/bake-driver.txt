@@ -1,0 +1,108 @@
+import http from "node:http";
+import { readFile, writeFile, mkdir } from "node:fs/promises";
+import { createRequire } from "node:module";
+const ROOT = process.argv[2],
+  OUT = process.argv[3],
+  DIR = process.argv[4] + "/";
+const { chromium } = createRequire(ROOT + "/package.json")("@playwright/test");
+const srv = http.createServer(async (q, s) => {
+  try {
+    const u = q.url.split("?")[0];
+    const f = u.startsWith("/three/")
+      ? `${ROOT}/node_modules/three/build/${u.slice(7)}`
+      : `${DIR}bake.html`;
+    s.setHeader(
+      "content-type",
+      u.endsWith(".js") ? "text/javascript" : "text/html",
+    );
+    s.end(await readFile(f));
+  } catch {
+    s.statusCode = 404;
+    s.end();
+  }
+});
+await new Promise((r) => srv.listen(0, "127.0.0.1", r));
+const b = await chromium.launch();
+const p = await b.newPage();
+p.on("console", (m) => console.log("page:", m.text()));
+p.on("pageerror", (e) => console.log("ERR", e.message));
+await p.goto(`http://127.0.0.1:${srv.address().port}/`);
+await p.waitForFunction("window.ready");
+await mkdir(OUT, { recursive: true });
+const jobs = [],
+  D8 = [-0.62, 0.45, Math.PI / 2, Math.PI - 0.45, Math.PI + 0.62, Math.PI * 1.3, Math.PI * 1.5, Math.PI * 1.7]; // yaw 0 = right, pi/2 = up, 3pi/2 = down
+const add = (n, who, o) => jobs.push([n, who, o]);
+D8.forEach((yaw, d) => {
+  for (let f = 0; f < 8; f++)
+    add(`pip_swim_${d}_${f}`, "pip", {
+      yaw,
+      ph: f / 8,
+      amp: 1,
+      open: 0.62,
+      sq: 0.03 * Math.sin((f / 8) * Math.PI * 4),
+    });
+});
+// idle faces the viewer three-quarter: breathe, look left, look right, sleepy blink
+const idle = [
+  [0.62, 0, 0],
+  [0.62, 0, 0.05],
+  [0.6, 0.45, 0.1],
+  [0.6, 0.45, 0.1],
+  [0.62, 0, 0],
+  [0.6, -0.45, 0.1],
+  [0.6, -0.45, 0.1],
+  [0.3, 0, 0],
+  [0, 0, 0],
+  [0.35, 0, 0],
+];
+for (const d of [0, 2, 4, 6])
+  idle.forEach(([open, lx, puff], f) =>
+    add(`pip_idle_${d}_${f}`, "pip", {
+      yaw: D8[d],
+      ph: f / 10,
+      amp: 0.35,
+      open,
+      lx,
+      puff: puff * 3,
+      sq: 0.025 * Math.sin((f / 10) * Math.PI * 2),
+    }),
+  );
+// push: anticipate, inhale, lunge, recoil
+const push = [
+  { sq: -0.12, puff: 0.6, open: 0.4, tilt: -0.35, fwd: -0.18 },
+  { sq: -0.16, puff: 1.2, open: 0.22, tilt: -0.5, fwd: -0.24 },
+  { sq: 0.2, puff: 0.5, open: 0.8, tilt: -0.45, fwd: 0.2, mouthOpen: 1 },
+  { sq: 0.08, puff: 0.1, open: 0.7, tilt: -0.2, fwd: 0.08, mouthOpen: 0.7 },
+];
+for (const d of [0, 2, 4, 6])
+  push.forEach((o, f) =>
+    add(`pip_push_${d}_${f}`, "pip", { yaw: D8[d], ph: f / 4, amp: 0.7, ...o }),
+  );
+for (let f = 0; f < 8; f++)
+  add(`pip_die_${f}`, "pip", {
+    yaw: D8[6] + f * 0.9,
+    ph: f / 3,
+    amp: 1.4,
+    open: 1.1,
+    tilt: 0.6,
+    puff: f < 2 ? 1.4 : 0.2,
+    mouthOpen: 1,
+    sc: f < 2 ? 1.08 : 1 - (f - 2) * 0.12,
+    roll: f * 0.5,
+  });
+D8.forEach((yaw, d) => {
+  for (let f = 0; f < 8; f++)
+    add(`urchin_${d}_${f}`, "urchin", {
+      yaw,
+      ph: f / 8,
+      open: f === 5 ? 0.2 : 0.55,
+      lx: [0, 0, 0.25, 0.25, 0, 0, -0.25, -0.25][f],
+    });
+});
+for (const [n, who, o] of jobs) {
+  const d = await p.evaluate(([w, q]) => window.shot(w, q), [who, o]);
+  await writeFile(`${OUT}/${n}.png`, Buffer.from(d.split(",")[1], "base64"));
+}
+console.log(jobs.length, "frames");
+await b.close();
+srv.close();
