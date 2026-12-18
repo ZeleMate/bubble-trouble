@@ -30,6 +30,11 @@ export function reduceFrame(source: RgbaImage, size: number): RgbaImage {
       `Expected a square render that is a multiple of ${String(size)} px, got ${String(source.width)}x${String(source.height)}.`,
     );
   }
+  if (source.data.length !== source.width * source.height * 4) {
+    throw new Error(
+      `Expected ${String(source.width * source.height * 4)} bytes of pixels, got ${String(source.data.length)}.`,
+    );
+  }
   const out = createImage(size, size);
   for (let y = 0; y < size; y += 1) {
     for (let x = 0; x < size; x += 1) {

@@ -73,7 +73,10 @@ export interface CastSurface {
   readonly vertexColors?: boolean;
 }
 
-/** Turns a surface into a material, so Modern can swap in its own shading. */
+/**
+ * Turns a surface into a material, so Modern can swap in its own shading. It must
+ * return a new material each time: models change and dispose the ones they get.
+ */
 export type CastMaterialFactory = (surface: CastSurface) => Material;
 
 /** Glossy 1996-style Phong shading used for the baked Retro sprites. */

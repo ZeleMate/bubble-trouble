@@ -39,6 +39,9 @@ export function packSheet(
   const sprites: Record<string, SpriteEntry> = {};
   rows.forEach(({ sprite, frames }, row) => {
     frames.forEach((frame, column) => {
+      if (frame.data.every((value) => value === 0)) {
+        throw new Error(`Frame ${String(column)} of ${sprite.id} is empty.`);
+      }
       blit(image, frame, column * size, row * size);
     });
     sprites[sprite.id] = {

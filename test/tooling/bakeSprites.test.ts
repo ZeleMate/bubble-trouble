@@ -166,6 +166,9 @@ describe("reduceFrame", () => {
   it("rejects renders that do not divide evenly", () => {
     expect(() => reduceFrame(createImage(30, 30), 4)).toThrow("multiple of 4");
     expect(() => reduceFrame(createImage(8, 16), 4)).toThrow("8x16");
+    expect(() =>
+      reduceFrame({ width: 8, height: 8, data: new Uint8Array() }, 4),
+    ).toThrow("got 0");
   });
 });
 
@@ -205,6 +208,14 @@ describe("sprite sheets and manifest", () => {
     ]);
     expect(crop(packed.image, 40, 0, TILE, TILE)).toEqual(blue);
     expect(packSheet("drift_urchin", []).image.data).toHaveLength(0);
+  });
+
+  it("refuses to pack an empty frame", () => {
+    expect(() =>
+      packSheet("pip", [
+        { sprite: idle, frames: [red, createImage(TILE, TILE)] },
+      ]),
+    ).toThrow(`Frame 1 of ${idle.id} is empty`);
   });
 
   it("writes a manifest the game accepts", () => {
