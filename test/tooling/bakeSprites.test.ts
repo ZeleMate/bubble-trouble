@@ -1,0 +1,264 @@
+import { readFileSync, readdirSync } from "node:fs";
+import { resolve } from "node:path";
+import { describe, expect, it } from "vitest";
+import {
+  SpriteManifestHeaderSchema,
+  SpriteOverrideEntrySchema,
+} from "../../src/render/retro/spriteManifest.js";
+import { CAST_SPRITES } from "../../scripts/sprites/castFrames.js";
+import {
+  createContactSheet,
+  mergeManifest,
+  packSheet,
+} from "../../scripts/sprites/castSheets.js";
+import {
+  createImage,
+  crop,
+  reduceFrame,
+  type RgbaImage,
+} from "../../scripts/sprites/pixels.js";
+import { decodePng, encodePng } from "../../scripts/sprites/png.js";
+
+const SPRITE_DIR = resolve("public/assets/sprites");
+const TILE = 40;
+
+/** The committed sheets, cut back into frames. */
+function loadBakedFrames(): Map<string, RgbaImage[]> {
+  const manifest = SpriteManifestHeaderSchema.parse(
+    JSON.parse(readFileSync(`${SPRITE_DIR}/manifest.json`, "utf8")),
+  );
+  const sheets = new Map<string, RgbaImage>();
+  const frames = new Map<string, RgbaImage[]>();
+  for (const { id } of CAST_SPRITES) {
+    const entry = SpriteOverrideEntrySchema.parse(manifest.sprites[id]);
+    const src = manifest.sheets[entry.sheet]?.src ?? "";
+    const sheet =
+      sheets.get(src) ?? decodePng(readFileSync(resolve(`public${src}`)));
+    sheets.set(src, sheet);
+    frames.set(
+      id,
+      entry.frames.map(({ sx, sy, sw, sh }) => crop(sheet, sx, sy, sw, sh)),
+    );
+  }
+  return frames;
+}
+
+function countPixels(
+  image: RgbaImage,
+  test: (r: number, g: number, b: number, x: number, y: number) => boolean,
+): number {
+  let count = 0;
+  for (let i = 0; i < image.data.length; i += 4) {
+    const [r = 0, g = 0, b = 0, a = 0] = image.data.subarray(i, i + 4);
+    const pixel = i / 4;
+    if (
+      a > 0 &&
+      test(r, g, b, pixel % image.width, Math.floor(pixel / image.width))
+    ) {
+      count += 1;
+    }
+  }
+  return count;
+}
+
+const isEyeWhite = (r: number, g: number, b: number): boolean =>
+  Math.max(r, g, b) > 183 && Math.max(r, g, b) - Math.min(r, g, b) < 41;
+
+const sprites = new Map(CAST_SPRITES.map((sprite) => [sprite.id, sprite]));
+const baked = loadBakedFrames();
+
+describe("baked cast sprites", () => {
+  it("matches the frame plan", () => {
+    for (const sprite of CAST_SPRITES) {
+      expect(baked.get(sprite.id), sprite.id).toHaveLength(sprite.poses.length);
+    }
+  });
+
+  it("gives every looping animation at least 6 distinct poses", () => {
+    for (const [id, frames] of baked) {
+      if (sprites.get(id)?.loops === true) {
+        const distinct = new Set(
+          frames.map(({ data }) => Buffer.from(data).toString("base64")),
+        );
+        expect(distinct.size, id).toBeGreaterThanOrEqual(6);
+      }
+    }
+  });
+
+  it("keeps the eyes visible in every heading except directly away", () => {
+    // Views from behind hide the face, and the dying Pip shrinks to nothing.
+    const exempt = /^pip_dying$|_up$/;
+    for (const [id, frames] of baked) {
+      if (exempt.test(id)) continue;
+      const visible = frames.map((frame) => countPixels(frame, isEyeWhite));
+      // Blinks may close them, but never for more than three frames of a cycle.
+      const open = visible.filter((count) => count >= 6).length;
+      expect(open, `${id}: ${visible.join(",")}`).toBeGreaterThanOrEqual(
+        frames.length - 3,
+      );
+    }
+  });
+
+  it("uses hard edges and does not cut creatures off at the tile edge", () => {
+    for (const [id, frames] of baked) {
+      frames.forEach((frame, i) => {
+        const soft = frame.data.filter(
+          (value, at) => at % 4 === 3 && value !== 0 && value !== 255,
+        );
+        expect(soft, id).toHaveLength(0);
+        for (const edge of [
+          (x: number) => x === 0,
+          (x: number) => x === TILE - 1,
+          (_x: number, y: number) => y === 0,
+          (_x: number, y: number) => y === TILE - 1,
+        ]) {
+          expect(
+            countPixels(frame, (_r, _g, _b, x, y) => edge(x, y)),
+            `${id} frame ${String(i)}`,
+          ).toBeLessThanOrEqual(5);
+        }
+      });
+    }
+  });
+
+  it("needs no Three.js in the Retro renderer", () => {
+    const retroDir = resolve("src/render/retro");
+    const files = readdirSync(retroDir).filter((name) => name.endsWith(".ts"));
+    expect(files.length).toBeGreaterThan(0);
+    for (const name of files) {
+      expect(readFileSync(`${retroDir}/${name}`, "utf8"), name).not.toMatch(
+        /from "(three|\.\.\/cast)/,
+      );
+    }
+  });
+});
+
+/** A square image filled with one premultiplied colour. */
+function solid(size: number, rgba: readonly number[]): RgbaImage {
+  const image = createImage(size, size);
+  for (let i = 0; i < image.data.length; i += 4) {
+    image.data.set(rgba, i);
+  }
+  return image;
+}
+
+describe("reduceFrame", () => {
+  it("averages each block and keeps full colour inside the shape", () => {
+    const [r = 0, g = 0, b = 0, a = 0] = reduceFrame(
+      solid(32, [255, 0, 0, 255]),
+      4,
+    ).data;
+    expect(r).toBeGreaterThan(240);
+    expect(g).toBeLessThan(15);
+    expect(b).toBeLessThan(15);
+    expect(a).toBe(255);
+  });
+
+  it("drops thin coverage and darkens the kept rim", () => {
+    const thin = reduceFrame(solid(8, [60, 60, 60, 60]), 1);
+    expect([...thin.data]).toEqual([0, 0, 0, 0]);
+    const rim = reduceFrame(solid(8, [180, 180, 180, 180]), 1);
+    expect(rim.data[3]).toBe(255);
+    expect(rim.data[0]).toBeLessThan(170);
+    expect(rim.data[0]).toBeGreaterThan(130);
+  });
+
+  it("rejects renders that do not divide evenly", () => {
+    expect(() => reduceFrame(createImage(30, 30), 4)).toThrow("multiple of 4");
+    expect(() => reduceFrame(createImage(8, 16), 4)).toThrow("8x16");
+    expect(() =>
+      reduceFrame({ width: 8, height: 8, data: new Uint8Array() }, 4),
+    ).toThrow("got 0");
+  });
+});
+
+describe("PNG files", () => {
+  it("round-trips pixels and always writes the same bytes", () => {
+    const image = createImage(3, 2);
+    image.data.set(Array.from({ length: 24 }, (_, i) => i * 10));
+    const png = encodePng(image);
+    expect(encodePng(image).equals(png)).toBe(true);
+    expect(decodePng(png)).toEqual(image);
+  });
+
+  it("rejects files it did not write", () => {
+    expect(() => decodePng(Buffer.from("not a png file"))).toThrow("Not a PNG");
+    const palette = encodePng(createImage(1, 1));
+    palette[25] = 3;
+    expect(() => decodePng(palette)).toThrow("RGBA");
+  });
+});
+
+describe("sprite sheets and manifest", () => {
+  const [idle, , , swim] = CAST_SPRITES;
+  if (idle === undefined || swim === undefined) {
+    throw new Error("Expected Pip sprites in the frame plan.");
+  }
+  const red = solid(TILE, [255, 0, 0, 255]);
+  const blue = solid(TILE, [0, 0, 255, 255]);
+  const packed = packSheet("pip", [
+    { sprite: idle, frames: [red, blue] },
+    { sprite: swim, frames: [blue] },
+  ]);
+
+  it("puts each sprite on its own row", () => {
+    expect([packed.image.width, packed.image.height]).toEqual([80, 80]);
+    expect(packed.sprites[swim.id]?.frames).toEqual([
+      { sx: 0, sy: 40, sw: 40, sh: 40 },
+    ]);
+    expect(crop(packed.image, 40, 0, TILE, TILE)).toEqual(blue);
+    expect(packSheet("drift_urchin", []).image.data).toHaveLength(0);
+  });
+
+  it("refuses to pack an empty frame", () => {
+    expect(() =>
+      packSheet("pip", [
+        { sprite: idle, frames: [red, createImage(TILE, TILE)] },
+      ]),
+    ).toThrow(`Frame 1 of ${idle.id} is empty`);
+  });
+
+  it("writes a manifest the game accepts", () => {
+    const manifest = SpriteManifestHeaderSchema.parse(
+      mergeManifest(undefined, [packed]),
+    );
+    expect(manifest.sheets.cast_pip).toEqual({
+      src: "/assets/sprites/cast-pip.png",
+      width: 80,
+      height: 80,
+    });
+    expect(Object.keys(manifest.sprites)).toEqual([idle.id, swim.id]);
+  });
+
+  it("replaces its own entries and leaves everything else alone", () => {
+    const other = { sheet: "bubbles", frames: [] };
+    const merged = mergeManifest(
+      {
+        schemaVersion: 1,
+        tileSize: TILE,
+        sheets: { bubbles: { src: "/b.png" } },
+        seabeds: { act1_shallows: "bubbles" },
+        sprites: { bubble_clear: other, old_pose: { sheet: "cast_pip" } },
+      },
+      [packed],
+    );
+    expect(merged.seabeds).toEqual({ act1_shallows: "bubbles" });
+    expect(Object.keys(merged.sheets as object)).toEqual([
+      "bubbles",
+      "cast_pip",
+    ]);
+    expect(Object.keys(merged.sprites as object)).toEqual([
+      "bubble_clear",
+      idle.id,
+      swim.id,
+    ]);
+    expect(() => mergeManifest({ schemaVersion: 2 }, [packed])).toThrow();
+  });
+
+  it("draws an enlarged overview on a floor colour", () => {
+    const overview = createContactSheet([packed], 2);
+    expect([overview.width, overview.height]).toEqual([160, 160]);
+    expect([...overview.data.subarray(0, 4)]).toEqual([255, 0, 0, 255]);
+    expect([...overview.data.subarray(-4)]).toEqual([10, 51, 64, 255]);
+  });
+});

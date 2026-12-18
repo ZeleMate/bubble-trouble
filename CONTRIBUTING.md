@@ -15,6 +15,7 @@ Contributions are welcome under the [MIT License](LICENSE). By participating in 
    - `pnpm run test:e2e`
    - `uvx pre-commit run --all-files`
 4. Keep `src/sim/` pure (zero DOM/Node imports, deterministic FNV-1a hashing). If simulation rules or levels change, re-record golden replays with `pnpm run replays:record` (or `pnpm run replays:rehash`).
+   If a model in `src/render/cast/` or the frame plan in `scripts/sprites/` changes, run `pnpm run sprites:bake` and commit the new sheets.
 5. Open a PR with a [Conventional Commits](https://www.conventionalcommits.org/) title (`feat: …`, `fix: …`, `docs: …`, `chore: …`). PRs are squash-merged once `CI/ci-ok` passes and review threads are resolved.
 
 Security issues: please report privately per [`SECURITY.md`](SECURITY.md) rather than opening a public issue.

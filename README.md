@@ -96,14 +96,14 @@ The codebase separates pure deterministic simulation from controllers, presentat
 |---|---|
 | `src/sim/` | Pure 60 Hz 9-pass simulation engine, PRNG, `16 × 11` **Level** blueprints, `validateLevel()`, FNV-1a hashing (`tsconfig.sim.json`, zero DOM/Node imports) |
 | `src/controllers/` | `KeyboardController` (with camera-yaw input remapping), `ReplayController`, `AgentRunAdapter`, `serializeArenaSnapshot`, `promptBuilder`, Zod `AgentPlanSchema` |
-| `src/render/` | `Renderer` interface, 2D `RetroRenderer` + procedural/sheet `SpriteAtlas` + title screen art (`retro/`), lazy-loaded 3D Three.js WebGPU/WebGL2 `ModernRenderer` + `ModelRegistry` (`modern/`) |
+| `src/render/` | `Renderer` interface, 2D `RetroRenderer` + procedural/sheet `SpriteAtlas` + title screen art (`retro/`), lazy-loaded 3D Three.js WebGPU/WebGL2 `ModernRenderer` + `ModelRegistry` (`modern/`), posable 3D creatures shared by both (`cast/`) |
 | `src/audio/` | `AudioSink` interface, `WebAudioSink`, `NullAudioSink`, `RetroSoundBank`, `ModernSoundBank` |
 | `src/server/` | Localhost-only Vite dev/preview BFF proxy (`agentProxy.ts`) for `/api/agent/health` and `/api/agent/act` |
 | `src/app/` | Browser host loop, hit-stop scheduler, Astrolabe Reef Radar (`reefRadar.ts`), borderless 1996 Retro shell, and frameless editorial Modern HUD |
 | `src/eval/` | Headless Node JSON-lines stdio eval bridge (`dist/eval/bridge.js`) |
 | `evals/` | [Inspect AI](https://inspect.aisi.org.uk/) `red_team`, `golden`, and `benchmark` eval suite (`run.py`, `tasks.py`, `suite_runtime.py`) |
 | `test/` | Vitest unit/property (`fast-check`)/DOM (`happy-dom`) tests, golden **Replay** fixtures, and Playwright Chromium E2E smoke suite (`test/e2e/`) |
-| `scripts/` | Golden **Replay** recorder/rehasher (`record-replays.ts`, `rehash-replays.ts`) and GitHub repo/template checks (`bootstrap-github.sh`, `template-update-check.sh`) |
+| `scripts/` | Golden **Replay** recorder/rehasher (`record-replays.ts`, `rehash-replays.ts`), Retro sprite bake (`bake-sprites.ts`) and GitHub repo/template checks (`bootstrap-github.sh`, `template-update-check.sh`) |
 | `docs/` | Canonical spec (`docs/spec/`), MADR ADRs (`docs/decisions/`), threat model, agent policy, secrets, SLOs, and setup checklist |
 
 ## Development, Testing & Evals
@@ -122,6 +122,13 @@ pnpm run test:coverage      # Vitest (node + happy-dom projects; >= 90% lines & 
 pnpm run build              # Builds dist/ (eval bridge + library) and dist/web/ (Vite app)
 pnpm run test:e2e           # Playwright Chromium smoke suite (run `pnpm exec playwright install chromium` once)
 uvx pre-commit run --all-files
+```
+
+### Retro Sprites
+
+```bash
+# Re-bake the Retro sprite sheets after changing a model in src/render/cast/
+pnpm run sprites:bake       # add `--contact-sheet FILE` for an enlarged overview
 ```
 
 ### Golden Replays & Inspect AI Evals
