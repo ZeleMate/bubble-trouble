@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import {
   SpriteManifestHeaderSchema,
   SpriteOverrideEntrySchema,
+  parseSpriteManifest,
 } from "../../src/render/retro/spriteManifest.js";
 import { CAST_SPRITES } from "../../scripts/sprites/castFrames.js";
 import {
@@ -83,6 +84,33 @@ describe("baked cast sprites", () => {
         expect(distinct.size, id).toBeGreaterThanOrEqual(6);
       }
     }
+  });
+
+  it("is accepted by the game without warnings, with the Act 1 seabed and bubbles", () => {
+    const parsed = parseSpriteManifest(
+      JSON.parse(readFileSync(`${SPRITE_DIR}/manifest.json`, "utf8")),
+    );
+    expect(parsed.warnings).toEqual([]);
+    expect(parsed.validSeabeds.act1_shallows).toBeDefined();
+    for (const { id } of CAST_SPRITES) {
+      expect(Object.keys(parsed.validSprites)).toContain(id);
+    }
+    expect(parsed.validSprites.bubble_clear).toBeDefined();
+    for (const { src, width, height } of Object.values(parsed.sheets)) {
+      // Width and height sit at fixed places in the PNG header.
+      const png = readFileSync(resolve(`public${src}`));
+      expect([png.readUInt32BE(16), png.readUInt32BE(20)], src).toEqual([
+        width,
+        height,
+      ]);
+    }
+  });
+
+  it("shows Pip's eyes during the peeks of the idle seen from behind", () => {
+    const eyes = (baked.get("pip_idle_up") ?? []).map((frame) =>
+      countPixels(frame, isEyeWhite),
+    );
+    expect(eyes.filter((count) => count >= 4).length).toBeGreaterThanOrEqual(4);
   });
 
   it("keeps the eyes visible in every heading except directly away", () => {

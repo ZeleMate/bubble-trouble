@@ -59,31 +59,36 @@ function sprite(
   };
 }
 
-/** Eyelid opening and sideways gaze for each idle frame: look, glance both ways, blink. */
-const IDLE_FACE: readonly (readonly [lid: number, gaze: number])[] = [
-  [0.68, 0],
-  [0.68, 0],
-  [0.66, 0.45],
-  [0.66, 0.45],
-  [0.68, 0],
-  [0.66, -0.45],
-  [0.66, -0.45],
-  [0.68, 0],
-  [0.68, 0],
-  [0.32, 0],
-  [0, 0],
-  [0.36, 0],
-];
+/** Where Pip looks in each idle frame: 1 is to the left, -1 to the right. */
+const IDLE_GLANCE = [
+  0, 0, 0, 0.6, 1, 1, 1, 1, 0.5, 0, 0, -0.5, -1, -1, -1, -1, -1, -0.5, 0, 0, 0,
+  0, 0, 0,
+] as const;
+const IDLE_FRAMES = IDLE_GLANCE.length;
+/** Eyelid opening while a blink closes and opens again. */
+const BLINK = [0.34, 0, 0, 0.36] as const;
 
+/** Breathing, fluttering fins, a glance to each side and a blink. */
 const pipIdle = (view: View): readonly Partial<CastPose>[] =>
-  cycle(IDLE_FACE.length, view, (t, i) => {
-    const [lid, gazeX] = IDLE_FACE[i] ?? [0.68, 0];
+  cycle(IDLE_FRAMES, view, (t, i) => {
+    const glance = IDLE_GLANCE[i] ?? 0;
+    // From behind, Pip peeks over each shoulder instead, and blinks while peeking.
+    const peeks = view === "up";
+    const breath = Math.sin(t * TAU * 2);
     return {
-      lid,
-      gazeX,
+      // Three fin strokes per loop.
+      phase: t * 3,
       amplitude: 0.4,
-      puff: 0.15 + 0.15 * Math.sin(t * TAU),
-      squash: 0.03 * Math.sin(t * TAU),
+      puff: 0.15 + 0.15 * breath,
+      squash: 0.03 * breath,
+      ...(peeks
+        ? {
+            heading: BAKED_HEADINGS.up + glance * 1.35,
+            gazeX: glance * 0.6,
+            lid: BLINK[i - 14] ?? 0.9,
+            scale: 0.95,
+          }
+        : { gazeX: glance * 0.45, lid: BLINK[i - 19] ?? 0.68 }),
     };
   });
 
@@ -99,21 +104,34 @@ const pipSwim = (view: View): readonly Partial<CastPose>[] =>
     ...faceFor(view, 0.64),
   }));
 
-/** Lean back, fill the cheeks, lunge, then recover. */
+/**
+ * Lean back, fill the cheeks, lunge, then recover. The wind-up is short
+ * because the Bubble is already moving when the animation starts.
+ */
 const PUSH: readonly Partial<CastPose>[] = [
-  { squash: -0.08, puff: 0.4, lid: 0.5, lidTilt: -0.25, lunge: -0.06 },
+  { squash: -0.1, puff: 0.6, lid: 0.45, lidTilt: -0.3, lunge: -0.08 },
   { squash: -0.14, puff: 1, lid: 0.28, lidTilt: -0.45, lunge: -0.12 },
+  { squash: 0.08, puff: 0.8, lid: 0.6, lidTilt: -0.45, lunge: 0.02, mouth: 1 },
   { squash: 0.12, puff: 0.6, lid: 0.8, lidTilt: -0.45, lunge: 0.06, mouth: 1 },
+  { squash: 0.11, puff: 0.4, lid: 0.8, lidTilt: -0.4, lunge: 0.06, mouth: 1 },
   { squash: 0.09, puff: 0.3, lid: 0.78, lidTilt: -0.35, lunge: 0.05, mouth: 1 },
-  { squash: 0.05, puff: 0.1, lid: 0.7, lidTilt: -0.2, lunge: 0.05, mouth: 0.7 },
-  { squash: -0.02, lid: 0.64, lidTilt: -0.08, mouth: 0.45 },
+  {
+    squash: 0.05,
+    puff: 0.1,
+    lid: 0.72,
+    lidTilt: -0.2,
+    lunge: 0.04,
+    mouth: 0.7,
+  },
+  { squash: -0.03, lid: 0.66, lidTilt: -0.1, lunge: 0.01, mouth: 0.45 },
+  { squash: 0.01, lid: 0.64, lidTilt: -0.04 },
 ];
 
 const pipPush = (view: View): readonly Partial<CastPose>[] =>
   cycle(PUSH.length, view, (_, i) => ({
     amplitude: 0.7,
     // Full cheeks and the stretched lunge need a little room inside the tile.
-    scale: i < 4 ? 0.9 : 0.95,
+    scale: i < 6 ? 0.9 : 0.95,
     ...PUSH[i],
   }));
 
@@ -133,14 +151,24 @@ const PIP_DYING: readonly Partial<CastPose>[] = Array.from(
   }),
 );
 
+/** Eyes dart left, then right, then narrow, while the spines ripple twice. */
+const URCHIN_GAZE = [
+  0, 0, 0, 0.32, 0.32, 0.32, 0.1, 0, 0, -0.32, -0.32, -0.32, -0.1, 0, 0, 0,
+] as const;
+const URCHIN_LID: Readonly<Record<number, number>> = {
+  8: 0.5,
+  9: 0.46,
+  10: 0.44,
+  13: 0.34,
+  14: 0.3,
+  15: 0.46,
+};
+
 const urchinCrawl = (view: View): readonly Partial<CastPose>[] =>
-  cycle(8, view, (_, i) => ({
+  cycle(URCHIN_GAZE.length, view, (t, i) => ({
+    phase: t * 2,
     lidTilt: -0.5,
-    ...faceFor(
-      view,
-      i === 5 ? 0.3 : 0.64,
-      [0, 0, 0.28, 0.28, 0, 0, -0.28, -0.28][i],
-    ),
+    ...faceFor(view, URCHIN_LID[i] ?? 0.64, URCHIN_GAZE[i]),
   }));
 
 const URCHIN_TRAPPED = cycle(8, "down", (t, i) => ({

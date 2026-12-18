@@ -6,6 +6,7 @@ import {
   createRenderer,
   type RenderFrame,
 } from "../../src/render/index.js";
+import { ProceduralSpriteAtlas } from "../../src/render/retro/proceduralAtlas.js";
 import { RetroRenderer } from "../../src/render/retro/retroRenderer.js";
 import { SheetSpriteAtlas } from "../../src/render/retro/sheetAtlas.js";
 import {
@@ -138,8 +139,8 @@ describe("RetroRenderer and createRenderer seam", () => {
       expect(mountedCanvas?.width).toBe(640);
       expect(mountedCanvas?.height).toBe(480);
       expect(mountedCanvas?.style.imageRendering).toBe("pixelated");
-      expect(mountedCanvas?.style.width).toBe("1280px");
-      expect(mountedCanvas?.style.height).toBe("960px");
+      expect(mountedCanvas?.style.width).toBe("1300px");
+      expect(mountedCanvas?.style.height).toBe("975px");
 
       const base = createInitialRunState(ACT1_CLASSIC_LEVELS, {
         mode: "classic",
@@ -260,6 +261,14 @@ describe("RetroRenderer and createRenderer seam", () => {
       expect(mountedCanvas?.style.width).toBe("960px");
       expect(mountedCanvas?.style.height).toBe("720px");
 
+      renderer.setOptions({
+        ...DEFAULT_RENDERER_OPTIONS,
+        scanlines: true,
+        retroScaling: "integer",
+      });
+      expect(mountedCanvas?.style.width).toBe("640px");
+      expect(mountedCanvas?.style.height).toBe("480px");
+
       renderer.dispose();
       expect(disconnectSpy).toHaveBeenCalledTimes(1);
       expect(container.querySelector("canvas")).toBeNull();
@@ -298,6 +307,110 @@ describe("RetroRenderer and createRenderer seam", () => {
     expect(typeof seamModern.dispose).toBe("function");
     seamModern.dispose();
 
+    win.close();
+  });
+
+  it("loads the sprite sheets in a browser and falls back with a console warning when that fails", async () => {
+    const onWarn = vi
+      .spyOn(console, "warn")
+      .mockImplementation(() => undefined);
+    const fetchStub = vi.fn(() => Promise.reject(new Error("offline")));
+    vi.stubGlobal("Image", vi.fn());
+    vi.stubGlobal("fetch", fetchStub);
+    try {
+      expect(await createRenderer("retro")).toBeInstanceOf(RetroRenderer);
+      expect(fetchStub).toHaveBeenCalledWith("/assets/sprites/manifest.json");
+      expect(onWarn).toHaveBeenCalledExactlyOnceWith(
+        expect.stringContaining("offline"),
+      );
+
+      // A caller's own atlas is used as it is.
+      fetchStub.mockClear();
+      await createRenderer("retro", { atlas: new ProceduralSpriteAtlas() });
+      expect(fetchStub).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+      onWarn.mockRestore();
+    }
+  });
+
+  it("draws the sheet's seabed, lives icon and trapped Urchin instead of the procedural ones", async () => {
+    const win = new Window();
+    const doc = win.document;
+    const container = doc.createElement("div") as unknown as HTMLElement;
+    const sheet = {
+      width: 80,
+      height: 80,
+      getContext: () => null,
+    } as unknown as HTMLCanvasElement;
+    const frames = [{ sx: 40, sy: 0, sw: 40, sh: 40 }];
+    const { atlas } = SheetSpriteAtlas.fromManifest(
+      {
+        schemaVersion: 1,
+        tileSize: 40,
+        sheets: {
+          custom: { src: "/assets/custom.png", width: 80, height: 80 },
+        },
+        seabeds: { act1_shallows: "custom" },
+        sprites: {
+          pip_idle: { sheet: "custom", frames },
+          urchin_trapped: { sheet: "custom", frames },
+        },
+      },
+      { custom: sheet },
+    );
+    const base = createInitialRunState(ACT1_CLASSIC_LEVELS, {
+      mode: "classic",
+      seed: 3,
+    });
+    const state: RunState = {
+      ...base,
+      phase: "playing",
+      arena: {
+        ...base.arena,
+        enemies: [
+          {
+            entityId: 90,
+            archetype: "urchin",
+            state: "trapped",
+            x: 2,
+            y: 2,
+            dir: "up",
+            stateTicks: 100,
+            cooldownTicks: 0,
+          },
+        ],
+      },
+    };
+    const draws: unknown[][] = [];
+    const spy = createSpy2dContext();
+    vi.spyOn(spy.ctx, "drawImage").mockImplementation((...call: unknown[]) => {
+      if (call[0] === sheet) {
+        draws.push(call);
+      }
+    });
+    const renderer = new RetroRenderer({
+      atlas,
+      createCanvas: () => {
+        const c = doc.createElement("canvas") as unknown as HTMLCanvasElement;
+        vi.spyOn(c, "getContext").mockImplementation(() => spy.ctx);
+        return c;
+      },
+    });
+    await renderer.mount(container);
+    renderer.render({
+      prevState: state,
+      currState: state,
+      alpha: 1,
+      events: [],
+    });
+    renderer.dispose();
+
+    const size = (call: unknown[]): string => call.slice(-2).join("x");
+    // 640 × 480 px in 80 px tiles.
+    expect(draws.filter((call) => size(call) === "80x80")).toHaveLength(48);
+    expect(draws.filter((call) => size(call) === "28x28")).toHaveLength(1);
+    expect(draws.filter((call) => size(call) === "40x40")).toHaveLength(1);
     win.close();
   });
 

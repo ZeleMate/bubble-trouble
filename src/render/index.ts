@@ -26,8 +26,23 @@ export async function createRenderer(
   config?: RetroRendererConfig | ModernRendererConfig,
 ): Promise<Renderer> {
   if (kind === "retro") {
-    const { RetroRenderer } = await import("./retro/retroRenderer.js");
-    return new RetroRenderer(config);
+    const retroConfig = config as RetroRendererConfig | undefined;
+    const [{ RetroRenderer }, sheetModule] = await Promise.all([
+      import("./retro/retroRenderer.js"),
+      retroConfig?.atlas === undefined && typeof Image !== "undefined"
+        ? import("./retro/sheetAtlas.js")
+        : Promise.resolve(null),
+    ]);
+    let resolvedConfig = retroConfig;
+    if (sheetModule !== null) {
+      const loaded = await sheetModule.loadSheetSpriteAtlas({
+        onWarning: (message) => {
+          console.warn(message);
+        },
+      });
+      resolvedConfig = { ...retroConfig, atlas: loaded.atlas };
+    }
+    return new RetroRenderer(resolvedConfig);
   }
   const { ModernRenderer } = await import("./modern/modernRenderer.js");
   return new ModernRenderer(config);

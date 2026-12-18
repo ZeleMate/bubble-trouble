@@ -5,6 +5,7 @@ import {
   resolveRendererOptions,
 } from "../../src/render/renderer.js";
 import {
+  MAX_SHEET_FRAMES,
   KRAKEN_SPRITE_SIZE,
   RETRO_TILE_SIZE,
   SPRITE_DEFINITIONS,
@@ -111,6 +112,11 @@ describe("sprite manifest and Zod schema validation", () => {
       sheets: {
         main: { src: "/assets/sprites/main.png", width: 160, height: 80 },
       },
+      seabeds: {
+        act1_shallows: "main",
+        unknown_theme: "main",
+        act2_coral: "missing_sheet",
+      },
       sprites: {
         pip_idle: {
           sheet: "main",
@@ -135,7 +141,28 @@ describe("sprite manifest and Zod schema validation", () => {
         },
         crab_trapped: {
           sheet: "main",
-          frames: [{ sx: 0, sy: 0, sw: 40, sh: 40 }],
+          frames: Array.from({ length: MAX_SHEET_FRAMES + 1 }, () => ({
+            sx: 0,
+            sy: 0,
+            sw: 40,
+            sh: 40,
+          })),
+        },
+        crab_move_h: {
+          sheet: "main",
+          frames: Array.from({ length: MAX_SHEET_FRAMES }, () => ({
+            sx: 0,
+            sy: 0,
+            sw: 40,
+            sh: 40,
+          })),
+        },
+        bubble_bounce_1: {
+          sheet: "main",
+          frames: [
+            { sx: 0, sy: 0, sw: 40, sh: 40 },
+            { sx: 40, sy: 0, sw: 40, sh: 40 },
+          ],
         },
         jelly_trapped: {
           sheet: "main",
@@ -148,11 +175,18 @@ describe("sprite manifest and Zod schema validation", () => {
     });
 
     expect(mixed.ok).toBe(true);
+    expect(mixed.validSeabeds.act1_shallows).toBe("main");
+    expect(mixed.validSeabeds.act2_coral).toBeUndefined();
     expect(mixed.validSprites.pip_idle).toBeDefined();
     expect(mixed.validSprites.bubble_clear).toBeUndefined();
     expect(mixed.validSprites.urchin_move).toBeUndefined();
     expect(mixed.validSprites.crab_trapped).toBeUndefined();
     expect(mixed.validSprites.jelly_trapped).toBeUndefined();
-    expect(mixed.warnings.length).toBe(5);
+    expect(mixed.validSprites.crab_move_h?.frames).toHaveLength(
+      MAX_SHEET_FRAMES,
+    );
+    // Stills stay single-frame.
+    expect(mixed.validSprites.bubble_bounce_1).toBeUndefined();
+    expect(mixed.warnings.length).toBe(8);
   });
 });

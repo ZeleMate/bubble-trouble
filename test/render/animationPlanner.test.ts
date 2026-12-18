@@ -500,7 +500,7 @@ describe("retro animation, bounce pip, telegraph, and VFX planner", () => {
       INITIAL_RETRO_VFX_STATE,
       DEFAULT_RENDERER_OPTIONS,
     );
-    expect(idleDuringEnemyPush.pip.spriteId).toBe("pip_idle");
+    expect(idleDuringEnemyPush.pip.spriteId).toBe("pip_idle_up");
 
     const dyingState = withModifiedArena(
       base,
@@ -613,7 +613,7 @@ describe("retro animation, bounce pip, telegraph, and VFX planner", () => {
     );
 
     expect(reduced.enemies.map((e) => e.spriteId)).toEqual([
-      "urchin_move",
+      "urchin_move_h",
       "crab_move_h",
       "squid_move",
       "jelly_move",

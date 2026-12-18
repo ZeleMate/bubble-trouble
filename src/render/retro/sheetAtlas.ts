@@ -1,7 +1,7 @@
+import type { LevelTheme } from "../../sim/index.js";
 import { ProceduralSpriteAtlas } from "./proceduralAtlas.js";
 import {
   RETRO_TILE_SIZE,
-  SPRITE_DEFINITIONS,
   normalizeFrameIndex,
   parseSpriteManifest,
   type ParsedSpriteManifest,
@@ -13,6 +13,8 @@ import {
 } from "./spriteManifest.js";
 
 export const DEFAULT_SPRITE_MANIFEST_URL = "/assets/sprites/manifest.json";
+/** Longest the game waits for its sheets before it starts without the missing ones. */
+export const SHEET_LOAD_TIMEOUT_MS = 8_000;
 
 /** Loader hooks allowing deterministic testing without network or DOM globals. */
 export interface LoadSheetAtlasOptions {
@@ -21,6 +23,8 @@ export interface LoadSheetAtlasOptions {
   readonly fetchFn?: (input: string) => Promise<Response>;
   readonly loadImageFn?: (src: string) => Promise<SpriteSource>;
   readonly onWarning?: (message: string) => void;
+  /** Time limit for the manifest and all sheets together. */
+  readonly timeoutMs?: number;
 }
 
 /** Result returned by SheetSpriteAtlas.fromManifest(). */
@@ -64,6 +68,7 @@ export class SheetSpriteAtlas implements SpriteAtlas {
     SpriteId,
     { readonly source: SpriteSource; readonly entry: SpriteOverrideEntry }
   >;
+  private readonly seabeds: ReadonlyMap<LevelTheme, SpriteSource>;
 
   constructor(
     overrides: ReadonlyMap<
@@ -71,9 +76,11 @@ export class SheetSpriteAtlas implements SpriteAtlas {
       { readonly source: SpriteSource; readonly entry: SpriteOverrideEntry }
     >,
     fallback: SpriteAtlas = new ProceduralSpriteAtlas(),
+    seabeds: ReadonlyMap<LevelTheme, SpriteSource> = new Map(),
   ) {
     this.overrides = overrides;
     this.fallback = fallback;
+    this.seabeds = seabeds;
   }
 
   /** Build a SheetSpriteAtlas synchronously from an untrusted manifest object and loaded sheets. */
@@ -120,9 +127,29 @@ export class SheetSpriteAtlas implements SpriteAtlas {
       resolved.set(spriteId, { source, entry });
     }
 
+    const resolvedSeabeds = new Map<LevelTheme, SpriteSource>();
+    for (const [theme, sheetId] of Object.entries(parsed.validSeabeds) as [
+      LevelTheme,
+      string | undefined,
+    ][]) {
+      if (sheetId === undefined) {
+        continue;
+      }
+      const source = Object.hasOwn(loadedSheets, sheetId)
+        ? loadedSheets[sheetId]
+        : undefined;
+      if (source === undefined) {
+        warnings.push(
+          `Seabed sheet "${sheetId}" failed to load for "${theme}"; falling back.`,
+        );
+        continue;
+      }
+      resolvedSeabeds.set(theme, source);
+    }
+
     return {
-      atlas: new SheetSpriteAtlas(resolved, fallback),
-      overriddenCount: resolved.size,
+      atlas: new SheetSpriteAtlas(resolved, fallback, resolvedSeabeds),
+      overriddenCount: resolved.size + resolvedSeabeds.size,
       warnings,
     };
   }
@@ -131,8 +158,15 @@ export class SheetSpriteAtlas implements SpriteAtlas {
     return this.overrides.has(spriteId);
   }
 
+  getSeabedTile(theme: LevelTheme): SpriteSource | null {
+    return this.seabeds.get(theme) ?? null;
+  }
+
   getFrameCount(spriteId: SpriteId): number {
-    return SPRITE_DEFINITIONS[spriteId].frameCount;
+    return (
+      this.overrides.get(spriteId)?.entry.frames.length ??
+      this.fallback.getFrameCount(spriteId)
+    );
   }
 
   getFrame(spriteId: SpriteId, frameIndex: number): SpriteFrame {
@@ -159,10 +193,33 @@ export class SheetSpriteAtlas implements SpriteAtlas {
 /**
  * Fetch and Zod-validate an optional /assets/sprites/manifest.json override.
  * Never throws; missing/invalid manifests or failed sheet images fall back cleanly
- * per-SpriteId to ProceduralSpriteAtlas.
+ * per-SpriteId to ProceduralSpriteAtlas. A request that stalls counts as failed
+ * once the time limit passes, so it cannot keep the game from starting.
  */
 export async function loadSheetSpriteAtlas(
   options?: LoadSheetAtlasOptions,
+): Promise<SheetAtlasLoadResult> {
+  const timeoutMs = options?.timeoutMs ?? SHEET_LOAD_TIMEOUT_MS;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      reject(new Error(`timed out after ${String(timeoutMs)} ms`));
+    }, timeoutMs);
+  });
+  // Nothing may be waiting when the limit passes, and that is fine.
+  timeout.catch(() => undefined);
+  try {
+    return await loadBeforeTimeout(options, (load) =>
+      Promise.race([load, timeout]),
+    );
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function loadBeforeTimeout(
+  options: LoadSheetAtlasOptions | undefined,
+  limit: <T>(load: Promise<T>) => Promise<T>,
 ): Promise<SheetAtlasLoadResult> {
   const fallback = options?.fallback ?? new ProceduralSpriteAtlas();
   const manifestUrl = options?.manifestUrl ?? DEFAULT_SPRITE_MANIFEST_URL;
@@ -182,13 +239,13 @@ export async function loadSheetSpriteAtlas(
 
   let rawJson: unknown;
   try {
-    const response = await fetchFn(manifestUrl);
+    const response = await limit(fetchFn(manifestUrl));
     if (!response.ok) {
       const msg = `Sprite manifest "${manifestUrl}" returned HTTP ${String(response.status)}; using ProceduralSpriteAtlas.`;
       warn(msg);
       return { atlas: fallback, overriddenCount: 0, warnings: [msg] };
     }
-    rawJson = (await response.json()) as unknown;
+    rawJson = (await limit(response.json())) as unknown;
   } catch (err) {
     const detail = err instanceof Error ? err.message : "unknown error";
     const msg = `Failed to load sprite manifest "${manifestUrl}" (${detail}); using ProceduralSpriteAtlas.`;
@@ -202,6 +259,9 @@ export async function loadSheetSpriteAtlas(
   for (const entry of Object.values(parsed.validSprites)) {
     referencedSheets.add(entry.sheet);
   }
+  for (const sheetId of Object.values(parsed.validSeabeds)) {
+    referencedSheets.add(sheetId);
+  }
 
   const loadedSheets: Record<string, SpriteSource> = {};
   for (const sheetId of referencedSheets) {
@@ -212,7 +272,7 @@ export async function loadSheetSpriteAtlas(
       continue;
     }
     try {
-      loadedSheets[sheetId] = await loadImageFn(sheetMeta.src);
+      loadedSheets[sheetId] = await limit(loadImageFn(sheetMeta.src));
     } catch (err) {
       const detail = err instanceof Error ? err.message : "image load error";
       warnings.push(`Failed to load sheet "${sheetId}": ${detail}`);
