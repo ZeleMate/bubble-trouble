@@ -36,7 +36,9 @@ export async function createRenderer(
     let resolvedConfig = retroConfig;
     if (sheetModule !== null) {
       const loaded = await sheetModule.loadSheetSpriteAtlas({
-        onWarning: () => undefined,
+        onWarning: (message) => {
+          console.warn(message);
+        },
       });
       resolvedConfig = { ...retroConfig, atlas: loaded.atlas };
     }

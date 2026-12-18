@@ -167,6 +167,43 @@ describe("SheetSpriteAtlas and loadSheetSpriteAtlas", () => {
     );
   });
 
+  it("starts without sheets whose request never finishes", async () => {
+    const fallback = new ProceduralSpriteAtlas();
+    const stalled = new Promise<never>(() => undefined);
+    const noManifest = await loadSheetSpriteAtlas({
+      fallback,
+      timeoutMs: 5,
+      fetchFn: () => stalled,
+    });
+    expect(noManifest.atlas).toBe(fallback);
+    expect(noManifest.warnings[0]).toContain("timed out after 5 ms");
+
+    const frames = [{ sx: 0, sy: 0, sw: 40, sh: 40 }];
+    const partial = await loadSheetSpriteAtlas({
+      fallback,
+      timeoutMs: 20,
+      fetchFn: () =>
+        Promise.resolve(
+          Response.json({
+            schemaVersion: 1,
+            tileSize: 40,
+            sheets: {
+              a: { src: "/assets/sprites/a.png", width: 160, height: 80 },
+              b: { src: "/assets/sprites/b.png", width: 160, height: 80 },
+            },
+            sprites: {
+              bubble_clear: { sheet: "a", frames },
+              bubble_bounce_1: { sheet: "b", frames },
+            },
+          }),
+        ),
+      loadImageFn: (src) =>
+        src.endsWith("a.png") ? Promise.resolve(makeFakeSheet("A")) : stalled,
+    });
+    expect(partial.overriddenCount).toBe(1);
+    expect(partial.warnings.some((w) => w.includes("timed out"))).toBe(true);
+  });
+
   it("falls back cleanly on 404 manifest, fetch error, or missing global fetch", async () => {
     const fallback = new ProceduralSpriteAtlas();
 

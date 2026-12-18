@@ -310,7 +310,7 @@ describe("RetroRenderer and createRenderer seam", () => {
     win.close();
   });
 
-  it("loads the sprite sheets in a browser and falls back silently when that fails", async () => {
+  it("loads the sprite sheets in a browser and falls back with a console warning when that fails", async () => {
     const onWarn = vi
       .spyOn(console, "warn")
       .mockImplementation(() => undefined);
@@ -320,7 +320,9 @@ describe("RetroRenderer and createRenderer seam", () => {
     try {
       expect(await createRenderer("retro")).toBeInstanceOf(RetroRenderer);
       expect(fetchStub).toHaveBeenCalledWith("/assets/sprites/manifest.json");
-      expect(onWarn).not.toHaveBeenCalled();
+      expect(onWarn).toHaveBeenCalledExactlyOnceWith(
+        expect.stringContaining("offline"),
+      );
 
       // A caller's own atlas is used as it is.
       fetchStub.mockClear();
