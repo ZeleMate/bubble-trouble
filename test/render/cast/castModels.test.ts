@@ -1,0 +1,210 @@
+import {
+  Box3,
+  Mesh,
+  MeshStandardMaterial,
+  Vector3,
+  type BufferAttribute,
+  type Object3D,
+} from "three";
+import { describe, expect, it, vi } from "vitest";
+import {
+  BUBBLE_SHELL_RADIUS,
+  createBubbleShell,
+  createDriftUrchinModel,
+  createPhongCastMaterial,
+  createPipModel,
+  disposeCastObject,
+  smoothstep,
+  type CastMaterialFactory,
+  type CastModel,
+  type CastPose,
+  type CastSurface,
+} from "../../../src/render/cast/index.js";
+import { measureObject3DMetrics } from "../../../src/render/modern/proceduralModels.js";
+
+/** Every vertex in world space, so two poses can be compared. */
+function worldVertices(root: Object3D): number[] {
+  root.updateMatrixWorld(true);
+  const out: number[] = [];
+  const point = new Vector3();
+  root.traverse((object) => {
+    if (object instanceof Mesh) {
+      const mesh = object as Mesh;
+      const position = mesh.geometry.getAttribute(
+        "position",
+      ) as BufferAttribute;
+      for (let i = 0; i < position.count; i += 1) {
+        point.fromBufferAttribute(position, i).applyMatrix4(mesh.matrixWorld);
+        out.push(point.x, point.y, point.z);
+      }
+    }
+  });
+  return out;
+}
+
+function largestMove(
+  model: CastModel,
+  from: Partial<CastPose>,
+  to: Partial<CastPose>,
+): number {
+  model.pose(from);
+  const before = worldVertices(model.root);
+  model.pose(to);
+  const after = worldVertices(model.root);
+  return before.reduce(
+    (max, value, i) => Math.max(max, Math.abs(value - (after[i] ?? 0))),
+    0,
+  );
+}
+
+const CAST: readonly (readonly [
+  string,
+  (material?: CastMaterialFactory) => CastModel,
+])[] = [
+  ["Pip", createPipModel],
+  ["Drift Urchin", createDriftUrchinModel],
+];
+
+describe.each(CAST)("shared cast model: %s", (_name, create) => {
+  it("stays within Modern's planned 15,000-triangle hero limit", () => {
+    const model = create();
+    const { triangles } = measureObject3DMetrics(model.root);
+    expect(triangles).toBeGreaterThan(1_000);
+    expect(triangles).toBeLessThanOrEqual(15_000);
+  });
+
+  it("returns to the same shape after any other pose", () => {
+    const model = create();
+    const neutral = worldVertices(model.root);
+    model.pose({
+      heading: 2,
+      phase: 0.4,
+      lid: 0,
+      lidTilt: 1,
+      gazeX: 1,
+      mouth: 1,
+      puff: 1,
+      squash: 0.3,
+      lunge: 0.5,
+      roll: 1,
+      scale: 0.5,
+    });
+    model.pose({});
+    worldVertices(model.root).forEach((value, i) => {
+      expect(value).toBeCloseTo(neutral[i] ?? Number.NaN, 5);
+    });
+  });
+
+  it("moves its whole body through a seamless cycle", () => {
+    const model = create();
+    expect(largestMove(model, { phase: 0 }, { phase: 0.25 })).toBeGreaterThan(
+      0.1,
+    );
+    expect(largestMove(model, { phase: 0 }, { phase: 1 })).toBeLessThan(1e-4);
+    expect(
+      largestMove(
+        model,
+        { phase: 0, amplitude: 0 },
+        { phase: 0.25, amplitude: 0 },
+      ),
+    ).toBeLessThan(1e-4);
+  });
+
+  it.each([
+    ["eyelids", { lid: 0 }],
+    ["eyelid tilt", { lidTilt: -0.5 }],
+    ["sideways gaze", { gazeX: 0.5 }],
+    ["upward gaze", { gazeY: 0.5 }],
+    ["squash", { squash: -0.2 }],
+    ["lunge", { lunge: 0.2 }],
+    ["roll", { roll: 0.5 }],
+    ["scale", { scale: 0.5 }],
+    ["heading", { heading: 1 }],
+  ] as const)("responds to %s", (_input, pose) => {
+    expect(largestMove(create(), {}, pose)).toBeGreaterThan(0.05);
+  });
+
+  it("turns from facing right to facing away from the viewer", () => {
+    const model = create();
+    const ahead = new Vector3();
+    const facing = (heading: number): Vector3 => {
+      model.pose({ heading });
+      model.root.updateMatrixWorld(true);
+      return ahead.set(1, 0, 0).applyQuaternion(model.root.quaternion).clone();
+    };
+    expect(facing(0).x).toBeCloseTo(1);
+    expect(facing(Math.PI / 2).z).toBeCloseTo(-1);
+    expect(facing(-Math.PI / 2).z).toBeCloseTo(1);
+  });
+
+  it("builds every surface through the supplied material factory", () => {
+    const surfaces: CastSurface[] = [];
+    const model = create((surface) => {
+      surfaces.push(surface);
+      return new MeshStandardMaterial();
+    });
+    expect(new Set(surfaces.map(({ role }) => role))).toContain("eye");
+    model.root.traverse((object) => {
+      if (object instanceof Mesh) {
+        expect((object as Mesh).material).toBeInstanceOf(MeshStandardMaterial);
+      }
+    });
+  });
+
+  it("releases each geometry and material once", () => {
+    const model = create();
+    const spies = new Set<ReturnType<typeof vi.spyOn>>();
+    const seen = new Set<object>();
+    model.root.traverse((object) => {
+      if (object instanceof Mesh) {
+        const mesh = object as Mesh;
+        for (const item of [mesh.geometry, [mesh.material].flat()].flat()) {
+          if (!seen.has(item)) {
+            seen.add(item);
+            spies.add(vi.spyOn(item, "dispose"));
+          }
+        }
+      }
+    });
+    model.dispose();
+    for (const spy of spies) {
+      expect(spy).toHaveBeenCalledTimes(1);
+    }
+  });
+});
+
+describe("Pip's face", () => {
+  it.each([
+    ["mouth", { mouth: 1 }],
+    ["cheeks", { puff: 1 }],
+  ] as const)("moves the %s", (_part, pose) => {
+    expect(largestMove(createPipModel(), {}, pose)).toBeGreaterThan(0.05);
+  });
+});
+
+describe("bubble shell", () => {
+  it("surrounds a creature drawn at the trapped scale", () => {
+    const shell = createBubbleShell();
+    const size = new Box3().setFromObject(shell).getSize(new Vector3());
+    expect(size.x).toBeCloseTo(BUBBLE_SHELL_RADIUS * 2, 1);
+    disposeCastObject(shell);
+  });
+});
+
+describe("cast shading helpers", () => {
+  it("steps smoothly in both directions", () => {
+    expect(smoothstep(0, 1, -1)).toBe(0);
+    expect(smoothstep(0, 1, 0.5)).toBe(0.5);
+    expect(smoothstep(0, 1, 2)).toBe(1);
+    expect(smoothstep(0.5, -1, -1)).toBe(1);
+  });
+
+  it("keeps glints unlit so they stay pure white", () => {
+    const glint = createPhongCastMaterial({
+      role: "glint",
+      color: "#ffffff",
+      gloss: 1,
+    });
+    expect(glint.type).toBe("MeshBasicMaterial");
+  });
+});

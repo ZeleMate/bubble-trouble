@@ -23,6 +23,8 @@ pnpm run test:e2e
 
 After changing a shipped Level or the simulation rules, re-record the golden Replays with `pnpm run replays:record` (or name some: `pnpm run replays:record 01 05`). It is not part of CI. If only the rules version changed, `pnpm run replays:rehash` is enough.
 
+After changing a model in `src/render/cast/` or the frame plan in `scripts/sprites/`, re-bake the Retro sprites with `pnpm run sprites:bake` and commit the result. It is not part of CI.
+
 
 Repo-wide hooks: `uvx pre-commit run --all-files` (or `prek run --all-files`).
 
