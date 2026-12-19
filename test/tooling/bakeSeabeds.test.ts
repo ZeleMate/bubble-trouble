@@ -147,6 +147,19 @@ describe("committed Retro seabeds", () => {
     },
   );
 
+  // The approved Act 1 picture is older and holds a few more.
+  it.each(SEABED_SCENES.map(({ theme }) => theme))(
+    "draws %s with at most 256 colours",
+    (theme) => {
+      const { data } = tileOf(theme);
+      const colors = new Set<string>();
+      for (let i = 0; i < data.length; i += 4) {
+        colors.add(data.subarray(i, i + 3).join());
+      }
+      expect(colors.size).toBeLessThanOrEqual(256);
+    },
+  );
+
   it.each(ALL_LEVEL_THEMES)("tiles %s without a visible seam", (theme) => {
     for (const axis of ["x", "y"] as const) {
       const changes = lineChanges(tileOf(theme), axis);

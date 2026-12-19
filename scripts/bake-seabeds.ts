@@ -26,13 +26,6 @@ const { values } = parseArgs({
   },
 });
 const outDir = resolve(values.out);
-mkdirSync(outDir, { recursive: true });
-
-for (const { name, create } of SEABED_SCENES) {
-  const png = encodePng(renderSeabed(create()), { opaque: true });
-  writeFileSync(join(outDir, `seabed-${name}.png`), png);
-  console.log(`seabed-${name}.png: ${String(Math.ceil(png.length / 1024))} KB`);
-}
 
 const manifestPath = join(outDir, "manifest.json");
 const manifest = registerSeabeds(
@@ -41,4 +34,11 @@ const manifest = registerSeabeds(
     : undefined,
   SEABED_SCENES,
 );
+mkdirSync(outDir, { recursive: true });
+for (const { name, create } of SEABED_SCENES) {
+  const png = encodePng(renderSeabed(create()), { opaque: true });
+  writeFileSync(join(outDir, `seabed-${name}.png`), png);
+  console.log(`seabed-${name}.png: ${String(Math.ceil(png.length / 1024))} KB`);
+}
+
 writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);

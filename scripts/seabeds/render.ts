@@ -45,8 +45,9 @@ export interface SeabedScene {
 const LIGHT = normalize([-0.55, -0.62, 0.62]);
 const HALF = normalize([LIGHT[0], LIGHT[1], LIGHT[2] + 1]);
 const BAYER_4X4 = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
-/** Levels per channel, as in Act 1: close to a 256-colour picture. */
-const COLOR_STEPS = 40;
+/** Levels per channel before the palette is cut to `MAX_COLORS`. */
+const COLOR_STEPS = 28;
+const MAX_COLORS = 256;
 
 function normalize([x, y, z]: Rgb): Rgb {
   const length = Math.hypot(x, y, z);
@@ -298,7 +299,45 @@ export function renderSeabed(scene: SeabedScene): RgbaImage {
       image.data[to + 3] = 255;
     }
   }
+  limitColors(image, MAX_COLORS);
   return image;
+}
+
+/** Keep the most common colours and move every other pixel to the closest. */
+export function limitColors(image: RgbaImage, limit: number): void {
+  const { data } = image;
+  const keyAt = (i: number): number =>
+    ((data[i] ?? 0) << 16) | ((data[i + 1] ?? 0) << 8) | (data[i + 2] ?? 0);
+  const counts = new Map<number, number>();
+  for (let i = 0; i < data.length; i += 4) {
+    counts.set(keyAt(i), (counts.get(keyAt(i)) ?? 0) + 1);
+  }
+  const colors = [...counts]
+    .sort(([a, countA], [b, countB]) => countB - countA || a - b)
+    .map(([key]) => key);
+  const kept = colors.slice(0, limit);
+  const channels = (key: number): Rgb => [
+    key >> 16,
+    (key >> 8) & 255,
+    key & 255,
+  ];
+  const closest = new Map<number, Rgb>();
+  for (const color of colors.slice(limit)) {
+    const [r, g, b] = channels(color);
+    let best = Infinity;
+    for (const candidate of kept) {
+      const [kr, kg, kb] = channels(candidate);
+      const distance = (r - kr) ** 2 + (g - kg) ** 2 + (b - kb) ** 2;
+      if (distance < best) {
+        best = distance;
+        closest.set(color, [kr, kg, kb]);
+      }
+    }
+  }
+  for (let i = 0; i < data.length; i += 4) {
+    const replacement = closest.get(keyAt(i));
+    if (replacement !== undefined) data.set(replacement, i);
+  }
 }
 
 /**
