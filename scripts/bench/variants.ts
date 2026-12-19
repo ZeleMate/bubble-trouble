@@ -12,6 +12,7 @@ export const VARIANTS = {
   "no-ao": { quality: "high", preset: { gtaoEnabled: false } },
   "no-bloom": { quality: "high", preset: { bloomEnabled: false } },
   "no-shadows": { quality: "high", preset: { shadowsEnabled: false } },
+  "no-upscaling": { quality: "high", preset: { sceneResolutionScale: 1 } },
   "density-1x": { quality: "high", preset: { maxDpr: 1 } },
   balanced: { quality: "balanced", preset: {} },
 } as const satisfies Record<string, BenchVariant>;

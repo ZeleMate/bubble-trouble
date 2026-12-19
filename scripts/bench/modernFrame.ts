@@ -10,8 +10,8 @@
  * game does, and needs a visible window.
  *
  * Other query parameters: `variants=high,no-ao`, `rounds=3`, `frames=120`, and
- * `still=420&variants=high` to draw one variant up to a frame and keep its picture in
- * `window.benchStill`.
+ * `still=600` to draw every chosen variant up to the same frame and keep the pictures in
+ * `window.benchStills`.
  */
 import {
   CLASSIC_CAMPAIGN_LEVELS,
@@ -57,8 +57,8 @@ declare global {
       readonly devicePixelRatio: number;
       readonly variants: readonly VariantReport[];
     };
-    /** PNG data URL of the frame asked for with `still`. */
-    benchStill?: string;
+    /** PNG data URL per variant of the frame asked for with `still`. */
+    benchStills?: Readonly<Record<string, string>>;
   }
 }
 
@@ -220,20 +220,25 @@ const variants = chosen.length > 0 ? chosen : known;
 const still = readCount("still", 0);
 
 if (still > 0) {
-  const [id = "high"] = variants;
-  const frames = await loadFrames(still);
-  const { renderer, clock } = await mountVariant(id);
-  for (const [index, frame] of frames.slice(0, still).entries()) {
-    await frameClock.advance();
-    clock.now = index * FRAME_MS;
-    renderer.render(frame);
+  const frames = (await loadFrames(still)).slice(0, still);
+  const stills: Record<string, string> = {};
+  for (const id of variants) {
+    report.textContent = `Drawing ${id}`;
+    const { renderer, clock } = await mountVariant(id);
+    for (const [index, frame] of frames.entries()) {
+      await frameClock.advance();
+      clock.now = index * FRAME_MS;
+      renderer.render(frame);
+    }
+    // Read in the same task as the last render, before the canvas is presented.
+    stills[id] = stage.querySelector("canvas")?.toDataURL("image/png") ?? "";
+    // Keep the last variant on screen.
+    if (id !== variants.at(-1)) {
+      renderer.dispose();
+    }
   }
-  // Read in the same task as the last render, before the canvas is presented.
-  const picture = stage.querySelector("canvas")?.toDataURL("image/png");
-  if (picture !== undefined) {
-    window.benchStill = picture;
-  }
-  report.textContent = `${id}, frame ${String(still)}`;
+  window.benchStills = stills;
+  report.textContent = `Frame ${String(still)}: ${variants.join(", ")}`;
 } else {
   const rounds = readCount("rounds", 3);
   const framesPerRound = readCount("frames", 120);

@@ -14,6 +14,7 @@ import {
 } from "three";
 import { ao } from "three/addons/tsl/display/GTAONode.js";
 import { bloom } from "three/addons/tsl/display/BloomNode.js";
+import { fsr1 } from "three/addons/tsl/display/FSR1Node.js";
 import {
   PMREMGenerator,
   RenderPipeline,
@@ -30,13 +31,26 @@ import {
 } from "./cameraPlanner.js";
 import {
   resolveQualityPreset,
+  resolveSceneResolutionScale,
   type ModernThemePalette,
   type QualityPresetConfig,
 } from "./palette3d.js";
 import { clampAnisotropy } from "./proceduralTextures.js";
 
-const { builtinAOContext, emissive, mrt, normalView, output, pass, screenUV } =
-  TSL;
+const {
+  builtinAOContext,
+  emissive,
+  mrt,
+  normalView,
+  output,
+  pass,
+  renderOutput,
+  rtt,
+  screenUV,
+} = TSL;
+
+/** In stops below FSR1's maximum sharpening; higher is softer. */
+const FSR1_SHARPNESS = 0.2;
 
 /** Imperative WebGPU / WebGL2 pipeline seam allowing headless testing of ModernRenderer. */
 export interface ModernRenderBackend {
@@ -179,8 +193,8 @@ function buildBiomeStudioEnv(
 
 /**
  * Initialize Three.js WebGPURenderer (with transparent WebGL2 fallback), boot-baked
- * studio PMREM IBL, and native TSL RenderPipeline (half-res GTAO on high; selective HDR
- * ACES Bloom on both presets). `presetOverrides` lets the frame benchmark in
+ * studio PMREM IBL, and native TSL RenderPipeline (half-res GTAO and FSR1 upscaling on
+ * high; selective HDR ACES Bloom on both presets). `presetOverrides` lets the frame benchmark in
  * `scripts/bench/` switch one effect off at a time.
  */
 export async function createWebGpuRenderBackend(
@@ -233,15 +247,18 @@ export async function createWebGpuRenderBackend(
 
   const renderPipeline = new RenderPipeline(renderer);
   let disposableNodes: { dispose(): void }[] = [];
-  let activeQualityKey = "";
+  let activePipelineKey = "";
 
-  const rebuildPipeline = (nextOptions: ResolvedRendererOptions): void => {
-    const preset = resolvePreset(nextOptions);
-    const key = `${preset.quality}:${String(isWebGLFallback)}`;
-    if (key === activeQualityKey) {
+  const rebuildPipeline = (
+    preset: QualityPresetConfig,
+    pixelRatio: number,
+  ): void => {
+    const scale = resolveSceneResolutionScale(preset, pixelRatio);
+    const key = `${preset.quality}:${String(scale)}`;
+    if (key === activePipelineKey) {
       return;
     }
-    activeQualityKey = key;
+    activePipelineKey = key;
     renderer.shadowMap.enabled = preset.shadowsEnabled;
 
     for (const node of disposableNodes) {
@@ -250,12 +267,13 @@ export async function createWebGpuRenderBackend(
     disposableNodes = [];
 
     const scenePass = pass(scene, camera);
+    scenePass.setResolutionScale(scale);
     const scenePassColor = scenePass.getTextureNode("output");
     disposableNodes.push(scenePass);
 
     // @types/three models TSL Node via a NodeClass & interface intersection
-
-    let composed: Node = scenePassColor;
+    /* eslint-disable @typescript-eslint/no-unsafe-class-instance-assignment */
+    let composed: Node<"vec4"> = scenePassColor;
     if (preset.bloomEnabled) {
       scenePass.setMRT(mrt({ output, emissive }));
       const bloomPass = bloom(
@@ -264,21 +282,24 @@ export async function createWebGpuRenderBackend(
         preset.bloomRadius,
         preset.bloomThreshold,
       );
-      bloomPass.setResolutionScale(isWebGLFallback ? 0.25 : 0.5);
+      bloomPass.setResolutionScale((isWebGLFallback ? 0.25 : 0.5) * scale);
       disposableNodes.push(bloomPass);
-      // eslint-disable-next-line @typescript-eslint/no-unsafe-class-instance-assignment
       composed = scenePassColor.add(bloomPass);
     }
 
     if (preset.gtaoEnabled) {
-      const prePass = pass(scene, camera);
+      // Occlusion is computed at half resolution from opaque surfaces, so this pass
+      // needs neither the glass Bubbles nor multisampling.
+      const prePass = pass(scene, camera, { samples: 0 });
+      prePass.transparent = false;
+      prePass.setResolutionScale(scale);
       prePass.setMRT(mrt({ output: normalView }));
       const aoPass = ao(
         prePass.getTextureNode("depth"),
         prePass.getTextureNode(),
         camera,
       );
-      aoPass.resolutionScale = preset.gtaoResolutionScale;
+      aoPass.resolutionScale = preset.gtaoResolutionScale * scale;
       aoPass.samples.value = preset.gtaoSamples;
       scenePass.contextNode = builtinAOContext(
         aoPass.getTextureNode().sample(screenUV).r,
@@ -286,7 +307,23 @@ export async function createWebGpuRenderBackend(
       disposableNodes.push(prePass, aoPass);
     }
 
+    // FSR1 works on the final display colours, so tone mapping has to come first. The
+    // explicit render target keeps its input small: `fsr1` alone would resize it.
+    const upscaled = scale < 1;
+    renderPipeline.outputColorTransform = !upscaled;
+    if (upscaled) {
+      const smallPicture = rtt(
+        renderOutput(composed, renderer.toneMapping, renderer.outputColorSpace),
+        null,
+        null,
+        { depthBuffer: false, resolutionScale: scale },
+      );
+      const fsrPass = fsr1(smallPicture, FSR1_SHARPNESS);
+      disposableNodes.push(smallPicture, fsrPass);
+      composed = fsrPass;
+    }
     renderPipeline.outputNode = composed;
+    /* eslint-enable @typescript-eslint/no-unsafe-class-instance-assignment */
     renderPipeline.needsUpdate = true;
   };
 
@@ -301,14 +338,23 @@ export async function createWebGpuRenderBackend(
       typeof window.devicePixelRatio === "number"
         ? window.devicePixelRatio
         : 1;
-    const clampedDpr = Math.max(1, Math.min(preset.maxDpr, rawDpr));
-    renderer.setPixelRatio(clampedDpr);
+    resize(preset, width, height, Math.max(1, Math.min(preset.maxDpr, rawDpr)));
+  };
+
+  const resize = (
+    preset: QualityPresetConfig,
+    width: number,
+    height: number,
+    pixelRatio: number,
+  ): void => {
+    rebuildPipeline(preset, pixelRatio);
+    renderer.setPixelRatio(pixelRatio);
     renderer.setSize(Math.max(1, width), Math.max(1, height), false);
     camera.aspect = Math.max(1, width) / Math.max(1, height);
     camera.updateProjectionMatrix();
   };
 
-  rebuildPipeline(options);
+  let activeOptions = options;
   applyPresetSizing(options, initialW, initialH);
 
   let disposed = false;
@@ -321,7 +367,7 @@ export async function createWebGpuRenderBackend(
       if (disposed) {
         return;
       }
-      rebuildPipeline(nextOptions);
+      activeOptions = nextOptions;
       const w = Math.max(1, container.clientWidth || initialW);
       const h = Math.max(1, container.clientHeight || initialH);
       applyPresetSizing(nextOptions, w, h);
@@ -349,10 +395,7 @@ export async function createWebGpuRenderBackend(
       if (disposed) {
         return;
       }
-      renderer.setPixelRatio(dpr);
-      renderer.setSize(Math.max(1, width), Math.max(1, height), false);
-      camera.aspect = Math.max(1, width) / Math.max(1, height);
-      camera.updateProjectionMatrix();
+      resize(resolvePreset(activeOptions), width, height, dpr);
     },
     dispose() {
       if (disposed) {

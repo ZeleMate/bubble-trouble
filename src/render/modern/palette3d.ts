@@ -94,6 +94,8 @@ export const MODERN_ENTITY_COLORS = Object.freeze({
 export interface QualityPresetConfig {
   readonly quality: "high" | "balanced";
   readonly maxDpr: number;
+  /** Share of the canvas resolution the scene is drawn at before FSR1 upscales it. */
+  readonly sceneResolutionScale: number;
   readonly shadowMapSize: 1024 | 2048;
   readonly shadowsEnabled: boolean;
   readonly gtaoEnabled: boolean;
@@ -115,6 +117,7 @@ export const QUALITY_PRESETS: Readonly<
   high: Object.freeze({
     quality: "high",
     maxDpr: 2,
+    sceneResolutionScale: 0.75,
     shadowMapSize: 2048,
     shadowsEnabled: true,
     gtaoEnabled: true,
@@ -132,6 +135,7 @@ export const QUALITY_PRESETS: Readonly<
   balanced: Object.freeze({
     quality: "balanced",
     maxDpr: 1.5,
+    sceneResolutionScale: 1,
     shadowMapSize: 1024,
     shadowsEnabled: true,
     gtaoEnabled: false,
@@ -157,6 +161,21 @@ export function resolveQualityPreset(
     return QUALITY_PRESETS.balanced;
   }
   return QUALITY_PRESETS.high;
+}
+
+/**
+ * How far below the canvas resolution to draw the scene. It never goes under one drawn
+ * pixel per CSS pixel, so a 1x display is not upscaled at all.
+ */
+export function resolveSceneResolutionScale(
+  preset: QualityPresetConfig,
+  pixelRatio: number,
+): number {
+  const onePixelPerCssPixel = 1 / Math.max(1, pixelRatio);
+  return Math.min(
+    1,
+    Math.max(preset.sceneResolutionScale, onePixelPerCssPixel),
+  );
 }
 
 export const MODERN_THEME_PALETTES: Readonly<

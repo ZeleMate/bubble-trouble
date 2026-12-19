@@ -25,6 +25,7 @@ import {
   getModernBounceColor,
   getModernThemePalette,
   resolveQualityPreset,
+  resolveSceneResolutionScale,
 } from "../../src/render/modern/palette3d.js";
 import {
   DEFAULT_RENDERER_OPTIONS,
@@ -92,6 +93,11 @@ describe("Modern 3D palette, quality matrix, and camera planner", () => {
     );
     expect(resolveQualityPreset("high", true)).toBe(QUALITY_PRESETS.balanced);
     expect(QUALITY_PRESETS.high.maxDpr).toBe(2);
+    // On a 2x display High draws 1.5 pixels per CSS pixel and upscales; 1x stays native.
+    expect(resolveSceneResolutionScale(QUALITY_PRESETS.high, 2)).toBe(0.75);
+    expect(resolveSceneResolutionScale(QUALITY_PRESETS.high, 1.25)).toBe(0.8);
+    expect(resolveSceneResolutionScale(QUALITY_PRESETS.high, 1)).toBe(1);
+    expect(resolveSceneResolutionScale(QUALITY_PRESETS.balanced, 1.5)).toBe(1);
     expect(QUALITY_PRESETS.high.shadowMapSize).toBe(2048);
     expect(QUALITY_PRESETS.high.gtaoResolutionScale).toBe(0.5);
     expect(QUALITY_PRESETS.high.gtaoSamples).toBe(8);
