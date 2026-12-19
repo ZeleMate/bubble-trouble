@@ -36,7 +36,8 @@
     "test:e2e": "playwright test",
     "replays:rehash": "node --import ./scripts/ts-loader.js scripts/rehash-replays.ts",
     "replays:record": "node --import ./scripts/ts-loader.js scripts/record-replays.ts",
-    "sprites:bake": "node --import ./scripts/ts-loader.js scripts/bake-sprites.ts"
+    "sprites:bake": "node --import ./scripts/ts-loader.js scripts/bake-sprites.ts",
+    "seabeds:bake": "node --import ./scripts/ts-loader.js scripts/bake-seabeds.ts"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

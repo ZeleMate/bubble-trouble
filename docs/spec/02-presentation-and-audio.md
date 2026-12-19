@@ -57,12 +57,21 @@ Standardized across Ticket `#13`, Ticket `#14`, Ticket `#19`, and `#89`: Retro t
 
 | Theme ID | Usage | Seabed Motif (`256 × 256` Seamless) | Floor Primary / Alt | Wall Base / Highlight |
 |---|---|---|---|---|
-| `act1_shallows` | Act 1 (`classic-01..03`), `showcase-01` | Dark teal fractal reef, 3D rust-red 5-armed starfish, pale olive sea sponges | `#144B5E` / `#195C72` | `#2E8B8B` / `#76D7C4` |
-| `act2_coral` | Act 2 (`classic-04..06`) | Turbulent crimson/ember volcanic stone, dark-maroon starburst crevices, mossy olive coral tufts | `#4E0B16` / `#6A1420` | `#9E4758` / `#E88B84` |
-| `act3_kelp` | Act 3 (`classic-07..09`) | Diagonal pink-magenta/purple wave streaks & dark-maroon multi-tentacled reef silhouettes | `#3B114A` / `#521A66` | `#6E2A70` / `#D27AD8` |
-| `act4_abyss` | Act 4 (`classic-10..12`) | Cobalt/sapphire/cerulean 3D sphere-reef with deep dark-navy AO crevices | `#101730` / `#172142` | `#3D3466` / `#8A7CE0` |
-| `showcase_biolum` | `showcase-02` | Sapphire reef packed with dark-navy fish skeletons, spiky urchins & `#38F2D6` cyan glow | `#101730` / `#172142` | `#3D3466` / `#38F2D6` |
-| `showcase_volcanic` | `showcase-03` | Electric ultramarine fractal water caustics contrasting with the 3D **Abyssal Kraken** | `#0B1C6E` / `#132D9E` | `#592622` / `#FF7838` fissure glow |
+| `act1_shallows` | Act 1 (`classic-01..03`), `showcase-01` | Grainy teal rock with soft light lines, small corals and rust-red starfish (owner-approved picture) | `#144B5E` / `#195C72` | `#2E8B8B` / `#76D7C4` |
+| `act2_coral` | Act 2 (`classic-04..06`) | Scarlet volcanic boulders with maroon gaps, thin ember light lines and olive coral cushions | `#4E0B16` / `#6A1420` | `#9E4758` / `#E88B84` |
+| `act3_kelp` | Act 3 (`classic-07..09`) | Pink-magenta stone carved into diagonal waves, with low maroon brittle stars and light lines | `#3B114A` / `#521A66` | `#6E2A70` / `#D27AD8` |
+| `act4_abyss` | Act 4 (`classic-10..12`) | Tightly packed cobalt, sapphire and cerulean spheres with dark navy gaps | `#101730` / `#172142` | `#3D3466` / `#8A7CE0` |
+| `showcase_biolum` | `showcase-02` | Dark sapphire rock with faint fish and urchin fossils and a few `#38F2D6` glowing specks | `#101730` / `#172142` | `#3D3466` / `#38F2D6` |
+| `showcase_volcanic` | `showcase-03` | Dark slate around sunken calderas under dim ultramarine light, so the **Abyssal Kraken** and **Currents** stand out | `#0B1C6E` / `#132D9E` | `#592622` / `#FF7838` fissure glow |
+
+- **Seabed Files (`public/assets/sprites/seabed-*.png`)**: all six themes load from PNG files listed under `seabeds` in the sprite manifest. The procedural seabeds in `seabedBackgrounds.ts` remain as the fallback. `pnpm run seabeds:bake` draws every theme except Act 1 from `scripts/seabeds/` and gives the same files each time.
+- **Seabed Colour Targets**: measured from the 1996 game in [`#120`](https://github.com/ZeleMate/bubble-trouble/issues/120) and checked by `test/tooling/bakeSeabeds.test.ts`. Luminance and saturation may differ by `0.05` and hue by `10°`. Act 1 is exempt, because the owner preferred the current picture to one tuned to its targets. The Showcase themes have no target; they stay dark.
+
+  | Theme | Dark (10%) | Middle (50%) | Bright (90%) | Saturation | Hue |
+  |---|---|---|---|---|---|
+  | `act2_coral` | `0.15` | `0.21` | `0.48` | `0.99` | `5°` |
+  | `act3_kelp` | `0.13` | `0.34` | `0.58` | `0.70` | `335°` |
+  | `act4_abyss` | `0.08` | `0.25` | `0.47` | `0.98` | `227°` |
 
 - **Invariant Colorblind-Safe Foregrounds**: **Pip** `#FFD23F` + brass `#C47B2B`, **Clear** `#E8F7FF` (marbled `#E2E4FF` / `#8A90D4` / `#464C96`), **Sapphire (1)** `#2C7EFF`, **Magenta (2)** `#F238A8`, **Gold (3)** `#FFBE2E`, **Dynamite** `#FF3B30` / `#FF2E9A` / `#FFF066`, **Jewel** `#32F0A8` / `#FFFFFF`.
 - **Readability & Telegraphs** (locked in `#10`, refined in `#88`): Sliding Bounce **Bubbles** decrement compact lower-right corner crystal micro-glints (`3 -> 2 -> 1 -> hollow corner ring`) with zero centered googly-eye dots; blocked pushes on Bounce/**Jewel** trigger a cosmetic nudge + glint; **Pinch Crab**/**Volt Jelly** telegraphs show directional indicator + target-tile highlight; lit **Dynamite** shows pulsing `3 × 3` / `13`-tile star floor outlines in final `30` **Ticks**.
