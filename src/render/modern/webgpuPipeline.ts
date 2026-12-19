@@ -14,7 +14,6 @@ import {
 } from "three";
 import { ao } from "three/addons/tsl/display/GTAONode.js";
 import { bloom } from "three/addons/tsl/display/BloomNode.js";
-import { dof } from "three/addons/tsl/display/DepthOfFieldNode.js";
 import {
   PMREMGenerator,
   RenderPipeline,
@@ -36,16 +35,8 @@ import {
 } from "./palette3d.js";
 import { clampAnisotropy } from "./proceduralTextures.js";
 
-const {
-  builtinAOContext,
-  emissive,
-  mrt,
-  normalView,
-  output,
-  pass,
-  screenUV,
-  uniform,
-} = TSL;
+const { builtinAOContext, emissive, mrt, normalView, output, pass, screenUV } =
+  TSL;
 
 /** Imperative WebGPU / WebGL2 pipeline seam allowing headless testing of ModernRenderer. */
 export interface ModernRenderBackend {
@@ -55,8 +46,6 @@ export interface ModernRenderBackend {
   applyOptions(options: ResolvedRendererOptions): void;
   /** Bake/bind per-biome studio PMREM reflection dome and exposure. */
   setEnvironmentTheme(palette: ModernThemePalette): void;
-  /** Move the depth-of-field focal plane; called whenever the camera pose changes. */
-  setFocusDistance(distance: number): void;
   render(): void;
   setSize(width: number, height: number, dpr: number): void;
   dispose(): void;
@@ -190,8 +179,9 @@ function buildBiomeStudioEnv(
 
 /**
  * Initialize Three.js WebGPURenderer (with transparent WebGL2 fallback), boot-baked
- * studio PMREM IBL, and native TSL RenderPipeline (half-res GTAO, selective HDR ACES
- * Bloom, and hero-tracking distance Depth of Field on high; HDR Bloom only on balanced / WebGL2).
+ * studio PMREM IBL, and native TSL RenderPipeline (half-res GTAO on high; selective HDR
+ * ACES Bloom on both presets). `presetOverrides` lets the frame benchmark in
+ * `scripts/bench/` switch one effect off at a time.
  */
 export async function createWebGpuRenderBackend(
   container: HTMLElement,
@@ -241,7 +231,6 @@ export async function createWebGpuRenderBackend(
     container.clientHeight || FALLBACK_VIEWPORT_HEIGHT,
   );
 
-  const focusDistanceUniform = uniform(28);
   const renderPipeline = new RenderPipeline(renderer);
   let disposableNodes: { dispose(): void }[] = [];
   let activeQualityKey = "";
@@ -297,20 +286,7 @@ export async function createWebGpuRenderBackend(
       disposableNodes.push(prePass, aoPass);
     }
 
-    if (preset.dofEnabled) {
-      const dofPass = dof(
-        composed,
-        scenePass.getViewZNode(),
-        focusDistanceUniform,
-        preset.dofFocalLength,
-        preset.dofBokehScale,
-      );
-      disposableNodes.push(dofPass);
-      // eslint-disable-next-line @typescript-eslint/no-unsafe-class-instance-assignment
-      renderPipeline.outputNode = dofPass;
-    } else {
-      renderPipeline.outputNode = composed;
-    }
+    renderPipeline.outputNode = composed;
     renderPipeline.needsUpdate = true;
   };
 
@@ -362,9 +338,6 @@ export async function createWebGpuRenderBackend(
       scene.environment = envTarget.texture;
       scene.environmentIntensity = palette.environmentIntensity;
       renderer.toneMappingExposure = palette.toneMappingExposure;
-    },
-    setFocusDistance(distance) {
-      focusDistanceUniform.value = distance;
     },
     render() {
       if (disposed) {

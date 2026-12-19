@@ -24,12 +24,7 @@ import {
 import { MeshStandardNodeMaterial } from "three/webgpu";
 import { uniform } from "three/tsl";
 import { describe, expect, it, vi } from "vitest";
-import {
-  arenaTileToWorld,
-  computeCameraPose,
-  computeHeroFocusDistance,
-  createInitialCameraState,
-} from "../../src/render/modern/cameraPlanner.js";
+import { arenaTileToWorld } from "../../src/render/modern/cameraPlanner.js";
 import { ModernRenderer } from "../../src/render/modern/modernRenderer.js";
 import { GlbModelRegistry } from "../../src/render/modern/modelRegistry.js";
 import {
@@ -196,12 +191,10 @@ function createFakeBackend(
     setSize: number;
     dispose: number;
   };
-  focusDistances: number[];
   envThemes: ModernThemePalette["theme"][];
 } {
   const canvas = doc.createElement("canvas");
   const calls = { render: 0, applyOptions: 0, setSize: 0, dispose: 0 };
-  const focusDistances: number[] = [];
   const envThemes: ModernThemePalette["theme"][] = [];
 
   const backend: ModernRenderBackend = {
@@ -213,9 +206,6 @@ function createFakeBackend(
     },
     setEnvironmentTheme: (palette) => {
       envThemes.push(palette.theme);
-    },
-    setFocusDistance: (distance) => {
-      focusDistances.push(distance);
     },
     render: () => {
       calls.render += 1;
@@ -229,7 +219,7 @@ function createFakeBackend(
     },
   };
 
-  return { backend, calls, focusDistances, envThemes };
+  return { backend, calls, envThemes };
 }
 
 describe("Modern 3D VFX planner and ModernRenderer", () => {
@@ -1734,14 +1724,14 @@ describe("Modern 3D VFX planner and ModernRenderer", () => {
     win.close();
   });
 
-  it("keeps the depth-of-field focus on the Arena through the fly-in, the camera blend, and a resize", async () => {
+  it("moves the camera relative to Pip through the fly-in, the camera blend, and a resize", async () => {
     const win = new Window();
     const doc = win.document as unknown as Document;
     const container = doc.createElement("div");
     const size = { w: 1280, h: 720 };
     Object.defineProperty(container, "clientWidth", { get: () => size.w });
     Object.defineProperty(container, "clientHeight", { get: () => size.h });
-    const { backend, focusDistances } = createFakeBackend(doc, false);
+    const { backend } = createFakeBackend(doc, false);
     const captured: { camera: PerspectiveCamera | null } = { camera: null };
     const resizeRef: { cb: (() => void) | null } = { cb: null };
     let clockMs = 0;
@@ -1776,38 +1766,14 @@ describe("Modern 3D VFX planner and ModernRenderer", () => {
         });
       }
     };
-    // Hero-tracking DoF focus distance tracks Pip + look-ahead along the camera look ray.
-    const expectInFocus = (): number => {
-      const focus = focusDistances.at(-1) ?? 0;
-      const cam = captured.camera;
-      expect(cam).not.toBeNull();
-      const pipWorld = arenaTileToWorld(
-        state.arena.pip.x,
-        state.arena.pip.y,
-        0.45,
-      );
-      const pose = {
-        ...computeCameraPose(
-          createInitialCameraState("diorama", true),
-          16 / 9,
-          true,
-        ),
-        position: {
-          x: cam?.position.x ?? 0,
-          y: cam?.position.y ?? 0,
-          z: cam?.position.z ?? 0,
-        },
-        lookAt: { x: 0, y: 0.12, z: 0.15 },
-      };
-      const expected = computeHeroFocusDistance(pose, pipWorld, 4);
-      expect(Math.abs(focus - expected)).toBeLessThan(0.35);
-      return focus;
-    };
+    const pip = arenaTileToWorld(state.arena.pip.x, state.arena.pip.y, 0.45);
+    const distanceToPip = (): number =>
+      captured.camera?.position.distanceTo(pip) ?? Number.NaN;
 
     playFor(0.05);
-    const flyInStart = expectInFocus();
+    const flyInStart = distanceToPip();
     playFor(1.6);
-    const diorama = expectInFocus();
+    const diorama = distanceToPip();
     expect(flyInStart - diorama).toBeGreaterThan(5);
 
     renderer.setOptions({
@@ -1815,12 +1781,13 @@ describe("Modern 3D VFX planner and ModernRenderer", () => {
       cameraMode: "overhead",
     });
     playFor(0.5);
-    expect(expectInFocus()).not.toBeCloseTo(diorama, 1);
+    const overhead = distanceToPip();
+    expect(Math.abs(overhead - diorama)).toBeGreaterThan(0.1);
 
+    // A narrow viewport pulls the camera back to keep the Arena in view.
     size.w = 480;
-    const beforeResize = focusDistances.at(-1) ?? 0;
     resizeRef.cb?.();
-    expect(expectInFocus()).toBeGreaterThan(beforeResize + 5);
+    expect(distanceToPip()).toBeGreaterThan(overhead + 5);
 
     renderer.dispose();
     win.close();

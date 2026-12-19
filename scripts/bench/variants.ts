@@ -10,7 +10,6 @@ export interface BenchVariant {
 export const VARIANTS = {
   high: { quality: "high", preset: {} },
   "no-ao": { quality: "high", preset: { gtaoEnabled: false } },
-  "no-dof": { quality: "high", preset: { dofEnabled: false } },
   "no-bloom": { quality: "high", preset: { bloomEnabled: false } },
   "no-shadows": { quality: "high", preset: { shadowsEnabled: false } },
   "density-1x": { quality: "high", preset: { maxDpr: 1 } },

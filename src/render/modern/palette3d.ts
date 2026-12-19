@@ -103,10 +103,6 @@ export interface QualityPresetConfig {
   readonly bloomStrength: number;
   readonly bloomRadius: number;
   readonly bloomThreshold: number;
-  readonly dofEnabled: boolean;
-  readonly dofFocusLookAheadTiles: number;
-  readonly dofFocalLength: number;
-  readonly dofBokehScale: number;
   readonly causticLayers: 1 | 2;
   readonly bubbleMaterialMode: "physical" | "fresnel";
   readonly maxDynamicLights: number;
@@ -128,10 +124,6 @@ export const QUALITY_PRESETS: Readonly<
     bloomStrength: 0.36,
     bloomRadius: 0.44,
     bloomThreshold: 0.82,
-    dofEnabled: true,
-    dofFocusLookAheadTiles: 4,
-    dofFocalLength: 18,
-    dofBokehScale: 1.35,
     causticLayers: 2,
     bubbleMaterialMode: "physical",
     maxDynamicLights: 8,
@@ -149,10 +141,6 @@ export const QUALITY_PRESETS: Readonly<
     bloomStrength: 0.28,
     bloomRadius: 0.32,
     bloomThreshold: 0.86,
-    dofEnabled: false,
-    dofFocusLookAheadTiles: 4,
-    dofFocalLength: 18,
-    dofBokehScale: 0,
     causticLayers: 1,
     bubbleMaterialMode: "fresnel",
     maxDynamicLights: 4,

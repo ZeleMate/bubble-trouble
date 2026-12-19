@@ -52,7 +52,6 @@ import {
   CAMERA_NEAR,
   advanceCameraState,
   computeCameraPose,
-  computeHeroFocusDistance,
   createInitialCameraState,
   type ModernCameraState,
   type Vec3Tuple,
@@ -1161,10 +1160,6 @@ export class ModernRenderer implements Renderer {
       aspect,
       this.options.reducedMotion,
     );
-    const preset = resolveQualityPreset(
-      this.options.quality,
-      this.backend?.isWebGLFallback ?? false,
-    );
     this.camera.fov = pose.fovDeg;
     this.camera.near = pose.near;
     this.camera.far = pose.far;
@@ -1175,19 +1170,9 @@ export class ModernRenderer implements Renderer {
       this.camera.rotateZ(pose.shakeRollRad);
     }
     this.camera.updateProjectionMatrix();
-    const pipTarget = this.lastPipPos;
-    const focusDistance =
-      pipTarget !== null
-        ? computeHeroFocusDistance(
-            pose,
-            pipTarget,
-            preset.dofFocusLookAheadTiles,
-          )
-        : pose.focusDistance;
-    this.backend?.setFocusDistance(focusDistance);
     this.materials?.setCameraRayTargets(
       pose.position,
-      pipTarget ?? pose.lookAt,
+      this.lastPipPos ?? pose.lookAt,
     );
   }
 
