@@ -1,0 +1,258 @@
+/**
+ * Modern frame benchmark. Run `pnpm run dev`, then open
+ * `/scripts/bench/modernFrame.html` in a browser with a real GPU.
+ *
+ * Plays the same recorded `classic-01` Run through the real ModernRenderer for every
+ * variant, in alternating rounds, and reports the median and 95th percentile.
+ *
+ * Each frame starts when the GPU has finished the one before, so the display's refresh
+ * rate does not cap the result. `pace=display` waits for the display instead, as the
+ * game does, and needs a visible window.
+ *
+ * Other query parameters: `variants=high,no-ao`, `rounds=3`, `frames=120`, and
+ * `still=420&variants=high` to draw one variant up to a frame and keep its picture in
+ * `window.benchStill`.
+ */
+import {
+  CLASSIC_CAMPAIGN_LEVELS,
+  createInitialRunState,
+  decodeIntentRuns,
+  deserializeReplay,
+  stepSimulation,
+} from "../../src/index.js";
+import type { RenderFrame } from "../../src/render/index.js";
+import { ModernRenderer } from "../../src/render/modern/modernRenderer.js";
+import { createWebGpuRenderBackend } from "../../src/render/modern/webgpuPipeline.js";
+import {
+  gpuBusyMs,
+  interleave,
+  summarize,
+  type FrameSample,
+  type Summary,
+} from "./frameStats.js";
+import { installFrameClock } from "./frameClock.js";
+import { installGpuTimer } from "./gpuTimer.js";
+import { VARIANTS, type VariantId } from "./variants.js";
+
+/** Covers shader compilation and the 1.5 s camera fly-in. */
+const WARM_UP_FRAMES = 210;
+/** Recorded frames advance as on a 120 Hz display: two per simulation tick. */
+const FRAMES_PER_TICK = 2;
+const FRAME_MS = 1000 / 120;
+
+export interface VariantReport {
+  readonly variant: string;
+  readonly canvas: string;
+  readonly gpu: Summary | null;
+  readonly cpu: Summary;
+  readonly frame: Summary;
+}
+
+declare global {
+  interface Window {
+    benchReport?: {
+      readonly pace: "uncapped" | "display";
+      readonly rounds: number;
+      readonly framesPerRound: number;
+      readonly devicePixelRatio: number;
+      readonly variants: readonly VariantReport[];
+    };
+    /** PNG data URL of the frame asked for with `still`. */
+    benchStill?: string;
+  }
+}
+
+function requireElement(id: string): HTMLElement {
+  const element = document.getElementById(id);
+  if (element === null) {
+    throw new Error(`Missing #${id}`);
+  }
+  return element;
+}
+
+const stage = requireElement("stage");
+const report = requireElement("report");
+const params = new URLSearchParams(window.location.search);
+const readCount = (name: string, fallback: number): number => {
+  const value = Number(params.get(name) ?? fallback);
+  return Number.isInteger(value) && value > 0 ? value : fallback;
+};
+
+async function loadFrames(count: number): Promise<RenderFrame[]> {
+  const response = await fetch(
+    "/test/fixtures/replays/02-classic-01-blocked-push.replay.json",
+  );
+  const parsed = deserializeReplay(await response.text());
+  if (!parsed.ok) {
+    throw new Error("The recorded Run could not be read.");
+  }
+  const { replay } = parsed;
+  const frames: RenderFrame[] = [];
+  let prevState = createInitialRunState(CLASSIC_CAMPAIGN_LEVELS, {
+    mode: replay.mode,
+    seed: replay.seed,
+  });
+  for (const intent of decodeIntentRuns(replay.inputs)) {
+    const { state: currState, events } = stepSimulation(prevState, intent);
+    for (let step = 0; step < FRAMES_PER_TICK; step += 1) {
+      frames.push({
+        prevState,
+        currState,
+        alpha: step / FRAMES_PER_TICK,
+        events: step === 0 ? events : [],
+      });
+    }
+    prevState = currState;
+    if (frames.length >= count) {
+      return frames;
+    }
+  }
+  throw new Error("The recorded Run is too short.");
+}
+
+async function mountVariant(
+  id: VariantId,
+): Promise<{ renderer: ModernRenderer; clock: { now: number } }> {
+  const variant = VARIANTS[id];
+  const clock = { now: 0 };
+  const renderer = new ModernRenderer({
+    nowMs: () => clock.now,
+    options: { quality: variant.quality, cameraMode: "third_person" },
+    createBackend: (container, scene, camera, options) =>
+      createWebGpuRenderBackend(
+        container,
+        scene,
+        camera,
+        options,
+        variant.preset,
+      ),
+    // The stage never resizes, and a resize would undo a variant's pixel density.
+    observeResize: () => () => undefined,
+  });
+  await renderer.mount(stage);
+  return { renderer, clock };
+}
+
+interface Run {
+  readonly canvas: string;
+  readonly samples: readonly FrameSample[];
+}
+
+async function runVariant(
+  id: VariantId,
+  frames: readonly RenderFrame[],
+): Promise<Run> {
+  const { renderer, clock } = await mountVariant(id);
+  const pending: Promise<FrameSample>[] = [];
+  let lastTimestamp = 0;
+  for (const [index, frame] of frames.entries()) {
+    const timestamp = await frameClock.advance();
+    const sinceLastFrame = timestamp - lastTimestamp;
+    lastTimestamp = timestamp;
+    clock.now = index * FRAME_MS;
+    timer.beginFrame();
+    const start = performance.now();
+    renderer.render(frame);
+    const cpuMs = performance.now() - start;
+    const finished = timer.endFrame().then((passes) => ({
+      passes,
+      frameMs: pace === "uncapped" ? performance.now() - start : sinceLastFrame,
+    }));
+    if (pace === "uncapped") {
+      await finished;
+    }
+    if (index < WARM_UP_FRAMES) {
+      continue;
+    }
+    pending.push(
+      finished.then(({ passes, frameMs }) => ({
+        gpuMs: passes === null ? null : gpuBusyMs(passes),
+        cpuMs,
+        frameMs,
+      })),
+    );
+  }
+  const samples = await Promise.all(pending);
+  const canvas = stage.querySelector("canvas");
+  const size = `${String(canvas?.width)}x${String(canvas?.height)}`;
+  renderer.dispose();
+  return { canvas: size, samples };
+}
+
+function summarizeRuns(id: VariantId, runs: readonly Run[]): VariantReport {
+  const gpuRounds = runs.map(({ samples }) =>
+    samples.flatMap(({ gpuMs }) => (gpuMs === null ? [] : [gpuMs])),
+  );
+  return {
+    variant: id,
+    canvas: runs[0]?.canvas ?? "",
+    gpu: gpuRounds.some((round) => round.length === 0)
+      ? null
+      : summarize(gpuRounds),
+    cpu: summarize(runs.map((run) => run.samples.map((s) => s.cpuMs))),
+    frame: summarize(runs.map((run) => run.samples.map((s) => s.frameMs))),
+  };
+}
+
+function toMarkdown(reports: readonly VariantReport[]): string {
+  const ms = (value: number): string => value.toFixed(2);
+  const cell = (summary: Summary | null): string =>
+    summary === null
+      ? "not available |"
+      : `${ms(summary.median)} (${ms(summary.lowestRound)}–${ms(summary.highestRound)}) | ${ms(summary.p95)}`;
+  return [
+    "| Variant | Canvas | GPU median (rounds) | GPU p95 | Frame median (rounds) | Frame p95 | CPU median |",
+    "|---|---|---|---|---|---|---|",
+    ...reports.map(
+      (r) =>
+        `| ${r.variant} | ${r.canvas} | ${cell(r.gpu)} | ${cell(r.frame)} | ${ms(r.cpu.median)} |`,
+    ),
+  ].join("\n");
+}
+
+const pace = params.get("pace") === "display" ? "display" : "uncapped";
+const frameClock = installFrameClock(window, pace, () => performance.now());
+const timer = installGpuTimer();
+const known = Object.keys(VARIANTS) as VariantId[];
+const requested = (params.get("variants") ?? "").split(",");
+const chosen = known.filter((id) => requested.includes(id));
+const variants = chosen.length > 0 ? chosen : known;
+const still = readCount("still", 0);
+
+if (still > 0) {
+  const [id = "high"] = variants;
+  const frames = await loadFrames(still);
+  const { renderer, clock } = await mountVariant(id);
+  for (const [index, frame] of frames.slice(0, still).entries()) {
+    await frameClock.advance();
+    clock.now = index * FRAME_MS;
+    renderer.render(frame);
+  }
+  // Read in the same task as the last render, before the canvas is presented.
+  const picture = stage.querySelector("canvas")?.toDataURL("image/png");
+  if (picture !== undefined) {
+    window.benchStill = picture;
+  }
+  report.textContent = `${id}, frame ${String(still)}`;
+} else {
+  const rounds = readCount("rounds", 3);
+  const framesPerRound = readCount("frames", 120);
+  const total = WARM_UP_FRAMES + framesPerRound;
+  const frames = (await loadFrames(total)).slice(0, total);
+  const runs = new Map<VariantId, Run[]>(variants.map((id) => [id, []]));
+  for (const [round, order] of interleave(variants, rounds).entries()) {
+    for (const id of order) {
+      report.textContent = `Round ${String(round + 1)} of ${String(rounds)}: ${id}`;
+      runs.get(id)?.push(await runVariant(id, frames));
+    }
+  }
+  const reports = variants.map((id) => summarizeRuns(id, runs.get(id) ?? []));
+  window.benchReport = {
+    pace,
+    rounds,
+    framesPerRound,
+    devicePixelRatio: window.devicePixelRatio,
+    variants: reports,
+  };
+  report.textContent = toMarkdown(reports);
+}
