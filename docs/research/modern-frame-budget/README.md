@@ -52,7 +52,7 @@ Run `pnpm run dev` and open `/scripts/bench/modernFrame.html`. The options are l
 - Each variant replays the same recorded `classic-01` Run through the real renderer: third person, `1280 × 800` at `2×` density. Variants alternate between rounds.
 - A frame is timed from the start of `Renderer.render` until the GPU has finished it, and the next one starts right after. This removes the display's refresh limit. GPU time comes from WebGPU timestamps.
 - "Before" used 5 rounds of 240 frames. "After" used 3 rounds of 120. Other builds were running on the Mac during "before": round medians for High ranged from 13.2 to 16.0 ms. "After" ranged from 6.4 to 6.6 ms.
-- The game itself can overlap CPU and GPU work, so real frames are at most this long.
+- The page has no HUD, and the game can overlap CPU and GPU work, so on-screen times will differ a little.
 
 ## Not verified
 

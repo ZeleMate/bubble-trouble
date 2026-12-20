@@ -78,6 +78,11 @@ const readCount = (name: string, fallback: number): number => {
   return Number.isInteger(value) && value > 0 ? value : fallback;
 };
 
+function fail(message: string): never {
+  report.textContent = message;
+  throw new Error(message);
+}
+
 async function loadFrames(count: number): Promise<RenderFrame[]> {
   const response = await fetch(
     "/test/fixtures/replays/02-classic-01-blocked-push.replay.json",
@@ -158,8 +163,9 @@ async function runVariant(
       passes,
       frameMs: pace === "uncapped" ? performance.now() - start : sinceLastFrame,
     }));
-    if (pace === "uncapped") {
-      await finished;
+    if (pace === "uncapped" && (await finished).passes === null) {
+      // Nothing would mark the end of the GPU work, leaving only the CPU's share.
+      return fail("No WebGPU timestamps here. Use pace=display instead.");
     }
     if (index < WARM_UP_FRAMES) {
       continue;
@@ -214,9 +220,14 @@ const pace = params.get("pace") === "display" ? "display" : "uncapped";
 const frameClock = installFrameClock(window, pace, () => performance.now());
 const timer = installGpuTimer();
 const known = Object.keys(VARIANTS) as VariantId[];
-const requested = (params.get("variants") ?? "").split(",");
-const chosen = known.filter((id) => requested.includes(id));
-const variants = chosen.length > 0 ? chosen : known;
+const requested = params.get("variants")?.split(",") ?? known;
+const unknown = requested.filter((id) => !known.some((k) => k === id));
+if (unknown.length > 0) {
+  fail(
+    `Unknown variants: ${unknown.join(", ")}. Choose from ${known.join(", ")}.`,
+  );
+}
+const variants = known.filter((id) => requested.includes(id));
 const still = readCount("still", 0);
 
 if (still > 0) {
