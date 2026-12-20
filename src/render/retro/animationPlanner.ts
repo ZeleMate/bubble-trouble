@@ -13,12 +13,14 @@ import {
   type CardinalDir,
   type EnemyArchetype,
   type EnemyState,
+  type EnemyTelegraphKind,
   type RestingBubble,
   type RunState,
   type SlidingBubble,
 } from "../../sim/index.js";
 import type { RenderFrame, ResolvedRendererOptions } from "../renderer.js";
 import {
+  ENEMY_STRIKE_TICKS,
   INITIAL_CAST_MOTION,
   PIP_PUSH_TICKS,
   SWIM_HOLD_TICKS,
@@ -26,6 +28,7 @@ import {
   viewForDir,
   type CastMotion,
   type CastView,
+  type EnemyMotion,
 } from "./castMotion.js";
 import {
   HUD_DIVIDER_Y,
@@ -65,11 +68,18 @@ const SQUID_SPIT_LOS_MAX = 8;
 // Length of one whole animation loop in ticks, however many frames it has.
 const PIP_SWIM_CYCLE_TICKS = 24;
 const PIP_IDLE_CYCLE_TICKS = 144;
-const URCHIN_CYCLE_TICKS = 80;
-const URCHIN_TRAPPED_CYCLE_TICKS = 48;
-const ENEMY_MOVE_CYCLE_TICKS = 28;
-const ENEMY_TELEGRAPH_CYCLE_TICKS = 8;
-const ENEMY_TRAPPED_CYCLE_TICKS = 20;
+const ENEMY_MOVE_CYCLE_TICKS: Readonly<Record<EnemyArchetype, number>> = {
+  urchin: 80,
+  crab: 56,
+  squid: 80,
+  jelly: 72,
+};
+const ENEMY_TRAPPED_CYCLE_TICKS = 48;
+/** The first part of the egg animation repeats until the Enemy starts to hatch. */
+const EGG_SLEEP_SHARE = 1 / 3;
+const EGG_SLEEP_CYCLE_TICKS = 72;
+/** Share of an attack animation that shows the warning; the rest is the strike. */
+const ATTACK_WARNING_SHARE = 2 / 3;
 
 type ViewSprites = readonly [
   right: SpriteId,
@@ -92,13 +102,36 @@ const PIP_SWIM_VIEWS: ViewSprites = [
   "pip_turn_down_h",
   "pip_swim_down",
 ];
-const URCHIN_VIEWS: ViewSprites = [
-  "urchin_move_h",
-  "urchin_turn_up_h",
-  "urchin_move_up",
-  "urchin_turn_down_h",
-  "urchin_move",
-];
+const ENEMY_MOVE_VIEWS: Readonly<Record<EnemyArchetype, ViewSprites>> = {
+  urchin: [
+    "urchin_move_h",
+    "urchin_turn_up_h",
+    "urchin_move_up",
+    "urchin_turn_down_h",
+    "urchin_move",
+  ],
+  crab: [
+    "crab_move_h",
+    "crab_turn_up_h",
+    "crab_move_up",
+    "crab_turn_down_h",
+    "crab_move_v",
+  ],
+  squid: [
+    "squid_move_h",
+    "squid_turn_up_h",
+    "squid_move_up",
+    "squid_turn_down_h",
+    "squid_move",
+  ],
+  jelly: [
+    "jelly_move_h",
+    "jelly_turn_up_h",
+    "jelly_move_up",
+    "jelly_turn_down_h",
+    "jelly_move",
+  ],
+};
 
 /** Reads how many frames a sprite has from the active atlas. */
 export type FrameCounter = (spriteId: SpriteId) => number;
@@ -232,7 +265,7 @@ export interface RetroVfxState {
   readonly scorePopups: readonly ActiveScorePopupVfx[];
   readonly flashes: readonly ActiveCaptureFlashVfx[];
   readonly ambientTick: number;
-  /** Drawn headings and recent actions of Pip and the Drift Urchins. */
+  /** Drawn headings and recent actions of Pip and the Enemies. */
   readonly cast: CastMotion;
 }
 
@@ -1242,82 +1275,112 @@ interface EnemySpriteChoice {
   readonly telegraphDir: CardinalDir | null;
 }
 
+/** The attack an Enemy is showing, or null. Drift Urchins never attack. */
+function getAttackSpriteId(
+  archetype: EnemyArchetype,
+  kind: EnemyTelegraphKind,
+  dir: CardinalDir,
+): SpriteId | null {
+  if (archetype === "urchin") {
+    return null;
+  }
+  const base =
+    archetype === "squid"
+      ? (`squid_${kind}_telegraph` as const)
+      : (`${archetype}_telegraph` as const);
+  return dir === "down" ? base : `${base}_${dir === "up" ? "up" : "h"}`;
+}
+
 function getEnemySpriteChoice(
   enemy: EnemyState,
   state: Readonly<RunState>,
-  cast: CastMotion,
+  motion: EnemyMotion | undefined,
   options: PlanOptions,
 ): EnemySpriteChoice {
   const { tick, rules } = state;
-  // Offset by ID so a group of Urchins does not ripple and blink in step.
-  const urchinTick = tick + enemy.entityId * 23;
+  const { archetype } = enemy;
+  // Offset by ID so a group of Enemies does not move and blink in step.
+  const ownTick = tick + enemy.entityId * 23;
 
   if (enemy.state === "incubating") {
+    const spriteId = `${archetype}_incubating` as const;
+    const count = options.frameCount(spriteId);
+    const sleepFrames = Math.max(1, Math.floor(count * EGG_SLEEP_SHARE));
+    const asleep = enemy.stateTicks > rules.incubationTicks;
     return {
-      spriteId: "enemy_incubating",
-      frameIndex: playOnceFrame(
-        options.frameCount("enemy_incubating"),
-        rules.incubationTicks - enemy.stateTicks,
-        rules.incubationTicks,
-      ),
+      spriteId,
+      frameIndex: options.reducedMotion
+        ? asleep
+          ? 0
+          : count - 1
+        : asleep
+          ? Math.floor(
+              ((ownTick % EGG_SLEEP_CYCLE_TICKS) / EGG_SLEEP_CYCLE_TICKS) *
+                sleepFrames,
+            )
+          : playOnceFrame(
+              count,
+              rules.incubationTicks - enemy.stateTicks,
+              rules.incubationTicks,
+            ),
       flipX: false,
       telegraphDir: null,
     };
   }
 
   if (enemy.state === "trapped") {
-    const spriteId = `${enemy.archetype}_trapped` as const;
+    const spriteId = `${archetype}_trapped` as const;
     return {
       spriteId,
-      frameIndex:
-        enemy.archetype === "urchin"
-          ? loopFrame(options, spriteId, urchinTick, URCHIN_TRAPPED_CYCLE_TICKS)
-          : loopFrame(options, spriteId, tick, ENEMY_TRAPPED_CYCLE_TICKS),
+      frameIndex: loopFrame(
+        options,
+        spriteId,
+        ownTick,
+        ENEMY_TRAPPED_CYCLE_TICKS,
+      ),
       flipX: false,
       telegraphDir: null,
     };
   }
 
   const telegraphDir = enemy.telegraphKind !== undefined ? enemy.dir : null;
-  if (enemy.archetype === "urchin") {
-    const view =
-      cast.urchins.get(enemy.entityId)?.view ?? viewForDir(enemy.dir);
-    const { spriteId, flipX } = spriteForView(URCHIN_VIEWS, view);
+  const attack = motion?.attack ?? null;
+  const attackKind = enemy.telegraphKind ?? attack?.kind;
+  const attackId =
+    attackKind !== undefined
+      ? getAttackSpriteId(archetype, attackKind, enemy.dir)
+      : null;
+  if (attackId !== null) {
+    const count = options.frameCount(attackId);
+    const elapsed = attack === null ? 0 : tick - attack.startTick;
+    const warning = attack?.warningTicks ?? 1;
+    const progress =
+      elapsed < warning
+        ? (elapsed / warning) * ATTACK_WARNING_SHARE
+        : ATTACK_WARNING_SHARE +
+          ((elapsed - warning) / ENEMY_STRIKE_TICKS) *
+            (1 - ATTACK_WARNING_SHARE);
     return {
-      spriteId,
-      frameIndex: loopFrame(options, spriteId, urchinTick, URCHIN_CYCLE_TICKS),
-      flipX,
+      spriteId: attackId,
+      frameIndex: options.reducedMotion ? 0 : playOnceFrame(count, progress, 1),
+      flipX: enemy.dir === "left",
       telegraphDir,
     };
   }
 
-  let spriteId: SpriteId;
-  if (telegraphDir !== null) {
-    spriteId =
-      enemy.archetype !== "squid"
-        ? `${enemy.archetype}_telegraph`
-        : enemy.telegraphKind === "spit"
-          ? "squid_spit_telegraph"
-          : "squid_push_telegraph";
-  } else if (enemy.archetype === "crab") {
-    spriteId =
-      enemy.dir === "up" || enemy.dir === "down"
-        ? "crab_move_v"
-        : "crab_move_h";
-  } else {
-    spriteId = `${enemy.archetype}_move`;
-  }
+  const { spriteId, flipX } = spriteForView(
+    ENEMY_MOVE_VIEWS[archetype],
+    motion?.turn.view ?? viewForDir(enemy.dir),
+  );
   return {
     spriteId,
     frameIndex: loopFrame(
       options,
       spriteId,
-      tick,
-      telegraphDir !== null
-        ? ENEMY_TELEGRAPH_CYCLE_TICKS
-        : ENEMY_MOVE_CYCLE_TICKS,
+      ownTick,
+      ENEMY_MOVE_CYCLE_TICKS[archetype],
     ),
-    flipX: enemy.dir === "left",
+    flipX,
     telegraphDir,
   };
 }
@@ -1346,7 +1409,12 @@ function planEnemies(
       alpha,
       interpolate && enemy.state === "active",
     );
-    const choice = getEnemySpriteChoice(enemy, currState, cast, options);
+    const choice = getEnemySpriteChoice(
+      enemy,
+      currState,
+      cast.enemies.get(enemy.entityId),
+      options,
+    );
     const trappedWarning =
       enemy.state === "trapped" &&
       enemy.stateTicks <= currState.rules.trappedWarningTicks;

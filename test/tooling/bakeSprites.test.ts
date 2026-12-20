@@ -113,9 +113,38 @@ describe("baked cast sprites", () => {
     expect(eyes.filter((count) => count >= 4).length).toBeGreaterThanOrEqual(4);
   });
 
+  it("opens every Enemy's eyes just before it hatches", () => {
+    const eggs = [...baked].filter(([id]) => id.endsWith("_incubating"));
+    expect(eggs).toHaveLength(4);
+    for (const [id, frames] of eggs) {
+      // Pupils are the only near-black pixels in the middle of the egg.
+      const pupils = frames.map((frame) =>
+        countPixels(
+          frame,
+          (r, g, b, x, y) =>
+            Math.max(r, g, b) < 80 && Math.hypot(x - 20, y - 20) < 12,
+        ),
+      );
+      expect(pupils[0], id).toBe(0);
+      expect(pupils.at(-1), id).toBeGreaterThanOrEqual(4);
+    }
+  });
+
+  it("gives each attack a wind-up and a strike that look different", () => {
+    const attacks = [...baked].filter(([id]) => id.includes("_telegraph"));
+    expect(attacks).toHaveLength(12);
+    for (const [id, frames] of attacks) {
+      const distinct = new Set(
+        frames.map(({ data }) => Buffer.from(data).toString("base64")),
+      );
+      expect(distinct.size, id).toBe(frames.length);
+    }
+  });
+
   it("keeps the eyes visible in every heading except directly away", () => {
-    // Views from behind hide the face, and the dying Pip shrinks to nothing.
-    const exempt = /^pip_dying$|_up$/;
+    // Views from behind hide the face, the dying Pip shrinks to nothing, eggs
+    // hold sleeping Enemies and ink has no eyes.
+    const exempt = /^pip_dying$|_up$|_incubating$|^ink_trap$/;
     for (const [id, frames] of baked) {
       if (exempt.test(id)) continue;
       const visible = frames.map((frame) => countPixels(frame, isEyeWhite));

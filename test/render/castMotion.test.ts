@@ -7,10 +7,12 @@ import {
   INITIAL_RETRO_VFX_STATE,
   advanceVfxState,
   planRetroScene,
+  type PlannedEnemyDraw,
   type PlannedPipDraw,
   type RetroVfxState,
 } from "../../src/render/retro/animationPlanner.js";
 import {
+  ENEMY_STRIKE_TICKS,
   TURN_STEP_TICKS,
   advanceTurn,
   viewForDir,
@@ -22,6 +24,8 @@ import {
   CARDINAL_DIRS,
   createInitialRunState,
   type CardinalDir,
+  type EnemyArchetype,
+  type EnemyState,
   type PipState,
   type RunState,
 } from "../../src/sim/index.js";
@@ -202,6 +206,171 @@ describe("Pip in motion", () => {
       "pip_dying",
       "pip_idle_up",
     ]);
+  });
+});
+
+/** Draws one Enemy through a list of per-tick changes. */
+function playEnemy(
+  archetype: EnemyArchetype,
+  ticks: readonly Partial<EnemyState>[],
+  reducedMotion = false,
+): PlannedEnemyDraw[] {
+  const options = { ...DEFAULT_RENDERER_OPTIONS, reducedMotion };
+  let dir: CardinalDir = "right";
+  let prevState: RunState = { ...BASE, phase: "playing" };
+  let vfx: RetroVfxState = INITIAL_RETRO_VFX_STATE;
+  return ticks.map((change) => {
+    dir = change.dir ?? dir;
+    const enemy: EnemyState = {
+      entityId: 1,
+      archetype,
+      state: "active",
+      x: 2,
+      y: 2,
+      stateTicks: 0,
+      cooldownTicks: 0,
+      ...change,
+      dir,
+    };
+    const currState: RunState = {
+      ...prevState,
+      tick: prevState.tick + 1,
+      arena: { ...BASE.arena, enemies: [enemy] },
+    };
+    const frame: RenderFrame = { prevState, currState, alpha: 1, events: [] };
+    vfx = advanceVfxState(vfx, frame, options);
+    prevState = currState;
+    const [drawn] = planRetroScene(frame, vfx, options, bakedCount).enemies;
+    if (drawn === undefined) {
+      throw new Error("The Enemy was not drawn.");
+    }
+    return drawn;
+  });
+}
+
+const walk = (ticks: number, dir: CardinalDir): Partial<EnemyState>[] =>
+  Array.from({ length: ticks }, () => ({ dir }));
+/** A warning that counts down, then the first tick after it. */
+const warn = (
+  ticks: number,
+  telegraphKind: "push" | "spit",
+): Partial<EnemyState>[] => [
+  ...Array.from({ length: ticks }, (_, i) => ({
+    telegraphKind,
+    telegraphTicksRemaining: ticks - i,
+  })),
+  {},
+];
+
+const uniqueIds = (drawn: readonly PlannedEnemyDraw[]): string[] => [
+  ...new Set(drawn.map(({ spriteId }) => spriteId)),
+];
+
+describe("Enemies in motion", () => {
+  it.each([
+    ["urchin", ["urchin_move_h", "urchin_turn_up_h", "urchin_move_up"]],
+    ["crab", ["crab_move_h", "crab_turn_up_h", "crab_move_up"]],
+    ["squid", ["squid_move_h", "squid_turn_up_h", "squid_move_up"]],
+    ["jelly", ["jelly_move_h", "jelly_turn_up_h", "jelly_move_up"]],
+  ] as const)("turn the %s through an in-between angle", (archetype, ids) => {
+    const drawn = playEnemy(archetype, [
+      ...walk(5, "right"),
+      ...walk(10, "up"),
+    ]);
+    expect(uniqueIds(drawn)).toEqual(ids);
+  });
+
+  it.each([
+    ["crab", "push", 18, "crab_telegraph_h"],
+    ["squid", "push", 18, "squid_push_telegraph_h"],
+    ["squid", "spit", 24, "squid_spit_telegraph_h"],
+    ["jelly", "push", 10, "jelly_telegraph_h"],
+  ] as const)(
+    "winds the %s up for a %s, strikes once it acts and then moves on",
+    (archetype, kind, ticks, id) => {
+      const drawn = playEnemy(archetype, [
+        ...walk(3, "right"),
+        ...warn(ticks, kind),
+        ...walk(12, "right"),
+      ]).slice(3);
+      const count = bakedCount(id);
+      const strikeAt = drawn.findIndex(
+        ({ frameIndex }) => frameIndex === Math.floor((count * 2) / 3),
+      );
+      expect(drawn[0]).toMatchObject({ spriteId: id, frameIndex: 0 });
+      expect(drawn[0]?.telegraphDir).toBe("right");
+      expect(strikeAt).toBe(ticks);
+      expect(drawn[ticks]?.telegraphDir).toBeNull();
+      expect(drawn[ticks + ENEMY_STRIKE_TICKS - 1]).toMatchObject({
+        spriteId: id,
+        frameIndex: count - 1,
+      });
+      expect(drawn.at(-1)?.spriteId).toBe(`${archetype}_move_h`);
+    },
+  );
+
+  it("starts again for a second attack and stops when the Enemy turns away", () => {
+    const attack = warn(10, "push");
+    const drawn = playEnemy("jelly", [
+      ...attack,
+      ...attack,
+      ...walk(6, "down"),
+    ]);
+    expect(drawn[11]).toMatchObject({
+      spriteId: "jelly_telegraph_h",
+      frameIndex: 0,
+    });
+    expect(drawn.at(-1)?.spriteId).toMatch(/^jelly_(move|turn)/);
+  });
+
+  it("breathes asleep in its egg, then hatches once", () => {
+    const { incubationTicks } = BASE.rules;
+    const egg = (ticks: number, from: number): Partial<EnemyState>[] =>
+      Array.from({ length: ticks }, (_, i) => ({
+        state: "incubating" as const,
+        stateTicks: from - i,
+      }));
+    const asleep = playEnemy("jelly", egg(144, incubationTicks + 144));
+    const sleeping = new Set(asleep.map(({ frameIndex }) => frameIndex));
+    expect([...sleeping].sort()).toEqual([0, 1, 2, 3]);
+    const hatching = playEnemy("jelly", egg(incubationTicks, incubationTicks));
+    const frames = [...new Set(hatching.map(({ frameIndex }) => frameIndex))];
+    expect(frames).toEqual(
+      Array.from({ length: bakedCount("jelly_incubating") }, (_, i) => i),
+    );
+    const calm = playEnemy(
+      "jelly",
+      [...egg(1, incubationTicks + 1), ...egg(1, incubationTicks)],
+      true,
+    );
+    expect(calm.map(({ frameIndex }) => frameIndex)).toEqual([0, 11]);
+  });
+
+  it("faces the direction of the attack", () => {
+    const facing = (dir: CardinalDir): PlannedEnemyDraw | undefined =>
+      playEnemy("crab", [
+        { dir, telegraphKind: "push", telegraphTicksRemaining: 18 },
+      ])[0];
+    expect(facing("up")?.spriteId).toBe("crab_telegraph_up");
+    expect(facing("down")?.spriteId).toBe("crab_telegraph");
+    expect(facing("left")).toMatchObject({
+      spriteId: "crab_telegraph_h",
+      flipX: true,
+    });
+  });
+
+  it("holds the first frame and turns at once with reduced motion", () => {
+    const drawn = playEnemy(
+      "squid",
+      [...walk(3, "right"), ...walk(3, "up"), ...warn(6, "spit")],
+      true,
+    );
+    expect(uniqueIds(drawn)).toEqual([
+      "squid_move_h",
+      "squid_move_up",
+      "squid_spit_telegraph_up",
+    ]);
+    expect(drawn.every(({ frameIndex }) => frameIndex === 0)).toBe(true);
   });
 });
 
