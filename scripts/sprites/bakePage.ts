@@ -9,15 +9,25 @@ import {
 import {
   createBubbleShell,
   createDriftUrchinModel,
+  createHatchingShell,
+  createInkSquidModel,
+  createInkTrapModel,
+  createPinchCrabModel,
   createPipModel,
+  createVoltJellyModel,
   type CastModel,
   type CastPose,
 } from "../../src/render/cast/index.js";
-import type { BakedCreature } from "./castFrames.js";
+import {
+  hatchProgress,
+  type BakedCreature,
+  type BakedShell,
+} from "./castFrames.js";
 
 export interface BakeRequest {
   readonly creature: BakedCreature;
-  readonly inBubble: boolean;
+  readonly shell: BakedShell;
+  readonly frame: number;
   readonly pose: Partial<CastPose>;
   readonly size: number;
 }
@@ -63,16 +73,27 @@ renderer.setClearColor(0x000000, 0);
 const models: Record<BakedCreature, CastModel> = {
   pip: createPipModel(),
   drift_urchin: createDriftUrchinModel(),
+  pinch_crab: createPinchCrabModel(),
+  ink_squid: createInkSquidModel(),
+  volt_jelly: createVoltJellyModel(),
+  ink_trap: createInkTrapModel(),
 };
-const shell = createBubbleShell();
-scene.add(shell, ...Object.values(models).map((model) => model.root));
+const bubble = createBubbleShell();
+const egg = createHatchingShell();
+scene.add(
+  bubble,
+  egg.root,
+  ...Object.values(models).map((model) => model.root),
+);
 
-window.bakeFrame = ({ creature, inBubble, pose, size }) => {
+window.bakeFrame = ({ creature, shell, frame, pose, size }) => {
   renderer.setSize(size, size, false);
   for (const [name, model] of Object.entries(models)) {
     model.root.visible = name === creature;
   }
-  shell.visible = inBubble;
+  bubble.visible = shell === "trapped";
+  egg.root.visible = shell === "hatching";
+  egg.set(hatchProgress(frame), Math.sin((frame * Math.PI) / 2));
   models[creature].pose(pose);
   renderer.render(scene, camera);
 

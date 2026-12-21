@@ -25,10 +25,14 @@ export interface CastPose {
   readonly gazeX: number;
   /** Upward gaze in radians. */
   readonly gazeY: number;
-  /** Mouth opening: 0 is closed, 1 is wide. */
+  /** Mouth or pincer opening: 0 is closed, 1 is wide. */
   readonly mouth: number;
   /** Cheek puff: 0 is relaxed, 1 is full. */
   readonly puff: number;
+  /** Lifted claws or front tentacles: 0 is at rest, 1 is a full threat. */
+  readonly raise: number;
+  /** Light from inside the body, such as charging ink or electricity: 0 is off, 1 is full. */
+  readonly glow: number;
   /** Stretch along the body: negative squashes, positive stretches. */
   readonly squash: number;
   /** Forward offset along the heading, in body radii. */
@@ -49,6 +53,8 @@ export const NEUTRAL_CAST_POSE: CastPose = Object.freeze({
   gazeY: 0,
   mouth: 0.35,
   puff: 0,
+  raise: 0,
+  glow: 0,
   squash: 0,
   lunge: 0,
   roll: 0,
@@ -65,12 +71,15 @@ export interface CastModel {
 
 /** Renderer-neutral description of one surface. */
 export interface CastSurface {
-  readonly role: "skin" | "fin" | "eye" | "glint" | "spine" | "bubble";
+  readonly role:
+    "skin" | "fin" | "eye" | "glint" | "spine" | "bubble" | "shell" | "glow";
   readonly color: string;
   /** Shininess from 0 (matte) to 1 (wet glass). */
   readonly gloss: number;
   /** Colour comes from the geometry instead of `color`. */
   readonly vertexColors?: boolean;
+  /** See-through surfaces have less than 1, the default. */
+  readonly opacity?: number;
 }
 
 /**
@@ -81,8 +90,10 @@ export type CastMaterialFactory = (surface: CastSurface) => Material;
 
 /** Glossy 1996-style Phong shading used for the baked Retro sprites. */
 export const createPhongCastMaterial: CastMaterialFactory = (surface) => {
-  if (surface.role === "glint") {
-    return new MeshBasicMaterial({ color: surface.color });
+  const opacity = surface.opacity ?? 1;
+  const blending = { opacity, transparent: opacity < 1 };
+  if (surface.role === "glint" || surface.role === "glow") {
+    return new MeshBasicMaterial({ color: surface.color, ...blending });
   }
   return new MeshPhongMaterial({
     color: surface.vertexColors === true ? "#ffffff" : surface.color,
@@ -93,6 +104,7 @@ export const createPhongCastMaterial: CastMaterialFactory = (surface) => {
       .lerp(new Color("#ffffff"), 0.3)
       .multiplyScalar(0.06 + surface.gloss * 0.6),
     side: DoubleSide,
+    ...blending,
   });
 };
 

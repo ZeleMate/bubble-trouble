@@ -299,12 +299,12 @@ describe("retro animation, bounce pip, telegraph, and VFX planner", () => {
     );
 
     expect(normalScene.enemies.map((e) => e.spriteId)).toEqual([
-      "enemy_incubating",
-      "crab_telegraph",
-      "squid_spit_telegraph",
+      "urchin_incubating",
+      "crab_telegraph_h",
+      "squid_spit_telegraph_h",
       "jelly_trapped",
-      "crab_move_v",
-      "jelly_telegraph",
+      "crab_move_up",
+      "jelly_telegraph_h",
     ]);
     expect(normalScene.enemies[3]?.x).toBe(9 * 40 + 1);
     expect(
@@ -616,8 +616,8 @@ describe("retro animation, bounce pip, telegraph, and VFX planner", () => {
       "urchin_move_h",
       "crab_move_h",
       "squid_move",
-      "jelly_move",
-      "squid_push_telegraph",
+      "jelly_move_up",
+      "squid_push_telegraph_h",
     ]);
     expect(reduced.enemies.every((e) => e.frameIndex === 0)).toBe(true);
     expect(reduced.inkTraps[0]?.frameIndex).toBe(0);
