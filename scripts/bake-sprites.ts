@@ -23,7 +23,8 @@ import {
 import { reduceFrame } from "./sprites/pixels.js";
 import { encodePng } from "./sprites/png.js";
 
-const RENDER_SIZE = RETRO_TILE_SIZE * 8;
+/** Every sprite pixel is the average of 8x8 rendered ones. */
+const SUPERSAMPLING = 8;
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 
 async function bakeCast(): Promise<BakedSprite[]> {
@@ -65,13 +66,15 @@ async function bakeCast(): Promise<BakedSprite[]> {
 
       const baked: BakedSprite[] = [];
       for (const sprite of CAST_SPRITES) {
+        const frameSize = RETRO_TILE_SIZE * sprite.tiles;
+        const renderSize = frameSize * SUPERSAMPLING;
         const requests: BakeRequest[] = sprite.poses.map((pose, i) => ({
           creature: sprite.creature,
           shell: sprite.shell,
           frame: i,
           elevation: sprite.elevation,
           pose,
-          size: RENDER_SIZE,
+          size: renderSize,
         }));
         const renders = await page.evaluate(
           (batch) => batch.map((request) => window.bakeFrame?.(request) ?? ""),
@@ -82,11 +85,11 @@ async function bakeCast(): Promise<BakedSprite[]> {
           frames: renders.map((base64) =>
             reduceFrame(
               {
-                width: RENDER_SIZE,
-                height: RENDER_SIZE,
+                width: renderSize,
+                height: renderSize,
                 data: Buffer.from(base64, "base64"),
               },
-              RETRO_TILE_SIZE,
+              frameSize,
             ),
           ),
         });

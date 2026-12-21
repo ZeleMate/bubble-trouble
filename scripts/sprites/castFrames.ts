@@ -20,6 +20,9 @@ export const BAKED_CREATURES = [
   "drifter_l",
   "drifter_freeze",
   "drifter_invis",
+  "kraken",
+  "kraken_shield",
+  "kraken_tentacle",
   "current",
   "ammo_spawner",
 ] as const;
@@ -36,6 +39,8 @@ export const SHEET_NAMES = [
   "items",
   "drifters",
   "seabed_props",
+  "kraken",
+  "kraken_tentacle",
 ] as const;
 export type SheetName = (typeof SHEET_NAMES)[number];
 
@@ -49,6 +54,8 @@ export interface CastSprite {
   readonly sheet: SheetName;
   /** Camera height in radians above the floor: PI / 2 looks straight down. */
   readonly elevation: number;
+  /** Width and height in tiles. Sprites on one sheet share a size. */
+  readonly tiles: number;
   /** Whether the frames repeat, or play once and stop. */
   readonly loops: boolean;
   readonly shell: BakedShell;
@@ -103,6 +110,7 @@ function sprite(
     readonly shell?: BakedShell;
     readonly sheet?: SheetName;
     readonly elevation?: number;
+    readonly tiles?: number;
   } = {},
 ): CastSprite {
   return {
@@ -113,6 +121,7 @@ function sprite(
     shell: options.shell ?? "none",
     sheet: options.sheet ?? sheetNamed(creature),
     elevation: options.elevation ?? CAST_ELEVATION,
+    tiles: options.tiles ?? 1,
   };
 }
 
@@ -457,6 +466,62 @@ const threat = (
 ];
 
 const DRIFTER_FLOAT = cycle(12, "h", () => ({ heading: 0, scale: 1.04 }));
+
+interface KrakenMood {
+  /** How far the ember fissures have opened. */
+  readonly glow: number;
+  readonly amplitude: number;
+  readonly lid: number;
+  readonly lidTilt: number;
+  readonly mouth: number;
+  readonly raise: number;
+}
+
+/** It wakes, gets angry, then boils over. */
+const KRAKEN_PHASES: readonly KrakenMood[] = [
+  {
+    glow: 0.22,
+    amplitude: 0.8,
+    lid: 0.56,
+    lidTilt: -0.12,
+    mouth: 0.2,
+    raise: 0,
+  },
+  {
+    glow: 0.62,
+    amplitude: 1,
+    lid: 0.7,
+    lidTilt: -0.25,
+    mouth: 0.5,
+    raise: 0.1,
+  },
+  { glow: 1, amplitude: 1.15, lid: 0.86, lidTilt: -0.36, mouth: 1, raise: 0.3 },
+];
+
+/** Breathe and writhe, look from side to side and blink once. */
+function krakenLoop(mood: KrakenMood): readonly Partial<CastPose>[] {
+  return cycle(16, "down", (t) => {
+    const swing = Math.sin(t * Math.PI * 2);
+    const blink = Math.round(t * 16) === 12;
+    return {
+      ...mood,
+      lid: blink ? 0.08 : mood.lid,
+      gazeX: swing * 0.35,
+      mouth: mood.mouth * (0.7 + 0.3 * swing),
+    };
+  });
+}
+
+/** Burst out of the seabed, tower for a moment, then whip down. */
+const TENTACLE_SLAM: readonly Partial<CastPose>[] = [
+  { raise: 0.45, mouth: 0, puff: 0.2 },
+  { raise: 0.95, mouth: 0, puff: 0.45 },
+  { raise: 1, mouth: 0.15, puff: 0.65 },
+  { raise: 0.9, mouth: 0.6, puff: 0.8 },
+  { raise: 0.8, mouth: 1, puff: 0.95 },
+  { raise: 0.66, mouth: 1, puff: 1 },
+].map((pose, i) => ({ heading: 0, phase: i * 0.08, glow: 1, ...pose }));
+
 const INK_TRAP_WOBBLE = cycle(8, "h", () => ({ heading: 0 }));
 
 /**
@@ -575,4 +640,25 @@ export const CAST_SPRITES: readonly CastSprite[] = [
     cycle(12, "h", () => ({ heading: 0, scale: 0.98 })),
     { sheet: "seabed_props", elevation: 1 },
   ),
+  ...KRAKEN_PHASES.map((mood, i) =>
+    sprite(`kraken_phase${String(i + 1)}`, "kraken", krakenLoop(mood), {
+      tiles: 3,
+    }),
+  ),
+  sprite(
+    "kraken_shield",
+    "kraken_shield",
+    cycle(8, "h", () => ({ heading: 0 })),
+    { sheet: "kraken", tiles: 3 },
+  ),
+  sprite(
+    "kraken_tentacle_telegraph",
+    "kraken_tentacle",
+    cycle(8, "h", () => ({ heading: 0, raise: 0.12, mouth: 0, glow: 1 })),
+    { elevation: 0.62 },
+  ),
+  sprite("kraken_tentacle_slam", "kraken_tentacle", TENTACLE_SLAM, {
+    elevation: 0.62,
+    loops: false,
+  }),
 ];

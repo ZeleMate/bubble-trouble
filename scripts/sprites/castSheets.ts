@@ -33,11 +33,14 @@ export function packSheet(
 ): PackedSheet {
   const rows = baked.filter(({ sprite }) => sprite.sheet === name);
   const columns = Math.max(0, ...rows.map(({ frames }) => frames.length));
-  const size = RETRO_TILE_SIZE;
+  const size = RETRO_TILE_SIZE * (rows[0]?.sprite.tiles ?? 1);
   const image = createImage(columns * size, rows.length * size);
   const sheetId = `cast_${name}`;
   const sprites: Record<string, SpriteEntry> = {};
   rows.forEach(({ sprite, frames }, row) => {
+    if (sprite.tiles * RETRO_TILE_SIZE !== size) {
+      throw new Error(`${sprite.id} does not fit the grid of sheet ${name}.`);
+    }
     frames.forEach((frame, column) => {
       if (frame.data.every((value) => value === 0)) {
         throw new Error(`Frame ${String(column)} of ${sprite.id} is empty.`);

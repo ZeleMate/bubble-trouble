@@ -99,6 +99,7 @@ async function bootClassic01(page: Page): Promise<void> {
 async function moveAndPushUntilScore(
   page: Page,
   key: "ArrowLeft" | "ArrowRight",
+  timeout = 30_000,
 ): Promise<void> {
   const before = await readScore(page);
   await page.keyboard.down(key);
@@ -109,7 +110,7 @@ async function moveAndPushUntilScore(
         return readScore(page);
       },
       // Software rendering on a CI runner can drop the simulation well below real time.
-      { intervals: [100], timeout: 30_000 },
+      { intervals: [100], timeout },
     )
     .toBeGreaterThan(before);
   await page.keyboard.up(key);
@@ -288,8 +289,9 @@ test("Retro and Modern renderers swap live without resetting the Run", async ({
     .poll(() => countArenaColors(page), { timeout: 60_000 })
     .toBeGreaterThan(8);
 
-  // The Run is still playable in the Modern shell.
-  await moveAndPushUntilScore(page, "ArrowRight");
+  // The Run is still playable in the Modern shell. The push takes about 20 frames,
+  // and a slow runner needs well over a second to draw each one in software.
+  await moveAndPushUntilScore(page, "ArrowRight", 120_000);
   const modernScore = await readScore(page);
 
   await page.getByTestId("setting-renderer").selectOption("retro");
