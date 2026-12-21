@@ -26,6 +26,8 @@ import {
 const BASALT = new Color("#4b3350");
 const BASALT_LIGHT = new Color("#8a5f80");
 const BASALT_DEEP = new Color("#1c1026");
+/** Light that catches the outline, so the dark head stands clear of the dark seabed. */
+const BASALT_EDGE = new Color("#e6b4f0").multiplyScalar(1.5);
 /** Lava colours, dull to white-hot. Values above 1 stay bright in the shade. */
 const EMBER_DULL = new Color("#8a1c10");
 const EMBER_HOT = new Color("#ff7a1c").multiplyScalar(2.4);
@@ -59,6 +61,19 @@ function crackAt(x: number, y: number, z: number): number {
     }
   }
   return 1 - smoothstep(0.02, 0.17, second - nearest);
+}
+
+/**
+ * How close a point of the head is to its outline, from 0 to 1, as seen by the
+ * raised camera in front. Strongest along the top.
+ */
+function outlineAt(x: number, y: number, z: number): number {
+  // Normal of the rounded head, compared with the direction to the camera.
+  const nx = x / 0.74;
+  const ny = y / 0.92;
+  const nz = z / 0.76;
+  const facing = (nx * 0.88 + ny * 0.48) / Math.hypot(nx, ny, nz);
+  return smoothstep(0.62, 0.22, facing) * smoothstep(-0.2, 0.5, y);
 }
 
 /** Root angle, reach and height of each arm; 0 points forward. */
@@ -256,6 +271,7 @@ export function createKrakenModel(
         out
           .copy(BASALT)
           .lerp(BASALT_LIGHT, 0.45 * grain * smoothstep(-0.1, 0.8, y))
+          .lerp(BASALT_EDGE, 0.9 * outlineAt(x, y, z))
           .lerp(BASALT_DEEP, 0.85 * smoothstep(0.1, 0.7, crack));
         // Weak heat stays deep in the widest cracks; full heat floods them all.
         const reach = 0.25 + 0.75 * (0.5 + 0.5 * Math.sin(x * 4 + z * 5 + y));

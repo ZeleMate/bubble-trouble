@@ -205,6 +205,20 @@ describe("baked cast sprites", () => {
     }
   });
 
+  it("gives the Kraken a bright edge along the top of its shell", () => {
+    for (const phase of [1, 2, 3]) {
+      const id = `kraken_phase${String(phase)}`;
+      const edge = (baked.get(id) ?? []).map((frame) =>
+        countPixels(
+          frame,
+          (r, g, b, x, y) =>
+            y < 55 && x > 30 && x < 90 && b > 140 && b > r && r > g + 15,
+        ),
+      );
+      expect(Math.min(...edge), `${id}: ${edge.join()}`).toBeGreaterThan(10);
+    }
+  });
+
   it("opens more ember fissures in each Kraken phase", () => {
     // Count lava above the eyes, away from the glowing mouth.
     const lava = [1, 2, 3].map((phase) => {
