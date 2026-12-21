@@ -124,6 +124,7 @@ export function createJewelModel(
     createGemGeometry(),
     material({ role: "shell", color: "#1fd88c", gloss: 1, vertexColors: true }),
   );
+  gem.name = "cast_jewel_gem";
   gem.scale.setScalar(1.06);
   gem.position.y = 0.06;
   const sparkle = createSparkle(

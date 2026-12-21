@@ -223,18 +223,52 @@ describe.each([
   ["invisibility Drifter", () => createDrifterModel("invis")],
   ["Current", createCurrentModel],
   ["spawner pad", createAmmoSpawnerModel],
-] as const)("%s", (_name, create) => {
+] as const)("%s", (name, create) => {
   it("animates through a seamless loop and frees its resources", () => {
     const model = create();
     const lit = { glow: 1 };
     expect(
       largestMove(model, { ...lit, phase: 0 }, { ...lit, phase: 0.25 }),
     ).toBeGreaterThan(0.05);
+    // The Jewel ends a quarter turn on, where its facets repeat.
+    if (name !== "Jewel") {
+      expect(
+        largestMove(model, { ...lit, phase: 0 }, { ...lit, phase: 1 }),
+      ).toBeLessThan(1e-4);
+    }
     const { triangles } = measureObject3DMetrics(model.root);
     expect(triangles).toBeLessThanOrEqual(15_000);
     expect(() => {
       model.dispose();
     }).not.toThrow();
+  });
+});
+
+describe("Jewel facets", () => {
+  it("look the same after the quarter turn that ends a loop", () => {
+    const model = createJewelModel();
+    const gem = model.root.getObjectByName("cast_jewel_gem") as Mesh;
+    const position = gem.geometry.getAttribute("position");
+    const color = gem.geometry.getAttribute("color");
+    /** Every corner as rounded place and colour, in no particular order. */
+    const corners = (turn: number): string[] =>
+      Array.from({ length: position.count }, (_, i) =>
+        [
+          ...new Vector3()
+            .fromBufferAttribute(position, i)
+            .applyAxisAngle(new Vector3(0, 1, 0), turn)
+            .toArray(),
+          color.getX(i),
+          color.getY(i),
+          color.getZ(i),
+        ]
+          .map((value) => (Math.round(value * 1000) + 0).toString())
+          .join(),
+      ).sort();
+    expect(corners(Math.PI / 2)).toEqual(corners(0));
+    model.pose({ phase: 1 });
+    expect(gem.rotation.y).toBeCloseTo(Math.PI / 2);
+    model.dispose();
   });
 });
 
