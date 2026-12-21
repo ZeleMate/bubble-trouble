@@ -13,7 +13,7 @@ import { chromium } from "@playwright/test";
 import { createServer } from "vite";
 import { RETRO_TILE_SIZE } from "../src/render/retro/spriteManifest.js";
 import type { BakeRequest } from "./sprites/bakePage.js";
-import { CAST_SPRITES } from "./sprites/castFrames.js";
+import { BAKED_CREATURES, CAST_SPRITES } from "./sprites/castFrames.js";
 import {
   createContactSheet,
   mergeManifest,
@@ -65,9 +65,10 @@ async function bakeCast(): Promise<BakedSprite[]> {
 
       const baked: BakedSprite[] = [];
       for (const sprite of CAST_SPRITES) {
-        const requests: BakeRequest[] = sprite.poses.map((pose) => ({
+        const requests: BakeRequest[] = sprite.poses.map((pose, i) => ({
           creature: sprite.creature,
-          inBubble: sprite.inBubble,
+          shell: sprite.shell,
+          frame: i,
           pose,
           size: RENDER_SIZE,
         }));
@@ -113,7 +114,7 @@ const existing: unknown = existsSync(manifestPath)
   : undefined;
 
 const baked = await bakeCast();
-const sheets = [packSheet("pip", baked), packSheet("drift_urchin", baked)];
+const sheets = BAKED_CREATURES.map((creature) => packSheet(creature, baked));
 const manifest = mergeManifest(existing, sheets);
 
 mkdirSync(outDir, { recursive: true });

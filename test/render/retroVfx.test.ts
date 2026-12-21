@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 
 import {
   AMBIENT_BUBBLE_DIAMETERS,
+  AMBIENT_BUBBLE_PADDING,
+  AMBIENT_WOBBLE_STEPS,
   CAPTURE_FLASH_FRAME_COUNT,
   SCATTER_STAR_COLORS,
   STARBURST_FRAME_COUNT,
@@ -10,6 +12,7 @@ import {
   getEnemySilhouetteBuffer,
   getScatterStarBuffer,
   getStarburstBuffer,
+  pickScatterStarColor,
   planScorePopupGlyphs,
 } from "../../src/render/retro/retroVfx.js";
 import type { PixelBuffer } from "../../src/render/retro/spriteManifest.js";
@@ -26,9 +29,21 @@ function countOpaquePixels(buf: PixelBuffer): number {
 }
 
 describe("Retro 1996 arcade VFX rasterizer", () => {
-  it("bakes and caches chunky yellow starbursts for pop, crush, and combo variants", () => {
-    for (const variant of ["pop", "crush", "combo"] as const) {
-      const expectedSize = variant === "pop" ? 48 : 56;
+  it("bakes and caches orange starbursts that grow from pop to crush to combo", () => {
+    for (const [variant, expectedSize] of [
+      ["pop", 48],
+      ["crush", 68],
+      ["combo", 80],
+    ] as const) {
+      const flare = getStarburstBuffer(variant, 1);
+      let orange = 0;
+      for (let i = 0; i < flare.data.length; i += 4) {
+        const [r = 0, g = 0, b = 0, a = 0] = flare.data.subarray(i, i + 4);
+        if (a > 200 && r > 180 && r > g + 40 && g > b) {
+          orange += 1;
+        }
+      }
+      expect(orange / countOpaquePixels(flare)).toBeGreaterThan(0.5);
       for (let f = 0; f < STARBURST_FRAME_COUNT; f += 1) {
         const buf = getStarburstBuffer(variant, f);
         expect(buf.width).toBe(expectedSize);
@@ -41,8 +56,12 @@ describe("Retro 1996 arcade VFX rasterizer", () => {
 
   it("bakes and caches black-outlined 5-pointed scatter stars across colors, sizes, and rotation steps", () => {
     for (const color of SCATTER_STAR_COLORS) {
-      for (const size of ["sm", "md", "lg"] as const) {
-        const expected = size === "sm" ? 12 : size === "md" ? 16 : 20;
+      for (const [size, expected] of [
+        ["sm", 12],
+        ["md", 16],
+        ["lg", 20],
+        ["xl", 26],
+      ] as const) {
         for (const rot of [0, 1, 2, 3] as const) {
           const buf = getScatterStarBuffer(color, size, rot);
           expect(buf.width).toBe(expected);
@@ -57,13 +76,14 @@ describe("Retro 1996 arcade VFX rasterizer", () => {
   it("bakes and caches hollow thin-rimmed 18-26 px ambient bubbles with clear interiors", () => {
     for (const d of AMBIENT_BUBBLE_DIAMETERS) {
       const buf = getAmbientBubbleBuffer(d);
-      expect(buf.width).toBe(d);
-      expect(buf.height).toBe(d);
+      const size = d + AMBIENT_BUBBLE_PADDING * 2;
+      expect(buf.width).toBe(size);
+      expect(buf.height).toBe(size);
       expect(getAmbientBubbleBuffer(d)).toBe(buf);
 
       // Center pixel of a hollow air bubble should stay nearly transparent
-      const cx = Math.floor(d / 2);
-      const centerAlpha = buf.data[(cx * d + cx) * 4 + 3] ?? 0;
+      const cx = Math.floor(size / 2);
+      const centerAlpha = buf.data[(cx * size + cx) * 4 + 3] ?? 0;
       expect(centerAlpha).toBeLessThan(30);
 
       // Rim pixels should be semi-translucent (non-zero, not solid)
@@ -75,6 +95,49 @@ describe("Retro 1996 arcade VFX rasterizer", () => {
       }
       expect(rimCount).toBeGreaterThan(24);
     }
+  });
+
+  it("stretches the air bubble outline wide and tall over one wobble, inside its padding", () => {
+    const extent = (step: number): { width: number; height: number } => {
+      const { width: size, data } = getAmbientBubbleBuffer(26, step);
+      const xs: number[] = [];
+      const ys: number[] = [];
+      for (let i = 0; i < size * size; i += 1) {
+        if ((data[i * 4 + 3] ?? 0) > 60) {
+          xs.push(i % size);
+          ys.push(Math.floor(i / size));
+        }
+      }
+      expect(Math.min(...xs, ...ys)).toBeGreaterThan(0);
+      expect(Math.max(...xs, ...ys)).toBeLessThan(size - 1);
+      return {
+        width: Math.max(...xs) - Math.min(...xs),
+        height: Math.max(...ys) - Math.min(...ys),
+      };
+    };
+    const wide = extent(0);
+    const tall = extent(AMBIENT_WOBBLE_STEPS / 2);
+    expect(wide.width).toBeGreaterThan(wide.height + 2);
+    expect(tall.height).toBeGreaterThan(tall.width + 2);
+    // The wobble loops without a jump, whichever way it is counted.
+    expect(getAmbientBubbleBuffer(26, AMBIENT_WOBBLE_STEPS)).toBe(
+      getAmbientBubbleBuffer(26, 0),
+    );
+    expect(getAmbientBubbleBuffer(26, -1)).toBe(
+      getAmbientBubbleBuffer(26, AMBIENT_WOBBLE_STEPS - 1),
+    );
+  });
+
+  it("never gives a hit stars that match the seabed", () => {
+    const colorsOn = (theme: Parameters<typeof pickScatterStarColor>[0]) =>
+      new Set(
+        Array.from({ length: 20 }, (_, seed) =>
+          pickScatterStarColor(theme, seed),
+        ),
+      );
+    expect(colorsOn("act1_shallows")).toEqual(new Set(SCATTER_STAR_COLORS));
+    expect(colorsOn("act2_coral")).not.toContain("#FF384B");
+    expect(colorsOn("act3_kelp")).not.toContain("#FF3EA5");
   });
 
   it("bakes and caches capture flashes, rings, enemy silhouettes, and rainbow score popup glyphs", () => {

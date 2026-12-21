@@ -1,10 +1,15 @@
 /**
- * Renderer-only memory of which way Pip and the Drift Urchins are drawn.
+ * Renderer-only memory of which way Pip and the Enemies are drawn.
  * The simulation turns them instantly; this steps the drawing through the
- * in-between angles and remembers when Pip last moved or pushed. Nothing here
- * feeds back into the simulation or delays input.
+ * in-between angles and remembers when Pip last moved or pushed, and when an
+ * Enemy began to act. Nothing here feeds back into the simulation or delays input.
  */
-import type { CardinalDir, RunState } from "../../sim/index.js";
+import type {
+  CardinalDir,
+  EnemyState,
+  EnemyTelegraphKind,
+  RunState,
+} from "../../sim/index.js";
 
 /** Drawn heading in eighths of a turn: 0 right, 2 up, 4 left, 6 down; odd values are in-between. */
 export type CastView = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7;
@@ -13,6 +18,8 @@ export type CastView = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7;
 export const TURN_STEP_TICKS = 4;
 /** How long Pip's whole push animation takes. */
 export const PIP_PUSH_TICKS = 18;
+/** How long an Enemy's strike and recovery stay on screen after its warning. */
+export const ENEMY_STRIKE_TICKS = 9;
 /** Pip keeps swimming this long after the last movement, so tiny stops do not flicker. */
 export const SWIM_HOLD_TICKS = 3;
 
@@ -43,14 +50,29 @@ export interface PipMotion {
   readonly pushCooldownTicks: number;
 }
 
+/** An Enemy's warning before it pushes or spits, and the strike that follows. */
+export interface AttackState {
+  readonly kind: EnemyTelegraphKind;
+  readonly dir: CardinalDir;
+  readonly startTick: number;
+  /** How long the warning lasts. */
+  readonly warningTicks: number;
+}
+
+export interface EnemyMotion {
+  readonly turn: TurnState;
+  readonly attack: AttackState | null;
+}
+
 export interface CastMotion {
   readonly pip: PipMotion | null;
-  readonly urchins: ReadonlyMap<number, TurnState>;
+  /** Active Enemies by entity ID. */
+  readonly enemies: ReadonlyMap<number, EnemyMotion>;
 }
 
 export const INITIAL_CAST_MOTION: CastMotion = Object.freeze({
   pip: null,
-  urchins: new Map<number, TurnState>(),
+  enemies: new Map<number, EnemyMotion>(),
 });
 
 export function viewForDir(dir: CardinalDir): CastView {
@@ -106,6 +128,30 @@ function advancePip(
   };
 }
 
+function advanceAttack(
+  prev: AttackState | null,
+  enemy: EnemyState,
+  tick: number,
+): AttackState | null {
+  const { telegraphKind: kind, telegraphTicksRemaining: remaining } = enemy;
+  if (kind !== undefined && remaining !== undefined) {
+    const ongoing =
+      prev !== null &&
+      prev.kind === kind &&
+      prev.dir === enemy.dir &&
+      tick < prev.startTick + prev.warningTicks;
+    return ongoing
+      ? prev
+      : { kind, dir: enemy.dir, startTick: tick, warningTicks: remaining };
+  }
+  // The strike plays out unless the Enemy turns away.
+  return prev !== null &&
+    prev.dir === enemy.dir &&
+    tick < prev.startTick + prev.warningTicks + ENEMY_STRIKE_TICKS
+    ? prev
+    : null;
+}
+
 /** Advance the drawn headings for one rendered frame. Repeating a tick changes nothing. */
 export function advanceCastMotion(
   prev: CastMotion,
@@ -113,22 +159,18 @@ export function advanceCastMotion(
   currState: Readonly<RunState>,
   instant: boolean,
 ): CastMotion {
-  const urchins = new Map<number, TurnState>();
+  const enemies = new Map<number, EnemyMotion>();
   for (const enemy of currState.arena.enemies) {
-    if (enemy.archetype === "urchin" && enemy.state === "active") {
-      urchins.set(
-        enemy.entityId,
-        advanceTurn(
-          prev.urchins.get(enemy.entityId),
-          enemy.dir,
-          currState.tick,
-          instant,
-        ),
-      );
+    if (enemy.state === "active") {
+      const before = prev.enemies.get(enemy.entityId);
+      enemies.set(enemy.entityId, {
+        turn: advanceTurn(before?.turn, enemy.dir, currState.tick, instant),
+        attack: advanceAttack(before?.attack ?? null, enemy, currState.tick),
+      });
     }
   }
   return {
     pip: advancePip(prev.pip, prevState, currState, instant),
-    urchins,
+    enemies,
   };
 }
