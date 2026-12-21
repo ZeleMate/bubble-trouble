@@ -4,6 +4,7 @@ export {
   TRAPPED_CAST_SCALE,
   createBubbleShell,
   createHatchingShell,
+  createPearlShell,
   type HatchingShell,
 } from "./bubbleShell.js";
 export { createPipModel } from "./pip.js";
@@ -12,3 +13,10 @@ export { createPinchCrabModel } from "./pinchCrab.js";
 export { createInkSquidModel } from "./inkSquid.js";
 export { createVoltJellyModel } from "./voltJelly.js";
 export { createInkTrapModel } from "./inkTrap.js";
+export {
+  createDynamiteModel,
+  createJewelModel,
+  type DynamiteKind,
+} from "./items.js";
+export { createDrifterModel, type DrifterGlyph } from "./drifters.js";
+export { createAmmoSpawnerModel, createCurrentModel } from "./seabedProps.js";

@@ -26,6 +26,8 @@ const SHELL = new Color("#d3121f");
 const SHELL_DEEP = new Color("#6d0718");
 const SHELL_RIDGE = new Color("#ff8a78");
 const BELLY = new Color("#ffc9a0");
+// A gold rim keeps the red shell apart from the scarlet Act 2 floor.
+const SHELL_EDGE = new Color("#ffb830");
 const CLAW = "#f0281e";
 const CLAW_TIP = "#fff0d8";
 const LEG = "#b80f22";
@@ -60,7 +62,11 @@ export function createPinchCrabModel(
       .copy(BELLY)
       .lerp(SHELL, smoothstep(-0.5, -0.12, y))
       .lerp(SHELL_DEEP, 0.75 * (1 - rib(x, z)) * smoothstep(0.35, 0.8, edge))
-      .lerp(SHELL_RIDGE, 0.5 * smoothstep(0.78, 1, rib(x, z)) * edge);
+      .lerp(SHELL_RIDGE, 0.5 * smoothstep(0.78, 1, rib(x, z)) * edge)
+      .lerp(
+        SHELL_EDGE,
+        0.9 * smoothstep(0.8, 0.97, edge) * smoothstep(-0.3, 0, y),
+      );
   });
   body.add(
     new Mesh(
