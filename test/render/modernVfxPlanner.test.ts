@@ -22,7 +22,10 @@ import {
 import { MeshStandardNodeMaterial } from "three/webgpu";
 import { uniform } from "three/tsl";
 import { describe, expect, it, vi } from "vitest";
-import { arenaTileToWorld } from "../../src/render/modern/cameraPlanner.js";
+import {
+  arenaTileToWorld,
+  CAMERA_FOV_DEG,
+} from "../../src/render/modern/cameraPlanner.js";
 import { ModernRenderer } from "../../src/render/modern/modernRenderer.js";
 import { GlbModelRegistry } from "../../src/render/modern/modelRegistry.js";
 import {
@@ -107,7 +110,9 @@ function createFakeMaterials(): {
     uCamPos,
     uPipPos,
     cameraRayFadeNode: uCamPos.length(),
-    bubblePhysical: bubbleTiers[0],
+    bubblePearl: bubbleTiers[0],
+    trappedShell: bubbleTiers[0],
+    incubatingShell: bubbleTiers[1],
     getBubbleTierMaterial(remainingBounces) {
       if (remainingBounces >= 3) return bubbleTiers[3];
       if (remainingBounces === 2) return bubbleTiers[2];
@@ -121,6 +126,8 @@ function createFakeMaterials(): {
     kelpSway,
     snellsWindowCanopy: canopy,
     godRayCurtain: godRay,
+    mantaGlide: coralSss,
+    fishSwim: coralSss,
     aimThread,
     aimTargetRipple,
     telegraphFissure,
@@ -759,7 +766,8 @@ describe("Modern 3D VFX planner and ModernRenderer", () => {
     await renderer.mount(container);
     expect(container.querySelector("canvas")).toBe(fakeBackend.backend.canvas);
     expect(captured.scene).not.toBeNull();
-    expect(captured.camera?.fov).toBe(57);
+    // Mounts in the default raised view.
+    expect(captured.camera?.fov).toBe(CAMERA_FOV_DEG);
 
     const classicBase = createInitialRunState(ACT1_CLASSIC_LEVELS, {
       mode: "classic",

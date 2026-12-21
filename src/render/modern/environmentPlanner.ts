@@ -1,4 +1,5 @@
 import type { LevelTheme } from "../../sim/index.js";
+import { isWithinThirdPersonReach } from "./cameraPlanner.js";
 import { getModernThemePalette, type ModernThemePalette } from "./palette3d.js";
 
 export interface FlagstoneVariation {
@@ -73,9 +74,6 @@ export interface PlannedGodRay3d {
   readonly z: number;
   readonly width: number;
   readonly height: number;
-  readonly yaw: number;
-  readonly tiltZ: number;
-  readonly tiltX: number;
 }
 
 export interface CathedralEnvironmentLayout {
@@ -130,6 +128,34 @@ export const SANCTUARY_BRAZIER_COORDS: readonly {
   { x: -8.85, y: 0.24, z: 6.35 },
   { x: 8.85, y: 0.24, z: 6.35 },
 ]);
+
+/** Room between the third-person camera and anything tall enough to hide Pip. */
+const LENS_CLEARANCE = 1.2;
+/** Scenery the camera can pass over stays below this height. */
+const LOW_SCENERY_TOP = 0.2;
+/** Heights of the reef models at scale 1. */
+const STAGHORN_HEIGHT = 1.45;
+const TABLE_CORAL_HEIGHT = 1.05;
+const ANEMONE_HEIGHT = 0.75;
+const CLAM_HEIGHT = 0.95;
+
+/** Shrink a reef model that the third-person camera can pass over. */
+function clearOfLens(
+  x: number,
+  yBase: number,
+  z: number,
+  modelHeight: number,
+  scale: number,
+): number {
+  return isWithinThirdPersonReach(x, z, LENS_CLEARANCE)
+    ? Math.min(scale, (LOW_SCENERY_TOP - yBase) / modelHeight)
+    : scale;
+}
+
+/** The corner of the seabed behind the Reef Radar in the raised view. */
+function isBehindRadar(x: number, z: number): boolean {
+  return x > 5 && z > 4;
+}
 
 function hashUnit(a: number, b: number, seed: number): number {
   let h =
@@ -339,9 +365,13 @@ export function planCathedralEnvironment(
     const x = Math.cos(angle) * 25.0 * radScale;
     const z = Math.sin(angle) * 22.0 * radScale;
     const isBroken = i % 3 === 1;
-    const height = isBroken
-      ? 9.0 + hashUnit(i, 12, seed) * 4.2
-      : 16.5 + hashUnit(i, 13, seed) * 5.8;
+    // The raised camera stands on the south side, so columns there are only stumps.
+    const height =
+      z > 6
+        ? 3.2 + hashUnit(i, 12, seed) * 1.6
+        : isBroken
+          ? 9.0 + hashUnit(i, 12, seed) * 4.2
+          : 16.5 + hashUnit(i, 13, seed) * 5.8;
     columns.push({
       x,
       yBase: -4.4,
@@ -349,7 +379,7 @@ export function planCathedralEnvironment(
       radius: 0.92 + hashUnit(i, 14, seed) * 0.34,
       height,
       yaw: angle,
-      isBroken,
+      isBroken: isBroken || z > 6,
     });
   }
 
@@ -384,7 +414,7 @@ export function planCathedralEnvironment(
     const z = Math.sin(angle) * rz * jitter;
     const yTop =
       ring === 0
-        ? -0.95 + hashUnit(i, 32, seed) * 0.45
+        ? -1.35 + hashUnit(i, 32, seed) * 0.45
         : -2.45 + hashUnit(i, 33, seed) * 1.1;
     const scaleXZ = 1.85 + hashUnit(i, 34, seed) * 1.35;
     const scaleY = 1.2 + hashUnit(i, 35, seed) * 0.9;
@@ -406,7 +436,7 @@ export function planCathedralEnvironment(
 
   for (let i = 0; i < strataLedges.length; i += 1) {
     const ledge = strataLedges[i];
-    if (ledge === undefined) continue;
+    if (ledge === undefined || isBehindRadar(ledge.x, ledge.z)) continue;
 
     const r1 = hashUnit(i, 41, seed);
     const r2 = hashUnit(i, 42, seed);
@@ -418,7 +448,13 @@ export function planCathedralEnvironment(
         x: ledge.x + ox,
         y: ledge.yTop,
         z: ledge.z + oz,
-        scale: (isCoralGarden ? 0.95 : 0.72) + r2 * 0.65,
+        scale: clearOfLens(
+          ledge.x + ox,
+          ledge.yTop,
+          ledge.z + oz,
+          STAGHORN_HEIGHT,
+          (isCoralGarden ? 0.95 : 0.72) + r2 * 0.65,
+        ),
         yaw: r1 * Math.PI * 2,
         tint: lerpHex(
           palette.colonnadeColor,
@@ -433,7 +469,13 @@ export function planCathedralEnvironment(
         x: ledge.x - ox * 0.85,
         y: ledge.yTop,
         z: ledge.z - oz * 0.85,
-        scale: 0.5 + hashUnit(i, 43, seed) * 0.36,
+        scale: clearOfLens(
+          ledge.x - ox * 0.85,
+          ledge.yTop,
+          ledge.z - oz * 0.85,
+          TABLE_CORAL_HEIGHT,
+          0.5 + hashUnit(i, 43, seed) * 0.36,
+        ),
         yaw: hashUnit(i, 44, seed) * Math.PI * 2,
         tint: lerpHex(
           palette.colonnadeColor,
@@ -448,7 +490,13 @@ export function planCathedralEnvironment(
         x: ledge.x + ox * 0.5,
         y: ledge.yTop,
         z: ledge.z - oz * 0.5,
-        scale: (isAbyssOrBiolum ? 0.9 : 0.68) + r2 * 0.55,
+        scale: clearOfLens(
+          ledge.x + ox * 0.5,
+          ledge.yTop,
+          ledge.z - oz * 0.5,
+          ANEMONE_HEIGHT,
+          (isAbyssOrBiolum ? 0.9 : 0.68) + r2 * 0.55,
+        ),
         yaw: r2 * Math.PI * 2,
         tint: palette.coralAccent,
       });
@@ -464,36 +512,32 @@ export function planCathedralEnvironment(
         x: ledge.x - ox * 0.4,
         y: ledge.yTop,
         z: ledge.z + oz * 0.4,
-        scale: 0.8 + r1 * 0.45,
+        scale: clearOfLens(
+          ledge.x - ox * 0.4,
+          ledge.yTop,
+          ledge.z + oz * 0.4,
+          CLAM_HEIGHT,
+          0.8 + r1 * 0.45,
+        ),
         yaw: Math.atan2(-ledge.z, -ledge.x) + (r2 - 0.5) * 0.5,
         tint: lerpHex(palette.colonnadeColor, palette.coralAccent, 0.35),
       });
     }
 
-    const isSouthForeground = ledge.z > 4.5;
-    const allowSouthKelp = isSouthForeground && Math.abs(ledge.x) > 10.5;
-    const kelpCopies = isVolcanic
-      ? 0
-      : isSouthForeground
-        ? allowSouthKelp
-          ? 1
-          : 0
-        : isKelpHeavy
-          ? 2
-          : i % 2 === 0
-            ? 1
-            : 0;
+    // Kelp is too tall for the camera's path, so it only grows on the outer ledges.
+    const kelpCopies =
+      isVolcanic || ledge.z > 6 ? 0 : isKelpHeavy ? 3 : i % 4 === 1 ? 2 : 1;
     for (let k = 0; k < kelpCopies; k += 1) {
       const kAngle = hashUnit(i, 51 + k, seed) * Math.PI * 2;
       const kRad = ledge.scaleXZ * (0.28 + k * 0.16);
-      const kelpHeight = isSouthForeground
-        ? 1.6 + hashUnit(i, 61 + k, seed) * 0.8
-        : (isKelpHeavy ? 5.2 : 3.4) + hashUnit(i, 61 + k, seed) * 3.2;
+      const x = ledge.x + Math.cos(kAngle) * kRad;
+      const z = ledge.z + Math.sin(kAngle) * kRad;
+      if (isWithinThirdPersonReach(x, z, LENS_CLEARANCE)) continue;
       kelpCurtains.push({
-        x: ledge.x + Math.cos(kAngle) * kRad,
+        x,
         y: ledge.yTop,
-        z: ledge.z + Math.sin(kAngle) * kRad,
-        height: kelpHeight,
+        z,
+        height: (isKelpHeavy ? 5.2 : 3.4) + hashUnit(i, 61 + k, seed) * 3.2,
         widthScale: 0.85 + hashUnit(i, 71 + k, seed) * 0.55,
         yaw: kAngle,
         tint: lerpHex(
@@ -505,19 +549,17 @@ export function planCathedralEnvironment(
     }
   }
 
-  // 6. 8 angled soft cathedral god-ray curtains surrounding the arena across all 4 quadrants
+  // 6. Shafts of sunlight around all four sides. They fan out from the bright window
+  // overhead, and turn to face the camera (see `aimGodRay`).
   for (let i = 0; i < 8; i += 1) {
     const angle = (i / 8) * Math.PI * 2 + 0.35;
-    const dist = 11.8 + (i % 2) * 5.2;
+    const spread = 1 + (i % 2) * 0.32;
     godRays.push({
-      x: Math.cos(angle) * dist,
-      y: 8.5,
-      z: Math.sin(angle) * (dist * 0.78),
-      width: 4.2 + (i % 3) * 1.1,
-      height: 19,
-      yaw: angle + Math.PI * 0.38,
-      tiltZ: 0.24,
-      tiltX: 0.1,
+      x: Math.cos(angle) * 14.2 * spread,
+      y: 6.5,
+      z: Math.sin(angle) * 11.6 * spread,
+      width: 3.4 + (i % 3) * 1.3,
+      height: 21,
     });
   }
 
@@ -537,6 +579,47 @@ export function planCathedralEnvironment(
   return layout;
 }
 
+/** Middle of the open lane between the inner and outer columns. */
+const WILDLIFE_LANE_X = 19.6;
+const WILDLIFE_LANE_Z = 17.3;
+
+/** Which way an animal faces while it follows the lane counter-clockwise. */
+function laneHeading(angle: number): number {
+  return Math.atan2(
+    -Math.sin(angle) * WILDLIFE_LANE_X,
+    Math.cos(angle) * WILDLIFE_LANE_Z,
+  );
+}
+
+/** Where the sun stands above the middle of the Arena; all shafts lead there. */
+const SUN_WINDOW_HEIGHT = 34;
+
+/**
+ * Turn a shaft of light to face the camera and lean it away from the window overhead, so
+ * it is never seen edge-on. `opening` closes shafts on the viewer's side of the Arena,
+ * which would lay a haze over the maze.
+ */
+export function aimGodRay(
+  ray: PlannedGodRay3d,
+  camera: { readonly x: number; readonly z: number },
+  ahead: { readonly x: number; readonly z: number },
+): {
+  readonly yaw: number;
+  readonly lean: number;
+  readonly opening: number;
+} {
+  const yaw = Math.atan2(camera.x - ray.x, camera.z - ray.z);
+  // How far to the right of the window the shaft stands, as the camera sees it.
+  const sideways = ray.x * Math.cos(yaw) - ray.z * Math.sin(yaw);
+  const beyondMiddle =
+    (ray.x * ahead.x + ray.z * ahead.z) / Math.hypot(ray.x, ray.z);
+  return {
+    yaw,
+    lean: Math.atan2(sideways, SUN_WINDOW_HEIGHT),
+    opening: Math.min(1, Math.max(0, (beyondMiddle + 0.25) / 0.4)),
+  };
+}
+
 /**
  * Plan distant gliding manta-ray silhouettes and swirling schools of reef fish
  * that accelerate and dart outward on Dynamite detonations or Kraken slams.
@@ -552,25 +635,21 @@ export function planDistantWildlife(
       ? Math.min(1, scareSec / 2.5)
       : 0;
 
+  // Everything swims in the open lane between the two rings of columns, outside the reach
+  // of the third-person camera.
   const mantas: PlannedWildlifeActor3d[] = [];
   for (let i = 0; i < 3; i += 1) {
-    const speed = (0.14 + i * 0.03) * (1 + safeScare * 1.8);
-    const angle = t * speed + i * ((Math.PI * 2) / 3);
-    const radiusX = 22.5 + i * 3.0 + safeScare * 6.5;
-    const radiusZ = 18.5 + i * 2.6 + safeScare * 5.5;
-    const x = Math.cos(angle) * radiusX;
-    const z = Math.sin(angle) * radiusZ;
-    const y =
-      6.2 + i * 1.4 + Math.sin(t * 0.9 + i * 2.1) * 0.75 + safeScare * 1.8;
-    const dx = -Math.sin(angle) * radiusX;
-    const dz = Math.cos(angle) * radiusZ;
+    const angle =
+      t * 0.07 * (1 + i * 0.12) + i * ((Math.PI * 2) / 3) + safeScare * 0.5;
+    const swimY = 4.4 + i * 1.5 + Math.sin(t * 0.4 + i * 2.1) * 0.7;
     mantas.push({
-      x,
-      y,
-      z,
-      yaw: Math.atan2(dx, dz),
-      roll: Math.sin(t * 1.4 + i) * 0.14 + safeScare * 0.25,
-      scale: 1.45 + (i % 2) * 0.35,
+      x: Math.cos(angle) * WILDLIFE_LANE_X,
+      y: swimY + safeScare * 1.8,
+      z: Math.sin(angle) * WILDLIFE_LANE_Z,
+      yaw: laneHeading(angle),
+      // Bank into the turn, as rays do.
+      roll: -0.16 + Math.sin(t * 0.5 + i) * 0.08 - safeScare * 0.25,
+      scale: 1.25 + (i % 2) * 0.3,
     });
   }
 
@@ -578,31 +657,27 @@ export function planDistantWildlife(
   for (let i = 0; i < 24; i += 1) {
     const school = i < 12 ? 0 : 1;
     const member = i % 12;
-    const schoolPhase =
-      t * (0.42 + school * 0.12) * (1 + safeScare * 2.2) + school * Math.PI;
-    const memberOffset = member * 0.22;
-    const angle = schoolPhase + memberOffset;
-    const radius =
-      12.8 +
-      school * 3.8 +
-      (member % 4) * 0.65 +
-      safeScare * (4.5 + (member % 3) * 1.2);
-    const x = Math.cos(angle) * radius;
-    const z = Math.sin(angle) * (radius * 0.78);
-    const y =
-      2.6 +
-      school * 2.8 +
-      Math.sin(t * 2.4 + member * 0.7) * 0.45 +
-      ((member % 3) - 1) * 0.42;
-    const dx = -Math.sin(angle) * radius;
-    const dz = Math.cos(angle) * (radius * 0.78);
+    // A loose, tapered school: ranks behind the leader, wider in the middle.
+    const rank = Math.floor((member + 1) / 3);
+    const side = ((member + 1) % 3) - 1;
+    const angle =
+      t * (0.13 + school * 0.03) -
+      rank * 0.055 +
+      school * Math.PI +
+      0.9 * safeScare;
+    const spread =
+      side * (0.55 + (hashUnit(member, school, 211) - 0.5) * 0.5) +
+      safeScare * side * 1.4;
+    const lift =
+      (hashUnit(member, school, 223) - 0.5) * 1.3 +
+      Math.sin(t * 1.3 + member * 0.7) * 0.12;
     reefFish.push({
-      x,
-      y,
-      z,
-      yaw: Math.atan2(dx, dz),
-      roll: Math.sin(t * 6.5 + i) * 0.12,
-      scale: 0.72 + (member % 3) * 0.14,
+      x: Math.cos(angle) * (WILDLIFE_LANE_X - 0.6 + spread),
+      y: 2.3 + school * 1.5 + lift,
+      z: Math.sin(angle) * (WILDLIFE_LANE_Z - 0.6 + spread),
+      yaw: laneHeading(angle),
+      roll: 0,
+      scale: 0.95 + hashUnit(member, school, 227) * 0.5,
     });
   }
 

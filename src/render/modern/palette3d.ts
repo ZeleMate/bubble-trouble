@@ -96,6 +96,23 @@ export const MODERN_ENTITY_COLORS = Object.freeze({
   blastOuter: "#FF4D29",
 });
 
+/** Core and rim colours of a pearl Bubble, by remaining bounces. */
+export const BUBBLE_PEARLS = Object.freeze({
+  0: Object.freeze({ core: "#C5C6EA", rim: "#4F62CC" }),
+  1: Object.freeze({ core: "#74BEFA", rim: "#0F55BE" }),
+  2: Object.freeze({ core: "#C09BF8", rim: "#5A16BE" }),
+  3: Object.freeze({ core: "#EDB138", rim: "#B86606" }),
+});
+
+/** Hull colours of Dynamite: as bright as the pearls, since it is a wall of the maze too. */
+export const DYNAMITE_HULLS = Object.freeze({
+  dynamite_std: "#FF8E70",
+  dynamite_super: "#FFA24D",
+});
+
+/** Share of a pearl's own colour that glows, so its shaded side stays milky. */
+export const PEARL_GLOW = 0.16;
+
 /** Quality matrix preset calibrated for Apple Silicon WebGPU (high) and battery / WebGL2 fallback (balanced). */
 export interface QualityPresetConfig {
   readonly quality: "high" | "balanced";
@@ -112,6 +129,7 @@ export interface QualityPresetConfig {
   readonly bloomRadius: number;
   readonly bloomThreshold: number;
   readonly causticLayers: 1 | 2;
+  /** `physical` adds a clear coat with sharp reflections to pearl Bubbles. */
   readonly bubbleMaterialMode: "physical" | "fresnel";
   readonly maxDynamicLights: number;
   readonly particleScale: number;
@@ -193,8 +211,8 @@ export const MODERN_THEME_PALETTES: Readonly<
     waterHorizon: "#1487BE",
     waterDeep: "#0A4F8C",
     fogDensity: 0.04,
-    floorPrimary: "#1F5268",
-    floorAlt: "#28637A",
+    floorPrimary: "#143747",
+    floorAlt: "#1A4557",
     bedrock: "#174A60",
     seabed: "#6DB5A6",
     wallOuter: "#3A8C8C",
@@ -210,7 +228,7 @@ export const MODERN_THEME_PALETTES: Readonly<
     canopyKind: "snells_window",
     causticTint: "#7AEFFF",
     causticIntensity: 0.82,
-    causticArenaGain: 0.22,
+    causticArenaGain: 0.18,
     causticOuterGain: 0.58,
     sunColor: "#FFF2D2",
     sunIntensity: 3.6,
@@ -236,8 +254,8 @@ export const MODERN_THEME_PALETTES: Readonly<
     waterHorizon: "#A33A74",
     waterDeep: "#3B2480",
     fogDensity: 0.036,
-    floorPrimary: "#4C3A66",
-    floorAlt: "#5B4877",
+    floorPrimary: "#443460",
+    floorAlt: "#523F70",
     bedrock: "#6A3F6E",
     seabed: "#A86A92",
     wallOuter: "#95455C",
@@ -279,8 +297,8 @@ export const MODERN_THEME_PALETTES: Readonly<
     waterHorizon: "#1C9678",
     waterDeep: "#0A5560",
     fogDensity: 0.038,
-    floorPrimary: "#285A50",
-    floorAlt: "#336B5E",
+    floorPrimary: "#1D473E",
+    floorAlt: "#26564A",
     bedrock: "#1F6151",
     seabed: "#8FA872",
     wallOuter: "#33795D",
@@ -296,7 +314,7 @@ export const MODERN_THEME_PALETTES: Readonly<
     canopyKind: "snells_window",
     causticTint: "#7CF5B4",
     causticIntensity: 0.76,
-    causticArenaGain: 0.19,
+    causticArenaGain: 0.15,
     causticOuterGain: 0.52,
     sunColor: "#D8FFE6",
     sunIntensity: 2.85,
@@ -322,8 +340,8 @@ export const MODERN_THEME_PALETTES: Readonly<
     waterHorizon: "#3355C8",
     waterDeep: "#1A2378",
     fogDensity: 0.036,
-    floorPrimary: "#2E3C78",
-    floorAlt: "#3A4A8A",
+    floorPrimary: "#2A3770",
+    floorAlt: "#354482",
     bedrock: "#2E3F8C",
     seabed: "#5F74C4",
     wallOuter: "#4A4190",
@@ -365,8 +383,8 @@ export const MODERN_THEME_PALETTES: Readonly<
     waterHorizon: "#157C96",
     waterDeep: "#2C2390",
     fogDensity: 0.036,
-    floorPrimary: "#22447A",
-    floorAlt: "#2C528A",
+    floorPrimary: "#13274A",
+    floorAlt: "#192F56",
     bedrock: "#1F4A86",
     seabed: "#4A6CB8",
     wallOuter: "#3A4690",
@@ -382,7 +400,7 @@ export const MODERN_THEME_PALETTES: Readonly<
     canopyKind: "biolum_spores",
     causticTint: "#38F2D6",
     causticIntensity: 0.92,
-    causticArenaGain: 0.21,
+    causticArenaGain: 0.1,
     causticOuterGain: 0.62,
     sunColor: "#9EFFF0",
     sunIntensity: 2.95,
@@ -408,8 +426,8 @@ export const MODERN_THEME_PALETTES: Readonly<
     waterHorizon: "#93393A",
     waterDeep: "#331A4A",
     fogDensity: 0.038,
-    floorPrimary: "#4E3F4C",
-    floorAlt: "#5D4B57",
+    floorPrimary: "#43363F",
+    floorAlt: "#504049",
     bedrock: "#5E3A48",
     seabed: "#7A5A5E",
     wallOuter: "#7A3834",

@@ -578,7 +578,7 @@
   pointer-events: none;
   background: radial-gradient(
     circle closest-side,
-    rgba(3, 20, 42, 0.62) 80%,
+    rgba(3, 20, 42, 0.8) 80%,
     transparent 92%
   );
 }

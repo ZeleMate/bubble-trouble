@@ -12,7 +12,7 @@ export interface RenderFrame {
 /** Supported camera viewing modes across the Modern 3D renderer and UI settings. */
 export type CameraMode = "third_person" | "diorama" | "overhead";
 
-/** Cycle CameraMode in canonical V-hotkey order: 3rd-Person -> Diorama -> Overhead. */
+/** Cycle CameraMode in canonical V-hotkey order: Raised (diorama) -> Overhead -> 3rd-Person. */
 export function nextCameraMode(mode: CameraMode): CameraMode {
   switch (mode) {
     case "third_person":
@@ -47,7 +47,7 @@ export interface ResolvedRendererOptions {
 export const DEFAULT_RENDERER_OPTIONS: ResolvedRendererOptions = Object.freeze({
   reducedMotion: false,
   quality: "high",
-  cameraMode: "third_person",
+  cameraMode: "diorama",
   cameraYawSteps: 0,
   scanlines: false,
   retroScaling: "fit",

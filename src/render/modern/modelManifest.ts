@@ -6,6 +6,8 @@ export const MAX_MODEL_TEXTURE_DIM = 1024;
 export const MAX_ACTOR_TRIANGLES = 2500;
 export const MAX_KRAKEN_TRIANGLES = 8000;
 export const MAX_PROP_TRIANGLES = 500;
+/** Bubbles are the walls of the maze, so their outline has to look round. */
+export const MAX_BUBBLE_TRIANGLES = 1000;
 
 export const STANDARD_BOUNDING_ENVELOPE = Object.freeze({
   x: 0.9,
@@ -99,24 +101,28 @@ export const MODEL_BUDGETS: Readonly<Record<ModelId, ModelBudgetSpec>> =
     ),
     ink_trap: makeBudget("ink_trap", "actor", MAX_ACTOR_TRIANGLES),
 
-    bubble_clear: makeBudget("bubble_clear", "bubble", MAX_PROP_TRIANGLES),
+    bubble_clear: makeBudget("bubble_clear", "bubble", MAX_BUBBLE_TRIANGLES),
     bubble_bounce_1: makeBudget(
       "bubble_bounce_1",
       "bubble",
-      MAX_PROP_TRIANGLES,
+      MAX_BUBBLE_TRIANGLES,
     ),
     bubble_bounce_2: makeBudget(
       "bubble_bounce_2",
       "bubble",
-      MAX_PROP_TRIANGLES,
+      MAX_BUBBLE_TRIANGLES,
     ),
     bubble_bounce_3: makeBudget(
       "bubble_bounce_3",
       "bubble",
-      MAX_PROP_TRIANGLES,
+      MAX_BUBBLE_TRIANGLES,
     ),
-    dynamite_std: makeBudget("dynamite_std", "bubble", MAX_PROP_TRIANGLES),
-    dynamite_super: makeBudget("dynamite_super", "bubble", MAX_PROP_TRIANGLES),
+    dynamite_std: makeBudget("dynamite_std", "bubble", MAX_BUBBLE_TRIANGLES),
+    dynamite_super: makeBudget(
+      "dynamite_super",
+      "bubble",
+      MAX_BUBBLE_TRIANGLES,
+    ),
     jewel: makeBudget("jewel", "bubble", MAX_PROP_TRIANGLES),
 
     drifter_pearl: makeBudget("drifter_pearl", "drifter", MAX_ACTOR_TRIANGLES),

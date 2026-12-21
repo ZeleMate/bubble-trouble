@@ -464,51 +464,127 @@ export function createKelpRibbonGeometry(): BufferGeometry {
   return geo;
 }
 
-/** Sleek curved manta-ray silhouette for upper cathedral water column gliding. */
-export function createMantaSilhouetteGeometry(): BufferGeometry {
-  const body = new SphereGeometry(0.55, 8, 6);
-  body.scale(0.65, 0.22, 1.45);
+/** Half the thickness of a manta at `side` (0 = spine, 1 = wing tip) and `along` its chord. */
+function mantaThickness(side: number, along: number): number {
+  const chord = Math.sin(Math.PI * Math.min(1, Math.max(0, along)) ** 0.7);
+  return (0.2 * Math.max(0, 1 - side) ** 1.8 + 0.018 * (1 - side)) * chord;
+}
 
-  const wingL = createBishopLoftGeometry(
-    new CatmullRomCurve3([
-      new Vector3(0.1, 0, 0.2),
-      new Vector3(0.95, 0.08, 0.0),
-      new Vector3(1.65, 0.16, -0.45),
-    ]),
-    4,
-    4,
-    (t) => 0.24 * (1 - t * 0.85),
-  );
-  const wingR = createBishopLoftGeometry(
-    new CatmullRomCurve3([
-      new Vector3(-0.1, 0, 0.2),
-      new Vector3(-0.95, 0.08, 0.0),
-      new Vector3(-1.65, 0.16, -0.45),
-    ]),
-    4,
-    4,
-    (t) => 0.24 * (1 - t * 0.85),
-  );
+/**
+ * Gliding manta ray, nose at +Z: a flat body that runs into swept, pointed wings, two horns
+ * beside the mouth and a long thin tail. `uv.x` runs from wing tip to wing tip.
+ */
+export function createMantaGeometry(): BufferGeometry {
+  const spanSteps = 12;
+  const chordSteps = 6;
+  const sheet = (sign: 1 | -1): BufferGeometry => {
+    const geo = new PlaneGeometry(2, 1, spanSteps, chordSteps);
+    deformPositions(geo, (x, y, _z, set) => {
+      const side = Math.abs(x);
+      const along = 0.5 - y;
+      // The front edge sweeps back to the tip; the back edge curves in behind the wing.
+      const front = 0.72 - 0.95 * side ** 1.7;
+      const back = -0.62 + 0.42 * Math.sin(Math.PI * side ** 0.8) - 0.1 * side;
+      set(
+        x * 1.65,
+        sign * mantaThickness(side, along) + 0.1 * side * side,
+        front + (Math.min(back, front) - front) * along,
+      );
+    });
+    if (sign < 0) {
+      // Seen from below, so the triangles have to turn over.
+      const index = geo.getIndex();
+      for (let i = 0; index !== null && i < index.count; i += 3) {
+        const first = index.getX(i);
+        index.setX(i, index.getX(i + 1));
+        index.setX(i + 1, first);
+      }
+      geo.computeVertexNormals();
+    }
+    return geo;
+  };
+  const horn = (side: 1 | -1): BufferGeometry =>
+    createBishopLoftGeometry(
+      new CatmullRomCurve3([
+        new Vector3(side * 0.2, 0, 0.6),
+        new Vector3(side * 0.24, -0.02, 0.82),
+        new Vector3(side * 0.17, -0.04, 0.98),
+      ]),
+      3,
+      4,
+      (t) => 0.055 * (1 - t * 0.6),
+    );
   const tail = createBishopLoftGeometry(
     new CatmullRomCurve3([
       new Vector3(0, 0, -0.55),
-      new Vector3(0, -0.04, -1.25),
-      new Vector3(0, 0.02, -1.95),
+      new Vector3(0, 0.03, -1.3),
+      new Vector3(0, -0.02, -2.1),
     ]),
+    5,
     4,
-    3,
-    (t) => 0.06 * (1 - t * 0.85),
+    (t) => 0.045 * (1 - t * 0.85),
   );
-  return normalizeAndMergeGeometries([body, wingL, wingR, tail]);
+  // Only the wings flap, so horns and tail sit on the spine.
+  const spineParts = [horn(1), horn(-1), tail];
+  spineParts.forEach(centreUv);
+  return normalizeAndMergeGeometries([sheet(1), sheet(-1), ...spineParts]);
 }
 
-/** Slender fusiform silver reef fish silhouette for animated schools. */
+/** Give every corner `uv.x = 0.5`, the spine of an animal. */
+function centreUv(geo: BufferGeometry): void {
+  const uvs = geo.getAttribute("uv");
+  for (let i = 0; i < uvs.count; i += 1) {
+    uvs.setX(i, 0.5);
+  }
+}
+
+/** Slim reef fish, nose at +Z: a body that tapers at both ends, a forked tail and fins. */
 export function createReefFishGeometry(): BufferGeometry {
-  const body = new SphereGeometry(0.16, 5, 4);
-  body.scale(0.42, 0.65, 1.5);
-  const tail = new BoxGeometry(0.03, 0.22, 0.16);
-  tail.translate(0, 0, -0.26);
-  return normalizeAndMergeGeometries([body, tail]);
+  const body = createBishopLoftGeometry(
+    new CatmullRomCurve3([
+      new Vector3(0, 0, 0.3),
+      new Vector3(0, 0, 0),
+      new Vector3(0, 0, -0.28),
+    ]),
+    7,
+    6,
+    (t) => 0.012 + 0.098 * Math.sin(Math.PI * t ** 0.72) ** 0.9,
+  );
+  // Taller than wide.
+  body.scale(0.55, 1.05, 1);
+  body.computeVertexNormals();
+
+  // Flat fins, drawn from both sides.
+  const fin = (points: readonly (readonly [number, number])[]): number[] => {
+    const corners = points.map(([y, z]) => [0, y, z] as const);
+    return [...corners, ...corners.toReversed()].flat();
+  };
+  const fins = new BufferGeometry();
+  fins.setAttribute(
+    "position",
+    new Float32BufferAttribute(
+      [
+        ...fin([
+          [0, -0.24],
+          [0.15, -0.44],
+          [0.015, -0.34],
+        ]),
+        ...fin([
+          [0, -0.24],
+          [-0.015, -0.34],
+          [-0.15, -0.44],
+        ]),
+        ...fin([
+          [0.08, 0.1],
+          [0.17, -0.08],
+          [0.07, -0.13],
+        ]),
+      ],
+      3,
+    ),
+  );
+  fins.computeVertexNormals();
+  return normalizeAndMergeGeometries([body, fins]);
 }
 
 /**

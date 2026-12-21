@@ -13,7 +13,7 @@ import {
   createBrokenArchGeometry,
   createFlutedColumnGeometry,
   createKelpRibbonGeometry,
-  createMantaSilhouetteGeometry,
+  createMantaGeometry,
   createPearlClamGeometry,
   createReefFishGeometry,
   createSanctuaryBrazierGeometries,
@@ -24,7 +24,15 @@ import {
   normalizeAndMergeGeometries,
 } from "../../src/render/modern/environmentGeometry.js";
 import {
+  computeCameraPose,
+  createInitialCameraState,
+  isWithinThirdPersonReach,
+  projectWorldPointToNdc,
+  type CameraPose,
+} from "../../src/render/modern/cameraPlanner.js";
+import {
   SANCTUARY_BRAZIER_COORDS,
+  aimGodRay,
   computeFlagstoneVariation,
   planBrazierCelebrationBubbles,
   planCathedralEnvironment,
@@ -160,9 +168,15 @@ describe("360° Cathedral Environment & Reactivity Planner", () => {
     if (m2 === undefined || ms === undefined) {
       throw new Error("Expected manta");
     }
-    const calmRad = Math.hypot(m2.x, m2.z);
-    const scaredRad = Math.hypot(ms.x, ms.z);
-    expect(scaredRad).toBeGreaterThan(calmRad);
+    // Startled rays climb, startled schools spread out.
+    expect(ms.y).toBeGreaterThan(m2.y);
+    const width = (fish: readonly { x: number; z: number }[]): number => {
+      const reach = fish.map(({ x, z }) => Math.hypot(x, z));
+      return Math.max(...reach) - Math.min(...reach);
+    };
+    expect(width(scared.reefFish.slice(0, 3))).toBeGreaterThan(
+      width(calm2.reefFish.slice(0, 3)),
+    );
 
     const palette = getModernThemePalette("showcase_biolum");
     const motes0 = planPlanktonMotes(palette, 0, false);
@@ -204,7 +218,7 @@ describe("360° Cathedral Environment & Reactivity Planner", () => {
       createAnemoneRosetteGeometry(),
       createPearlClamGeometry(),
       createKelpRibbonGeometry(),
-      createMantaSilhouetteGeometry(),
+      createMantaGeometry(),
       createReefFishGeometry(),
     ];
     for (const geo of geos) {
@@ -227,5 +241,233 @@ describe("360° Cathedral Environment & Reactivity Planner", () => {
     assertValidGeometry(mergedBare);
     expect(mergedBare.attributes.color).toBeUndefined();
     mergedBare.dispose();
+  });
+
+  it("shapes tapered fish with a forked tail and rays with wide flat wings", () => {
+    const size = (geo: BufferGeometry): Vector3 => {
+      geo.computeBoundingBox();
+      return geo.boundingBox?.getSize(new Vector3()) ?? new Vector3();
+    };
+    /** Height of the body between two points along its length. */
+    const heightAt = (geo: BufferGeometry, from: number, to: number) => {
+      const pos = geo.getAttribute("position");
+      let top = 0;
+      for (let i = 0; i < pos.count; i += 1) {
+        if (pos.getZ(i) >= from && pos.getZ(i) <= to) {
+          top = Math.max(top, Math.abs(pos.getY(i)));
+        }
+      }
+      return top;
+    };
+
+    const fish = createReefFishGeometry();
+    expect(size(fish).z).toBeGreaterThan(size(fish).y * 2);
+    expect(size(fish).y).toBeGreaterThan(size(fish).x * 2);
+    expect(heightAt(fish, 0.25, 0.3)).toBeLessThan(0.05);
+    expect(heightAt(fish, -0.3, -0.26)).toBeLessThan(0.05);
+    expect(heightAt(fish, -0.45, -0.4)).toBeGreaterThan(0.12);
+    fish.dispose();
+
+    const manta = createMantaGeometry();
+    expect(size(manta).x).toBeGreaterThan(size(manta).y * 5);
+    expect(size(manta).x).toBeGreaterThan(3);
+    manta.dispose();
+  });
+
+  it("swims nose first, outside the reach of the third-person camera", () => {
+    for (const time of [0, 7.3, 31]) {
+      const now = planDistantWildlife(time, 0, false);
+      const next = planDistantWildlife(time + 0.02, 0, false);
+      for (const kind of ["mantas", "reefFish"] as const) {
+        now[kind].forEach((animal, i) => {
+          const after = next[kind][i];
+          if (after === undefined) {
+            throw new Error("Expected the same animals");
+          }
+          const dx = after.x - animal.x;
+          const dz = after.z - animal.z;
+          const forward =
+            (Math.sin(animal.yaw) * dx + Math.cos(animal.yaw) * dz) /
+            Math.hypot(dx, dz);
+          expect(forward).toBeGreaterThan(0.98);
+          expect(isWithinThirdPersonReach(animal.x, animal.z, 2)).toBe(false);
+        });
+      }
+    }
+  });
+
+  it("turns light shafts to the camera and closes those on the viewer's side", () => {
+    const ray = { x: 6, y: 6, z: -10, width: 4, height: 20 };
+    const north = { x: 0, z: -1 };
+    const seen = aimGodRay(ray, { x: 0, z: 12 }, north);
+    // The shaft's face points at the camera, and it leans away from the middle.
+    expect(Math.sin(seen.yaw) * -6 + Math.cos(seen.yaw) * 22).toBeCloseTo(
+      Math.hypot(6, 22),
+    );
+    expect(seen.lean).toBeGreaterThan(0);
+    expect(seen.opening).toBe(1);
+    expect(aimGodRay({ ...ray, x: -6 }, { x: 0, z: 12 }, north).lean).toBe(
+      -seen.lean,
+    );
+    expect(aimGodRay({ ...ray, z: 10 }, { x: 0, z: 12 }, north).opening).toBe(
+      0,
+    );
+  });
+});
+
+/** Everything that grows on or stands around the reef, as points up its middle axis. */
+function sceneryPoints(
+  theme: LevelTheme,
+): readonly { readonly plant: boolean; readonly points: Vector3[] }[] {
+  const layout = planCathedralEnvironment(theme);
+  const axis = (x: number, y: number, z: number, height: number): Vector3[] =>
+    [0, 0.25, 0.5, 0.75, 1].map((t) => new Vector3(x, y + height * t, z));
+  const reef = (
+    items: readonly { x: number; y: number; z: number; scale: number }[],
+    height: number,
+  ) =>
+    items.map(({ x, y, z, scale }) => ({
+      plant: true,
+      points: axis(x, y, z, height * scale),
+    }));
+  return [
+    ...reef(layout.staghornCorals, 1.45),
+    ...reef(layout.tableCorals, 1.05),
+    ...reef(layout.anemones, 0.75),
+    ...reef(layout.pearlClams, 0.95),
+    ...layout.kelpCurtains.map(({ x, y, z, height }) => ({
+      plant: true,
+      points: axis(x, y, z, height),
+    })),
+    ...layout.columns.map(({ x, yBase, z, height }) => ({
+      plant: false,
+      points: axis(x, yBase, z, height),
+    })),
+  ];
+}
+
+describe("Clear framing", () => {
+  const RADAR_PX = 156 + 24;
+  const VIEWPORTS = [
+    { width: 1280, height: 800 },
+    { width: 1920, height: 1080 },
+    { width: 1100, height: 820 },
+  ];
+  const PIP_SPOTS = [-7.5, -3.75, 0, 3.75, 7.5].flatMap((x) =>
+    [-5, -2.5, 0, 2.5, 5].map((z) => ({ x, y: 0.45, z })),
+  );
+  const ORBIT_STEPS = Array.from({ length: 24 }, (_, i) => (i * Math.PI) / 12);
+
+  /** What a point in the scenery gets in the way of, if anything. */
+  function blocks(
+    point: Vector3,
+    pose: CameraPose,
+    pip: { x: number; y: number; z: number },
+    { width, height }: { width: number; height: number },
+  ): "lens" | "Pip" | "radar" | null {
+    const aspect = width / height;
+    const seen = projectWorldPointToNdc(point, pose, aspect);
+    if (seen.z <= 0 || Math.abs(seen.x) > 1 || Math.abs(seen.y) > 1) {
+      return null;
+    }
+    if (seen.z < 1.5) {
+      return "lens";
+    }
+    // The walled Arena hides what lies below its floor on the far side.
+    if (point.y < 0) {
+      const t = pose.position.y / (pose.position.y - point.y);
+      const x = pose.position.x + (point.x - pose.position.x) * t;
+      const z = pose.position.z + (point.z - pose.position.z) * t;
+      if (Math.abs(x) < 9 && Math.abs(z) < 6.5) {
+        return null;
+      }
+    }
+    const target = projectWorldPointToNdc(pip, pose, aspect);
+    const pipRadius =
+      0.7 / (target.z * Math.tan((pose.fovDeg * Math.PI) / 360));
+    if (
+      seen.z < target.z &&
+      Math.hypot((seen.x - target.x) * aspect, seen.y - target.y) < pipRadius
+    ) {
+      return "Pip";
+    }
+    return seen.x > 1 - (2 * RADAR_PX) / width &&
+      seen.y < -1 + (2 * RADAR_PX) / height
+      ? "radar"
+      : null;
+  }
+
+  it.each(ALL_THEMES)(
+    "keeps the lens, Pip and the Reef Radar clear at every orbit angle in %s",
+    (theme) => {
+      const scenery = sceneryPoints(theme);
+      const found = new Set<string>();
+      const look = (
+        mode: "third_person" | "diorama",
+        pip: { x: number; y: number; z: number },
+        yaw: number,
+      ): void => {
+        for (const viewport of VIEWPORTS) {
+          const pose = computeCameraPose(
+            {
+              ...createInitialCameraState(mode, true),
+              followPos: pip,
+              lookAhead: { x: -Math.sin(yaw), y: 0, z: -Math.cos(yaw) },
+              orbitYawRad: yaw,
+            },
+            viewport.width / viewport.height,
+            true,
+          );
+          for (const { plant, points } of scenery) {
+            for (const point of points) {
+              const blocked = blocks(point, pose, pip, viewport);
+              // The radar has its own dark disc. Stone, and in the low view reef no
+              // higher than the floor, may show behind it. Taller plants may not.
+              const fineBehindRadar =
+                !plant || (mode === "third_person" && point.y <= 0.21);
+              if (
+                blocked !== null &&
+                (blocked !== "radar" || !fineBehindRadar)
+              ) {
+                found.add(`${mode}: ${blocked}`);
+              }
+            }
+          }
+        }
+      };
+      for (const pip of PIP_SPOTS) {
+        look("diorama", pip, 0);
+        for (const yaw of ORBIT_STEPS) {
+          look("third_person", pip, yaw);
+        }
+      }
+      expect([...found]).toEqual([]);
+    },
+  );
+
+  it("keeps columns out of the raised view of the Arena", () => {
+    for (const theme of ALL_THEMES) {
+      for (const { width, height } of VIEWPORTS) {
+        const pose = computeCameraPose(
+          createInitialCameraState("diorama", true),
+          width / height,
+          true,
+        );
+        for (const column of planCathedralEnvironment(theme).columns) {
+          const top = {
+            x: column.x,
+            y: column.yBase + column.height,
+            z: column.z,
+          };
+          // Where the line from the camera through the top of the column meets the floor.
+          const t = pose.position.y / (pose.position.y - top.y);
+          const x = pose.position.x + (top.x - pose.position.x) * t;
+          const z = pose.position.z + (top.z - pose.position.z) * t;
+          const inFront =
+            column.z > 6.5 && top.y < pose.position.y && top.y > 0;
+          expect(inFront && Math.abs(x) < 9 && z < 6.5).toBe(false);
+        }
+      }
+    }
   });
 });

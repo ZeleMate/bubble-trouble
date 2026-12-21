@@ -34,7 +34,11 @@ import {
   normalizeAndMergeGeometries,
 } from "./environmentGeometry.js";
 import type { ModelAssetMetrics, ModelId } from "./modelManifest.js";
-import { MODERN_ENTITY_COLORS } from "./palette3d.js";
+import {
+  DYNAMITE_HULLS,
+  MODERN_ENTITY_COLORS,
+  PEARL_GLOW,
+} from "./palette3d.js";
 
 /** Named procedural/override sub-groups driven per frame by ModernRenderer. */
 export interface ModelSubGroups {
@@ -1355,13 +1359,11 @@ function buildBubbleTemplate(
 
   const isClear = id === "bubble_clear";
   const shellMat = stdMat(color, {
-    roughness: 0.03,
-    metalness: 0.02,
-    transparent: true,
-    opacity: isClear ? 0.22 : 0.28,
-    depthWrite: false,
+    roughness: 0.32,
+    metalness: 0,
   });
-  const shellGeo = new SphereGeometry(isClear ? 0.44 : 0.435, 12, 8);
+  // The rings orbit outside the solid shell, so a Bounce Bubble's shell is smaller.
+  const shellGeo = new SphereGeometry(isClear ? 0.44 : 0.4, 20, 12);
   const shell = addMesh(
     body,
     shellGeo,
@@ -1375,26 +1377,6 @@ function buildBubbleTemplate(
 
   if (pipCount > 0) {
     limbs.position.set(0, 0.44, 0);
-
-    const coreEmissive =
-      pipCount === 1 ? "#5BC8FF" : pipCount === 2 ? "#D38CFF" : "#FFE066";
-    const coreMat = stdMat("#FFFFFF", {
-      roughness: 0.14,
-      metalness: 0.12,
-      emissive: coreEmissive,
-      emissiveIntensity: 1.35,
-      flatShading: true,
-    });
-    const core = addMesh(
-      body,
-      new OctahedronGeometry(0.14, 0),
-      coreMat,
-      [0, 0.44, 0],
-      [0, 0, 0],
-      false,
-      false,
-    );
-    core.name = "astrolabe_core";
 
     const ringColor =
       pipCount === 1 ? "#B8D6EE" : pipCount === 2 ? "#D4B4EC" : "#D8A444";
@@ -1413,51 +1395,20 @@ function buildBubbleTemplate(
       readonly tube: number;
       readonly tubularSegments: number;
       readonly rot: readonly [number, number, number];
-    }[] =
-      pipCount === 1
-        ? [
-            {
-              radius: 0.28,
-              tube: 0.032,
-              tubularSegments: 12,
-              rot: [0.68, 0, 0.42],
-            },
-          ]
-        : pipCount === 2
-          ? [
-              {
-                radius: 0.24,
-                tube: 0.028,
-                tubularSegments: 11,
-                rot: [0.68, 0.2, 0.42],
-              },
-              {
-                radius: 0.31,
-                tube: 0.028,
-                tubularSegments: 11,
-                rot: [-0.64, 0.85, -0.38],
-              },
-            ]
-          : [
-              {
-                radius: 0.205,
-                tube: 0.025,
-                tubularSegments: 10,
-                rot: [0.62, 0.15, 0.38],
-              },
-              {
-                radius: 0.27,
-                tube: 0.025,
-                tubularSegments: 10,
-                rot: [-0.58, 0.9, -0.34],
-              },
-              {
-                radius: 0.33,
-                tube: 0.025,
-                tubularSegments: 10,
-                rot: [0.18, -0.7, 1.05],
-              },
-            ];
+    }[] = (
+      [
+        [0.68, 0, 0.42],
+        [-0.64, 0.85, -0.38],
+        [0.18, -0.7, 1.05],
+      ] as const
+    )
+      .slice(0, pipCount)
+      .map((rot) => ({
+        radius: 0.418,
+        tube: 0.026,
+        tubularSegments: 20,
+        rot,
+      }));
 
     for (let i = 0; i < ringSpecs.length; i += 1) {
       const spec = ringSpecs[i];
@@ -1488,18 +1439,20 @@ function buildDynamite(
   const limbs = makeSubGroup("limbs", root);
   const telegraph = makeSubGroup("telegraph", root);
 
-  const chargeColor = isSuper
-    ? MODERN_ENTITY_COLORS.dynamiteSuper
-    : MODERN_ENTITY_COLORS.dynamiteStd;
-  const hullRadius = isSuper ? 0.305 : 0.28;
+  const hullRadius = isSuper ? 0.35 : 0.33;
   const centerY = 0.38;
 
+  const hullColor = DYNAMITE_HULLS[id];
+  const hullMat = stdMat(hullColor, {
+    roughness: 0.34,
+    metalness: 0,
+    emissive: hullColor,
+    emissiveIntensity: PEARL_GLOW * 2,
+  });
   const ironMat = stdMat("#242B36", { roughness: 0.44, metalness: 0.74 });
-  const brassMat = stdMat("#B88642", { roughness: 0.32, metalness: 0.86 });
-  const hornMat = stdMat("#8F6A36", { roughness: 0.38, metalness: 0.82 });
-  const ventMat = stdMat(chargeColor, {
+  const ventMat = stdMat(MODERN_ENTITY_COLORS.dynamiteSpark, {
     roughness: 0.22,
-    emissive: chargeColor,
+    emissive: MODERN_ENTITY_COLORS.dynamiteSpark,
     emissiveIntensity: 1.55,
     flatShading: true,
   });
@@ -1510,7 +1463,7 @@ function buildDynamite(
     flatShading: true,
   });
 
-  const hull = addMesh(body, new SphereGeometry(hullRadius, 10, 7), ironMat, [
+  const hull = addMesh(body, new SphereGeometry(hullRadius, 16, 10), hullMat, [
     0,
     centerY,
     0,
@@ -1522,12 +1475,12 @@ function buildDynamite(
     new CylinderGeometry(
       hullRadius + 0.018,
       hullRadius + 0.018,
-      0.09,
-      10,
+      0.055,
+      16,
       1,
       true,
     ),
-    brassMat,
+    ironMat,
     [0, centerY, 0],
   );
   band.name = "mine_brass_band";
@@ -1585,7 +1538,7 @@ function buildDynamite(
   const horns = addMesh(
     body,
     mergeGeometries(hornGeos, false),
-    hornMat,
+    ironMat,
     [0, 0, 0],
   );
   for (const g of hornGeos) g.dispose();
@@ -1595,7 +1548,7 @@ function buildDynamite(
   const collar = addMesh(
     body,
     new CylinderGeometry(0.055, 0.075, 0.065, 6),
-    brassMat,
+    ironMat,
     [0, centerY + hullRadius - 0.008, 0],
   );
   collar.name = "mine_fuse_collar";
@@ -1663,10 +1616,10 @@ function buildJewel(): Group {
   const body = makeSubGroup("body", root);
   const limbs = makeSubGroup("limbs", root);
 
-  const jewelMat = stdMat("#14C896", {
+  const jewelMat = stdMat("#4DF2CC", {
     roughness: 0.12,
     metalness: 0.22,
-    emissive: "#0D8F68",
+    emissive: "#1FBF94",
     emissiveIntensity: 0.28,
     flatShading: true,
   });
@@ -2221,7 +2174,7 @@ export function measureObject3DMetrics(root: Object3D): ModelAssetMetrics {
     }
   });
 
-  const box = new Box3().setFromObject(root);
+  const box = new Box3().setFromObject(root, true);
   const size = new Vector3();
   if (!box.isEmpty()) {
     box.getSize(size);

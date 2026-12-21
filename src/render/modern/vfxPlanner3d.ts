@@ -2225,7 +2225,8 @@ function planAmbientBubbles3d(
     const x =
       -7.2 + ((i * 1.37) % 14.4) + Math.sin(vfx.elapsedSec * 1.6 + i) * 0.25;
     const z = -4.6 + ((i * 2.13) % 9.2);
-    const radius = 0.08 + (i % 4) * 0.025;
+    // Tiny, so they are never mistaken for a Bubble in the maze.
+    const radius = 0.028 + (i % 4) * 0.012;
     bubbles.push({ x, y, z, radius });
   }
   return bubbles;

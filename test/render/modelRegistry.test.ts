@@ -152,7 +152,9 @@ describe("ModelManifest, 23 procedural sculpts, and GlbModelRegistry", () => {
 
       expect(metrics.triangles).toBeGreaterThan(0);
       expect(metrics.triangles).toBeLessThanOrEqual(budget.maxTriangles);
-      expect(validation.ok).toBe(true);
+      expect(validation, `${modelId} ${JSON.stringify(metrics)}`).toMatchObject(
+        { ok: true },
+      );
 
       const subGroups = findModelSubGroups(group);
       expect(subGroups.body).not.toBeNull();
@@ -168,7 +170,6 @@ describe("ModelManifest, 23 procedural sculpts, and GlbModelRegistry", () => {
     disposeObject3DResources(clearBubble);
 
     const bounce3 = buildProceduralModelTemplate("bubble_bounce_3");
-    expect(bounce3.getObjectByName("astrolabe_core")).toBeDefined();
     expect(bounce3.getObjectByName("bounce_pip_1")).toBeDefined();
     expect(bounce3.getObjectByName("bounce_pip_2")).toBeDefined();
     expect(bounce3.getObjectByName("bounce_pip_3")).toBeDefined();
@@ -395,7 +396,7 @@ describe("ModelManifest, 23 procedural sculpts, and GlbModelRegistry", () => {
     // Budget metrics check
     expect(
       validateModelMetrics("bubble_clear", {
-        triangles: 600,
+        triangles: 1100,
         bounds: { x: 0.8, y: 0.8, z: 0.8 },
         maxTextureDim: 512,
       }).ok,

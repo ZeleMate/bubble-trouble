@@ -4,10 +4,11 @@ import {
   type CardinalDir,
   type SimEvent,
 } from "../../sim/index.js";
-import type {
-  CameraMode,
-  RenderFrame,
-  ResolvedRendererOptions,
+import {
+  DEFAULT_RENDERER_OPTIONS,
+  type CameraMode,
+  type RenderFrame,
+  type ResolvedRendererOptions,
 } from "../renderer.js";
 
 export const THIRD_PERSON_PITCH_DEG = 18;
@@ -16,7 +17,8 @@ export const THIRD_PERSON_DISTANCE = 6.2;
 export const THIRD_PERSON_LOOK_AHEAD = 1.0;
 export const ORBIT_EASE_DURATION_SEC = 0.28;
 export const MAX_FOV_PUNCH_DEG = 2.8;
-export const DIORAMA_PITCH_DEG = 50;
+/** The default view: high enough to read the maze, low enough to keep its depth. */
+export const DIORAMA_PITCH_DEG = 40;
 export const OVERHEAD_PITCH_DEG = 85;
 export const CAMERA_FOV_DEG = 32;
 export const CAMERA_NEAR = 0.2;
@@ -29,6 +31,10 @@ export const ARENA_WORLD_DEPTH = ARENA_HEIGHT + 2;
 /** Viewport size used before the container has a layout: the walled Arena at 32 px a tile. */
 export const FALLBACK_VIEWPORT_WIDTH = ARENA_WORLD_WIDTH * 32;
 export const FALLBACK_VIEWPORT_HEIGHT = ARENA_WORLD_DEPTH * 32;
+/** How far the third-person camera follows Pip off the centre of the Arena. */
+const FOLLOW_SHARE_X = 0.84;
+const FOLLOW_SHARE_Z = 0.88;
+const LOOK_AHEAD_SHARE = 0.55;
 const WALL_CREST_HEIGHT = 0.9;
 const FRAMING_PADDING = 1.06;
 const TRAUMA_DECAY_PER_SEC = 1.8;
@@ -47,7 +53,7 @@ export interface ModernCameraState {
   readonly levelId: string;
   readonly lastTick: number;
   readonly mode: CameraMode;
-  readonly blendProgress: number; // 0 = diorama (50°), 1 = overhead (85°)
+  readonly blendProgress: number; // 0 = raised diorama (40°), 1 = overhead (85°)
   readonly thirdPersonWeight: number; // 1 = 3rd-person (18°), 0 = diorama/overhead
   readonly orbitYawRad: number; // 0 = Fixed-North, Q(+90°) / E(-90°)
   readonly followPos: Vec3Tuple;
@@ -74,7 +80,7 @@ export interface CameraPose {
 }
 
 export function createInitialCameraState(
-  mode: CameraMode = "third_person",
+  mode: CameraMode = DEFAULT_RENDERER_OPTIONS.cameraMode,
   reducedMotion = false,
 ): ModernCameraState {
   return {
@@ -93,6 +99,30 @@ export function createInitialCameraState(
     fovPunchDeg: 0,
     shakeClockSec: 0,
   };
+}
+
+/**
+ * Whether the third-person camera can come within `margin` of a point on the ground, with
+ * Pip anywhere in the Arena and the camera at any angle around Pip. Scenery in there has
+ * to stay low, or it ends up in front of the lens.
+ */
+export function isWithinThirdPersonReach(
+  x: number,
+  z: number,
+  margin: number,
+): boolean {
+  const lookAhead = THIRD_PERSON_LOOK_AHEAD * LOOK_AHEAD_SHARE;
+  const halfX = ((ARENA_WIDTH - 1) / 2) * FOLLOW_SHARE_X + lookAhead;
+  const halfZ = ((ARENA_HEIGHT - 1) / 2) * FOLLOW_SHARE_Z + lookAhead;
+  const reach =
+    THIRD_PERSON_DISTANCE * Math.cos(degToRad(THIRD_PERSON_PITCH_DEG));
+  return (
+    Math.hypot(
+      Math.max(0, Math.abs(x) - halfX),
+      Math.max(0, Math.abs(z) - halfZ),
+    ) <
+    reach + margin
+  );
 }
 
 /** Convert interior Arena tile coordinates to right-handed Y-up world space (floor y = 0, forward +Z). */
@@ -450,7 +480,7 @@ export function computeCameraPose(
     shakeRollRad = Math.sin(t * 41.3) * MAX_SHAKE_ROLL_RAD * shakeMag;
   }
 
-  // 1. Diorama (50°) & Overhead (85°) full-arena pose
+  // 1. Raised diorama (40°) & Overhead (85°) full-arena pose
   const basePitch =
     DIORAMA_PITCH_DEG + (OVERHEAD_PITCH_DEG - DIORAMA_PITCH_DEG) * orthoBlend;
   const baseDist = computeCameraDistance(aspect, basePitch, CAMERA_FOV_DEG);
@@ -482,8 +512,10 @@ export function computeCameraPose(
   const tpCamHeight = 0.45 + THIRD_PERSON_DISTANCE * Math.sin(tpTheta);
 
   // Subtle center pull & facing look-ahead keeps the arena majestic even near edges
-  const baseAnchorX = state.followPos.x * 0.84 + state.lookAhead.x * 0.55;
-  const baseAnchorZ = state.followPos.z * 0.88 + state.lookAhead.z * 0.55;
+  const baseAnchorX =
+    state.followPos.x * FOLLOW_SHARE_X + state.lookAhead.x * LOOK_AHEAD_SHARE;
+  const baseAnchorZ =
+    state.followPos.z * FOLLOW_SHARE_Z + state.lookAhead.z * LOOK_AHEAD_SHARE;
   const bossPull = clamp01(state.bossFocusWeight) * 0.34;
   const anchorX = lerpNum(baseAnchorX, state.bossWorldPos.x, bossPull * 0.5);
   const anchorZ = lerpNum(baseAnchorZ, state.bossWorldPos.z, bossPull * 0.35);
