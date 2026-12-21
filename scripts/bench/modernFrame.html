@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Modern frame benchmark</title>
+    <style>
+      body {
+        margin: 0;
+        background: #111;
+        color: #eee;
+        font:
+          13px/1.5 ui-monospace,
+          monospace;
+      }
+      #stage {
+        width: 1280px;
+        height: 800px;
+        overflow: hidden;
+      }
+      pre {
+        margin: 12px;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="stage"></div>
+    <pre id="report">Starting…</pre>
+    <script type="module" src="./modernFrame.ts"></script>
+  </body>
+</html>

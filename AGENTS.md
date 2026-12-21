@@ -25,6 +25,8 @@ After changing a shipped Level or the simulation rules, re-record the golden Rep
 
 After changing a model in `src/render/cast/` or the frame plan in `scripts/sprites/`, re-bake the Retro sprites with `pnpm run sprites:bake` and commit the result. It is not part of CI.
 
+After changing `scripts/seabeds/`, redraw the Retro seabeds with `pnpm run seabeds:bake` and commit the result. Act 1 is an approved picture that the script leaves alone.
+
 
 Repo-wide hooks: `uvx pre-commit run --all-files` (or `prek run --all-files`).
 

@@ -11,6 +11,7 @@ import {
   createInitialRunState,
   deserializeReplay,
   hashRunState,
+  initialBouncesForKind,
   parseAgentPlan,
   parseAndValidateLevel,
   parseReplayArtifact,
@@ -19,10 +20,12 @@ import {
   stepSimulation,
   validateLevel,
   verifyReplay,
+  type BubbleKind,
   type CardinalDir,
   type ClassicLevelDefinition,
   type EnemyArchetype,
   type Intent,
+  type RulesConfig,
   type RunState,
   type SimEvent,
 } from "../../src/index.js";
@@ -137,6 +140,19 @@ function collectEntityIds(state: RunState): number[] {
     ids.push(drifter.entityId);
   }
   return ids;
+}
+
+/**
+ * Most Ticks one push can keep a Bubble sliding in an Arena without Currents.
+ * It stays in its lane, so it makes one pass plus one per bounce, and no pass
+ * is longer than the Arena's longest lane.
+ */
+function maxSlideTicks(kind: BubbleKind, rules: RulesConfig): number {
+  const passes = initialBouncesForKind(kind) + 1;
+  const longestPass = Math.max(ARENA_WIDTH, ARENA_HEIGHT) - 1;
+  return Math.ceil(
+    (passes * longestPass * rules.tickRateHz) / rules.bubbleSpeed,
+  );
 }
 
 function countJewels(state: RunState): number {
@@ -542,10 +558,13 @@ describe("fast-check property-based simulation and schema invariants", () => {
           let prevTick = state.tick;
           let prevJewels = countJewels(state);
           const prevBounces = new Map<number, number>();
+          // Ticks each sliding Bubble has moved since its own last push.
+          const slideTicks = new Map<number, number>();
 
           const checkStepInvariants = (
             nextState: RunState,
             events: readonly SimEvent[],
+            wasPlaying: boolean,
           ): void => {
             expect(nextState.tick).toBe(prevTick + 1);
             prevTick = nextState.tick;
@@ -575,6 +594,26 @@ describe("fast-check property-based simulation and schema invariants", () => {
               prevBounces.set(id, b);
             }
 
+            for (const event of events) {
+              if (event.type === "bubblePushed") {
+                slideTicks.set(event.entityId, 0);
+              }
+            }
+            for (const sliding of nextState.arena.bubbles.sliding) {
+              const ticksBefore = slideTicks.get(sliding.entityId);
+              if (ticksBefore === undefined) {
+                throw new Error(
+                  `Bubble ${String(sliding.entityId)} slides without a push`,
+                );
+              }
+              // Slides freeze outside "playing", e.g. while Pip is dying.
+              const ticks = ticksBefore + (wasPlaying ? 1 : 0);
+              expect(ticks).toBeLessThanOrEqual(
+                maxSlideTicks(sliding.kind, nextState.rules),
+              );
+              slideTicks.set(sliding.entityId, ticks);
+            }
+
             const nextJewels = countJewels(nextState);
             const hasFusion = events.some((e) => e.type === "jewelFused");
             const hasDetonation = events.some(
@@ -586,27 +625,29 @@ describe("fast-check property-based simulation and schema invariants", () => {
             prevJewels = nextJewels;
           };
 
-          for (const intent of intents) {
+          const step = (intent: Intent): void => {
+            const wasPlaying = state.phase === "playing";
             const res = stepSimulation(state, intent);
             state = res.state;
-            checkStepInvariants(state, res.events);
+            checkStepInvariants(state, res.events, wasPlaying);
+          };
+
+          for (const intent of intents) {
+            step(intent);
           }
 
-          // Drain all active sliding bubbles under neutral IDLE intents within a bounded horizon
+          // Keep stepping so that every slide still active here runs into its
+          // own limit if it never ends. Enemies keep pushing Bubbles meanwhile,
+          // so the Arena itself may never be free of slides.
+          const drainHorizon = 2 * maxSlideTicks("bounce3", state.rules);
           let drainTicks = 0;
           while (
             state.arena.bubbles.sliding.length > 0 &&
             state.phase === "playing" &&
-            drainTicks < 350
+            drainTicks < drainHorizon
           ) {
-            const res = stepSimulation(state, IDLE);
-            state = res.state;
-            checkStepInvariants(state, res.events);
+            step(IDLE);
             drainTicks += 1;
-          }
-
-          if (state.phase === "playing") {
-            expect(state.arena.bubbles.sliding.length).toBe(0);
           }
         },
       ),

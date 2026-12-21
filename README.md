@@ -129,6 +129,14 @@ uvx pre-commit run --all-files
 ```bash
 # Re-bake the Retro sprite sheets after changing a model in src/render/cast/
 pnpm run sprites:bake       # add `--contact-sheet FILE` for an enlarged overview
+pnpm run seabeds:bake       # redraw every Retro seabed except Act 1
+```
+
+### Modern Frame Budget
+
+```bash
+# Then open http://127.0.0.1:5173/scripts/bench/modernFrame.html in a browser with a real GPU
+pnpm run dev                # target: 8 ms median at High on an Apple M5
 ```
 
 ### Golden Replays & Inspect AI Evals
