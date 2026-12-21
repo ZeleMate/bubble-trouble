@@ -10,16 +10,45 @@ export const BAKED_CREATURES = [
   "ink_squid",
   "volt_jelly",
   "ink_trap",
+  "jewel",
+  "dynamite_std",
+  "dynamite_super",
+  "drifter_p",
+  "drifter_e",
+  "drifter_a",
+  "drifter_r",
+  "drifter_l",
+  "drifter_freeze",
+  "drifter_invis",
+  "current",
+  "ammo_spawner",
 ] as const;
 export type BakedCreature = (typeof BAKED_CREATURES)[number];
 
-/** What the creature is drawn inside: nothing, a trapping Bubble or a hatching egg. */
-export type BakedShell = "none" | "trapped" | "hatching";
+/** Small things share a sheet; every creature has its own. */
+export const SHEET_NAMES = [
+  "pip",
+  "drift_urchin",
+  "pinch_crab",
+  "ink_squid",
+  "volt_jelly",
+  "ink_trap",
+  "items",
+  "drifters",
+  "seabed_props",
+] as const;
+export type SheetName = (typeof SHEET_NAMES)[number];
+
+/** What the creature is drawn inside: nothing, a trapping Bubble, a hatching egg or a clear pearl. */
+export type BakedShell = "none" | "trapped" | "hatching" | "pearl";
 
 /** One sprite: an ordered list of poses for one creature. */
 export interface CastSprite {
   readonly id: string;
   readonly creature: BakedCreature;
+  readonly sheet: SheetName;
+  /** Camera height in radians above the floor: PI / 2 looks straight down. */
+  readonly elevation: number;
   /** Whether the frames repeat, or play once and stop. */
   readonly loops: boolean;
   readonly shell: BakedShell;
@@ -54,11 +83,27 @@ function cycle(
   }));
 }
 
+/** Raised three-quarter view, so faces stay readable in most headings. */
+const CAST_ELEVATION = 0.5;
+
+function sheetNamed(creature: BakedCreature): SheetName {
+  const name = SHEET_NAMES.find((sheet) => sheet === creature);
+  if (name === undefined) {
+    throw new Error(`${creature} needs a shared sheet.`);
+  }
+  return name;
+}
+
 function sprite(
   id: string,
   creature: BakedCreature,
   poses: readonly Partial<CastPose>[],
-  options: { readonly loops?: boolean; readonly shell?: BakedShell } = {},
+  options: {
+    readonly loops?: boolean;
+    readonly shell?: BakedShell;
+    readonly sheet?: SheetName;
+    readonly elevation?: number;
+  } = {},
 ): CastSprite {
   return {
     id,
@@ -66,6 +111,8 @@ function sprite(
     poses,
     loops: options.loops ?? true,
     shell: options.shell ?? "none",
+    sheet: options.sheet ?? sheetNamed(creature),
+    elevation: options.elevation ?? CAST_ELEVATION,
   };
 }
 
@@ -409,6 +456,7 @@ const threat = (
   sprite(`${id}_up`, creature, plan("up"), { loops: false }),
 ];
 
+const DRIFTER_FLOAT = cycle(12, "h", () => ({ heading: 0, scale: 1.04 }));
 const INK_TRAP_WOBBLE = cycle(8, "h", () => ({ heading: 0 }));
 
 /**
@@ -474,4 +522,57 @@ export const CAST_SPRITES: readonly CastSprite[] = [
     },
   ),
   sprite("ink_trap", "ink_trap", INK_TRAP_WOBBLE),
+  sprite(
+    "jewel",
+    "jewel",
+    cycle(12, "h", () => ({ heading: 0, scale: 0.98 })),
+    { shell: "pearl", sheet: "items" },
+  ),
+  ...(["std", "super"] as const).flatMap((kind) => [
+    sprite(`dynamite_${kind}_idle`, `dynamite_${kind}`, [{ heading: 0 }], {
+      loops: false,
+      sheet: "items",
+    }),
+    sprite(
+      `dynamite_${kind}_fuse`,
+      `dynamite_${kind}`,
+      cycle(8, "h", () => ({ heading: 0, glow: 1 })),
+      { sheet: "items" },
+    ),
+  ]),
+  ...(["p", "e", "a", "r", "l"] as const).map((letter) =>
+    sprite(`drifter_pearl_${letter}`, `drifter_${letter}`, DRIFTER_FLOAT, {
+      sheet: "drifters",
+    }),
+  ),
+  ...(["freeze", "invis"] as const).map((kind) =>
+    sprite(`drifter_${kind}`, `drifter_${kind}`, DRIFTER_FLOAT, {
+      sheet: "drifters",
+    }),
+  ),
+  ...(
+    [
+      ["current_n", Math.PI / 2],
+      ["current_e", 0],
+      ["current_s", -Math.PI / 2],
+      ["current_w", Math.PI],
+    ] as const
+  ).map(([id, heading]) =>
+    // Seen from straight above, so every direction looks the same.
+    sprite(
+      id,
+      "current",
+      cycle(12, "h", (t) => ({ heading, phase: t / 3 })),
+      {
+        sheet: "seabed_props",
+        elevation: Math.PI / 2,
+      },
+    ),
+  ),
+  sprite(
+    "ammo_spawner",
+    "ammo_spawner",
+    cycle(12, "h", () => ({ heading: 0, scale: 0.98 })),
+    { sheet: "seabed_props", elevation: 1 },
+  ),
 ];

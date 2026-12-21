@@ -85,6 +85,11 @@ const ENEMY_MOVE_CYCLE_TICKS: Readonly<Record<EnemyArchetype, number>> = {
   jelly: 72,
 };
 const ENEMY_TRAPPED_CYCLE_TICKS = 48;
+const JEWEL_CYCLE_TICKS = 72;
+const FUSE_CYCLE_TICKS = 24;
+const DRIFTER_CYCLE_TICKS = 72;
+const CURRENT_CYCLE_TICKS = 36;
+const SPAWNER_CYCLE_TICKS = 60;
 /** The first part of the egg animation repeats until the Enemy starts to hatch. */
 const EGG_SLEEP_SHARE = 1 / 3;
 const EGG_SLEEP_CYCLE_TICKS = 72;
@@ -884,7 +889,12 @@ function getBubbleSpriteAndFrame(
       if (fuseTicksRemaining !== undefined) {
         return {
           spriteId: "dynamite_std_fuse",
-          frameIndex: loopFrame(options, "dynamite_std_fuse", tick, 16),
+          frameIndex: loopFrame(
+            options,
+            "dynamite_std_fuse",
+            tick,
+            FUSE_CYCLE_TICKS,
+          ),
         };
       }
       return { spriteId: "dynamite_std_idle", frameIndex: 0 };
@@ -892,14 +902,19 @@ function getBubbleSpriteAndFrame(
       if (fuseTicksRemaining !== undefined) {
         return {
           spriteId: "dynamite_super_fuse",
-          frameIndex: loopFrame(options, "dynamite_super_fuse", tick, 16),
+          frameIndex: loopFrame(
+            options,
+            "dynamite_super_fuse",
+            tick,
+            FUSE_CYCLE_TICKS,
+          ),
         };
       }
       return { spriteId: "dynamite_super_idle", frameIndex: 0 };
     case "jewel":
       return {
         spriteId: "jewel",
-        frameIndex: loopFrame(options, "jewel", tick, 40),
+        frameIndex: loopFrame(options, "jewel", tick, JEWEL_CYCLE_TICKS),
       };
   }
 }
@@ -1003,11 +1018,16 @@ function planCurrents(
       const spriteId = currentDirToSpriteId(dir);
       draws.push({
         spriteId,
-        frameIndex: loopFrame(options, spriteId, state.tick, 24),
+        frameIndex: loopFrame(
+          options,
+          spriteId,
+          state.tick,
+          CURRENT_CYCLE_TICKS,
+        ),
         x: pt.x,
         y: pt.y,
         flipX: false,
-        alpha: 0.85,
+        alpha: 0.6,
       });
     }
   }
@@ -1027,7 +1047,12 @@ function planAmmoSpawners(
     return [];
   }
 
-  const frameIndex = loopFrame(options, "ammo_spawner", state.tick, 24);
+  const frameIndex = loopFrame(
+    options,
+    "ammo_spawner",
+    state.tick,
+    SPAWNER_CYCLE_TICKS,
+  );
   return level.boss.ammoSpawners.map((coord) => {
     const pt = interiorCellToLogicalPixels(coord.x, coord.y);
     return {
@@ -1612,7 +1637,7 @@ function planInkTraps(
   const traps = [...currState.arena.inkTraps].sort(
     (a, b) => a.entityId - b.entityId,
   );
-  const frameIndex = loopFrame(options, "ink_trap", currState.tick, 10);
+  const frameIndex = loopFrame(options, "ink_trap", currState.tick, 32);
 
   return traps.map((trap) => {
     const prev = prevById.get(trap.entityId);
@@ -1669,7 +1694,12 @@ function planDrifters(
     }
     return {
       spriteId,
-      frameIndex: loopFrame(options, spriteId, currState.tick, 20),
+      frameIndex: loopFrame(
+        options,
+        spriteId,
+        currState.tick + drifter.entityId * 23,
+        DRIFTER_CYCLE_TICKS,
+      ),
       x: pos.x,
       y: pos.y,
       flipX: false,
