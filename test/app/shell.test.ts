@@ -929,6 +929,8 @@ describe("Borderless Retro shell and slim outer utility bar", () => {
             onStartClassic: callbacks.onTitleStartClassic,
           },
         });
+        // Reduced motion draws the still picture: the emblem and the backdrop.
+        title.setReducedMotion(true);
         title.setVisible(true);
         title.focusDefault();
         expect(document.activeElement).toBe(
@@ -936,6 +938,21 @@ describe("Borderless Retro shell and slim outer utility bar", () => {
         );
         expect(drawImageSpy).toHaveBeenCalled();
         expect(putImageDataSpy).toHaveBeenCalledTimes(2);
+
+        // Otherwise air bubbles rise over the backdrop as time passes.
+        const nowSpy = vi.spyOn(performance, "now").mockReturnValue(1000);
+        title.setReducedMotion(false);
+        title.stepAnimation();
+        const airBubbleTops = (): unknown[] =>
+          drawImageSpy.mock.calls
+            .slice(-10)
+            .map((call: readonly unknown[]) => call[2]);
+        const topsBefore = airBubbleTops();
+        nowSpy.mockReturnValue(1100);
+        title.stepAnimation();
+        expect(putImageDataSpy.mock.calls.length).toBeGreaterThan(10);
+        expect(airBubbleTops()).not.toEqual(topsBefore);
+        nowSpy.mockRestore();
 
         const showcaseBtn = mustButton(
           container,

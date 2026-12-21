@@ -1,5 +1,8 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
+import { decodePng } from "../../scripts/sprites/png.js";
 import {
   HUD_EDGE_COLOR,
   HUD_LOW_TIME_ALT,
@@ -7,6 +10,7 @@ import {
   HUD_PEARL_COLLECTED_COLORS,
   HUD_PEARL_UNCOLLECTED_COLOR,
   HUD_RAINBOW_COLORS,
+  HUD_SCRIM_COLOR,
   getHudGlyphBuffer,
   getHudKrakenHpOrb,
   getHudKrakenIcon,
@@ -73,6 +77,15 @@ function countOpaqueAndEdgePixels(
   return { opaque, edge };
 }
 
+/** WCAG relative luminance of an sRGB colour with 0–255 channels. */
+function luminance(r: number, g: number, b: number): number {
+  const linear = (channel: number): number => {
+    const c = channel / 255;
+    return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  };
+  return 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b);
+}
+
 describe("retroHud marker glyphs, 3D icons, and layout planner", () => {
   it("bakes all 16 condensed marker glyphs deterministically with crisp thin #060812 edge", () => {
     const [er, eg, eb] = hexToRgba(HUD_EDGE_COLOR, 255);
@@ -110,6 +123,41 @@ describe("retroHud marker glyphs, 3D icons, and layout planner", () => {
     }
     expect(glowOnlyPixels).toBeGreaterThan(10);
   });
+
+  it.each(["act1", "act2", "act3", "act4", "biolum", "volcanic"])(
+    "keeps every HUD colour at 4.5:1 or more on the %s seabed",
+    (theme) => {
+      const [sr = 0, sg = 0, sb = 0, scrim = 0] = (
+        HUD_SCRIM_COLOR.match(/[\d.]+/g) ?? []
+      ).map(Number);
+      const { width, height, data } = decodePng(
+        readFileSync(resolve(`public/assets/sprites/seabed-${theme}.png`)),
+      );
+      const strip: number[] = [];
+      for (let y = HUD_DIVIDER_Y + 3; y < LOGICAL_CANVAS_HEIGHT; y += 1) {
+        for (let x = 0; x < width; x += 1) {
+          const i = ((y % height) * width + x) * 4;
+          const under = (channel: number, over: number): number =>
+            (data[i + channel] ?? 0) * (1 - scrim) + over * scrim;
+          strip.push(luminance(under(0, sr), under(1, sg), under(2, sb)));
+        }
+      }
+      strip.sort((a, b) => a - b);
+      const brightFloor = strip[Math.floor(strip.length * 0.99)] ?? 1;
+
+      for (const color of [
+        ...HUD_RAINBOW_COLORS,
+        ...HUD_PEARL_COLLECTED_COLORS,
+        HUD_PEARL_UNCOLLECTED_COLOR,
+        HUD_LOW_TIME_PRIMARY,
+        HUD_LOW_TIME_ALT,
+      ]) {
+        const [r, g, b] = hexToRgba(color, 255);
+        const contrast = (luminance(r, g, b) + 0.05) / (brightFloor + 0.05);
+        expect(contrast, color).toBeGreaterThanOrEqual(4.5);
+      }
+    },
+  );
 
   it("bakes mini 3D Phong Pip icon, Kraken icons, and HP orbs deterministically", () => {
     const pip = getHudPipIcon();

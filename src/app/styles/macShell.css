@@ -666,6 +666,8 @@
   justify-content: center;
   overflow: hidden;
   user-select: none;
+  /* The emblem and menu scale with the 4:3 frame, not with the window. */
+  container-type: inline-size;
 }
 
 .title-canvas {
@@ -694,20 +696,20 @@
 }
 
 .title-emblem-canvas {
-  width: min(92%, 580px);
+  /* 580 of the 640 logical pixels, so its pixels match the seabed's. */
+  width: 90.625cqw;
   height: auto;
   flex-shrink: 0;
   display: block;
   image-rendering: pixelated;
-  filter: drop-shadow(0 8px 18px rgba(4, 6, 18, 0.72));
   pointer-events: none;
 }
 
 .title-menu-grid {
-  width: min(92%, 520px);
+  width: min(92%, 76cqw);
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px 36px;
+  gap: 10px 5.6cqw;
   align-items: center;
 }
 
@@ -730,7 +732,7 @@
   cursor: pointer;
   white-space: nowrap;
   font-family: var(--font-hud);
-  font-size: clamp(17px, 2.7vw, 24px);
+  font-size: clamp(15px, 3.2cqw, 40px);
   font-weight: 700;
   line-height: 1.05;
   letter-spacing: 0.05em;
@@ -790,7 +792,7 @@
     0 4px 12px rgba(0, 0, 0, 0.55);
   color: #f4df9a;
   font-family: var(--font-hud);
-  font-size: clamp(8px, 1.3vw, 10px);
+  font-size: clamp(8px, 1.2cqw, 14px);
   line-height: 1.4;
   letter-spacing: 0.08em;
   text-align: center;

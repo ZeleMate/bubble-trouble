@@ -1092,16 +1092,25 @@ describe("retro animation, bounce pip, telegraph, and VFX planner", () => {
       },
       DEFAULT_RENDERER_OPTIONS,
     );
-    const vfx2 = advanceVfxState(
-      vfx1,
-      {
-        prevState: playing,
-        currState: { ...playing, tick: 21 },
-        alpha: 0,
-        events: [],
-      },
+    // One frame in, only the starbursts show; the stars follow a few frames later.
+    const nextFrame = {
+      prevState: playing,
+      currState: { ...playing, tick: 21 },
+      alpha: 0,
+      events: [],
+    };
+    const early = planRetroScene(
+      nextFrame,
+      advanceVfxState(vfx1, nextFrame, DEFAULT_RENDERER_OPTIONS),
       DEFAULT_RENDERER_OPTIONS,
     );
+    expect(early.starbursts.length).toBeGreaterThanOrEqual(4);
+    expect(early.scatterStars).toHaveLength(0);
+
+    // A slow frame that lasts six 60ths of a second moves effects on by six frames.
+    const vfx2 = advanceVfxState(vfx1, nextFrame, DEFAULT_RENDERER_OPTIONS, 6);
+    expect(vfx2.starbursts.every((s) => s.ageFrames === 6)).toBe(true);
+    expect(vfx2.ambientTick).toBe(vfx1.ambientTick + 6);
     const scene = planRetroScene(
       {
         prevState: playing,
@@ -1115,10 +1124,27 @@ describe("retro animation, bounce pip, telegraph, and VFX planner", () => {
 
     expect(scene.starbursts.length).toBeGreaterThanOrEqual(4);
     expect(scene.scatterStars.length).toBeGreaterThanOrEqual(10);
+    // Every star of a hit has the same colour.
+    const colorsByHit = new Map<string, Set<string>>();
+    for (const star of vfx2.stars) {
+      const hit = `${String(star.originX)},${String(star.originY)}`;
+      colorsByHit.set(
+        hit,
+        (colorsByHit.get(hit) ?? new Set<string>()).add(star.color),
+      );
+    }
+    expect(colorsByHit.size).toBeGreaterThanOrEqual(4);
+    expect([...colorsByHit.values()].every((c) => c.size === 1)).toBe(true);
     expect(scene.scorePopups.map((p) => p.points)).toEqual([50, 400, 800, 500]);
+    // Score pop-ups start above the hit, clear of its starburst.
+    expect(early.scorePopups[1]?.y).toBeLessThanOrEqual(4 * 40 + 20 - 20);
     expect(scene.flashes.some((f) => f.kind === "white_burst")).toBe(true);
     expect(scene.flashes.some((f) => f.kind === "capture_ring")).toBe(true);
     expect(scene.ambientBubbles.length).toBeGreaterThan(0);
+    // Neighbouring air bubbles wobble out of step.
+    expect(
+      new Set(scene.ambientBubbles.map((b) => b.wobbleStep)).size,
+    ).toBeGreaterThan(3);
     expect(
       scene.enemies.find((e) => e.silhouetteMode === "incubating")
         ?.silhouetteArchetype,

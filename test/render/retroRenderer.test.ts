@@ -29,6 +29,7 @@ function createSpy2dContext(withImageData = true) {
     putImageData: 0,
     rects: [] as (readonly [number, number, number, number])[],
     drawDestRects: [] as (readonly [number, number, number, number])[],
+    translates: [] as (readonly [number, number])[],
   };
 
   const ctx = {
@@ -42,7 +43,9 @@ function createSpy2dContext(withImageData = true) {
     textBaseline: "alphabetic",
     save: vi.fn(),
     restore: vi.fn(),
-    translate: vi.fn(),
+    translate: vi.fn((x: number, y: number) => {
+      calls.translates.push([x, y]);
+    }),
     scale: vi.fn(() => {
       calls.scale += 1;
     }),
@@ -487,6 +490,89 @@ describe("RetroRenderer and createRenderer seam", () => {
     win.close();
   });
 
+  it("slides the old Level out sideways over half a second, and cuts under reduced motion", async () => {
+    const win = new Window();
+    const doc = win.document;
+    const spy = createSpy2dContext();
+    let nowMs = 0;
+    const renderer = new RetroRenderer({
+      now: () => nowMs,
+      createCanvas: () => {
+        const canvas = doc.createElement(
+          "canvas",
+        ) as unknown as HTMLCanvasElement;
+        vi.spyOn(canvas, "getContext").mockReturnValue(spy.ctx);
+        return canvas;
+      },
+      observeResize: () => () => undefined,
+    });
+    await renderer.mount(doc.createElement("div") as unknown as HTMLElement);
+
+    const stateAt = (levelIndex: number, tick: number): RunState => ({
+      ...createInitialRunState(ACT1_CLASSIC_LEVELS, {
+        mode: "classic",
+        seed: 3,
+        startLevelIndex: levelIndex,
+      }),
+      tick,
+    });
+    /** Render one frame and return where the old Level and the new one were drawn. */
+    const renderAt = (
+      ms: number,
+      currState: RunState,
+      simSpeedMultiplier = 1,
+    ): { oldX: number | null; newX: number | null } => {
+      nowMs = ms;
+      spy.calls.drawDestRects.length = 0;
+      spy.calls.translates.length = 0;
+      renderer.render({
+        prevState: currState,
+        currState,
+        alpha: 0,
+        events: [],
+        simSpeedMultiplier,
+      });
+      const old = spy.calls.drawDestRects.find(
+        ([, , w, h]) => w === 640 && h === 480,
+      );
+      if (old === undefined) {
+        return { oldX: null, newX: null };
+      }
+      // Flipped sprites translate too, so look for the move that puts the Levels edge to edge.
+      const newX = old[0] + 640;
+      const moved = spy.calls.translates.some(
+        ([x, y]) => x === newX && y === 0,
+      );
+      return { oldX: old[0], newX: moved ? newX : null };
+    };
+    const cut = { oldX: null, newX: null };
+
+    expect(renderAt(0, stateAt(0, 100))).toEqual(cut);
+    expect(renderAt(16, stateAt(1, 101))).toEqual({ oldX: 0, newX: 640 });
+    // The simulation keeps running while the picture slides.
+    renderAt(100, stateAt(1, 106));
+    renderAt(200, stateAt(1, 112));
+    expect(renderAt(266, stateAt(1, 116))).toEqual({ oldX: -320, newX: 320 });
+    renderAt(366, stateAt(1, 122));
+    renderAt(466, stateAt(1, 128));
+    expect(renderAt(516, stateAt(1, 131))).toEqual(cut);
+
+    // Turning reduced motion on ends a slide at once, and later changes are cuts.
+    expect(renderAt(600, stateAt(2, 140)).oldX).toBe(0);
+    renderer.setOptions({ ...DEFAULT_RENDERER_OPTIONS, reducedMotion: true });
+    expect(renderAt(616, stateAt(2, 141))).toEqual(cut);
+    expect(renderAt(632, stateAt(0, 0))).toEqual(cut);
+    expect(renderAt(648, stateAt(1, 1))).toEqual(cut);
+
+    // A new Run that interrupts a slide is a cut too.
+    renderer.setOptions(DEFAULT_RENDERER_OPTIONS);
+    expect(renderAt(664, stateAt(2, 2)).oldX).toBe(0);
+    expect(renderAt(680, stateAt(0, 0))).toEqual(cut);
+
+    renderer.dispose();
+    win.close();
+  });
+
   it("covers remount, ResizeObserver, status rings, all telegraph dirs, VFX, and SheetSpriteAtlas sources", async () => {
     const win = new Window();
     const doc = win.document;
@@ -878,10 +964,10 @@ describe("RetroRenderer and createRenderer seam", () => {
         ],
       });
       const vfxDraws = spy.calls.drawDestRects.slice(beforeVfxDraws);
-      // Should draw 56x56 combo starburst, 44x44 white burst, 48x48 capture ring, 14x20 score popup digits, and ambient bubbles (all above y=440)
+      // Should draw 80x80 combo starburst, 44x44 white burst, 48x48 capture ring, 14x20 score popup digits, and ambient bubbles (all above y=440)
       expect(
         vfxDraws.some(
-          ([dx, dy, dw, dh]) => dw === 56 && dh === 56 && dx > 0 && dy < 440,
+          ([dx, dy, dw, dh]) => dw === 80 && dh === 80 && dx > 0 && dy < 440,
         ),
       ).toBe(true);
       expect(

@@ -47,8 +47,11 @@ export const HUD_LOW_TIME_PRIMARY = "#FF3B30";
 export const HUD_LOW_TIME_ALT = "#FFD426";
 export const HUD_LOW_TIME_SECONDS = 15;
 
-/** Dark translucent scrim over the repeating seabed in y = 440..480. */
-export const HUD_SCRIM_COLOR = "rgba(4, 8, 20, 0.80)";
+/**
+ * Dark translucent scrim over the repeating seabed in y = 440..480. At this strength every
+ * HUD colour keeps a contrast of 4.5:1 or more on all six seabeds.
+ */
+export const HUD_SCRIM_COLOR = "rgba(4, 8, 20, 0.86)";
 
 /** Glowing emerald-cyan 1-2 px horizontal rule + subtle halo at y = 440. */
 export const HUD_DIVIDER_UPPER_GLOW = "rgba(56, 242, 214, 0.28)";
@@ -600,12 +603,13 @@ export function getHudKrakenIcon(shielded: boolean): PixelBuffer {
   const ss = 4;
   const studio = createStudioCanvas(size * ss, size * ss); // 104x104
   const bodyMat: Material3D = {
-    base: hexToRgbFloat(RETRO_FOREGROUND_PALETTE.krakenBody),
-    deep: hexToRgbFloat("#2C0B22"),
+    // Lighter than the Arena Kraken, which would vanish on the dark HUD strip.
+    base: hexToRgbFloat("#A8468A"),
+    deep: hexToRgbFloat("#4A1840"),
     rim: hexToRgbFloat(
-      shielded ? RETRO_FOREGROUND_PALETTE.freezeCyan : "#D66BA8",
+      shielded ? RETRO_FOREGROUND_PALETTE.freezeCyan : "#FF9AD2",
     ),
-    rimStrength: shielded ? 0.92 : 0.68,
+    rimStrength: shielded ? 0.92 : 0.8,
     specular: 0.85,
     shininess: 78,
   };

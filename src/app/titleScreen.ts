@@ -1,7 +1,12 @@
+import { planRisingAirBubbles } from "../render/retro/animationPlanner.js";
 import {
   LOGICAL_CANVAS_HEIGHT,
   LOGICAL_CANVAS_WIDTH,
 } from "../render/retro/layoutPlanner.js";
+import {
+  AMBIENT_BUBBLE_PADDING,
+  getAmbientBubbleBuffer,
+} from "../render/retro/retroVfx.js";
 import type { PixelBuffer } from "../render/retro/spriteManifest.js";
 import {
   TITLE_EMBLEM_HEIGHT,
@@ -70,6 +75,8 @@ export const TITLE_MENU_ITEMS: readonly TitleMenuItem[] = Object.freeze([
 export const TITLE_TRAIL_MAX_STARS = 24;
 export const TITLE_TRAIL_MIN_DISTANCE_PX = 10;
 export const TITLE_TRAIL_DURATION_FRAMES = 24;
+/** Longest step the rising air bubbles take in one frame, e.g. after the tab was hidden. */
+const MAX_AMBIENT_STEP_MS = 100;
 
 export interface TrailStarPoint {
   readonly x: number;
@@ -229,7 +236,8 @@ function createTitleEl<K extends keyof HTMLElementTagNameMap>(
 
 /**
  * Mount the 1996-inspired full-bleed Tide Poppers Title Screen with sculpted 3D emblem,
- * dense dark-purple foam cluster, two-column yellow menu, gold-outlined plaque, and star cursor trail.
+ * dense dark-purple foam cluster, rising air bubbles, two-column yellow menu, gold-outlined
+ * plaque, and star cursor trail.
  */
 export function mountTitleScreen(
   container: HTMLElement,
@@ -244,6 +252,9 @@ export function mountTitleScreen(
   let trail: readonly TrailStar[] = [];
   let lastSpawn: TrailStarPoint | null = null;
   let needsRedraw = true;
+  /** How long the air bubbles have been rising, in 60ths of a second. */
+  let ambientFrames = 0;
+  let lastStepMs: number | null = null;
 
   const root = createTitleEl(
     doc,
@@ -423,7 +434,7 @@ export function mountTitleScreen(
       LOGICAL_CANVAS_WIDTH * 0.62,
     );
     rad.addColorStop(0, "rgba(0, 0, 0, 0.08)");
-    rad.addColorStop(1, "rgba(2, 6, 14, 0.68)");
+    rad.addColorStop(1, "rgba(2, 6, 14, 0.54)");
     offCtx.fillStyle = rad;
     offCtx.fillRect(0, 0, LOGICAL_CANVAS_WIDTH, LOGICAL_CANVAS_HEIGHT);
     const menuShade = offCtx.createLinearGradient(
@@ -433,7 +444,7 @@ export function mountTitleScreen(
       LOGICAL_CANVAS_HEIGHT,
     );
     menuShade.addColorStop(0, "rgba(2, 6, 14, 0)");
-    menuShade.addColorStop(1, "rgba(2, 6, 14, 0.56)");
+    menuShade.addColorStop(1, "rgba(2, 6, 14, 0.48)");
     offCtx.fillStyle = menuShade;
     offCtx.fillRect(0, 0, LOGICAL_CANVAS_WIDTH, LOGICAL_CANVAS_HEIGHT);
     seabedBackdropCanvas = off;
@@ -490,7 +501,26 @@ export function mountTitleScreen(
       ctx.drawImage(backdrop, 0, 0);
     }
 
-    if (!reducedMotion && trail.length > 0) {
+    if (!reducedMotion) {
+      for (const air of planRisingAirBubbles(
+        ambientFrames,
+        LOGICAL_CANVAS_HEIGHT,
+      )) {
+        const airImg = resolveBufferCanvas(
+          getAmbientBubbleBuffer(air.diameterPx, air.wobbleStep),
+        );
+        if (airImg === null) {
+          continue;
+        }
+        ctx.save();
+        ctx.globalAlpha = air.alpha;
+        ctx.drawImage(
+          airImg,
+          air.x - AMBIENT_BUBBLE_PADDING,
+          air.y - AMBIENT_BUBBLE_PADDING,
+        );
+        ctx.restore();
+      }
       for (const star of trail) {
         const starImg = resolveBufferCanvas(getTitleStarBuffer(star.sizePx));
         if (starImg === null) {
@@ -639,6 +669,7 @@ export function mountTitleScreen(
       if (!nextVisible) {
         trail = [];
         lastSpawn = null;
+        lastStepMs = null;
         if (controlsOpen) {
           controlsOpen = false;
           controlsPanel.hidden = true;
@@ -653,11 +684,13 @@ export function mountTitleScreen(
       return visible;
     },
     setReducedMotion(reduced: boolean): void {
+      if (reduced !== reducedMotion) {
+        needsRedraw = true;
+      }
       reducedMotion = reduced;
-      if (reduced && trail.length > 0) {
+      if (reduced) {
         trail = [];
         lastSpawn = null;
-        needsRedraw = true;
       }
       if (visible && needsRedraw) {
         drawCanvas();
@@ -671,6 +704,14 @@ export function mountTitleScreen(
       if (!visible) {
         return;
       }
+      const nowMs = performance.now();
+      if (!reducedMotion) {
+        const stepMs = lastStepMs === null ? 0 : nowMs - lastStepMs;
+        ambientFrames +=
+          (Math.max(0, Math.min(MAX_AMBIENT_STEP_MS, stepMs)) * 60) / 1000;
+        needsRedraw = true;
+      }
+      lastStepMs = nowMs;
       if (trail.length > 0) {
         trail = advanceTrailStars(trail, reducedMotion);
         needsRedraw = true;
