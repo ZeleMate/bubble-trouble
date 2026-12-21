@@ -16,6 +16,19 @@ Switch between **Retro** (borderless `640 × 480` 1996 pre-rendered pixel-arcade
 | **Modern (3D Panoramic 3rd-Person)** | **Modern (3D Showcase Boss)** |
 
 <details>
+<summary>Retro Acts & Showcase Gallery</summary>
+
+| Act 2 (`classic-05`) | Act 3 (`classic-08`) | Act 4 (`classic-11`) |
+|---|---|---|
+| ![Retro Act 2, scarlet volcanic floor](docs/screenshots/retro-act2.jpg) | ![Retro Act 3, magenta stone floor](docs/screenshots/retro-act3.jpg) | ![Retro Act 4, cobalt sphere floor](docs/screenshots/retro-act4.jpg) |
+
+| Showcase 1 (`showcase-01`) | Showcase 2 (`showcase-02`) |
+|---|---|
+| ![Retro Showcase 1, Currents on the Act 1 floor](docs/screenshots/retro-showcase-01.jpg) | ![Retro Showcase 2, dark sapphire floor](docs/screenshots/retro-showcase-02.jpg) |
+
+</details>
+
+<details>
 <summary>Title Screens & Modern Camera Modes Gallery</summary>
 
 | Retro Title Screen | Modern Title Screen |

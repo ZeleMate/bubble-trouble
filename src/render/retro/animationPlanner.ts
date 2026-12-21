@@ -13,6 +13,7 @@ import {
   type CardinalDir,
   type EnemyArchetype,
   type EnemyState,
+  type LevelTheme,
   type EnemyTelegraphKind,
   type RestingBubble,
   type RunState,
@@ -41,9 +42,10 @@ import {
 import { RETRO_FOREGROUND_PALETTE, getBounceTierColor } from "./palette.js";
 import {
   AMBIENT_BUBBLE_DIAMETERS,
+  AMBIENT_WOBBLE_STEPS,
   CAPTURE_FLASH_FRAME_COUNT,
-  SCATTER_STAR_COLORS,
   STARBURST_FRAME_COUNT,
+  pickScatterStarColor,
   type AmbientBubbleDiameter,
   type CaptureFlashKind,
   type EnemySilhouetteMode,
@@ -63,6 +65,14 @@ const PUSH_NUDGE_FRAMES = 8;
 const POP_VFX_FRAMES = 12;
 const FUSION_VFX_FRAMES = 18;
 const BOSS_HURT_FLASH_FRAMES = 12;
+/** Frames a hit's stars wait, so the starburst is seen first. */
+const HIT_STAR_DELAY_FRAMES = 5;
+/** Frames of flight the stars start with, so they do not appear as one clump. */
+const HIT_STAR_HEAD_START = 5;
+/** Pixels the score pop-up starts above a hit, so it does not cover the starburst. */
+const SCORE_POPUP_LIFT_PX = 22;
+/** Frames an air bubble holds each wobble shape. */
+const AMBIENT_WOBBLE_FRAMES = 5;
 const SQUID_SPIT_LOS_MAX = 8;
 
 // Length of one whole animation loop in ticks, however many frames it has.
@@ -351,6 +361,7 @@ export interface PlannedAmbientBubbleDraw {
   readonly x: number;
   readonly y: number;
   readonly diameterPx: AmbientBubbleDiameter;
+  readonly wobbleStep: number;
   readonly layer: "back" | "front";
   readonly alpha: number;
 }
@@ -423,41 +434,49 @@ function tileCenterLogicalPixels(
   return { x: topLeft.x + half, y: topLeft.y + half };
 }
 
+/** Launch a hit's stars. They share one colour and start once the starburst has shown. */
 function pushScatterStars(
   stars: ActiveScatterStarVfx[],
+  theme: LevelTheme,
   originX: number,
   originY: number,
   count: number,
   seed: number,
-  durationFrames = 26,
+  durationFrames = 30,
 ): void {
-  const sizes: readonly ScatterStarSize[] = ["sm", "md", "lg"];
+  const color = pickScatterStarColor(theme, seed);
+  const sizes: readonly ScatterStarSize[] = ["xl", "lg", "md"];
   for (let i = 0; i < count; i += 1) {
     const angle = (i / count) * Math.PI * 2 + (seed % 7) * 0.27;
-    const speed = 2.05 + (i % 3) * 0.65;
+    const speed = 2.3 + (i % 3) * 0.7;
     stars.push({
       originX,
       originY,
       vx: Math.cos(angle) * speed,
       vy: Math.sin(angle) * speed - 0.55,
-      color:
-        SCATTER_STAR_COLORS[Math.abs(seed + i) % SCATTER_STAR_COLORS.length] ??
-        "#FFD426",
-      sizeVariant: sizes[Math.abs(seed + i) % sizes.length] ?? "md",
+      color,
+      sizeVariant: sizes[i % sizes.length] ?? "lg",
       baseRotStep: (Math.abs(seed + i) % 4) as ScatterStarRotationStep,
-      ageFrames: 0,
+      ageFrames: -HIT_STAR_DELAY_FRAMES,
       durationFrames,
     });
   }
 }
 
-/** Advance pure cosmetic VFX and blocked-push nudges for one rendered frame. */
+/**
+ * Advance pure cosmetic VFX and blocked-push nudges by one rendered frame.
+ *
+ * `elapsedFrames` is how long that frame lasted in 60ths of a second, so effects run at
+ * the same speed on 60 Hz and 120 Hz displays.
+ */
 export function advanceVfxState(
   prevVfx: RetroVfxState,
   frame: RenderFrame,
   options?: Pick<ResolvedRendererOptions, "reducedMotion">,
+  elapsedFrames = 1,
 ): RetroVfxState {
   const { currState, events } = frame;
+  const { theme } = currState.arena;
   const reducedMotion = options?.reducedMotion ?? false;
   const fastForward = (frame.simSpeedMultiplier ?? 1) > 1;
   const reset =
@@ -467,52 +486,54 @@ export function advanceVfxState(
     reset || fastForward
       ? []
       : prevVfx.effects
-          .map((fx) => ({ ...fx, ageFrames: fx.ageFrames + 1 }))
+          .map((fx) => ({ ...fx, ageFrames: fx.ageFrames + elapsedFrames }))
           .filter((fx) => fx.ageFrames < fx.durationFrames);
 
   const agedNudges: ActiveBubbleNudge[] =
     reset || fastForward
       ? []
       : prevVfx.nudges
-          .map((n) => ({ ...n, ageFrames: n.ageFrames + 1 }))
+          .map((n) => ({ ...n, ageFrames: n.ageFrames + elapsedFrames }))
           .filter((n) => n.ageFrames < n.durationFrames);
 
   const agedStarbursts: ActiveStarburstVfx[] =
     reset || fastForward || reducedMotion
       ? []
       : prevVfx.starbursts
-          .map((sb) => ({ ...sb, ageFrames: sb.ageFrames + 1 }))
+          .map((sb) => ({ ...sb, ageFrames: sb.ageFrames + elapsedFrames }))
           .filter((sb) => sb.ageFrames < sb.durationFrames);
 
   const agedStars: ActiveScatterStarVfx[] =
     reset || fastForward || reducedMotion
       ? []
       : prevVfx.stars
-          .map((s) => ({ ...s, ageFrames: s.ageFrames + 1 }))
+          .map((s) => ({ ...s, ageFrames: s.ageFrames + elapsedFrames }))
           .filter((s) => s.ageFrames < s.durationFrames);
 
   const agedScorePopups: ActiveScorePopupVfx[] =
     reset || fastForward
       ? []
       : prevVfx.scorePopups
-          .map((p) => ({ ...p, ageFrames: p.ageFrames + 1 }))
+          .map((p) => ({ ...p, ageFrames: p.ageFrames + elapsedFrames }))
           .filter((p) => p.ageFrames < p.durationFrames);
 
   const agedFlashes: ActiveCaptureFlashVfx[] =
     reset || fastForward || reducedMotion
       ? []
       : prevVfx.flashes
-          .map((f) => ({ ...f, ageFrames: f.ageFrames + 1 }))
+          .map((f) => ({ ...f, ageFrames: f.ageFrames + elapsedFrames }))
           .filter((f) => f.ageFrames < f.durationFrames);
 
   let bossHurtFlashFrames =
-    reset || fastForward ? 0 : Math.max(0, prevVfx.bossHurtFlashFrames - 1);
+    reset || fastForward
+      ? 0
+      : Math.max(0, prevVfx.bossHurtFlashFrames - elapsedFrames);
 
   const ambientTick = reset
     ? 0
     : reducedMotion || fastForward
       ? prevVfx.ambientTick
-      : prevVfx.ambientTick + 1;
+      : prevVfx.ambientTick + elapsedFrames;
 
   if (!fastForward) {
     for (let idx = 0; idx < events.length; idx += 1) {
@@ -577,20 +598,13 @@ export function advanceVfxState(
               ageFrames: 0,
               durationFrames: 14,
             });
-            agedFlashes.push({
-              x: center.x,
-              y: center.y,
-              kind: "white_burst",
-              ageFrames: 0,
-              durationFrames: 8,
-            });
             pushScatterStars(
               agedStars,
+              theme,
               center.x,
               center.y,
-              Math.min(6, Math.max(3, 2 + event.comboCount)),
+              Math.min(8, 4 + event.comboCount),
               seed,
-              26,
             );
           }
           if (event.points > 0) {
@@ -669,7 +683,7 @@ export function advanceVfxState(
                 ageFrames: 0,
                 durationFrames: 16,
               });
-              pushScatterStars(agedStars, cx, cy, 6, seed, 28);
+              pushScatterStars(agedStars, theme, cx, cy, 6, seed);
             }
             if (event.points > 0) {
               agedScorePopups.push({
@@ -695,7 +709,7 @@ export function advanceVfxState(
               durationFrames: 14,
             });
             if (event.pearlCompleted) {
-              pushScatterStars(agedStars, center.x, center.y, 4, seed, 24);
+              pushScatterStars(agedStars, theme, center.x, center.y, 4, seed);
             }
           }
           if (event.points > 0) {
@@ -720,7 +734,7 @@ export function advanceVfxState(
               ageFrames: 0,
               durationFrames: 10,
             });
-            pushScatterStars(agedStars, center.x, center.y, 4, seed, 24);
+            pushScatterStars(agedStars, theme, center.x, center.y, 4, seed);
           }
           break;
         }
@@ -736,11 +750,11 @@ export function advanceVfxState(
             });
             pushScatterStars(
               agedStars,
+              theme,
               center.x,
               center.y,
               event.kind === "dynamite_super" ? 6 : 4,
               seed,
-              26,
             );
           }
           break;
@@ -781,14 +795,7 @@ export function advanceVfxState(
               ageFrames: 0,
               durationFrames: 14,
             });
-            agedFlashes.push({
-              x: center.x,
-              y: center.y,
-              kind: "white_burst",
-              ageFrames: 0,
-              durationFrames: 9,
-            });
-            pushScatterStars(agedStars, center.x, center.y, 5, seed, 26);
+            pushScatterStars(agedStars, theme, center.x, center.y, 5, seed);
           }
           break;
         }
@@ -822,7 +829,7 @@ export function advanceVfxState(
                 ageFrames: 0,
                 durationFrames: 18,
               });
-              pushScatterStars(agedStars, center.x, center.y, 6, seed, 30);
+              pushScatterStars(agedStars, theme, center.x, center.y, 6, seed);
             }
             if (event.score > 0) {
               agedScorePopups.push({
@@ -1844,17 +1851,13 @@ function planTentacles(
   return draws;
 }
 
-function planAmbientBubbles(
-  vfxState: RetroVfxState,
-  options: PlanOptions,
-  fastForward: boolean,
+/** Plan the rising, wobbling air bubbles above `floorY` after `t` frames of drift. */
+export function planRisingAirBubbles(
+  t: number,
+  floorY: number,
 ): PlannedAmbientBubbleDraw[] {
-  if (options.reducedMotion || fastForward) {
-    return [];
-  }
   const bubbleCount = 12;
-  const spanY = HUD_DIVIDER_Y + 26;
-  const t = vfxState.ambientTick;
+  const spanY = floorY + 26;
   const draws: PlannedAmbientBubbleDraw[] = [];
 
   for (let i = 0; i < bubbleCount; i += 1) {
@@ -1865,10 +1868,10 @@ function planAmbientBubbles(
     );
     const speed = 0.55 + (i % 4) * 0.22;
     const phaseOffset = i * 39;
-    const rawY = HUD_DIVIDER_Y - ((t * speed + phaseOffset) % spanY);
+    const rawY = floorY - ((t * speed + phaseOffset) % spanY);
     const sway = Math.round(Math.sin(t * 0.045 + i * 1.3) * 3);
     const y = Math.round(rawY);
-    if (y >= HUD_DIVIDER_Y - 4 || y + diameterPx <= 0) {
+    if (y >= floorY - 4 || y + diameterPx <= 0) {
       continue;
     }
     const layer: "back" | "front" = i % 3 === 0 ? "front" : "back";
@@ -1879,12 +1882,24 @@ function planAmbientBubbles(
       ),
       y,
       diameterPx,
+      wobbleStep:
+        (Math.floor(t / AMBIENT_WOBBLE_FRAMES) + i * 5) % AMBIENT_WOBBLE_STEPS,
       layer,
       alpha: layer === "front" ? 0.78 : 0.62,
     });
   }
 
   return draws;
+}
+
+function planAmbientBubbles(
+  vfxState: RetroVfxState,
+  options: PlanOptions,
+  fastForward: boolean,
+): PlannedAmbientBubbleDraw[] {
+  return options.reducedMotion || fastForward
+    ? []
+    : planRisingAirBubbles(vfxState.ambientTick, HUD_DIVIDER_Y);
 }
 
 function planFlashes(
@@ -1946,9 +1961,14 @@ function planScatterStars(
   const draws: PlannedScatterStarDraw[] = [];
   for (const s of vfxState.stars) {
     const t = s.ageFrames;
+    if (t < 0) {
+      continue;
+    }
     const progress = t / Math.max(1, s.durationFrames);
-    const x = Math.round(s.originX + s.vx * t * 0.85);
-    const y = Math.round(s.originY + s.vy * t * 0.85 + 0.055 * t * t);
+    const x = Math.round(s.originX + s.vx * (t + HIT_STAR_HEAD_START) * 0.85);
+    const y = Math.round(
+      s.originY + s.vy * (t + HIT_STAR_HEAD_START) * 0.85 + 0.055 * t * t,
+    );
     if (
       x < 6 ||
       x > RETRO_PLAYFIELD_WIDTH - 6 ||
@@ -1958,7 +1978,7 @@ function planScatterStars(
       continue;
     }
     const alpha = progress > 0.7 ? Math.max(0.15, (1 - progress) / 0.3) : 1;
-    const rotationStep = ((s.baseRotStep + Math.floor(t / 3)) %
+    const rotationStep = ((s.baseRotStep + Math.floor(t / 4)) %
       4) as ScatterStarRotationStep;
     draws.push({
       color: s.color,
@@ -1988,7 +2008,13 @@ function planScorePopups(
       points: p.points,
       paletteOffset: p.paletteOffset,
       x: Math.max(24, Math.min(RETRO_PLAYFIELD_WIDTH - 24, Math.round(p.x))),
-      y: Math.max(16, Math.min(HUD_DIVIDER_Y - 22, Math.round(p.y - rise))),
+      y: Math.max(
+        16,
+        Math.min(
+          HUD_DIVIDER_Y - 22,
+          Math.round(p.y - SCORE_POPUP_LIFT_PX - rise),
+        ),
+      ),
       alpha,
     };
   });
