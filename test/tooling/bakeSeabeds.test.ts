@@ -177,11 +177,20 @@ describe("committed Retro seabeds", () => {
   );
 
   it.each(SEABED_SCENES.map((scene) => [scene.theme, scene] as const))(
-    "still draws %s exactly as committed",
+    "still draws %s as committed",
     { timeout: 20_000 },
     (theme, scene) => {
       const drawn: RgbaImage = renderSeabed(scene.create());
-      expect(Buffer.from(tileOf(theme).data).equals(drawn.data)).toBe(true);
+      // Math functions may round differently in another Node version, which can
+      // move a few pixels to a neighbouring colour. A real change moves far more.
+      const { data } = tileOf(theme);
+      expect(drawn.data).toHaveLength(data.length);
+      const changed = data.reduce(
+        (count, value, i) =>
+          count + (Math.abs(value - (drawn.data[i] ?? 0)) > 2 ? 1 : 0),
+        0,
+      );
+      expect(changed / data.length).toBeLessThan(0.001);
     },
   );
 });

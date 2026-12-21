@@ -716,12 +716,7 @@ export class RetroRenderer implements Renderer {
         ctx.imageSmoothingEnabled = false;
         continue;
       }
-      if (
-        useOverrideHudPip &&
-        item.zone === "lives" &&
-        item.buffer.width === 28 &&
-        item.buffer.height === 28
-      ) {
+      if (useOverrideHudPip && item.icon === "pip") {
         const pipFrame = this.atlas.getFrame("pip_idle", 0);
         const pipDrawable = this.resolveDrawableSource(pipFrame.source);
         ctx.imageSmoothingEnabled = true;
@@ -733,8 +728,8 @@ export class RetroRenderer implements Renderer {
           pipFrame.sh,
           item.x,
           item.y,
-          28,
-          28,
+          item.buffer.width,
+          item.buffer.height,
         );
         ctx.imageSmoothingEnabled = false;
         continue;

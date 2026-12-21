@@ -88,7 +88,7 @@ export interface PlannedHudSpriteDraw {
   readonly y: number;
   readonly zone: "lives" | "score" | "pearl" | "time" | "multiplier" | "boss";
   /** Set when the Renderer may draw a baked sprite here instead of the buffer. */
-  readonly icon?: "kraken";
+  readonly icon?: "pip" | "kraken";
 }
 
 /** Complete planned Retro HUD draw list for one frame. */
@@ -912,6 +912,7 @@ export function planRetroHud(
     x: 12,
     y: HUD_DIVIDER_Y + 6,
     zone: "lives",
+    icon: "pip",
   });
   draws.push({
     buffer: getHudGlyphBuffer("x", "compact", 0, "#F4FAFF", false),

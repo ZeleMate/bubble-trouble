@@ -272,6 +272,30 @@ describe("Kraken tentacle", () => {
   });
 });
 
+describe.each(["std", "super"] as const)("%s Dynamite", (kind) => {
+  it("shows no fire and lies still until its fuse is lit", () => {
+    const model = createDynamiteModel(kind);
+    const hidden = (glow: number): Object3D[] => {
+      model.pose({ glow });
+      const nodes: Object3D[] = [];
+      model.root.traverse((node) => {
+        if (!node.visible) {
+          nodes.push(node);
+        }
+      });
+      return nodes;
+    };
+    expect(hidden(1)).toHaveLength(0);
+    const fire = hidden(0);
+    expect(fire).toHaveLength(1);
+    fire[0]?.removeFromParent();
+    expect(
+      largestMove(model, { glow: 0, phase: 0 }, { glow: 0, phase: 0.25 }),
+    ).toBeLessThan(1e-4);
+    model.dispose();
+  });
+});
+
 describe("Jewel facets", () => {
   it("look the same after the quarter turn that ends a loop", () => {
     const model = createJewelModel();

@@ -199,7 +199,64 @@ export class SheetSpriteAtlas implements SpriteAtlas {
 export async function loadSheetSpriteAtlas(
   options?: LoadSheetAtlasOptions,
 ): Promise<SheetAtlasLoadResult> {
-  const timeoutMs = options?.timeoutMs ?? SHEET_LOAD_TIMEOUT_MS;
+  return withTimeLimit(options?.timeoutMs, (limit) =>
+    loadBeforeTimeout(options, limit),
+  );
+}
+
+/** One seabed picture and its size, as the manifest gives it. */
+export interface SeabedTile {
+  readonly source: SpriteSource;
+  readonly width: number;
+  readonly height: number;
+}
+
+/**
+ * Load only the seabed that the manifest names for a theme, for screens that need
+ * no other sheet. Never throws: without a usable picture it warns and gives null.
+ */
+export async function loadSeabedTile(
+  theme: LevelTheme,
+  options?: Omit<LoadSheetAtlasOptions, "fallback">,
+): Promise<SeabedTile | null> {
+  return withTimeLimit(options?.timeoutMs, async (limit) => {
+    const fail = (message: string): null => {
+      options?.onWarning?.(`${message}; using the procedural seabed.`);
+      return null;
+    };
+    const manifest = await fetchManifest(options, limit);
+    if (!manifest.ok) {
+      return fail(manifest.reason);
+    }
+    const { sheets, validSeabeds } = parseSpriteManifest(manifest.json);
+    const sheet = sheets[validSeabeds[theme] ?? ""];
+    if (sheet === undefined) {
+      return fail(`The sprite manifest has no seabed for "${theme}"`);
+    }
+    try {
+      const source = await limit(
+        (options?.loadImageFn ?? defaultLoadImage)(sheet.src),
+      );
+      return { source, width: sheet.width, height: sheet.height };
+    } catch (err) {
+      return fail(
+        `Failed to load the seabed for "${theme}": ${describeError(err)}`,
+      );
+    }
+  });
+}
+
+/** Races a request against the time limit shared by one whole load. */
+type TimeLimit = <T>(load: Promise<T>) => Promise<T>;
+
+function describeError(err: unknown): string {
+  return err instanceof Error ? err.message : "unknown error";
+}
+
+async function withTimeLimit<T>(
+  timeoutMs: number = SHEET_LOAD_TIMEOUT_MS,
+  run: (limit: TimeLimit) => Promise<T>,
+): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<never>((_, reject) => {
     timer = setTimeout(() => {
@@ -209,51 +266,61 @@ export async function loadSheetSpriteAtlas(
   // Nothing may be waiting when the limit passes, and that is fine.
   timeout.catch(() => undefined);
   try {
-    return await loadBeforeTimeout(options, (load) =>
-      Promise.race([load, timeout]),
-    );
+    return await run((load) => Promise.race([load, timeout]));
   } finally {
     clearTimeout(timer);
   }
 }
 
-async function loadBeforeTimeout(
+async function fetchManifest(
   options: LoadSheetAtlasOptions | undefined,
-  limit: <T>(load: Promise<T>) => Promise<T>,
-): Promise<SheetAtlasLoadResult> {
-  const fallback = options?.fallback ?? new ProceduralSpriteAtlas();
+  limit: TimeLimit,
+): Promise<
+  | { readonly ok: true; readonly json: unknown }
+  | { readonly ok: false; readonly reason: string }
+> {
   const manifestUrl = options?.manifestUrl ?? DEFAULT_SPRITE_MANIFEST_URL;
   const fetchFn =
     options?.fetchFn ??
     (typeof fetch === "function" ? (url: string) => fetch(url) : undefined);
+  if (fetchFn === undefined) {
+    return { ok: false, reason: "fetch unavailable" };
+  }
+  try {
+    const response = await limit(fetchFn(manifestUrl));
+    if (!response.ok) {
+      return {
+        ok: false,
+        reason: `Sprite manifest "${manifestUrl}" returned HTTP ${String(response.status)}`,
+      };
+    }
+    return { ok: true, json: (await limit(response.json())) as unknown };
+  } catch (err) {
+    return {
+      ok: false,
+      reason: `Failed to load sprite manifest "${manifestUrl}" (${describeError(err)})`,
+    };
+  }
+}
+
+async function loadBeforeTimeout(
+  options: LoadSheetAtlasOptions | undefined,
+  limit: TimeLimit,
+): Promise<SheetAtlasLoadResult> {
+  const fallback = options?.fallback ?? new ProceduralSpriteAtlas();
   const loadImageFn = options?.loadImageFn ?? defaultLoadImage;
   const warn = (message: string): void => {
     options?.onWarning?.(message);
   };
 
-  if (fetchFn === undefined) {
-    const msg = "fetch unavailable; using ProceduralSpriteAtlas.";
+  const manifest = await fetchManifest(options, limit);
+  if (!manifest.ok) {
+    const msg = `${manifest.reason}; using ProceduralSpriteAtlas.`;
     warn(msg);
     return { atlas: fallback, overriddenCount: 0, warnings: [msg] };
   }
 
-  let rawJson: unknown;
-  try {
-    const response = await limit(fetchFn(manifestUrl));
-    if (!response.ok) {
-      const msg = `Sprite manifest "${manifestUrl}" returned HTTP ${String(response.status)}; using ProceduralSpriteAtlas.`;
-      warn(msg);
-      return { atlas: fallback, overriddenCount: 0, warnings: [msg] };
-    }
-    rawJson = (await limit(response.json())) as unknown;
-  } catch (err) {
-    const detail = err instanceof Error ? err.message : "unknown error";
-    const msg = `Failed to load sprite manifest "${manifestUrl}" (${detail}); using ProceduralSpriteAtlas.`;
-    warn(msg);
-    return { atlas: fallback, overriddenCount: 0, warnings: [msg] };
-  }
-
-  const parsed = parseSpriteManifest(rawJson);
+  const parsed = parseSpriteManifest(manifest.json);
   const warnings = [...parsed.warnings];
   const referencedSheets = new Set<string>();
   for (const entry of Object.values(parsed.validSprites)) {
@@ -274,8 +341,7 @@ async function loadBeforeTimeout(
     try {
       loadedSheets[sheetId] = await limit(loadImageFn(sheetMeta.src));
     } catch (err) {
-      const detail = err instanceof Error ? err.message : "image load error";
-      warnings.push(`Failed to load sheet "${sheetId}": ${detail}`);
+      warnings.push(`Failed to load sheet "${sheetId}": ${describeError(err)}`);
     }
   }
 
