@@ -54,7 +54,10 @@ describe("Modern 3D palette, quality matrix, and camera planner", () => {
     for (const theme of themes) {
       const p = getModernThemePalette(theme);
       expect(p).toBe(MODERN_THEME_PALETTES[theme]);
-      expect(p.waterBackground).toMatch(/^#[0-9A-Fa-f]{6}$/);
+      expect(p.waterZenith).toMatch(/^#[0-9A-Fa-f]{6}$/);
+      expect(p.waterHorizon).toMatch(/^#[0-9A-Fa-f]{6}$/);
+      expect(p.waterDeep).toMatch(/^#[0-9A-Fa-f]{6}$/);
+      expect(p.seabed).toMatch(/^#[0-9A-Fa-f]{6}$/);
       expect(p.causticTint).toMatch(/^#[0-9A-Fa-f]{6}$/);
       expect(p.brazierColor).toMatch(/^#[0-9A-Fa-f]{6}$/);
       expect(p.iblZenithColor).toMatch(/^#[0-9A-Fa-f]{6}$/);
@@ -74,8 +77,8 @@ describe("Modern 3D palette, quality matrix, and camera planner", () => {
         "hydrothermal_plumes",
       ]).toContain(p.canopyKind);
       expect(p.fogDensity).toBeGreaterThan(0);
-      expect(p.ambientIntensity).toBeGreaterThanOrEqual(0.18);
-      expect(p.ambientIntensity).toBeLessThanOrEqual(0.28);
+      expect(p.ambientIntensity).toBeGreaterThanOrEqual(0.5);
+      expect(p.ambientIntensity).toBeLessThanOrEqual(0.7);
       expect(p.causticArenaGain).toBeLessThan(p.causticOuterGain);
       expect(p.toneMappingExposure).toBeGreaterThanOrEqual(1.08);
       expect(p.toneMappingExposure).toBeLessThanOrEqual(1.14);

@@ -7,7 +7,6 @@ import {
   DoubleSide,
   DynamicDrawUsage,
   Euler,
-  FogExp2,
   HemisphereLight,
   InstancedMesh,
   Matrix4,
@@ -123,6 +122,10 @@ import {
   type PlannedPip3d,
   type PlannedPushAimLane3d,
 } from "./vfxPlanner3d.js";
+import {
+  createWaterAtmosphere,
+  type WaterAtmosphere,
+} from "./waterAtmosphere.js";
 import type { ModernRenderBackend } from "./webgpuPipeline.js";
 
 const MAX_FLOOR_INSTANCES = 195;
@@ -318,6 +321,7 @@ export class ModernRenderer implements Renderer {
   private cleanupResize: (() => void) | null = null;
 
   private scene: Scene | null = null;
+  private water: WaterAtmosphere | null = null;
   private camera: PerspectiveCamera | null = null;
   private sunLight: DirectionalLight | null = null;
   private hemiLight: HemisphereLight | null = null;
@@ -450,8 +454,9 @@ export class ModernRenderer implements Renderer {
 
     const palette = getModernThemePalette(this.activeTheme);
     const scene = new Scene();
-    scene.background = new Color(palette.waterBackground);
-    scene.fog = new FogExp2(palette.fogColor, palette.fogDensity);
+    const water = createWaterAtmosphere(palette);
+    scene.backgroundNode = water.backgroundNode;
+    scene.fogNode = water.fogNode;
 
     const width = Math.max(1, container.clientWidth || FALLBACK_VIEWPORT_WIDTH);
     const height = Math.max(
@@ -488,6 +493,7 @@ export class ModernRenderer implements Renderer {
     }
 
     this.scene = scene;
+    this.water = water;
     this.camera = camera;
     this.backend = backend;
     const preset = resolveQualityPreset(
@@ -890,10 +896,11 @@ export class ModernRenderer implements Renderer {
     this.plinthMesh = plinthMesh;
 
     const bowlMat = isHigh
-      ? slabMat
-      : new MeshLambertMaterial({
-          color: palette.bedrock,
-        });
+      ? new MeshStandardMaterial({ color: palette.seabed, roughness: 0.9 })
+      : new MeshLambertMaterial({ color: palette.seabed });
+    if (bowlMat instanceof MeshStandardMaterial) {
+      this.applySeabedSlabTextures(bowlMat, palette.theme);
+    }
     const seabedBowlMesh = new Mesh(createAbyssalSeabedBowlGeometry(), bowlMat);
     seabedBowlMesh.name = "cathedral_seabed_bowl";
     seabedBowlMesh.receiveShadow = false;
@@ -1186,13 +1193,7 @@ export class ModernRenderer implements Renderer {
     const qualityChanged = this.activeCathedralQuality !== preset.quality;
     if (themeChanged) {
       this.activeTheme = plan.theme;
-      if (scene.background instanceof Color) {
-        scene.background.set(palette.waterBackground);
-      }
-      if (scene.fog instanceof FogExp2) {
-        scene.fog.color.set(palette.fogColor);
-        scene.fog.density = palette.fogDensity;
-      }
+      this.water?.setPalette(palette);
       this.backend?.setEnvironmentTheme(palette);
       const slab = scene.getObjectByName("seabed_slab");
       if (
@@ -1201,6 +1202,13 @@ export class ModernRenderer implements Renderer {
       ) {
         slab.material.color.set(palette.bedrock);
         this.applySeabedSlabTextures(slab.material, plan.theme);
+      }
+      const bowlMat = this.seabedBowlMesh?.material;
+      if (bowlMat instanceof MeshStandardMaterial) {
+        bowlMat.color.set(palette.seabed);
+        this.applySeabedSlabTextures(bowlMat, plan.theme);
+      } else if (bowlMat instanceof MeshLambertMaterial) {
+        bowlMat.color.set(palette.seabed);
       }
     }
     if (themeChanged || qualityChanged) {
@@ -1291,15 +1299,6 @@ export class ModernRenderer implements Renderer {
           : null;
         this.plinthMesh.material.needsUpdate = true;
       }
-    }
-
-    if (
-      this.seabedBowlMesh !== null &&
-      (this.seabedBowlMesh.material instanceof MeshStandardMaterial ||
-        this.seabedBowlMesh.material instanceof MeshLambertMaterial) &&
-      !isHigh
-    ) {
-      this.seabedBowlMesh.material.color.set(palette.bedrock);
     }
 
     const layout = planCathedralEnvironment(palette.theme);
@@ -3445,6 +3444,7 @@ export class ModernRenderer implements Renderer {
       disposeObject3DResources(this.scene);
       this.scene.clear();
       this.scene = null;
+      this.water = null;
     }
     this.camera = null;
 

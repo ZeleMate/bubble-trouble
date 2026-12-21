@@ -11,16 +11,20 @@
  *
  * Other query parameters: `variants=high,no-ao`, `rounds=3`, `frames=120`, and
  * `still=600` to draw every chosen variant up to the same frame and keep the pictures in
- * `window.benchStills`.
+ * `window.benchStills`. A still can also show another Level or camera:
+ * `level=showcase-01`, `camera=diorama`. Pip then stands still from the start of the Level.
  */
 import {
   CLASSIC_CAMPAIGN_LEVELS,
+  SHOWCASE_LEVELS,
   createInitialRunState,
   decodeIntentRuns,
   deserializeReplay,
   stepSimulation,
+  type Intent,
+  type RunState,
 } from "../../src/index.js";
-import type { RenderFrame } from "../../src/render/index.js";
+import type { CameraMode, RenderFrame } from "../../src/render/index.js";
 import { ModernRenderer } from "../../src/render/modern/modernRenderer.js";
 import { createWebGpuRenderBackend } from "../../src/render/modern/webgpuPipeline.js";
 import {
@@ -83,21 +87,21 @@ function fail(message: string): never {
   throw new Error(message);
 }
 
-async function loadFrames(count: number): Promise<RenderFrame[]> {
-  const response = await fetch(
-    "/test/fixtures/replays/02-classic-01-blocked-push.replay.json",
-  );
-  const parsed = deserializeReplay(await response.text());
-  if (!parsed.ok) {
-    throw new Error("The recorded Run could not be read.");
-  }
-  const { replay } = parsed;
+const CAMERA_MODES: readonly CameraMode[] = [
+  "third_person",
+  "diorama",
+  "overhead",
+];
+
+/** Step the Run through `intents` and keep the first `count` frames. */
+function recordFrames(
+  start: RunState,
+  intents: Iterable<Intent>,
+  count: number,
+): RenderFrame[] {
   const frames: RenderFrame[] = [];
-  let prevState = createInitialRunState(CLASSIC_CAMPAIGN_LEVELS, {
-    mode: replay.mode,
-    seed: replay.seed,
-  });
-  for (const intent of decodeIntentRuns(replay.inputs)) {
+  let prevState = start;
+  for (const intent of intents) {
     const { state: currState, events } = stepSimulation(prevState, intent);
     for (let step = 0; step < FRAMES_PER_TICK; step += 1) {
       frames.push({
@@ -109,20 +113,57 @@ async function loadFrames(count: number): Promise<RenderFrame[]> {
     }
     prevState = currState;
     if (frames.length >= count) {
-      return frames;
+      return frames.slice(0, count);
     }
   }
   throw new Error("The recorded Run is too short.");
 }
 
+/** Frames of one Level in which Pip never moves. */
+function idleFrames(levelId: string, count: number): RenderFrame[] {
+  const levels = [CLASSIC_CAMPAIGN_LEVELS, SHOWCASE_LEVELS].find((campaign) =>
+    campaign.some(({ id }) => id === levelId),
+  );
+  const startLevelIndex = levels?.findIndex(({ id }) => id === levelId) ?? -1;
+  const level = levels?.[startLevelIndex];
+  if (levels === undefined || level === undefined) {
+    return fail(`Unknown level: ${levelId}.`);
+  }
+  const start = createInitialRunState(levels, {
+    mode: level.mode,
+    seed: 1,
+    startLevelIndex,
+  });
+  const idle: Intent = { move: null, push: false };
+  const ticks = Math.ceil(count / FRAMES_PER_TICK);
+  return recordFrames(start, Array<Intent>(ticks).fill(idle), count);
+}
+
+async function loadFrames(count: number): Promise<RenderFrame[]> {
+  const response = await fetch(
+    "/test/fixtures/replays/02-classic-01-blocked-push.replay.json",
+  );
+  const parsed = deserializeReplay(await response.text());
+  if (!parsed.ok) {
+    throw new Error("The recorded Run could not be read.");
+  }
+  const { replay } = parsed;
+  const start = createInitialRunState(CLASSIC_CAMPAIGN_LEVELS, {
+    mode: replay.mode,
+    seed: replay.seed,
+  });
+  return recordFrames(start, decodeIntentRuns(replay.inputs), count);
+}
+
 async function mountVariant(
   id: VariantId,
+  cameraMode: CameraMode = "third_person",
 ): Promise<{ renderer: ModernRenderer; clock: { now: number } }> {
   const variant = VARIANTS[id];
   const clock = { now: 0 };
   const renderer = new ModernRenderer({
     nowMs: () => clock.now,
-    options: { quality: variant.quality, cameraMode: "third_person" },
+    options: { quality: variant.quality, cameraMode },
     createBackend: (container, scene, camera, options) =>
       createWebGpuRenderBackend(
         container,
@@ -231,11 +272,17 @@ const variants = known.filter((id) => requested.includes(id));
 const still = readCount("still", 0);
 
 if (still > 0) {
-  const frames = (await loadFrames(still)).slice(0, still);
+  const level = params.get("level");
+  const frames =
+    level === null ? await loadFrames(still) : idleFrames(level, still);
+  const requestedCamera = params.get("camera") ?? "third_person";
+  const cameraMode =
+    CAMERA_MODES.find((mode) => mode === requestedCamera) ??
+    fail(`Unknown camera: ${requestedCamera}.`);
   const stills: Record<string, string> = {};
   for (const id of variants) {
     report.textContent = `Drawing ${id}`;
-    const { renderer, clock } = await mountVariant(id);
+    const { renderer, clock } = await mountVariant(id, cameraMode);
     for (const [index, frame] of frames.entries()) {
       await frameClock.advance();
       clock.now = index * FRAME_MS;
@@ -254,7 +301,7 @@ if (still > 0) {
   const rounds = readCount("rounds", 3);
   const framesPerRound = readCount("frames", 120);
   const total = WARM_UP_FRAMES + framesPerRound;
-  const frames = (await loadFrames(total)).slice(0, total);
+  const frames = await loadFrames(total);
   const runs = new Map<VariantId, Run[]>(variants.map((id) => [id, []]));
   for (const [round, order] of interleave(variants, rounds).entries()) {
     for (const id of order) {

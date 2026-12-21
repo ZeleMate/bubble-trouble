@@ -3,9 +3,7 @@ import {
   AnimationClip,
   Box3,
   BoxGeometry,
-  Color,
   DirectionalLight,
-  FogExp2,
   Group,
   InstancedMesh,
   Mesh,
@@ -831,8 +829,8 @@ describe("Modern 3D VFX planner and ModernRenderer", () => {
       ],
     });
     expect(fakeBackend.calls.render).toBe(2);
-    expect(captured.scene?.background).toBeInstanceOf(Color);
-    expect(captured.scene?.fog).toBeInstanceOf(FogExp2);
+    expect(captured.scene?.backgroundNode).toBeDefined();
+    expect(captured.scene?.fogNode).toBeDefined();
     expect(fakeBackend.envThemes).toEqual([
       "act1_shallows",
       "showcase_volcanic",
