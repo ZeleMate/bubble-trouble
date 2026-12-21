@@ -93,7 +93,11 @@ export const createPhongCastMaterial: CastMaterialFactory = (surface) => {
   const opacity = surface.opacity ?? 1;
   const blending = { opacity, transparent: opacity < 1 };
   if (surface.role === "glint" || surface.role === "glow") {
-    return new MeshBasicMaterial({ color: surface.color, ...blending });
+    return new MeshBasicMaterial({
+      color: surface.vertexColors === true ? "#ffffff" : surface.color,
+      vertexColors: surface.vertexColors === true,
+      ...blending,
+    });
   }
   return new MeshPhongMaterial({
     color: surface.vertexColors === true ? "#ffffff" : surface.color,

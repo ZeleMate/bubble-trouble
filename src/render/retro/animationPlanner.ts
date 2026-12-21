@@ -80,6 +80,17 @@ const FUSE_CYCLE_TICKS = 24;
 const DRIFTER_CYCLE_TICKS = 72;
 const CURRENT_CYCLE_TICKS = 36;
 const SPAWNER_CYCLE_TICKS = 60;
+/** The Abyssal Kraken writhes faster as it gets angrier. */
+const KRAKEN_CYCLE_TICKS = { 1: 112, 2: 88, 3: 64 } as const;
+const KRAKEN_SPRITES = {
+  1: "kraken_phase1",
+  2: "kraken_phase2",
+  3: "kraken_phase3",
+} as const satisfies Record<number, SpriteId>;
+const KRAKEN_SHIELD_CYCLE_TICKS = 40;
+/** Low enough to see the Kraken through its crystal barrier. */
+const SHIELD_ALPHA = 0.55;
+const TENTACLE_TELEGRAPH_CYCLE_TICKS = 32;
 /** The first part of the egg animation repeats until the Enemy starts to hatch. */
 const EGG_SLEEP_SHARE = 1 / 3;
 const EGG_SLEEP_CYCLE_TICKS = 72;
@@ -1742,6 +1753,11 @@ function planVfxDraws(
   });
 }
 
+/** Sprite of the Abyssal Kraken in one of its three phases. */
+export function krakenSpriteId(phase: 1 | 2 | 3): SpriteId {
+  return KRAKEN_SPRITES[phase];
+}
+
 function planBoss(
   state: Readonly<RunState>,
   vfxState: RetroVfxState,
@@ -1753,13 +1769,13 @@ function planBoss(
   }
 
   const pt = interiorCellToLogicalPixels(boss.anchorX, boss.anchorY);
-  const spriteId: SpriteId =
-    boss.phase === 1
-      ? "kraken_phase1"
-      : boss.phase === 2
-        ? "kraken_phase2"
-        : "kraken_phase3";
-  const frameIndex = loopFrame(options, spriteId, state.tick, 32);
+  const spriteId = krakenSpriteId(boss.phase);
+  const frameIndex = loopFrame(
+    options,
+    spriteId,
+    state.tick,
+    KRAKEN_CYCLE_TICKS[boss.phase],
+  );
   const hurtFlash =
     vfxState.bossHurtFlashFrames > 0 &&
     (options.reducedMotion || vfxState.bossHurtFlashFrames % 4 < 2);
@@ -1768,13 +1784,18 @@ function planBoss(
   if (boss.shieldTicks > 0) {
     const shieldWarning = boss.shieldTicks <= 15;
     const shieldAlpha = options.reducedMotion
-      ? 0.85
+      ? SHIELD_ALPHA
       : shieldWarning && Math.floor(state.tick / 3) % 2 === 0
-        ? 0.35
-        : 0.85;
+        ? SHIELD_ALPHA * 0.4
+        : SHIELD_ALPHA;
     shield = {
       spriteId: "kraken_shield",
-      frameIndex: loopFrame(options, "kraken_shield", state.tick, 10),
+      frameIndex: loopFrame(
+        options,
+        "kraken_shield",
+        state.tick,
+        KRAKEN_SHIELD_CYCLE_TICKS,
+      ),
       x: pt.x,
       y: pt.y,
       flipX: false,
@@ -1825,7 +1846,12 @@ function planTentacles(
           12 - boss.slamState.ticksRemaining,
           12,
         )
-      : loopFrame(options, spriteId, state.tick, 8);
+      : loopFrame(
+          options,
+          spriteId,
+          state.tick,
+          TENTACLE_TELEGRAPH_CYCLE_TICKS,
+        );
 
   const draws: PlannedSpriteDraw[] = [];
   for (const laneId of boss.slamState.activeLanes) {

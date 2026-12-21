@@ -11,6 +11,7 @@ import {
   getHudKrakenHpOrb,
   getHudKrakenIcon,
   getHudPipIcon,
+  getKrakenHealthBar,
   planRetroHud,
   type HudGlyphChar,
 } from "../../src/render/retro/retroHud.js";
@@ -133,6 +134,26 @@ describe("retroHud marker glyphs, 3D icons, and layout planner", () => {
     expect(getHudKrakenHpOrb("active")).toBe(orbActive);
     expect(orbActive.data).not.toEqual(orbShielded.data);
     expect(orbActive.data).not.toEqual(orbEmpty.data);
+  });
+
+  it("carves a Kraken health bar with one gem per hit point", () => {
+    const full = getKrakenHealthBar(3, 3, false);
+    expect(getKrakenHealthBar(3, 3, false)).toBe(full);
+    expect(getKrakenHealthBar(5, 5, false).width).toBeGreaterThan(full.width);
+    // It has to fit under the 120 px sprite.
+    expect(full.width).toBeLessThanOrEqual(120);
+
+    /** Gems lit in one colour, counted by their bright centres. */
+    const lit = (hp: number, shielded: boolean): number => {
+      const bar = getKrakenHealthBar(hp, 3, shielded);
+      return [0, 1, 2].filter((i) => {
+        const at = (9 * bar.width + 9 + i * 15 + 7) * 4;
+        const [r = 0, , b = 0] = bar.data.subarray(at, at + 4);
+        return shielded ? b > 180 && b > r : r > 180 && r > b;
+      }).length;
+    };
+    expect([3, 2, 1, 0].map((hp) => lit(hp, false))).toEqual([3, 2, 1, 0]);
+    expect(lit(2, true)).toBe(2);
   });
 
   it("plans non-overlapping left-to-right zones inside 640x40 across all 15 shipped Levels", () => {
