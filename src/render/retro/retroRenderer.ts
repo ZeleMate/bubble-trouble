@@ -549,15 +549,16 @@ export class RetroRenderer implements Renderer {
 
   private drawBoss(ctx: CanvasRenderingContext2D, boss: PlannedBossDraw): void {
     this.drawPlannedSprite(ctx, boss);
-    if (boss.hurtFlash) {
-      // Adding the sprite to itself lights up the creature, not the box around it.
-      ctx.save();
-      ctx.globalCompositeOperation = "lighter";
-      this.drawPlannedSprite(ctx, boss);
-      ctx.restore();
-    }
     if (boss.shield !== null) {
       this.drawPlannedSprite(ctx, boss.shield);
+    }
+    if (boss.hurtFlash) {
+      // Adding the sprite lights up the creature, not the box around it. A hit
+      // also raises the shield, so the flash goes on top at full strength.
+      ctx.save();
+      ctx.globalCompositeOperation = "lighter";
+      this.drawPlannedSprite(ctx, { ...boss, alpha: 1 });
+      ctx.restore();
     }
 
     const bar = getKrakenHealthBar(boss.hp, boss.maxHp, !boss.vulnerable);

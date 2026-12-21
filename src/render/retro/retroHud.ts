@@ -780,11 +780,11 @@ export function getHudKrakenHpOrb(variant: HudOrbVariant): PixelBuffer {
   return baked;
 }
 
-/** Pixels between the sockets of the health bar over the Abyssal Kraken. */
+/** Pixels between the sockets of the health bar under the Abyssal Kraken. */
 const HEALTH_SOCKET_STEP = 15;
 const KRAKEN_HEALTH_BAR_HEIGHT = 18;
 
-/** Return the cached health bar over the Abyssal Kraken: ember gems in a carved basalt setting. */
+/** Return the cached health bar under the Abyssal Kraken: ember gems in a carved basalt setting. */
 export function getKrakenHealthBar(
   hp: number,
   maxHp: number,
