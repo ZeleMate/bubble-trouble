@@ -1,5 +1,6 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { resolve } from "node:path";
+import { deflateSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
 import {
   SpriteManifestHeaderSchema,
@@ -86,12 +87,12 @@ describe("baked cast sprites", () => {
     }
   });
 
-  it("is accepted by the game without warnings, with the Act 1 seabed and bubbles", () => {
+  it("is accepted by the game without warnings, with every seabed and the bubbles", () => {
     const parsed = parseSpriteManifest(
       JSON.parse(readFileSync(`${SPRITE_DIR}/manifest.json`, "utf8")),
     );
     expect(parsed.warnings).toEqual([]);
-    expect(parsed.validSeabeds.act1_shallows).toBeDefined();
+    expect(Object.keys(parsed.validSeabeds)).toHaveLength(6);
     for (const { id } of CAST_SPRITES) {
       expect(Object.keys(parsed.validSprites)).toContain(id);
     }
@@ -229,6 +230,22 @@ describe("reduceFrame", () => {
   });
 });
 
+/** Replace the pixel rows of a PNG from `encodePng`, filter bytes included. */
+function withRows(png: Buffer, rows: readonly number[]): Buffer {
+  const start = 33;
+  const oldLength = png.readUInt32BE(start);
+  const data = deflateSync(Uint8Array.from(rows));
+  const chunk = Buffer.alloc(data.length + 12);
+  chunk.writeUInt32BE(data.length);
+  chunk.write("IDAT", 4, "latin1");
+  chunk.set(data, 8);
+  return Buffer.concat([
+    png.subarray(0, start),
+    chunk,
+    png.subarray(start + oldLength + 12),
+  ]);
+}
+
 describe("PNG files", () => {
   it("round-trips pixels and always writes the same bytes", () => {
     const image = createImage(3, 2);
@@ -236,6 +253,43 @@ describe("PNG files", () => {
     const png = encodePng(image);
     expect(encodePng(image).equals(png)).toBe(true);
     expect(decodePng(png)).toEqual(image);
+  });
+
+  it("leaves out the alpha channel of opaque pictures", () => {
+    const image = solid(2, [10, 20, 30, 255]);
+    const png = encodePng(image, { opaque: true });
+    expect(png[25]).toBe(2);
+    expect(decodePng(png)).toEqual(image);
+  });
+
+  it("reads every row filter other tools may use", () => {
+    const image = createImage(3, 5);
+    for (let i = 0; i < image.data.length; i += 1) {
+      image.data[i] = (i * i * 7) % 256;
+    }
+    const at = (x: number, y: number): number =>
+      x < 0 || y < 0 ? 0 : (image.data[y * 12 + x] ?? 0);
+    const predictors = [
+      () => 0,
+      (x: number, y: number) => at(x - 4, y),
+      (x: number, y: number) => at(x, y - 1),
+      (x: number, y: number) => (at(x - 4, y) + at(x, y - 1)) >> 1,
+      (x: number, y: number) => {
+        const [a, b, c] = [at(x - 4, y), at(x, y - 1), at(x - 4, y - 1)];
+        const near = (value: number): number => Math.abs(a + b - c - value);
+        if (near(a) <= near(b) && near(a) <= near(c)) return a;
+        return near(b) <= near(c) ? b : c;
+      },
+    ];
+    const rows = predictors.flatMap((predictor, y) => [
+      y,
+      ...Array.from({ length: 12 }, (_, x) => at(x, y) - predictor(x, y)),
+    ]);
+    expect(decodePng(withRows(encodePng(image), rows))).toEqual(image);
+    rows[0] = 9;
+    expect(() => decodePng(withRows(encodePng(image), rows))).toThrow(
+      "filter 9",
+    );
   });
 
   it("rejects files it did not write", () => {

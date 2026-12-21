@@ -70,7 +70,6 @@ export interface CameraPose {
   readonly pitchDeg: number;
   readonly yawRad: number;
   readonly distance: number;
-  readonly focusDistance: number;
   readonly shakeRollRad: number;
 }
 
@@ -535,38 +534,8 @@ export function computeCameraPose(
     pitchDeg,
     yawRad,
     distance,
-    focusDistance: distance,
     shakeRollRad,
   };
-}
-
-/**
- * Compute hero-tracking DoF focal distance along the camera view ray: projects
- * Pip's world position onto the camera forward axis plus a look-ahead offset so
- * active lanes stay razor-sharp while distant colonnades and foreground kelp soften.
- */
-export function computeHeroFocusDistance(
-  pose: CameraPose,
-  pipWorldPos: Vec3Tuple,
-  lookAheadTiles = 4,
-): number {
-  const fx = pose.lookAt.x - pose.position.x;
-  const fy = pose.lookAt.y - pose.position.y;
-  const fz = pose.lookAt.z - pose.position.z;
-  const fLen = Math.hypot(fx, fy, fz);
-  if (!Number.isFinite(fLen) || fLen <= 1e-5) {
-    return pose.focusDistance;
-  }
-  const dx = pipWorldPos.x - pose.position.x;
-  const dy = pipWorldPos.y - pose.position.y;
-  const dz = pipWorldPos.z - pose.position.z;
-  const depthAlongRay = (dx * fx + dy * fy + dz * fz) / fLen;
-  const safeLookAhead = Number.isFinite(lookAheadTiles) ? lookAheadTiles : 4;
-  const rawFocus = depthAlongRay + safeLookAhead;
-  if (!Number.isFinite(rawFocus)) {
-    return pose.focusDistance;
-  }
-  return Math.max(2, Math.min(pose.far * 0.8, rawFocus));
 }
 
 /**

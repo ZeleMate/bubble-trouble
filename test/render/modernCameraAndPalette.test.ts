@@ -14,7 +14,6 @@ import {
   computeCameraPose,
   computeEventFovPunch,
   computeEventTrauma,
-  computeHeroFocusDistance,
   createInitialCameraState,
   projectWorldPointToNdc,
   worldToArenaTile,
@@ -26,6 +25,7 @@ import {
   getModernBounceColor,
   getModernThemePalette,
   resolveQualityPreset,
+  resolveSceneResolutionScale,
 } from "../../src/render/modern/palette3d.js";
 import {
   DEFAULT_RENDERER_OPTIONS,
@@ -93,6 +93,11 @@ describe("Modern 3D palette, quality matrix, and camera planner", () => {
     );
     expect(resolveQualityPreset("high", true)).toBe(QUALITY_PRESETS.balanced);
     expect(QUALITY_PRESETS.high.maxDpr).toBe(2);
+    // On a 2x display High draws 1.5 pixels per CSS pixel and upscales; 1x stays native.
+    expect(resolveSceneResolutionScale(QUALITY_PRESETS.high, 2)).toBe(0.75);
+    expect(resolveSceneResolutionScale(QUALITY_PRESETS.high, 1.25)).toBe(0.8);
+    expect(resolveSceneResolutionScale(QUALITY_PRESETS.high, 1)).toBe(1);
+    expect(resolveSceneResolutionScale(QUALITY_PRESETS.balanced, 1.5)).toBe(1);
     expect(QUALITY_PRESETS.high.shadowMapSize).toBe(2048);
     expect(QUALITY_PRESETS.high.gtaoResolutionScale).toBe(0.5);
     expect(QUALITY_PRESETS.high.gtaoSamples).toBe(8);
@@ -331,31 +336,6 @@ describe("Modern 3D palette, quality matrix, and camera planner", () => {
     expect(reduced.trauma).toBe(0);
     expect(reduced.blendProgress).toBe(1);
     expect(reduced.flyInElapsedSec).toBe(FLY_IN_DURATION_SEC);
-  });
-
-  it("computes hero-tracking DoF focusDistance with look-ahead and safe clamping", () => {
-    const camState = {
-      ...createInitialCameraState("diorama", true),
-      flyInElapsedSec: FLY_IN_DURATION_SEC,
-    };
-    const pose = computeCameraPose(camState, 16 / 9, true);
-    const pipFront = arenaTileToWorld(7, 10, 0.45);
-    const pipBack = arenaTileToWorld(7, 0, 0.45);
-    const focusFront = computeHeroFocusDistance(pose, pipFront, 4);
-    const focusBack = computeHeroFocusDistance(pose, pipBack, 4);
-    expect(focusBack).toBeGreaterThan(focusFront);
-    expect(focusFront).toBeGreaterThanOrEqual(2);
-    expect(focusBack).toBeLessThanOrEqual(pose.far * 0.8);
-
-    // Clamping bounds & degenerate zero-length look ray fallback
-    expect(computeHeroFocusDistance(pose, pose.position, -10)).toBe(2);
-    expect(computeHeroFocusDistance(pose, pipFront, Number.NaN)).toBeCloseTo(
-      computeHeroFocusDistance(pose, pipFront, 4),
-      5,
-    );
-    expect(
-      computeHeroFocusDistance({ ...pose, lookAt: pose.position }, pipFront, 4),
-    ).toBe(pose.focusDistance);
   });
 
   it("frames panoramic 18° 3rd-person follow-cam, Q/E 90° orbit, boss-pull, FOV punch, and nextCameraMode cycle", () => {

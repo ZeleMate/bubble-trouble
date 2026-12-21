@@ -55,3 +55,7 @@ Chosen option: **Lazy-loaded Three.js `three/webgpu` 3D renderer behind a 4-meth
 - Good: Host-side hit-stop preserves replay determinism and Inspect AI eval parity across Classic and **Showcase** **Levels**.
 - Bad: `ModernRenderer` introduces WebGPU/TSL shader complexity and requires careful GPU resource disposal in `dispose()` when toggling renderers mid-**Run**.
 - Bad: Procedural sculptural 3D meshes require thoughtful silhouette design to match the charm of custom sculpted `.glb` models (mitigated by the swappable `ModelRegistry` **Seam**).
+
+## Amendment (2026-12-19): no Depth of Field, and FSR1 upscaling on High
+
+Depth of Field was the most expensive effect on High (`4.2 ms` of a `13.8 ms` frame on an Apple M5) and blurred threats the player needs to see, so it is removed. High now draws the scene at `75%` of the canvas resolution on dense displays and upscales it with Three.js's bundled FSR1. TAAU was tried and rejected because it tears moving characters and transparent **Bubbles**. See the [measurements](../research/modern-frame-budget/README.md) and [issue #125](https://github.com/ZeleMate/bubble-trouble/issues/125).
