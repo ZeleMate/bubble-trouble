@@ -64,7 +64,7 @@ Standardized across Ticket `#13`, Ticket `#14`, Ticket `#19`, and `#89`: Retro t
 | `showcase_biolum` | `showcase-02` | Dark sapphire rock with faint fish and urchin fossils and a few `#38F2D6` glowing specks | `#101730` / `#172142` | `#3D3466` / `#38F2D6` |
 | `showcase_volcanic` | `showcase-03` | Dark slate around sunken calderas under dim ultramarine light, so the **Abyssal Kraken** and **Currents** stand out | `#0B1C6E` / `#132D9E` | `#592622` / `#FF7838` fissure glow |
 
-- **Seabed Files (`public/assets/sprites/seabed-*.png`)**: all six themes load from PNG files listed under `seabeds` in the sprite manifest. The procedural seabeds in `seabedBackgrounds.ts` remain as the fallback. `pnpm run seabeds:bake` draws every theme except Act 1 from `scripts/seabeds/` and gives the same files each time.
+- **Seabed Files (`public/assets/sprites/seabed-*.png`)**: all six themes load from PNG files listed under `seabeds` in the sprite manifest. The Title Screen takes its Act 1 seabed from the same entry. The procedural seabeds in `seabedBackgrounds.ts` remain as the fallback. `pnpm run seabeds:bake` draws every theme except Act 1 from `scripts/seabeds/` and gives the same files each time.
 - **Seabed Colour Targets**: measured from the 1996 game in [`#120`](https://github.com/ZeleMate/bubble-trouble/issues/120) and checked by `test/tooling/bakeSeabeds.test.ts`. Luminance and saturation may differ by `0.05` and hue by `10°`. Act 1 is exempt, because the owner preferred the current picture to one tuned to its targets. The Showcase themes have no target; they stay dark.
 
   | Theme | Dark (10%) | Middle (50%) | Bright (90%) | Saturation | Hue |

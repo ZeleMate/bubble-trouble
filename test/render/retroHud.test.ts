@@ -240,6 +240,10 @@ describe("retroHud marker glyphs, 3D icons, and layout planner", () => {
           : draw.x + draw.buffer.width;
         zoneRanges.set(draw.zone, { minX, maxX });
       }
+      // The Renderer swaps the marked icon for the baked Pip.
+      expect(plan.draws.filter(({ icon }) => icon === "pip")).toMatchObject([
+        { buffer: getHudPipIcon(), zone: "lives" },
+      ]);
       const order = ["lives", "score", "pearl", "time", "multiplier"] as const;
       for (let z = 0; z < order.length - 1; z += 1) {
         const leftKey = order[z];

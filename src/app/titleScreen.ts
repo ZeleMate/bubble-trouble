@@ -7,7 +7,11 @@ import {
   AMBIENT_BUBBLE_PADDING,
   getAmbientBubbleBuffer,
 } from "../render/retro/retroVfx.js";
-import type { PixelBuffer } from "../render/retro/spriteManifest.js";
+import { loadSeabedTile, type SeabedTile } from "../render/retro/sheetAtlas.js";
+import {
+  isPixelBuffer,
+  type PixelBuffer,
+} from "../render/retro/spriteManifest.js";
 import {
   TITLE_EMBLEM_HEIGHT,
   TITLE_EMBLEM_WIDTH,
@@ -369,45 +373,39 @@ export function mountTitleScreen(
       ? emblemCanvas.getContext("2d")
       : null;
   let emblemPainted = false;
-  let seabedImg: HTMLImageElement | null = null;
-  let seabedImgLoaded = false;
+  let seabedTile: SeabedTile | null = null;
   let seabedBackdropCanvas: HTMLCanvasElement | null = null;
-  let cleanupSeabedImg: (() => void) | null = null;
+  let disposed = false;
 
   if (typeof Image !== "undefined") {
-    seabedImg = new Image();
-    const handleLoad = (): void => {
-      seabedImgLoaded = true;
-      seabedBackdropCanvas = null;
+    void loadSeabedTile("act1_shallows", {
+      onWarning: (message) => {
+        if (!disposed) {
+          console.warn(message);
+        }
+      },
+    }).then((tile) => {
+      if (tile === null || disposed) {
+        return;
+      }
+      seabedTile = tile;
       needsRedraw = true;
       if (visible) {
         drawCanvas();
       }
-    };
-    seabedImg.onload = handleLoad;
-    seabedImg.onerror = () => {
-      seabedImgLoaded = false;
-    };
-    seabedImg.src = "/assets/sprites/seabed-act1.png";
-    cleanupSeabedImg = () => {
-      if (seabedImg !== null) {
-        seabedImg.onload = null;
-        seabedImg.onerror = null;
-        seabedImg = null;
-      }
-    };
+    });
   }
 
   const getCustomSeabedBackdrop = (): HTMLCanvasElement | null => {
     if (seabedBackdropCanvas !== null) {
       return seabedBackdropCanvas;
     }
-    if (
-      seabedImg === null ||
-      !seabedImgLoaded ||
-      seabedImg.naturalWidth <= 0 ||
-      seabedImg.naturalHeight <= 0
-    ) {
+    if (seabedTile === null) {
+      return null;
+    }
+    const { source, width: tw, height: th } = seabedTile;
+    const image = isPixelBuffer(source) ? resolveBufferCanvas(source) : source;
+    if (image === null) {
       return null;
     }
     const off = doc.createElement("canvas");
@@ -418,11 +416,9 @@ export function mountTitleScreen(
     if (offCtx === null) {
       return null;
     }
-    const tw = seabedImg.naturalWidth;
-    const th = seabedImg.naturalHeight;
     for (let y = 0; y < LOGICAL_CANVAS_HEIGHT; y += th) {
       for (let x = 0; x < LOGICAL_CANVAS_WIDTH; x += tw) {
-        offCtx.drawImage(seabedImg, x, y);
+        offCtx.drawImage(image, x, y);
       }
     }
     const rad = offCtx.createRadialGradient(
@@ -729,8 +725,7 @@ export function mountTitleScreen(
       return trail.length;
     },
     dispose(): void {
-      cleanupSeabedImg?.();
-      cleanupSeabedImg = null;
+      disposed = true;
       for (const cleanup of cleanups) {
         cleanup();
       }
