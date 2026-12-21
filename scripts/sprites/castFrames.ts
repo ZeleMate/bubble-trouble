@@ -20,6 +20,7 @@ export const BAKED_CREATURES = [
   "drifter_l",
   "drifter_freeze",
   "drifter_invis",
+  "kraken",
   "current",
   "ammo_spawner",
 ] as const;
@@ -36,6 +37,7 @@ export const SHEET_NAMES = [
   "items",
   "drifters",
   "seabed_props",
+  "kraken",
 ] as const;
 export type SheetName = (typeof SHEET_NAMES)[number];
 
@@ -49,6 +51,8 @@ export interface CastSprite {
   readonly sheet: SheetName;
   /** Camera height in radians above the floor: PI / 2 looks straight down. */
   readonly elevation: number;
+  /** Width and height in tiles. Sprites on one sheet share a size. */
+  readonly tiles: number;
   /** Whether the frames repeat, or play once and stop. */
   readonly loops: boolean;
   readonly shell: BakedShell;
@@ -103,6 +107,7 @@ function sprite(
     readonly shell?: BakedShell;
     readonly sheet?: SheetName;
     readonly elevation?: number;
+    readonly tiles?: number;
   } = {},
 ): CastSprite {
   return {
@@ -113,6 +118,7 @@ function sprite(
     shell: options.shell ?? "none",
     sheet: options.sheet ?? sheetNamed(creature),
     elevation: options.elevation ?? CAST_ELEVATION,
+    tiles: options.tiles ?? 1,
   };
 }
 
@@ -574,5 +580,18 @@ export const CAST_SPRITES: readonly CastSprite[] = [
     "ammo_spawner",
     cycle(12, "h", () => ({ heading: 0, scale: 0.98 })),
     { sheet: "seabed_props", elevation: 1 },
+  ),
+  sprite(
+    "kraken_phase2",
+    "kraken",
+    cycle(12, "h", (t) => ({
+      heading: -Math.PI / 2,
+      glow: 0.62,
+      lid: t > 0.7 && t < 0.8 ? 0.1 : 0.7,
+      lidTilt: -0.25,
+      gazeX: Math.sin(t * Math.PI * 2) * 0.35,
+      mouth: 0.4 + 0.4 * Math.sin(t * Math.PI * 2),
+    })),
+    { tiles: 3 },
   ),
 ];

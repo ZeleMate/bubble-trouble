@@ -17,6 +17,7 @@ import {
   createInkSquidModel,
   createInkTrapModel,
   createJewelModel,
+  createKrakenModel,
   createPearlShell,
   createPinchCrabModel,
   createPipModel,
@@ -93,6 +94,7 @@ const models: Record<BakedCreature, CastModel> = {
   drifter_l: createDrifterModel("l"),
   drifter_freeze: createDrifterModel("freeze"),
   drifter_invis: createDrifterModel("invis"),
+  kraken: createKrakenModel(),
   current: createCurrentModel(),
   ammo_spawner: createAmmoSpawnerModel(),
 };
