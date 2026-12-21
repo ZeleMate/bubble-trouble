@@ -19,8 +19,8 @@ This changes two points of [ADR 0005](0005-modern-webgpu-renderer-and-showcase-e
 ## Decision outcome
 
 - **Solid pearls.** **Bubbles** are the walls of the maze, so they hide what is behind them and are at least `3:1` brighter than the floor. Glass is only left around a trapped or incubating **Enemy**, which has to stay visible. **Dynamite** gets a bright hull for the same reason.
-- **Raised camera by default.** It shows the whole **Arena**. The setting keeps its name, `diorama`, so saved options still work. Third person and overhead stay available with `V`.
-- **Live GTAO stays.** Probes look almost the same as no occlusion at all, and Three.js lightmaps do not support the instanced meshes that make up nearly all scenery. Method and pictures: [Modern rescue](../research/modern-rescue/README.md).
+- **Raised camera by default.** It shows the whole **Arena**. In the code it is still called `diorama`. Third person and overhead stay available with `V`.
+- **Live GTAO stays.** Its effect is small, but so is its cost, and nothing baked replaces it: probes look almost the same as no occlusion at all, and Three.js lightmaps do not support the instanced meshes that make up nearly all scenery. On `high` the pearls are drawn as opaque surfaces, so that GTAO sees them. Method and pictures: [Modern rescue](../research/modern-rescue/README.md).
 
 ### Consequences
 

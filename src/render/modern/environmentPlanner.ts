@@ -620,9 +620,32 @@ export function aimGodRay(
   };
 }
 
+const WILDLIFE_SCARE_SEC = 2.5;
+/** Shapes the scare: a quick start and a slow return. */
+const SCARE_EASE = 2.5;
+
+function scarePhase(scareSec: number): number {
+  const left = Number.isFinite(scareSec) ? scareSec / WILDLIFE_SCARE_SEC : 0;
+  return Math.min(1, Math.max(0, left)) ** SCARE_EASE;
+}
+
+/** How startled the animals are with `scareSec` to go: 0 at both ends, 1 in between. */
+function scareStrength(scareSec: number): number {
+  return Math.sin(Math.PI * scarePhase(scareSec));
+}
+
+/**
+ * Seconds of scare left after another blast. Animals that are still calming down start to
+ * rise again from where they are, so a chain of blasts doesn't make them jump.
+ */
+export function startleWildlife(scareSec: number): number {
+  const phase = scarePhase(scareSec);
+  return Math.max(phase, 1 - phase) ** (1 / SCARE_EASE) * WILDLIFE_SCARE_SEC;
+}
+
 /**
  * Plan distant gliding manta-ray silhouettes and swirling schools of reef fish
- * that accelerate and dart outward on Dynamite detonations or Kraken slams.
+ * that climb and spread out on Dynamite detonations or Kraken slams.
  */
 export function planDistantWildlife(
   elapsedSec: number,
@@ -630,17 +653,14 @@ export function planDistantWildlife(
   suppressMotion: boolean,
 ): PlannedDistantWildlife3d {
   const t = suppressMotion ? 0 : elapsedSec;
-  const safeScare =
-    !suppressMotion && Number.isFinite(scareSec) && scareSec > 0
-      ? Math.min(1, scareSec / 2.5)
-      : 0;
+  // The animals only climb and spread out, so none of them jumps or swims backwards.
+  const safeScare = suppressMotion ? 0 : scareStrength(scareSec);
 
   // Everything swims in the open lane between the two rings of columns, outside the reach
   // of the third-person camera.
   const mantas: PlannedWildlifeActor3d[] = [];
   for (let i = 0; i < 3; i += 1) {
-    const angle =
-      t * 0.07 * (1 + i * 0.12) + i * ((Math.PI * 2) / 3) + safeScare * 0.5;
+    const angle = t * 0.07 * (1 + i * 0.12) + i * ((Math.PI * 2) / 3);
     const swimY = 4.4 + i * 1.5 + Math.sin(t * 0.4 + i * 2.1) * 0.7;
     mantas.push({
       x: Math.cos(angle) * WILDLIFE_LANE_X,
@@ -660,11 +680,7 @@ export function planDistantWildlife(
     // A loose, tapered school: ranks behind the leader, wider in the middle.
     const rank = Math.floor((member + 1) / 3);
     const side = ((member + 1) % 3) - 1;
-    const angle =
-      t * (0.13 + school * 0.03) -
-      rank * 0.055 +
-      school * Math.PI +
-      0.9 * safeScare;
+    const angle = t * (0.13 + school * 0.03) - rank * 0.055 + school * Math.PI;
     const spread =
       side * (0.55 + (hashUnit(member, school, 211) - 0.5) * 0.5) +
       safeScare * side * 1.4;

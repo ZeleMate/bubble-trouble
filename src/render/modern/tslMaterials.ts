@@ -123,6 +123,22 @@ export function createCameraRayFadeNode(
   return mix(float(1.0), float(minOpacity), rayProximity);
 }
 
+/**
+ * On High the pearls are opaque, because ambient occlusion only sees opaque surfaces. One
+ * that hides Pip fades by covering fewer samples of each pixel. Balanced has no ambient
+ * occlusion, and may have no multisampling, so the pearls blend there.
+ */
+function applyPearlMode(
+  mat: MeshPhysicalNodeMaterial,
+  mode: QualityPresetConfig["bubbleMaterialMode"],
+): void {
+  const isPhysical = mode === "physical";
+  mat.clearcoat = isPhysical ? 1 : 0;
+  mat.alphaToCoverage = isPhysical;
+  mat.transparent = !isPhysical;
+  mat.needsUpdate = true;
+}
+
 /** Construct the 4 shared TSL node material families using three/webgpu and three/tsl. */
 export function createSharedTslMaterials(
   initialPalette: ModernThemePalette,
@@ -180,10 +196,9 @@ export function createSharedTslMaterials(
       side: FrontSide,
       roughness: 0.32,
       metalness: 0,
-      clearcoat: initialPreset.bubbleMaterialMode === "physical" ? 1 : 0,
       clearcoatRoughness: 0.08,
-      transparent: true,
     });
+    applyPearlMode(mat, initialPreset.bubbleMaterialMode);
     mat.name = `BubblePearlMaterial_${coreHex}`;
     const surface = mix(
       vec3(core.r, core.g, core.b),
@@ -825,8 +840,7 @@ export function createSharedTslMaterials(
       if (preset.bubbleMaterialMode !== currentBubbleMode) {
         currentBubbleMode = preset.bubbleMaterialMode;
         for (const mat of Object.values(bubbleTiers)) {
-          mat.clearcoat = currentBubbleMode === "physical" ? 1 : 0;
-          mat.needsUpdate = true;
+          applyPearlMode(mat, currentBubbleMode);
         }
       }
     },

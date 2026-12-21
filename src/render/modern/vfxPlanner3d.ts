@@ -24,6 +24,7 @@ import { canInterpolateStates, clampAlpha } from "../retro/layoutPlanner.js";
 import { SCATTER_STAR_COLORS } from "../retro/retroVfx.js";
 import type { RenderFrame, ResolvedRendererOptions } from "../renderer.js";
 import { arenaTileToWorld, yawForCardinalDir } from "./cameraPlanner.js";
+import { startleWildlife } from "./environmentPlanner.js";
 import type { ModelId } from "./modelManifest.js";
 import {
   MODERN_ENTITY_COLORS,
@@ -669,7 +670,7 @@ export function advanceModernVfxState(
         break;
       }
       case "dynamiteDetonated": {
-        wildlifeScareSec = 2.5;
+        wildlifeScareSec = startleWildlife(wildlifeScareSec);
         const pt = arenaTileToWorld(event.x, event.y, 0.45);
         agedCaptureFlashes.push({
           kind: "shockwave",
@@ -981,7 +982,7 @@ export function advanceModernVfxState(
         break;
       }
       case "bossSlam": {
-        wildlifeScareSec = 2.5;
+        wildlifeScareSec = startleWildlife(wildlifeScareSec);
         const boss = currState.arena.boss;
         if (boss !== undefined) {
           const pt = arenaTileToWorld(

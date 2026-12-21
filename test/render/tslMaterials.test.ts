@@ -218,6 +218,9 @@ describe("createSharedTslMaterials Bubble opacity & camera-ray proximity fade", 
         expect(mat.clearcoat).toBe(
           preset.bubbleMaterialMode === "physical" ? 1 : 0,
         );
+        // Ambient occlusion only sees opaque surfaces.
+        expect(mat.transparent).toBe(!preset.gtaoEnabled);
+        expect(mat.alphaToCoverage).toBe(preset.gtaoEnabled);
         expect(shellOpacity(mat, 1)).toBeCloseTo(1, 4);
         expect(shellOpacity(mat, 0)).toBeCloseTo(1, 4);
         materials.dispose();

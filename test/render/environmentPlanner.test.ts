@@ -39,6 +39,7 @@ import {
   planDistantWildlife,
   planPlanktonMotes,
   planSanctuaryBraziers,
+  startleWildlife,
 } from "../../src/render/modern/environmentPlanner.js";
 import { getModernThemePalette } from "../../src/render/modern/palette3d.js";
 import type { LevelTheme } from "../../src/sim/index.js";
@@ -156,7 +157,7 @@ describe("360° Cathedral Environment & Reactivity Planner", () => {
   it("animates distant wildlife & plankton motes, darts on scareSec, and freezes under suppressMotion", () => {
     const calm0 = planDistantWildlife(0, 0, false);
     const calm2 = planDistantWildlife(2.0, 0, false);
-    const scared = planDistantWildlife(2.0, 2.5, false);
+    const scared = planDistantWildlife(2.0, 1.9, false);
     const frozen = planDistantWildlife(5.0, 2.5, true);
 
     expect(calm0.mantas).toHaveLength(3);
@@ -294,6 +295,35 @@ describe("360° Cathedral Environment & Reactivity Planner", () => {
         });
       }
     }
+  });
+
+  it("startles wildlife without a jump, also when blasts follow each other", () => {
+    const step = 1 / 60;
+    let scareSec = 0;
+    let before = planDistantWildlife(0, scareSec, false);
+    let highest = 0;
+    for (let frame = 1; frame < 400; frame += 1) {
+      scareSec = Math.max(0, scareSec - step);
+      if (frame === 10 || frame === 40 || frame === 100 || frame === 190) {
+        scareSec = startleWildlife(scareSec);
+      }
+      const now = planDistantWildlife(frame * step, scareSec, false);
+      for (const kind of ["mantas", "reefFish"] as const) {
+        now[kind].forEach((animal, i) => {
+          const last = before[kind][i];
+          if (last === undefined) {
+            throw new Error("Expected the same animals");
+          }
+          const { x, y, z } = animal;
+          expect(Math.hypot(x - last.x, y - last.y, z - last.z)).toBeLessThan(
+            0.25,
+          );
+        });
+      }
+      highest = Math.max(highest, now.mantas[0]?.y ?? 0);
+      before = now;
+    }
+    expect(highest).toBeGreaterThan(6);
   });
 
   it("turns light shafts to the camera and closes those on the viewer's side", () => {

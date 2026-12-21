@@ -34,10 +34,10 @@ High, `classic-01`, `1280 × 800` at `2×` on an Apple M5, 3 rounds of 120 frame
 | | Median | 95th percentile | GPU only, median |
 |---|---|---|---|
 | Before, third person | 6.6 ms | 7.9 ms | 5.3 ms |
-| After, third person | **6.4 ms** | **6.6 ms** | 5.2 ms |
-| After, raised | **7.1 ms** | **7.3 ms** | 6.0 ms |
+| After, third person | **5.4 ms** | **5.8 ms** | 4.2 ms |
+| After, raised | **6.8 ms** | **7.2 ms** | 5.6 ms |
 
-"Before" was measured on a busier Mac, so the gain is within the noise. Run `/scripts/bench/modernFrame.html?variants=high`, with `&camera=diorama` for the raised view.
+"Before" was measured on a busier Mac, so part of the gain is noise. Run `/scripts/bench/modernFrame.html?variants=high`, with `&camera=diorama` for the raised view.
 
 ## Baked light instead of live ambient occlusion
 
@@ -52,12 +52,14 @@ Left to right: live occlusion, no occlusion, and no occlusion with a grid of lig
 | No occlusion, with probes | 7.4 ms | 8.7 ms |
 | Live occlusion, with probes | 6.7 ms | 7.1 ms |
 
-These runs were noisy: no occlusion cannot really be slower. A later run on a quiet Mac gave 6.4 ms with live occlusion and 5.7 ms without, so it costs 0.7 ms.
+These runs were noisy: no occlusion cannot really be slower. In a later run on a quiet Mac, live occlusion cost 0.7 ms (5.4 ms with it, 4.7 ms without).
 
-- **`LightProbeGrid`** (12 × 3 × 9 probes) hardly changes the picture. The soft shadows where Bubbles meet the floor are still gone. The first bake took 9.7 s while shaders compiled, and later ones about 0.4 s.
+- **`LightProbeGrid`** (12 × 3 × 9 probes) does not bring back the shading in corners and between the slabs. It only makes the picture a little lighter. The first bake took 9.7 s while shaders compiled, and later ones about 0.4 s.
 - **`LightMapper`** was not tried in a full scene. It does not support `InstancedMesh`, and every column, arch, ledge, coral, floor tile and wall is one. Unwrapping separate copies of the columns took only 28 ms, but drawing them separately would undo the instancing.
 
-Live occlusion therefore stays. It fits in the budget.
+Live occlusion therefore stays. Its effect is small, but nothing baked replaces it and it fits in the budget.
+
+The pictures and the table above were made while the pearls still counted as transparent, which left them out of the occlusion. On High they are opaque now.
 
 ## Not verified
 
