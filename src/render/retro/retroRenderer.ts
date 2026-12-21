@@ -34,6 +34,7 @@ import {
   RETRO_PLAYFIELD_WIDTH,
   computeCanvasDisplaySize,
 } from "./layoutPlanner.js";
+import { planLevelSlide, startsLevelSlide } from "./levelSlide.js";
 import { RETRO_FOREGROUND_PALETTE } from "./palette.js";
 import { ProceduralSpriteAtlas } from "./proceduralAtlas.js";
 import {
@@ -45,6 +46,7 @@ import {
   planRetroHud,
 } from "./retroHud.js";
 import {
+  AMBIENT_BUBBLE_PADDING,
   getAmbientBubbleBuffer,
   getCaptureFlashBuffer,
   getEnemySilhouetteBuffer,
@@ -71,6 +73,18 @@ export interface RetroRendererConfig {
     container: HTMLElement,
     onResize: () => void,
   ) => () => void;
+  /** Clock in milliseconds for effects and the Level slide (default `performance.now`). */
+  readonly now?: () => number;
+}
+
+const FRAME_MS = 1000 / 60;
+/** Longest step one rendered frame may advance effects by, e.g. after a pause. */
+const MAX_FRAME_MS = 100;
+
+/** The old Level's last picture and how long it has been sliding out. */
+interface LevelSlide {
+  readonly oldLevel: HTMLCanvasElement;
+  readonly elapsedMs: number;
 }
 
 function defaultCreateCanvas(): HTMLCanvasElement {
@@ -101,6 +115,7 @@ export class RetroRenderer implements Renderer {
     container: HTMLElement,
     onResize: () => void,
   ) => () => void;
+  private readonly now: () => number;
   private readonly pixelBufferCache = new WeakMap<
     PixelBuffer,
     CanvasImageSource
@@ -113,6 +128,8 @@ export class RetroRenderer implements Renderer {
   private cleanupResize: (() => void) | null = null;
   private vfxState: RetroVfxState = INITIAL_RETRO_VFX_STATE;
   private lastFrame: RenderFrame | null = null;
+  private lastRenderMs: number | null = null;
+  private slide: LevelSlide | null = null;
   private disposed = false;
 
   constructor(config?: RetroRendererConfig) {
@@ -122,6 +139,7 @@ export class RetroRenderer implements Renderer {
     );
     this.createCanvas = config?.createCanvas ?? defaultCreateCanvas;
     this.observeResize = config?.observeResize ?? defaultObserveResize;
+    this.now = config?.now ?? (() => performance.now());
   }
 
   async mount(container: HTMLElement): Promise<void> {
@@ -157,6 +175,9 @@ export class RetroRenderer implements Renderer {
 
   setOptions(options: RendererOptions): void {
     this.options = resolveRendererOptions(options);
+    if (this.options.reducedMotion) {
+      this.slide = null;
+    }
     this.updateCanvasDisplaySize();
     if (!this.disposed && this.lastFrame !== null) {
       this.drawScene(this.lastFrame, this.vfxState);
@@ -168,7 +189,30 @@ export class RetroRenderer implements Renderer {
       return;
     }
 
-    this.vfxState = advanceVfxState(this.vfxState, frame, this.options);
+    const nowMs = this.now();
+    const deltaMs =
+      this.lastRenderMs === null
+        ? FRAME_MS
+        : Math.max(0, Math.min(MAX_FRAME_MS, nowMs - this.lastRenderMs));
+    this.lastRenderMs = nowMs;
+
+    if (startsLevelSlide(this.lastFrame, frame, this.options.reducedMotion)) {
+      this.slide = this.captureOldLevel();
+    } else if (this.slide !== null) {
+      const elapsedMs = this.slide.elapsedMs + deltaMs;
+      this.slide =
+        planLevelSlide(elapsedMs) === null ||
+        frame.currState.levelId !== this.lastFrame?.currState.levelId
+          ? null
+          : { ...this.slide, elapsedMs };
+    }
+
+    this.vfxState = advanceVfxState(
+      this.vfxState,
+      frame,
+      this.options,
+      deltaMs / FRAME_MS,
+    );
     this.lastFrame = {
       prevState: frame.prevState,
       currState: frame.currState,
@@ -186,6 +230,8 @@ export class RetroRenderer implements Renderer {
     this.cleanupMount();
     this.vfxState = INITIAL_RETRO_VFX_STATE;
     this.lastFrame = null;
+    this.lastRenderMs = null;
+    this.slide = null;
   }
 
   private cleanupMount(): void {
@@ -266,6 +312,20 @@ export class RetroRenderer implements Renderer {
     }
   }
 
+  /** Redraw the last frame without its HUD and keep it as the picture that slides out. */
+  private captureOldLevel(): LevelSlide | null {
+    const oldLevel = this.createCanvas();
+    oldLevel.width = LOGICAL_CANVAS_WIDTH;
+    oldLevel.height = LOGICAL_CANVAS_HEIGHT;
+    const oldCtx = oldLevel.getContext("2d");
+    if (oldCtx === null || this.lastFrame === null) {
+      return null;
+    }
+    oldCtx.imageSmoothingEnabled = false;
+    this.drawPlayfield(oldCtx, this.lastFrame, this.vfxState);
+    return { oldLevel, elapsedMs: 0 };
+  }
+
   private drawScene(frame: RenderFrame, vfxState: RetroVfxState): void {
     const ctx = this.ctx;
     if (ctx === null) {
@@ -275,6 +335,41 @@ export class RetroRenderer implements Renderer {
     ctx.imageSmoothingEnabled = false;
     ctx.clearRect(0, 0, LOGICAL_CANVAS_WIDTH, LOGICAL_CANVAS_HEIGHT);
 
+    const offsets =
+      this.slide === null ? null : planLevelSlide(this.slide.elapsedMs);
+    if (this.slide === null || offsets === null) {
+      this.drawPlayfield(ctx, frame, vfxState);
+    } else {
+      ctx.save();
+      ctx.translate(offsets.newX, 0);
+      this.drawPlayfield(ctx, frame, vfxState);
+      ctx.restore();
+      ctx.drawImage(
+        this.slide.oldLevel,
+        0,
+        0,
+        LOGICAL_CANVAS_WIDTH,
+        LOGICAL_CANVAS_HEIGHT,
+        offsets.oldX,
+        0,
+        LOGICAL_CANVAS_WIDTH,
+        LOGICAL_CANVAS_HEIGHT,
+      );
+    }
+
+    this.drawBottomHudSlot(ctx, frame.currState);
+
+    if (this.options.scanlines) {
+      this.drawScanlines(ctx);
+    }
+  }
+
+  /** Draw the seabed and everything on it, but not the HUD. */
+  private drawPlayfield(
+    ctx: CanvasRenderingContext2D,
+    frame: RenderFrame,
+    vfxState: RetroVfxState,
+  ): void {
     this.drawSeabedBackground(ctx, frame.currState.arena.theme);
 
     const scene = planRetroScene(frame, vfxState, this.options, (id) =>
@@ -398,12 +493,6 @@ export class RetroRenderer implements Renderer {
 
     for (const popup of scene.scorePopups) {
       this.drawScorePopup(ctx, popup);
-    }
-
-    this.drawBottomHudSlot(ctx, frame.currState);
-
-    if (this.options.scanlines) {
-      this.drawScanlines(ctx);
     }
   }
 
@@ -688,8 +777,14 @@ export class RetroRenderer implements Renderer {
     ctx: CanvasRenderingContext2D,
     bubble: PlannedAmbientBubbleDraw,
   ): void {
-    const buffer = getAmbientBubbleBuffer(bubble.diameterPx);
-    this.drawPixelBufferAt(ctx, buffer, bubble.x, bubble.y, bubble.alpha);
+    const buffer = getAmbientBubbleBuffer(bubble.diameterPx, bubble.wobbleStep);
+    this.drawPixelBufferAt(
+      ctx,
+      buffer,
+      bubble.x - AMBIENT_BUBBLE_PADDING,
+      bubble.y - AMBIENT_BUBBLE_PADDING,
+      bubble.alpha,
+    );
   }
 
   private drawCaptureFlash(

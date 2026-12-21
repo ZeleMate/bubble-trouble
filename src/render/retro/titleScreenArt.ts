@@ -2,17 +2,16 @@ import { createPixelBuffer } from "./pixelSurface.js";
 import {
   createStudioCanvas,
   downsampleStudioCanvas,
-  drawCapsule3D,
   drawEllipsoid3D,
+  fbm3,
   hexToRgbFloat,
   marbleField,
   marbleGradient,
   mixRgb,
+  shadeSurface3D,
   type Material3D,
   type RgbFloat,
   type StudioCanvas,
-  type SurfaceEvalContext,
-  type SurfacePatch,
 } from "./ray3d.js";
 import { getScatterStarBuffer, type ScatterStarSize } from "./retroVfx.js";
 import { getSeabedTile } from "./seabedBackgrounds.js";
@@ -30,16 +29,28 @@ export interface TitleFoamBubbleSpec {
   readonly shadeVariant: 0 | 1 | 2;
 }
 
-interface GlyphBox {
-  readonly x: number;
-  readonly y: number;
-  readonly w: number;
-  readonly h: number;
+type Point = readonly [x: number, y: number];
+
+/** A placed letter: its strokes as line segments in logical emblem space. */
+interface TitleLetter {
+  readonly segments: readonly (readonly [Point, Point])[];
+  readonly minX: number;
+  readonly maxX: number;
+  readonly minY: number;
+  readonly maxY: number;
 }
+
+/** Half the thickness of a letter stroke in logical pixels. */
+const STROKE_RADIUS = 12.4;
+/** How far the foam reaches past the letter strokes. */
+const FOAM_REACH = 17;
+/** Offset of the shadow that the letters cast on the foam, and both on the seabed. */
+const SHADOW_OFFSET: Point = [5, 7];
 
 const backdropCache = new Map<string, PixelBuffer>();
 let cachedEmblem: PixelBuffer | null = null;
 let cachedFoamSpec: readonly TitleFoamBubbleSpec[] | null = null;
+let cachedLetters: readonly TitleLetter[] | null = null;
 
 function clamp01(v: number): number {
   return v < 0 ? 0 : v > 1 ? 1 : v;
@@ -55,95 +66,209 @@ function deterministicHash(seed: number): number {
   return ((h ^ (h >>> 16)) >>> 0) / 4294967295;
 }
 
-function getTitleLetterBoxes(): readonly GlyphBox[] {
-  const boxes: GlyphBox[] = [];
-  // Upper row: T I D E (arched slightly)
-  const topW = 54;
-  const topH = 68;
-  const topGap = 14;
-  const topStartX = Math.round(
-    (TITLE_EMBLEM_WIDTH - (4 * topW + 3 * topGap)) * 0.5,
-  );
-  const topArchOffsets = [8, 0, 0, 8] as const;
-  for (let i = 0; i < 4; i += 1) {
-    boxes.push({
-      x: topStartX + i * (topW + topGap),
-      y: 22 + (topArchOffsets[i] ?? 0),
-      w: topW,
-      h: topH,
-    });
-  }
+/** Points along an ellipse arc, in turns: 0 is right, 0.25 is down. */
+function arc(
+  cx: number,
+  cy: number,
+  rx: number,
+  ry: number,
+  from: number,
+  to: number,
+): readonly Point[] {
+  const steps = Math.max(4, Math.ceil(Math.abs(to - from) * 20));
+  return Array.from({ length: steps + 1 }, (_, i): Point => {
+    const angle = (from + ((to - from) * i) / steps) * Math.PI * 2;
+    return [cx + Math.cos(angle) * rx, cy + Math.sin(angle) * ry];
+  });
+}
 
-  // Lower row: P O P P E R S
-  const botW = 60;
-  const botH = 82;
-  const botGap = 12;
-  const botStartX = Math.round(
-    (TITLE_EMBLEM_WIDTH - (7 * botW + 6 * botGap)) * 0.5,
-  );
-  const botArchOffsets = [6, 2, 0, -1, 0, 2, 6] as const;
-  for (let i = 0; i < 7; i += 1) {
-    boxes.push({
-      x: botStartX + i * (botW + botGap),
-      y: 102 + (botArchOffsets[i] ?? 0),
-      w: botW,
-      h: botH,
-    });
-  }
+/** Upper bowl shared by P and R, running from the stem around and back to it. */
+const BOWL: readonly Point[] = [
+  [0, 0],
+  ...arc(0.5, 0.27, 0.5, 0.27, -0.25, 0.25),
+  [0, 0.54],
+];
 
-  return boxes;
+/** Letter strokes as polylines in a unit box. */
+const LETTER_STROKES: Readonly<Record<string, readonly (readonly Point[])[]>> =
+  {
+    T: [
+      [
+        [0, 0.02],
+        [1, 0],
+      ],
+      [
+        [0.5, 0],
+        [0.5, 1],
+      ],
+    ],
+    I: [
+      [
+        [0.5, 0],
+        [0.5, 1],
+      ],
+    ],
+    D: [[[0, 0], [0, 1], ...arc(0.28, 0.5, 0.72, 0.5, 0.25, -0.25), [0, 0]]],
+    E: [
+      [
+        [1, 0],
+        [0, 0],
+        [0, 1],
+        [1, 1],
+      ],
+      [
+        [0, 0.5],
+        [0.8, 0.5],
+      ],
+    ],
+    P: [
+      [
+        [0, 0],
+        [0, 1],
+      ],
+      BOWL,
+    ],
+    O: [arc(0.5, 0.5, 0.55, 0.5, 0, 1)],
+    R: [
+      [
+        [0, 0],
+        [0, 1],
+      ],
+      BOWL,
+      [
+        [0.4, 0.54],
+        [1, 1],
+      ],
+    ],
+    S: [
+      [
+        ...arc(0.5, 0.25, 0.5, 0.25, -0.06, -0.75),
+        ...arc(0.5, 0.75, 0.5, 0.25, -0.25, 0.44),
+      ],
+    ],
+  };
+
+/** Place the letters of one row: centred, arched and each a little askew. */
+function placeRow(
+  text: string,
+  top: number,
+  height: number,
+  stepX: number,
+  archPx: number,
+): TitleLetter[] {
+  const widths = Array.from(text).map((ch) => (ch === "I" ? 0 : stepX * 0.46));
+  const gap = stepX * 0.54;
+  const total = widths.reduce((sum, w) => sum + w, 0) + gap * (text.length - 1);
+  let x = (TITLE_EMBLEM_WIDTH - total) * 0.5;
+
+  return Array.from(text).map((ch, i) => {
+    const width = widths[i] ?? 0;
+    const cx = x + width * 0.5;
+    x += width + gap;
+    const fromMiddle = (i / (text.length - 1)) * 2 - 1;
+    const cy = top + height * 0.5 + fromMiddle * fromMiddle * archPx;
+    const tilt = fromMiddle * 0.07 + (i % 2 === 0 ? -0.035 : 0.035);
+    const cos = Math.cos(tilt);
+    const sin = Math.sin(tilt);
+
+    const segments = (LETTER_STROKES[ch] ?? []).flatMap((stroke) => {
+      const points = stroke.map(([u, v]): Point => {
+        const dx = (u - 0.5) * width;
+        const dy = (v - 0.5) * height;
+        return [cx + dx * cos - dy * sin, cy + dx * sin + dy * cos];
+      });
+      return points
+        .slice(1)
+        .map((to, k): readonly [Point, Point] => [points[k] ?? to, to]);
+    });
+    const xs = segments.flatMap(([p, q]) => [p[0], q[0]]);
+    const ys = segments.flatMap(([p, q]) => [p[1], q[1]]);
+    return {
+      segments,
+      minX: Math.min(...xs),
+      maxX: Math.max(...xs),
+      minY: Math.min(...ys),
+      maxY: Math.max(...ys),
+    };
+  });
+}
+
+function getTitleLetters(): readonly TitleLetter[] {
+  cachedLetters ??= [
+    ...placeRow("TIDE", 28, 52, 76, 7),
+    ...placeRow("POPPERS", 119, 63, 75, 6),
+  ];
+  return cachedLetters;
+}
+
+/** Vector from the nearest point on a letter's centre line to (x, y). */
+function offsetFromStroke(letter: TitleLetter, x: number, y: number): Point {
+  let best: Point = [Number.POSITIVE_INFINITY, 0];
+  let bestSq = Number.POSITIVE_INFINITY;
+  for (const [[x0, y0], [x1, y1]] of letter.segments) {
+    const dx = x1 - x0;
+    const dy = y1 - y0;
+    const lenSq = dx * dx + dy * dy;
+    const t = lenSq > 0 ? clamp01(((x - x0) * dx + (y - y0) * dy) / lenSq) : 0;
+    const ox = x - (x0 + dx * t);
+    const oy = y - (y0 + dy * t);
+    const sq = ox * ox + oy * oy;
+    if (sq < bestSq) {
+      bestSq = sq;
+      best = [ox, oy];
+    }
+  }
+  return best;
+}
+
+/** Distance from (x, y) to the nearest letter stroke's centre line, or `limit` if farther. */
+function distanceToTitle(x: number, y: number, limit: number): number {
+  let best = limit;
+  for (const letter of getTitleLetters()) {
+    const outsideX = Math.max(letter.minX - x, x - letter.maxX, 0);
+    const outsideY = Math.max(letter.minY - y, y - letter.maxY, 0);
+    if (outsideX < best && outsideY < best) {
+      best = Math.min(best, Math.hypot(...offsetFromStroke(letter, x, y)));
+    }
+  }
+  return best;
 }
 
 /**
- * Return the deterministic foamy cluster of 50+ small glossy dark-purple/indigo 3D micro-bubbles
- * hugging the TIDE POPPERS letter silhouette (radii strictly 5–13 logical px).
+ * Return the deterministic foam of small dark-purple/indigo 3D micro-bubbles packed around
+ * the TIDE POPPERS letters. Bubbles get smaller towards the edge of the cluster.
  */
 export function getTitleFoamClusterSpec(): readonly TitleFoamBubbleSpec[] {
   if (cachedFoamSpec !== null) {
     return cachedFoamSpec;
   }
 
-  const boxes = getTitleLetterBoxes();
   const bubbles: TitleFoamBubbleSpec[] = [];
-  let idx = 1;
-
-  // Perimeter & crevice micro-bubbles tightly hugging each letter box
-  for (const box of boxes) {
-    const cx = box.x + box.w * 0.5;
-    const cy = box.y + box.h * 0.5;
-    const samples = 6;
-    for (let s = 0; s < samples; s += 1) {
-      const h1 = deterministicHash(idx * 17 + 3);
-      const h2 = deterministicHash(idx * 31 + 7);
-      const h3 = deterministicHash(idx * 53 + 11);
-      const angle = (s / samples) * Math.PI * 2 + (h1 - 0.5) * 0.48;
-      const rx = box.w * 0.54 + (h2 - 0.35) * 14;
-      const ry = box.h * 0.52 + (h3 - 0.35) * 12;
-      const radius = 5.5 + h1 * 7.2; // strictly 5.5 .. 12.7 px
-      bubbles.push({
-        cx: cx + Math.cos(angle) * rx,
-        cy: cy + Math.sin(angle) * ry,
-        radius,
-        cz: -18 + h2 * 12,
-        shadeVariant: (idx % 3) as 0 | 1 | 2,
-      });
-      idx += 1;
+  for (let i = 0; i < 5200; i += 1) {
+    const cx = 14 + deterministicHash(i * 3 + 1) * (TITLE_EMBLEM_WIDTH - 28);
+    const cy = 14 + deterministicHash(i * 3 + 2) * (TITLE_EMBLEM_HEIGHT - 28);
+    const reach =
+      (distanceToTitle(cx, cy, STROKE_RADIUS + FOAM_REACH) - STROKE_RADIUS) /
+      FOAM_REACH;
+    if (reach >= 1 || reach < -0.5) {
+      continue;
     }
-  }
-
-  // Extra bridge foam micro-bubbles between the TIDE and POPPERS rows for a cohesive cluster
-  for (let i = 0; i < 14; i += 1) {
-    const h1 = deterministicHash(idx * 23 + 5);
-    const h2 = deterministicHash(idx * 41 + 9);
-    const t = (i + 0.5) / 14;
-    bubbles.push({
-      cx: 60 + t * (TITLE_EMBLEM_WIDTH - 120) + (h1 - 0.5) * 14,
-      cy: 96 + (h2 - 0.5) * 24,
-      radius: 5.5 + h2 * 6.8,
-      cz: -22 + h1 * 10,
-      shadeVariant: (idx % 3) as 0 | 1 | 2,
-    });
-    idx += 1;
+    const size = deterministicHash(i * 3 + 3);
+    const radius = 5.2 + (1 - clamp01(reach) * 0.75) * size * 7.4;
+    const overlaps = bubbles.some(
+      (other) =>
+        Math.hypot(other.cx - cx, other.cy - cy) <
+        (other.radius + radius) * 0.62,
+    );
+    if (!overlaps) {
+      bubbles.push({
+        cx,
+        cy,
+        radius,
+        cz: -20 - clamp01(reach) * 14 + size * 6,
+        shadeVariant: (i % 3) as 0 | 1 | 2,
+      });
+    }
   }
 
   cachedFoamSpec = Object.freeze(bubbles);
@@ -200,116 +325,135 @@ export function renderTitleBackdropBuffer(
   return out;
 }
 
-function paintBubbleLetterGlyph(
+const GOLD: RgbFloat = hexToRgbFloat("#FFC928");
+const ORANGE: RgbFloat = hexToRgbFloat("#FF8A0C");
+const VEIN: RgbFloat = hexToRgbFloat("#C94A06");
+const RUST: RgbFloat = hexToRgbFloat("#6A1602");
+
+const LETTER_MATERIAL: Material3D = {
+  base: ORANGE,
+  deep: RUST,
+  rim: hexToRgbFloat("#FFB23A"),
+  rimPower: 3,
+  rimStrength: 0.22,
+  specular: 0.95,
+  shininess: 60,
+};
+
+/** Paint one letter as a round, marbled tube with the pitted skin of the baked sprites. */
+function paintLetter(
   studio: StudioCanvas,
-  ch: string,
-  box: GlyphBox,
+  letter: TitleLetter,
   ss: number,
-  mat: Material3D,
-  surfaceModifier: (ctx: SurfaceEvalContext) => SurfacePatch | null,
 ): void {
-  const padX = box.w * 0.16;
-  const padY = box.h * 0.14;
-  const x0 = (box.x + padX) * ss;
-  const x1 = (box.x + box.w - padX) * ss;
-  const xm = (x0 + x1) * 0.5;
-  const y0 = (box.y + padY) * ss;
-  const y1 = (box.y + box.h - padY) * ss;
-  const ym = (y0 + y1) * 0.5;
-  const r = Math.max(8, box.w * 0.155 * ss);
-  const z = 14 * ss;
+  const reach = STROKE_RADIUS + 1;
+  const x0 = Math.max(0, Math.floor((letter.minX - reach) * ss));
+  const x1 = Math.min(studio.width - 1, Math.ceil((letter.maxX + reach) * ss));
+  const y0 = Math.max(0, Math.floor((letter.minY - reach) * ss));
+  const y1 = Math.min(studio.height - 1, Math.ceil((letter.maxY + reach) * ss));
 
-  const stroke = (
-    ax: number,
-    ay: number,
-    bx: number,
-    by: number,
-    r0 = r,
-    r1 = r,
-  ): void => {
-    drawCapsule3D(studio, {
-      p0: [ax, ay, z],
-      p1: [bx, by, z],
-      r0,
-      r1,
-      material: mat,
-      surfaceModifier,
-    });
-  };
-
-  switch (ch) {
-    case "T":
-      stroke(x0 - 2 * ss, y0, x1 + 2 * ss, y0, r * 1.05, r * 1.05);
-      stroke(xm, y0, xm, y1, r * 1.06, r * 1.06);
-      break;
-    case "I":
-      stroke(x0 + 3 * ss, y0, x1 - 3 * ss, y0, r * 0.9, r * 0.9);
-      stroke(xm, y0, xm, y1, r * 1.08, r * 1.08);
-      stroke(x0 + 3 * ss, y1, x1 - 3 * ss, y1, r * 0.9, r * 0.9);
-      break;
-    case "D":
-      stroke(x0, y0, x0, y1, r * 1.04, r * 1.04);
-      stroke(x0, y0, xm + 4 * ss, y0, r, r);
-      stroke(xm + 4 * ss, y0, x1, y0 + (y1 - y0) * 0.28, r, r);
-      stroke(x1, y0 + (y1 - y0) * 0.28, x1, y1 - (y1 - y0) * 0.28, r, r);
-      stroke(x1, y1 - (y1 - y0) * 0.28, xm + 4 * ss, y1, r, r);
-      stroke(xm + 4 * ss, y1, x0, y1, r, r);
-      break;
-    case "E":
-      stroke(x0, y0, x0, y1, r * 1.04, r * 1.04);
-      stroke(x0, y0, x1, y0, r * 0.98, r * 0.98);
-      stroke(x0, ym, x1 - 5 * ss, ym, r * 0.92, r * 0.92);
-      stroke(x0, y1, x1, y1, r * 0.98, r * 0.98);
-      break;
-    case "P":
-      stroke(x0, y0, x0, y1, r * 1.04, r * 1.04);
-      stroke(x0, y0, xm + 5 * ss, y0, r, r);
-      stroke(xm + 5 * ss, y0, x1, y0 + (ym - y0) * 0.42, r, r);
-      stroke(x1, y0 + (ym - y0) * 0.42, xm + 4 * ss, ym + 2 * ss, r, r);
-      stroke(xm + 4 * ss, ym + 2 * ss, x0, ym + 2 * ss, r, r);
-      break;
-    case "O": {
-      const rx = (x1 - x0) * 0.5;
-      const ry = (y1 - y0) * 0.5;
-      const segs = 8;
-      for (let i = 0; i < segs; i += 1) {
-        const a0 = (i / segs) * Math.PI * 2;
-        const a1 = ((i + 1) / segs) * Math.PI * 2;
-        stroke(
-          xm + Math.cos(a0) * rx,
-          ym + Math.sin(a0) * ry,
-          xm + Math.cos(a1) * rx,
-          ym + Math.sin(a1) * ry,
-          r,
-          r,
-        );
+  for (let py = y0; py <= y1; py += 1) {
+    const y = (py + 0.5) / ss;
+    for (let px = x0; px <= x1; px += 1) {
+      const x = (px + 0.5) / ss;
+      const [ox, oy] = offsetFromStroke(letter, x, y);
+      const nx = ox / STROKE_RADIUS;
+      const ny = oy / STROKE_RADIUS;
+      const flat = nx * nx + ny * ny;
+      if (flat >= 1) {
+        continue;
       }
-      break;
+      const u = x * 0.05;
+      const v = y * 0.05;
+      const marble = marbleField(u, v, 0.4, 1.7);
+      const [gx, gy] = marbleGradient(u, v, 0.4, 1.7);
+      const pits = fbm3(x * 0.42, y * 0.42, 3.1, 2) - 0.5;
+      const light = mixRgb(ORANGE, GOLD, clamp01(marble * 1.1 - ny * 0.25));
+      const base = mixRgb(light, VEIN, clamp01((0.16 - marble) * 4) * 0.7);
+      const [r, g, b] = shadeSurface3D(
+        nx,
+        ny,
+        Math.sqrt(1 - flat),
+        nx,
+        ny,
+        0,
+        LETTER_MATERIAL,
+        {
+          base,
+          bumpDx: gx * 0.05 + pits * 0.34,
+          bumpDy: gy * 0.05 + pits * 0.34,
+        },
+      );
+      // The side facing away from the light falls into real shadow, as on Pip.
+      const shade = 1 - clamp01((nx + ny) * 0.75 - 0.2) * 0.62 + pits * 0.16;
+      const idx = (py * studio.width + px) * 4;
+      studio.rgba[idx] = clamp01(r * shade);
+      studio.rgba[idx + 1] = clamp01(g * shade);
+      studio.rgba[idx + 2] = clamp01(b * shade);
+      studio.rgba[idx + 3] = 1;
     }
-    case "R":
-      stroke(x0, y0, x0, y1, r * 1.04, r * 1.04);
-      stroke(x0, y0, xm + 5 * ss, y0, r, r);
-      stroke(xm + 5 * ss, y0, x1, y0 + (ym - y0) * 0.42, r, r);
-      stroke(x1, y0 + (ym - y0) * 0.42, xm + 3 * ss, ym + 2 * ss, r, r);
-      stroke(xm + 3 * ss, ym + 2 * ss, x0, ym + 2 * ss, r, r);
-      stroke(xm - 1 * ss, ym + 2 * ss, x1, y1, r * 1.02, r * 1.02);
-      break;
-    case "S":
-      stroke(x1, y0 + 4 * ss, xm, y0, r * 0.96, r * 0.96);
-      stroke(xm, y0, x0 + 2 * ss, y0 + (ym - y0) * 0.5, r * 0.96, r * 0.96);
-      stroke(x0 + 2 * ss, y0 + (ym - y0) * 0.5, xm, ym, r * 0.98, r * 0.98);
-      stroke(xm, ym, x1 - 1 * ss, ym + (y1 - ym) * 0.5, r * 0.98, r * 0.98);
-      stroke(x1 - 1 * ss, ym + (y1 - ym) * 0.5, xm, y1, r * 0.98, r * 0.98);
-      stroke(xm, y1, x0, y1 - 4 * ss, r * 0.96, r * 0.96);
-      break;
-    default:
-      break;
+  }
+}
+
+/** Darken the foam where the letters stand in its light. */
+function shadeFoamUnderLetters(studio: StudioCanvas, ss: number): void {
+  const reach = STROKE_RADIUS + 4;
+  for (let py = 0; py < studio.height; py += 1) {
+    for (let px = 0; px < studio.width; px += 1) {
+      const idx = (py * studio.width + px) * 4;
+      if ((studio.rgba[idx + 3] ?? 0) <= 0) {
+        continue;
+      }
+      const d = distanceToTitle(
+        (px + 0.5) / ss - SHADOW_OFFSET[0] * 0.8,
+        (py + 0.5) / ss - SHADOW_OFFSET[1] * 0.8,
+        reach,
+      );
+      const keep = 1 - 0.68 * clamp01((reach - d) / 8);
+      for (let c = 0; c < 3; c += 1) {
+        studio.rgba[idx + c] = (studio.rgba[idx + c] ?? 0) * keep;
+      }
+    }
+  }
+}
+
+/** Put a soft shadow of the whole emblem behind it, so it sits on the seabed. */
+function addSeabedShadow(emblem: PixelBuffer): void {
+  const { width, height, data } = emblem;
+  const alphaAt = (x: number, y: number): number =>
+    x < 0 || y < 0 || x >= width || y >= height
+      ? 0
+      : (data[(y * width + x) * 4 + 3] ?? 0) / 255;
+  const shadow = new Float32Array(width * height);
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      let sum = 0;
+      for (let oy = -4; oy <= 4; oy += 2) {
+        for (let ox = -4; ox <= 4; ox += 2) {
+          sum += alphaAt(x - SHADOW_OFFSET[0] + ox, y - SHADOW_OFFSET[1] + oy);
+        }
+      }
+      shadow[y * width + x] = (sum / 25) * 0.72;
+    }
+  }
+  for (let i = 0; i < shadow.length; i += 1) {
+    const idx = i * 4;
+    const front = (data[idx + 3] ?? 0) / 255;
+    const total = front + (shadow[i] ?? 0) * (1 - front);
+    if (total <= 0) {
+      continue;
+    }
+    for (let c = 0; c < 3; c += 1) {
+      data[idx + c] = clampByte(((data[idx + c] ?? 0) * front) / total);
+    }
+    data[idx + 3] = clampByte(total * 255);
   }
 }
 
 /**
- * Render and cache the 580×215 sculpted 3D marbled orange-gold TIDE POPPERS emblem
- * backed by the dense foamy cluster of 50+ small glossy dark-purple/indigo 3D micro-bubbles.
+ * Render and cache the 580×215 TIDE POPPERS emblem: marbled orange-gold bubble letters on a
+ * dense foam of dark-purple/indigo micro-bubbles, with the grain, dark shadows and small
+ * highlights of the baked sprites.
  */
 export function renderTitleEmblemBuffer(): PixelBuffer {
   if (cachedEmblem !== null) {
@@ -321,33 +465,15 @@ export function renderTitleEmblemBuffer(): PixelBuffer {
     TITLE_EMBLEM_WIDTH * ss,
     TITLE_EMBLEM_HEIGHT * ss,
   );
-  const foamSpec = getTitleFoamClusterSpec();
 
-  const foamPalettes: readonly {
-    readonly base: RgbFloat;
-    readonly deep: RgbFloat;
-  }[] = [
-    {
-      base: hexToRgbFloat("#4E2C92"),
-      deep: hexToRgbFloat("#14072C"),
-    },
-    {
-      base: hexToRgbFloat("#3A2078"),
-      deep: hexToRgbFloat("#0F0524"),
-    },
-    {
-      base: hexToRgbFloat("#683CB8"),
-      deep: hexToRgbFloat("#1E0C42"),
-    },
+  const foamColors: readonly (readonly [RgbFloat, RgbFloat])[] = [
+    [hexToRgbFloat("#4C2A94"), hexToRgbFloat("#120626")],
+    [hexToRgbFloat("#33228A"), hexToRgbFloat("#0B0522")],
+    [hexToRgbFloat("#6A34A6"), hexToRgbFloat("#1A0832")],
   ];
-  const foamRim = hexToRgbFloat("#B794FF");
-
-  // 1. Dense foamy micro-bubble backing cluster
-  for (const bubble of foamSpec) {
-    const pal = foamPalettes[bubble.shadeVariant] ?? foamPalettes[0];
-    if (pal === undefined) {
-      continue;
-    }
+  const milk = hexToRgbFloat("#9A7BD6");
+  for (const [i, bubble] of getTitleFoamClusterSpec().entries()) {
+    const [base, deep] = foamColors[bubble.shadeVariant] ?? [milk, milk];
     const r = bubble.radius * ss;
     drawEllipsoid3D(studio, {
       cx: bubble.cx * ss,
@@ -357,73 +483,38 @@ export function renderTitleEmblemBuffer(): PixelBuffer {
       ry: r,
       rz: r,
       material: {
-        base: pal.base,
-        deep: pal.deep,
-        rim: foamRim,
-        rimPower: 2.2,
-        rimStrength: 0.58,
-        specular: 1.15,
-        shininess: 110,
+        base,
+        deep,
+        rim: hexToRgbFloat("#8E6AE0"),
+        rimPower: 3,
+        rimStrength: 0.3,
+        specular: 0.95,
+        shininess: 48,
+      },
+      surfaceModifier: (ctx) => {
+        // Each bubble gets its own swirl, like the marbled Bubbles of the Arena.
+        const swirl = marbleField(ctx.x + i * 1.7, ctx.y, ctx.z, 1.5);
+        const pits = fbm3(ctx.x * 5 + i, ctx.y * 5, ctx.z * 5, 2) - 0.5;
+        return {
+          base: mixRgb(base, milk, clamp01(swirl * 1.3 - 0.55) * 0.6),
+          bumpDx: pits * 0.3,
+          bumpDy: pits * 0.3,
+        };
       },
     });
   }
-
-  // 2. Sculpted marbled glossy orange-gold 3D bubble-letter TIDE POPPERS
-  const goldLight = hexToRgbFloat("#FFE04A");
-  const orangeMid = hexToRgbFloat("#FF7A14");
-  const copperDeep = hexToRgbFloat("#8A2404");
-  const goldRim = hexToRgbFloat("#FFF2A8");
-
-  const letterMaterial: Material3D = {
-    base: orangeMid,
-    deep: copperDeep,
-    rim: goldRim,
-    rimPower: 2.4,
-    rimStrength: 0.44,
-    specular: 1.08,
-    shininess: 96,
-  };
-
-  const letterSurface = (ctx: SurfaceEvalContext): SurfacePatch => {
-    const m = marbleField(ctx.x * 1.4, ctx.y * 1.4, ctx.z, 2.3);
-    const [gx, gy] = marbleGradient(ctx.x * 1.4, ctx.y * 1.4, ctx.z, 2.3);
-    const verticalGlow = clamp01(0.55 - ctx.y * 0.45);
-    const mixed = mixRgb(
-      orangeMid,
-      goldLight,
-      clamp01(m * 0.72 + verticalGlow * 0.32),
-    );
-    return {
-      base: mixed,
-      deep: mixRgb(copperDeep, orangeMid, m * 0.35),
-      bumpDx: gx * 0.08,
-      bumpDy: gy * 0.08,
-    };
-  };
-
-  const boxes = getTitleLetterBoxes();
-  const letters = ["T", "I", "D", "E", "P", "O", "P", "P", "E", "R", "S"];
-  for (let i = 0; i < letters.length; i += 1) {
-    const ch = letters[i];
-    const box = boxes[i];
-    if (ch !== undefined && box !== undefined) {
-      paintBubbleLetterGlyph(
-        studio,
-        ch,
-        box,
-        ss,
-        letterMaterial,
-        letterSurface,
-      );
-    }
+  shadeFoamUnderLetters(studio, ss);
+  for (const letter of getTitleLetters()) {
+    paintLetter(studio, letter, ss);
   }
 
   cachedEmblem = downsampleStudioCanvas(
     studio,
     TITLE_EMBLEM_WIDTH,
     TITLE_EMBLEM_HEIGHT,
-    3 / 255,
+    14 / 255,
   );
+  addSeabedShadow(cachedEmblem);
   return cachedEmblem;
 }
 
