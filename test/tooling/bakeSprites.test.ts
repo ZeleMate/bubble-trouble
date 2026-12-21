@@ -130,6 +130,61 @@ describe("baked cast sprites", () => {
     }
   });
 
+  it("draws each Drifter with its own glyph", () => {
+    const drifters = [...baked].filter(([id]) => id.startsWith("drifter_"));
+    const first = drifters.map(([, [frame]]) =>
+      Buffer.from(frame?.data ?? []).toString("base64"),
+    );
+    expect(new Set(first).size).toBe(7);
+  });
+
+  it("lights the fuse only on burning Dynamite", () => {
+    const fire = (id: string): number[] =>
+      (baked.get(id) ?? []).map((frame) =>
+        countPixels(
+          frame,
+          (r, g, b, _x, y) => y < 18 && r > 230 && g > 120 && b < 190 && g > b,
+        ),
+      );
+    for (const kind of ["std", "super"]) {
+      const [unlit = NaN] = fire(`dynamite_${kind}_idle`);
+      // The bare fuse shares a few warm pixels with the flame.
+      expect(Math.min(...fire(`dynamite_${kind}_fuse`)), kind).toBeGreaterThan(
+        unlit + 10,
+      );
+    }
+  });
+
+  it("points each Current the way it flows", () => {
+    // The ripples bow forward, so their middle runs ahead of their ends.
+    const lead = (id: string): readonly [number, number] => {
+      const sum = { midX: 0, midY: 0, mid: 0, endX: 0, endY: 0, end: 0 };
+      const across = id === "current_e" || id === "current_w";
+      for (const frame of baked.get(id) ?? []) {
+        countPixels(frame, (_r, _g, _b, x, y) => {
+          if (Math.abs((across ? y : x) - 19.5) < 5) {
+            sum.midX += x;
+            sum.midY += y;
+            sum.mid += 1;
+          } else {
+            sum.endX += x;
+            sum.endY += y;
+            sum.end += 1;
+          }
+          return false;
+        });
+      }
+      return [
+        sum.midX / sum.mid - sum.endX / sum.end,
+        sum.midY / sum.mid - sum.endY / sum.end,
+      ];
+    };
+    expect(lead("current_e")[0]).toBeGreaterThan(1);
+    expect(lead("current_w")[0]).toBeLessThan(-1);
+    expect(lead("current_n")[1]).toBeLessThan(-1);
+    expect(lead("current_s")[1]).toBeGreaterThan(1);
+  });
+
   it("gives each attack a wind-up and a strike that look different", () => {
     const attacks = [...baked].filter(([id]) => id.includes("_telegraph"));
     expect(attacks).toHaveLength(12);
@@ -143,8 +198,9 @@ describe("baked cast sprites", () => {
 
   it("keeps the eyes visible in every heading except directly away", () => {
     // Views from behind hide the face, the dying Pip shrinks to nothing, eggs
-    // hold sleeping Enemies and ink has no eyes.
-    const exempt = /^pip_dying$|_up$|_incubating$|^ink_trap$/;
+    // hold sleeping Enemies, and ink, items and scenery have no eyes.
+    const exempt =
+      /^pip_dying$|_up$|_incubating$|^(ink_trap|jewel|dynamite|drifter|current|ammo)/;
     for (const [id, frames] of baked) {
       if (exempt.test(id)) continue;
       const visible = frames.map((frame) => countPixels(frame, isEyeWhite));

@@ -1,8 +1,10 @@
-import { BackSide, Group, Mesh, SphereGeometry } from "three";
+import { BackSide, Color, Group, Mesh, SphereGeometry } from "three";
 import {
   createPhongCastMaterial,
+  smoothstep,
   type CastMaterialFactory,
 } from "./castModel.js";
+import { createSoftBody } from "./castParts.js";
 
 /** Radius that nearly fills a tile when the creature inside is drawn at `TRAPPED_CAST_SCALE`. */
 export const BUBBLE_SHELL_RADIUS = 1.33;
@@ -75,4 +77,37 @@ export function createHatchingShell(
       root.scale.setScalar(0.82 + 0.17 * progress + pulse * 0.03);
     },
   };
+}
+
+/** Marbled pearl bubble, open at the front, for showing off what is inside. */
+export function createPearlShell(
+  material: CastMaterialFactory = createPhongCastMaterial,
+): Group {
+  const root = createBubbleShell(material);
+  root.name = "cast_pearl_shell";
+  const lining = createSoftBody(64, 48);
+  lining.reshape((x, y, z, out) =>
+    out.set(x, y, z).multiplyScalar(BUBBLE_SHELL_RADIUS * 0.995),
+  );
+  const pale = new Color("#f6f0ff");
+  const vein = new Color("#8f86d8");
+  const blush = new Color("#ffc4e6");
+  lining.paint((x, y, z, out) => {
+    // Folding one wave into another gives wandering veins, as on the Bubbles.
+    const fold = Math.sin(y * 3.1 + Math.sin(z * 2.7 + x * 2) * 1.7);
+    const line = 1 - Math.abs(Math.sin(x * 2.6 + fold * 1.5));
+    out
+      .copy(pale)
+      .lerp(blush, 0.35 * (0.5 + 0.5 * fold))
+      .lerp(vein, smoothstep(0.55, 1, line) * 0.8);
+  });
+  const surface = material({
+    role: "bubble",
+    color: "#f6f0ff",
+    gloss: 0.3,
+    vertexColors: true,
+  });
+  surface.side = BackSide;
+  root.add(new Mesh(lining.geometry, surface));
+  return root;
 }

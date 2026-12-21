@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { RETRO_TILE_SIZE } from "../../src/render/retro/spriteManifest.js";
-import type { BakedCreature, CastSprite } from "./castFrames.js";
+import type { CastSprite, SheetName } from "./castFrames.js";
 import { blit, createImage, type RgbaImage } from "./pixels.js";
 
 export interface BakedSprite {
@@ -26,16 +26,16 @@ interface SpriteEntry {
   }[];
 }
 
-/** Pack one creature's sprites into a sheet with one sprite per row. */
+/** Pack the sprites of one sheet with one sprite per row. */
 export function packSheet(
-  creature: BakedCreature,
+  name: SheetName,
   baked: readonly BakedSprite[],
 ): PackedSheet {
-  const rows = baked.filter(({ sprite }) => sprite.creature === creature);
+  const rows = baked.filter(({ sprite }) => sprite.sheet === name);
   const columns = Math.max(0, ...rows.map(({ frames }) => frames.length));
   const size = RETRO_TILE_SIZE;
   const image = createImage(columns * size, rows.length * size);
-  const sheetId = `cast_${creature}`;
+  const sheetId = `cast_${name}`;
   const sprites: Record<string, SpriteEntry> = {};
   rows.forEach(({ sprite, frames }, row) => {
     frames.forEach((frame, column) => {
@@ -56,7 +56,7 @@ export function packSheet(
   });
   return {
     sheetId,
-    fileName: `cast-${creature.replaceAll("_", "-")}.png`,
+    fileName: `cast-${name.replaceAll("_", "-")}.png`,
     image,
     sprites,
   };

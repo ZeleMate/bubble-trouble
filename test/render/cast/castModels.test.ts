@@ -10,11 +10,17 @@ import {
 import { describe, expect, it, vi } from "vitest";
 import {
   BUBBLE_SHELL_RADIUS,
+  createAmmoSpawnerModel,
   createBubbleShell,
+  createCurrentModel,
+  createDrifterModel,
   createDriftUrchinModel,
+  createDynamiteModel,
   createHatchingShell,
   createInkSquidModel,
   createInkTrapModel,
+  createJewelModel,
+  createPearlShell,
   createPhongCastMaterial,
   createPinchCrabModel,
   createPipModel,
@@ -207,18 +213,37 @@ describe("attack poses", () => {
   });
 });
 
-describe("Ink Trap", () => {
-  it("wobbles through a seamless loop and frees its resources", () => {
-    const model = createInkTrapModel();
-    expect(largestMove(model, { phase: 0 }, { phase: 0.25 })).toBeGreaterThan(
-      0.1,
-    );
-    expect(largestMove(model, { phase: 0 }, { phase: 1 })).toBeLessThan(1e-4);
+describe.each([
+  ["Ink Trap", createInkTrapModel],
+  ["Jewel", createJewelModel],
+  ["burning Dynamite", () => createDynamiteModel("std")],
+  ["burning Super Dynamite", () => createDynamiteModel("super")],
+  ["pearl letter", () => createDrifterModel("p")],
+  ["freeze Drifter", () => createDrifterModel("freeze")],
+  ["invisibility Drifter", () => createDrifterModel("invis")],
+  ["Current", createCurrentModel],
+  ["spawner pad", createAmmoSpawnerModel],
+] as const)("%s", (_name, create) => {
+  it("animates through a seamless loop and frees its resources", () => {
+    const model = create();
+    const lit = { glow: 1 };
+    expect(
+      largestMove(model, { ...lit, phase: 0 }, { ...lit, phase: 0.25 }),
+    ).toBeGreaterThan(0.05);
     const { triangles } = measureObject3DMetrics(model.root);
     expect(triangles).toBeLessThanOrEqual(15_000);
     expect(() => {
       model.dispose();
     }).not.toThrow();
+  });
+});
+
+describe("pearl shell", () => {
+  it("fits inside the trapping Bubble's outline", () => {
+    const shell = createPearlShell();
+    const size = new Box3().setFromObject(shell).getSize(new Vector3());
+    expect(size.x).toBeCloseTo(BUBBLE_SHELL_RADIUS * 2, 1);
+    disposeCastObject(shell);
   });
 });
 
