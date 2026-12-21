@@ -21,6 +21,31 @@
       "src": "/assets/sprites/cast-drift-urchin.png",
       "width": 640,
       "height": 240
+    },
+    "seabed_act2": {
+      "src": "/assets/sprites/seabed-act2.png",
+      "width": 256,
+      "height": 256
+    },
+    "seabed_act3": {
+      "src": "/assets/sprites/seabed-act3.png",
+      "width": 256,
+      "height": 256
+    },
+    "seabed_act4": {
+      "src": "/assets/sprites/seabed-act4.png",
+      "width": 256,
+      "height": 256
+    },
+    "seabed_biolum": {
+      "src": "/assets/sprites/seabed-biolum.png",
+      "width": 256,
+      "height": 256
+    },
+    "seabed_volcanic": {
+      "src": "/assets/sprites/seabed-volcanic.png",
+      "width": 256,
+      "height": 256
     }
   },
   "sprites": {
@@ -1570,6 +1595,11 @@
     }
   },
   "seabeds": {
-    "act1_shallows": "seabed_act1"
+    "act1_shallows": "seabed_act1",
+    "act2_coral": "seabed_act2",
+    "act3_kelp": "seabed_act3",
+    "act4_abyss": "seabed_act4",
+    "showcase_biolum": "seabed_biolum",
+    "showcase_volcanic": "seabed_volcanic"
   }
 }
