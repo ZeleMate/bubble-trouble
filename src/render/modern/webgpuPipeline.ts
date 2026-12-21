@@ -14,7 +14,7 @@ import {
 } from "three";
 import { ao } from "three/addons/tsl/display/GTAONode.js";
 import { bloom } from "three/addons/tsl/display/BloomNode.js";
-import { dof } from "three/addons/tsl/display/DepthOfFieldNode.js";
+import { fsr1 } from "three/addons/tsl/display/FSR1Node.js";
 import {
   PMREMGenerator,
   RenderPipeline,
@@ -29,7 +29,12 @@ import {
   FALLBACK_VIEWPORT_HEIGHT,
   FALLBACK_VIEWPORT_WIDTH,
 } from "./cameraPlanner.js";
-import { resolveQualityPreset, type ModernThemePalette } from "./palette3d.js";
+import {
+  resolveQualityPreset,
+  resolveSceneResolutionScale,
+  type ModernThemePalette,
+  type QualityPresetConfig,
+} from "./palette3d.js";
 import { clampAnisotropy } from "./proceduralTextures.js";
 
 const {
@@ -39,9 +44,13 @@ const {
   normalView,
   output,
   pass,
+  renderOutput,
+  rtt,
   screenUV,
-  uniform,
 } = TSL;
+
+/** In stops below FSR1's maximum sharpening; higher is softer. */
+const FSR1_SHARPNESS = 0.2;
 
 /** Imperative WebGPU / WebGL2 pipeline seam allowing headless testing of ModernRenderer. */
 export interface ModernRenderBackend {
@@ -51,8 +60,6 @@ export interface ModernRenderBackend {
   applyOptions(options: ResolvedRendererOptions): void;
   /** Bake/bind per-biome studio PMREM reflection dome and exposure. */
   setEnvironmentTheme(palette: ModernThemePalette): void;
-  /** Move the depth-of-field focal plane; called whenever the camera pose changes. */
-  setFocusDistance(distance: number): void;
   render(): void;
   setSize(width: number, height: number, dpr: number): void;
   dispose(): void;
@@ -186,14 +193,16 @@ function buildBiomeStudioEnv(
 
 /**
  * Initialize Three.js WebGPURenderer (with transparent WebGL2 fallback), boot-baked
- * studio PMREM IBL, and native TSL RenderPipeline (half-res GTAO, selective HDR ACES
- * Bloom, and hero-tracking distance Depth of Field on high; HDR Bloom only on balanced / WebGL2).
+ * studio PMREM IBL, and native TSL RenderPipeline (half-res GTAO and FSR1 upscaling on
+ * high; selective HDR ACES Bloom on both presets). `presetOverrides` lets the frame benchmark in
+ * `scripts/bench/` switch one effect off at a time.
  */
 export async function createWebGpuRenderBackend(
   container: HTMLElement,
   scene: Scene,
   camera: PerspectiveCamera,
   options: ResolvedRendererOptions,
+  presetOverrides: Partial<QualityPresetConfig> = {},
 ): Promise<ModernRenderBackend> {
   const doc = container.ownerDocument;
   const canvas = doc.createElement("canvas");
@@ -211,13 +220,18 @@ export async function createWebGpuRenderBackend(
   });
   renderer.toneMapping = ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.1;
-  renderer.shadowMap.enabled = true;
 
   await renderer.init();
 
   const isWebGLFallback = Boolean(
     (renderer.backend as { readonly isWebGLBackend?: boolean }).isWebGLBackend,
   );
+  const resolvePreset = (
+    nextOptions: ResolvedRendererOptions,
+  ): QualityPresetConfig => ({
+    ...resolveQualityPreset(nextOptions.quality, isWebGLFallback),
+    ...presetOverrides,
+  });
   const maxAnisotropy = clampAnisotropy(renderer.getMaxAnisotropy());
   const pmremGenerator = new PMREMGenerator(renderer);
   const pmremCache = new Map<LevelTheme, CubeRenderTarget>();
@@ -231,18 +245,21 @@ export async function createWebGpuRenderBackend(
     container.clientHeight || FALLBACK_VIEWPORT_HEIGHT,
   );
 
-  const focusDistanceUniform = uniform(28);
   const renderPipeline = new RenderPipeline(renderer);
   let disposableNodes: { dispose(): void }[] = [];
-  let activeQualityKey = "";
+  let activePipelineKey = "";
 
-  const rebuildPipeline = (nextOptions: ResolvedRendererOptions): void => {
-    const preset = resolveQualityPreset(nextOptions.quality, isWebGLFallback);
-    const key = `${preset.quality}:${String(isWebGLFallback)}`;
-    if (key === activeQualityKey) {
+  const rebuildPipeline = (
+    preset: QualityPresetConfig,
+    pixelRatio: number,
+  ): void => {
+    const scale = resolveSceneResolutionScale(preset, pixelRatio);
+    const key = `${preset.quality}:${String(scale)}`;
+    if (key === activePipelineKey) {
       return;
     }
-    activeQualityKey = key;
+    activePipelineKey = key;
+    renderer.shadowMap.enabled = preset.shadowsEnabled;
 
     for (const node of disposableNodes) {
       node.dispose();
@@ -250,28 +267,39 @@ export async function createWebGpuRenderBackend(
     disposableNodes = [];
 
     const scenePass = pass(scene, camera);
-    scenePass.setMRT(mrt({ output, emissive }));
-
+    scenePass.setResolutionScale(scale);
     const scenePassColor = scenePass.getTextureNode("output");
-    const emissivePass = scenePass.getTextureNode("emissive");
-    const bloomPass = bloom(
-      emissivePass,
-      preset.bloomStrength,
-      preset.bloomRadius,
-      preset.bloomThreshold,
-    );
-    bloomPass.setResolutionScale(isWebGLFallback ? 0.25 : 0.5);
-    disposableNodes.push(scenePass, bloomPass);
+    disposableNodes.push(scenePass);
+
+    // @types/three models TSL Node via a NodeClass & interface intersection
+    /* eslint-disable @typescript-eslint/no-unsafe-class-instance-assignment */
+    let composed: Node<"vec4"> = scenePassColor;
+    if (preset.bloomEnabled) {
+      scenePass.setMRT(mrt({ output, emissive }));
+      const bloomPass = bloom(
+        scenePass.getTextureNode("emissive"),
+        preset.bloomStrength,
+        preset.bloomRadius,
+        preset.bloomThreshold,
+      );
+      bloomPass.setResolutionScale((isWebGLFallback ? 0.25 : 0.5) * scale);
+      disposableNodes.push(bloomPass);
+      composed = scenePassColor.add(bloomPass);
+    }
 
     if (preset.gtaoEnabled) {
-      const prePass = pass(scene, camera);
+      // Occlusion is computed at half resolution from opaque surfaces, so this pass
+      // needs neither the glass Bubbles nor multisampling.
+      const prePass = pass(scene, camera, { samples: 0 });
+      prePass.transparent = false;
+      prePass.setResolutionScale(scale);
       prePass.setMRT(mrt({ output: normalView }));
       const aoPass = ao(
         prePass.getTextureNode("depth"),
         prePass.getTextureNode(),
         camera,
       );
-      aoPass.resolutionScale = preset.gtaoResolutionScale;
+      aoPass.resolutionScale = preset.gtaoResolutionScale * scale;
       aoPass.samples.value = preset.gtaoSamples;
       scenePass.contextNode = builtinAOContext(
         aoPass.getTextureNode().sample(screenUV).r,
@@ -279,24 +307,23 @@ export async function createWebGpuRenderBackend(
       disposableNodes.push(prePass, aoPass);
     }
 
-    if (preset.dofEnabled) {
-      // @types/three models TSL Node via a NodeClass & interface intersection
-      // eslint-disable-next-line @typescript-eslint/no-unsafe-class-instance-assignment
-      const dofInput: Node = scenePassColor.add(bloomPass);
-      const dofPass = dof(
-        dofInput,
-        scenePass.getViewZNode(),
-        focusDistanceUniform,
-        preset.dofFocalLength,
-        preset.dofBokehScale,
+    // FSR1 works on the final display colours, so tone mapping has to come first. The
+    // explicit render target keeps its input small: `fsr1` alone would resize it.
+    const upscaled = scale < 1;
+    renderPipeline.outputColorTransform = !upscaled;
+    if (upscaled) {
+      const smallPicture = rtt(
+        renderOutput(composed, renderer.toneMapping, renderer.outputColorSpace),
+        null,
+        null,
+        { depthBuffer: false, resolutionScale: scale },
       );
-      disposableNodes.push(dofPass);
-      // eslint-disable-next-line @typescript-eslint/no-unsafe-class-instance-assignment
-      renderPipeline.outputNode = dofPass;
-    } else {
-      // eslint-disable-next-line @typescript-eslint/no-unsafe-class-instance-assignment
-      renderPipeline.outputNode = scenePassColor.add(bloomPass);
+      const fsrPass = fsr1(smallPicture, FSR1_SHARPNESS);
+      disposableNodes.push(smallPicture, fsrPass);
+      composed = fsrPass;
     }
+    renderPipeline.outputNode = composed;
+    /* eslint-enable @typescript-eslint/no-unsafe-class-instance-assignment */
     renderPipeline.needsUpdate = true;
   };
 
@@ -305,20 +332,29 @@ export async function createWebGpuRenderBackend(
     width: number,
     height: number,
   ): void => {
-    const preset = resolveQualityPreset(nextOptions.quality, isWebGLFallback);
+    const preset = resolvePreset(nextOptions);
     const rawDpr =
       typeof window !== "undefined" &&
       typeof window.devicePixelRatio === "number"
         ? window.devicePixelRatio
         : 1;
-    const clampedDpr = Math.max(1, Math.min(preset.maxDpr, rawDpr));
-    renderer.setPixelRatio(clampedDpr);
+    resize(preset, width, height, Math.max(1, Math.min(preset.maxDpr, rawDpr)));
+  };
+
+  const resize = (
+    preset: QualityPresetConfig,
+    width: number,
+    height: number,
+    pixelRatio: number,
+  ): void => {
+    rebuildPipeline(preset, pixelRatio);
+    renderer.setPixelRatio(pixelRatio);
     renderer.setSize(Math.max(1, width), Math.max(1, height), false);
     camera.aspect = Math.max(1, width) / Math.max(1, height);
     camera.updateProjectionMatrix();
   };
 
-  rebuildPipeline(options);
+  let activeOptions = options;
   applyPresetSizing(options, initialW, initialH);
 
   let disposed = false;
@@ -331,7 +367,7 @@ export async function createWebGpuRenderBackend(
       if (disposed) {
         return;
       }
-      rebuildPipeline(nextOptions);
+      activeOptions = nextOptions;
       const w = Math.max(1, container.clientWidth || initialW);
       const h = Math.max(1, container.clientHeight || initialH);
       applyPresetSizing(nextOptions, w, h);
@@ -349,9 +385,6 @@ export async function createWebGpuRenderBackend(
       scene.environmentIntensity = palette.environmentIntensity;
       renderer.toneMappingExposure = palette.toneMappingExposure;
     },
-    setFocusDistance(distance) {
-      focusDistanceUniform.value = distance;
-    },
     render() {
       if (disposed) {
         return;
@@ -362,10 +395,7 @@ export async function createWebGpuRenderBackend(
       if (disposed) {
         return;
       }
-      renderer.setPixelRatio(dpr);
-      renderer.setSize(Math.max(1, width), Math.max(1, height), false);
-      camera.aspect = Math.max(1, width) / Math.max(1, height);
-      camera.updateProjectionMatrix();
+      resize(resolvePreset(activeOptions), width, height, dpr);
     },
     dispose() {
       if (disposed) {

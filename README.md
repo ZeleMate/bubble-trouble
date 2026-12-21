@@ -131,6 +131,13 @@ uvx pre-commit run --all-files
 pnpm run sprites:bake       # add `--contact-sheet FILE` for an enlarged overview
 ```
 
+### Modern Frame Budget
+
+```bash
+# Then open http://127.0.0.1:5173/scripts/bench/modernFrame.html in a browser with a real GPU
+pnpm run dev                # target: 8 ms median at High on an Apple M5
+```
+
 ### Golden Replays & Inspect AI Evals
 
 ```bash

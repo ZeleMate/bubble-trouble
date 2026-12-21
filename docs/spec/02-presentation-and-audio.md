@@ -101,8 +101,10 @@ Standardized across Ticket `#13`, Ticket `#14`, Ticket `#19`, and `#89`: Retro t
   - Instanced environment (`5`): `tile_floor`, `tile_wall_outer`, `tile_wall_inner`, `current_ribbon`, `ammo_spawner`
 - **4 Shared TSL Materials**: `BubblePhysicalMaterial` (transmission/iridescence on `high`, Fresnel translucency on `balanced`, + live bounce-pip rings), `ReefCausticsMaterial` (dual/single-layer animated world caustics), `CurrentFlowMaterial` (scrolling UV chevrons), `BiolumEmissiveMaterial` (selective HDR Bloom for fuses, **Volt Jelly**, **Jewels**, **Abyssal Kraken** cracks/telegraphs).
 - **Quality Matrix**:
-  - **`high`** (Apple M5 default): `dpr ≤ 2`, `2048²` soft shadows, GTAO + HDR ACES Bloom + tilt-shift DoF, dual-layer caustics, physical **Bubble** transmission, up to `8` dynamic point lights.
+  - **`high`** (Apple M5 default): `dpr ≤ 2`, `2048²` soft shadows, GTAO + HDR ACES Bloom, dual-layer caustics, physical **Bubble** transmission, up to `8` dynamic point lights. On displays denser than `1×` the scene is drawn at `75%` of the canvas resolution, never below one pixel per CSS pixel, and upscaled with FSR1.
   - **`balanced`** (battery / WebGL2 fallback): `dpr ≤ 1.5`, `1024²` shadows, HDR Bloom only, single-layer caustics, Fresnel **Bubbles**, up to `4` dynamic point lights.
+- **No Depth of Field**: blur hides threats, so neither preset uses it. Temporal upscaling (TAAU) is out for the same reason: it tears moving **Pip**, **Enemies** and transparent **Bubbles**.
+- **Frame Budget**: `high` stays at or below an **`8 ms` median** frame on an Apple M5 (`classic-01`, third person, `1280 × 800` at `2×`). It measured `6.5 ms` in December 2026. `scripts/bench/modernFrame.html`, served by `pnpm run dev`, replays a recorded **Run** with each effect switched off in turn and reports median and 95th percentile. It needs a real GPU and is not part of CI. Method and cost table: [Modern frame budget](../research/modern-frame-budget/README.md).
 
 ---
 
