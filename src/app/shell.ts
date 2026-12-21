@@ -9,7 +9,11 @@ import {
   isReasoningEffortSupported,
   type ReasoningEffort,
 } from "../controllers/index.js";
-import type { CameraMode, RendererKind } from "../render/index.js";
+import {
+  DEFAULT_RENDERER_OPTIONS,
+  type CameraMode,
+  type RendererKind,
+} from "../render/index.js";
 import {
   LOGICAL_CANVAS_HEIGHT,
   LOGICAL_CANVAS_WIDTH,
@@ -231,7 +235,7 @@ interface ShellLayoutRefs extends SharedControlsBundle {
 const CONTROLS_HINT_TEXT =
   "Arrows / WASD: Move · Space / Z: Push · P: Pause · M: Mute · V: Camera";
 const MODERN_CONTROLS_HINT_TEXT =
-  "Arrows / WASD: Move · Q / E: Orbit · Space / Z: Push · V: Camera · P: Pause · M: Mute";
+  "Arrows / WASD: Move · Space / Z: Push · V: Camera · Q / E: Orbit in 3rd-Person · P: Pause · M: Mute";
 
 function createEl<K extends keyof HTMLElementTagNameMap>(
   doc: Document,
@@ -582,9 +586,9 @@ function createSharedControls(
   };
 
   const cameraCtrl = mkSelectRow("Camera", "setting-camera", "Camera Mode", [
-    { value: "third_person", label: "3rd-Person" },
-    { value: "diorama", label: "Diorama 50°" },
+    { value: "diorama", label: "Raised 40°" },
     { value: "overhead", label: "Overhead 85°" },
+    { value: "third_person", label: "3rd-Person" },
   ]);
   const qualityCtrl = mkSelectRow(
     "Quality",
@@ -1729,13 +1733,14 @@ function bindShellController(
     updateAgentHud,
     updateSettings(settings: ShellUiSettings): void {
       refs.rendererSelect.value = settings.renderer ?? "retro";
-      const camMode = settings.cameraMode ?? "third_person";
+      const camMode =
+        settings.cameraMode ?? DEFAULT_RENDERER_OPTIONS.cameraMode;
       refs.cameraSelect.value = camMode;
       refs.cameraBtn.textContent =
         camMode === "overhead"
           ? "Overhead"
           : camMode === "diorama"
-            ? "Diorama"
+            ? "Raised"
             : "3rd-Person";
       refs.qualitySelect.value = settings.quality ?? "high";
       refs.scalingSelect.value = settings.scaling;

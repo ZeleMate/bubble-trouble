@@ -463,7 +463,8 @@ export function createClassicMacGameHost(
 
   const isModernThirdPerson = (): boolean =>
     currentRendererKind === "modern" &&
-    (uiSettings.cameraMode ?? "third_person") === "third_person";
+    (uiSettings.cameraMode ?? DEFAULT_RENDERER_OPTIONS.cameraMode) ===
+      "third_person";
 
   const getEffectiveYawSteps = (): number =>
     isModernThirdPerson() ? cameraYawSteps : 0;
@@ -1184,7 +1185,9 @@ export function createClassicMacGameHost(
   };
 
   const cycleCameraMode = (): void => {
-    const nextCam = nextCameraMode(uiSettings.cameraMode ?? "third_person");
+    const nextCam = nextCameraMode(
+      uiSettings.cameraMode ?? DEFAULT_RENDERER_OPTIONS.cameraMode,
+    );
     applyUiSettingsPatch({ cameraMode: nextCam });
   };
 

@@ -4,6 +4,8 @@ status: accepted
 
 # Modern WebGPU 3D renderer and opt-in showcase extensions
 
+> [ADR 0011](0011-readable-modern-look.md) replaces the refractive **Bubbles** and the `62°` camera described here.
+
 ## Context and problem statement
 
 *Tide Poppers* pairs an authentic 1996 Classic Mac OS 7 `RetroRenderer` with a modernized **Showcase** that delivers an unmistakable generational leap in visual and audio craft. We need a professionally supported, low-dependency, high-quality 3D rendering stack calibrated to built-in Apple Silicon graphics (Apple M5, 16 GB unified memory, native WebGPU) without requiring discrete desktop AAA GPUs—while keeping `src/sim/` pure, headless, and free of 3D engine imports, and ensuring Classic **Levels** incur zero complexity from **Showcase** mechanics.

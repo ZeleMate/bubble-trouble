@@ -3,9 +3,7 @@ import {
   AnimationClip,
   Box3,
   BoxGeometry,
-  Color,
   DirectionalLight,
-  FogExp2,
   Group,
   InstancedMesh,
   Mesh,
@@ -24,7 +22,10 @@ import {
 import { MeshStandardNodeMaterial } from "three/webgpu";
 import { uniform } from "three/tsl";
 import { describe, expect, it, vi } from "vitest";
-import { arenaTileToWorld } from "../../src/render/modern/cameraPlanner.js";
+import {
+  arenaTileToWorld,
+  CAMERA_FOV_DEG,
+} from "../../src/render/modern/cameraPlanner.js";
 import { ModernRenderer } from "../../src/render/modern/modernRenderer.js";
 import { GlbModelRegistry } from "../../src/render/modern/modelRegistry.js";
 import {
@@ -109,7 +110,9 @@ function createFakeMaterials(): {
     uCamPos,
     uPipPos,
     cameraRayFadeNode: uCamPos.length(),
-    bubblePhysical: bubbleTiers[0],
+    bubblePearl: bubbleTiers[0],
+    trappedShell: bubbleTiers[0],
+    incubatingShell: bubbleTiers[1],
     getBubbleTierMaterial(remainingBounces) {
       if (remainingBounces >= 3) return bubbleTiers[3];
       if (remainingBounces === 2) return bubbleTiers[2];
@@ -123,6 +126,8 @@ function createFakeMaterials(): {
     kelpSway,
     snellsWindowCanopy: canopy,
     godRayCurtain: godRay,
+    mantaGlide: coralSss,
+    fishSwim: coralSss,
     aimThread,
     aimTargetRipple,
     telegraphFissure,
@@ -761,7 +766,8 @@ describe("Modern 3D VFX planner and ModernRenderer", () => {
     await renderer.mount(container);
     expect(container.querySelector("canvas")).toBe(fakeBackend.backend.canvas);
     expect(captured.scene).not.toBeNull();
-    expect(captured.camera?.fov).toBe(57);
+    // Mounts in the default raised view.
+    expect(captured.camera?.fov).toBe(CAMERA_FOV_DEG);
 
     const classicBase = createInitialRunState(ACT1_CLASSIC_LEVELS, {
       mode: "classic",
@@ -831,8 +837,8 @@ describe("Modern 3D VFX planner and ModernRenderer", () => {
       ],
     });
     expect(fakeBackend.calls.render).toBe(2);
-    expect(captured.scene?.background).toBeInstanceOf(Color);
-    expect(captured.scene?.fog).toBeInstanceOf(FogExp2);
+    expect(captured.scene?.backgroundNode).toBeDefined();
+    expect(captured.scene?.fogNode).toBeDefined();
     expect(fakeBackend.envThemes).toEqual([
       "act1_shallows",
       "showcase_volcanic",
@@ -1030,6 +1036,34 @@ describe("Modern 3D VFX planner and ModernRenderer", () => {
         Mesh | undefined
     )?.material as MeshStandardMaterial | undefined;
     expect(flaredFlameMat?.emissive.getHexString()).not.toBe(baseFlameHex);
+
+    // The bright window and the light shafts stay under reduced motion, ahead of the viewer.
+    renderer.setOptions({
+      ...DEFAULT_RENDERER_OPTIONS,
+      cameraMode: "third_person",
+      reducedMotion: true,
+    });
+    const sunWindow = captured.scene?.getObjectByName(
+      "cathedral_overhead_canopy",
+    );
+    expect(sunWindow?.visible).toBe(true);
+    const toWindow = new Vector3()
+      .subVectors(
+        sunWindow?.position ?? new Vector3(),
+        captured.camera?.position ?? new Vector3(),
+      )
+      .setY(0)
+      .normalize();
+    const viewDirection = new Vector3();
+    captured.camera?.getWorldDirection(viewDirection);
+    expect(toWindow.dot(viewDirection)).toBeGreaterThan(0.95);
+    const shafts = Array.from({ length: 8 }, (_, i) =>
+      captured.scene?.getObjectByName(`cathedral_god_ray_${String(i)}`),
+    );
+    expect(shafts.every((shaft) => shaft?.visible === true)).toBe(true);
+    expect(
+      shafts.filter((shaft) => (shaft?.scale.x ?? 0) > 3).length,
+    ).toBeGreaterThanOrEqual(3);
 
     // Trigger ResizeObserver
     resizeRef.cb?.();

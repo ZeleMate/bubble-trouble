@@ -19,10 +19,13 @@ import {
   max,
   mix,
   normalView,
+  normalize,
+  positionGeometry,
   positionLocal,
   positionViewDirection,
   positionWorld,
   pow,
+  reflectVector,
   sin,
   smoothstep,
   uniform,
@@ -40,14 +43,16 @@ import {
 } from "three/webgpu";
 import type { Vec3Tuple } from "./cameraPlanner.js";
 import {
+  BUBBLE_PEARLS,
   MODERN_ENTITY_COLORS,
+  PEARL_GLOW,
   type ModernThemePalette,
   type QualityPresetConfig,
 } from "./palette3d.js";
 import type { ProceduralPbrTextureSet } from "./proceduralTextures.js";
 
 export type TslMaterialFamilyId =
-  | "BubblePhysicalMaterial"
+  | "BubblePearlMaterial"
   | "ReefCausticsMaterial"
   | "CurrentFlowMaterial"
   | "BiolumEmissiveMaterial";
@@ -61,10 +66,12 @@ export interface SharedTslMaterials {
   readonly uCamPos: UniformNode<"vec3">;
   readonly uPipPos: UniformNode<"vec3">;
   readonly cameraRayFadeNode: Node<"float">;
-  readonly bubblePhysical: MeshPhysicalNodeMaterial;
+  readonly bubblePearl: MeshPhysicalNodeMaterial;
   readonly getBubbleTierMaterial: (
     remainingBounces: number,
   ) => MeshPhysicalNodeMaterial;
+  readonly trappedShell: MeshStandardNodeMaterial;
+  readonly incubatingShell: MeshStandardNodeMaterial;
   readonly reefCausticsFloor: MeshStandardNodeMaterial;
   readonly reefCausticsWall: MeshStandardNodeMaterial;
   readonly reefCausticsInnerWall: MeshStandardNodeMaterial;
@@ -72,6 +79,8 @@ export interface SharedTslMaterials {
   readonly kelpSway: MeshStandardNodeMaterial;
   readonly snellsWindowCanopy: MeshBasicNodeMaterial;
   readonly godRayCurtain: MeshBasicNodeMaterial;
+  readonly mantaGlide: MeshStandardNodeMaterial;
+  readonly fishSwim: MeshStandardNodeMaterial;
   readonly aimThread: MeshBasicNodeMaterial;
   readonly aimTargetRipple: MeshBasicNodeMaterial;
   readonly telegraphFissure: MeshBasicNodeMaterial;
@@ -114,6 +123,22 @@ export function createCameraRayFadeNode(
   return mix(float(1.0), float(minOpacity), rayProximity);
 }
 
+/**
+ * On High the pearls are opaque, because ambient occlusion only sees opaque surfaces. One
+ * that hides Pip fades by covering fewer samples of each pixel. Balanced has no ambient
+ * occlusion, and may have no multisampling, so the pearls blend there.
+ */
+function applyPearlMode(
+  mat: MeshPhysicalNodeMaterial,
+  mode: QualityPresetConfig["bubbleMaterialMode"],
+): void {
+  const isPhysical = mode === "physical";
+  mat.clearcoat = isPhysical ? 1 : 0;
+  mat.alphaToCoverage = isPhysical;
+  mat.transparent = !isPhysical;
+  mat.needsUpdate = true;
+}
+
 /** Construct the 4 shared TSL node material families using three/webgpu and three/tsl. */
 export function createSharedTslMaterials(
   initialPalette: ModernThemePalette,
@@ -141,75 +166,85 @@ export function createSharedTslMaterials(
   const uPipPos = uniform(new Vector3(0, 0.45, 4));
   const cameraRayFadeNode = createCameraRayFadeNode(uCamPos, uPipPos);
 
-  // 1. BubblePhysicalMaterial (prismatic optical thin-film glass with steep Fresnel rim)
-  const bubbleFresnel = dot(normalView, positionViewDirection)
-    .abs()
-    .oneMinus()
-    .clamp(0, 1)
-    .pow(2.6);
-  const bubbleShimmer = sin(
-    uTime
-      .mul(2.1)
-      .mul(uMotionEnabled)
-      .add(positionWorld.x.mul(1.7))
-      .add(positionWorld.z.mul(1.7)),
-  )
-    .mul(0.22)
-    .add(0.78);
-  const prismPhase = positionWorld.x
-    .mul(1.35)
-    .add(positionWorld.z.mul(1.35))
-    .add(uTime.mul(1.8).mul(uMotionEnabled));
-  const prismRgb = vec3(
-    sin(prismPhase).mul(0.28).add(0.72),
-    sin(prismPhase.add(2.094)).mul(0.28).add(0.72),
-    sin(prismPhase.add(4.189)).mul(0.28).add(0.72),
+  // 1. BubblePearlMaterial: a solid, milky core with a coloured rim. Bubbles are the walls
+  // of the maze, so they have to stand out from the floor in every camera.
+  const facing = dot(normalView, positionViewDirection).abs().clamp(0, 1);
+  const pearlRim = smoothstep(0.3, 0.88, facing.oneMinus());
+  const windowRipple = sin(
+    positionWorld.x
+      .mul(9.0)
+      .add(positionWorld.z.mul(7.0))
+      .add(uTime.mul(1.6).mul(uMotionEnabled)),
+  ).mul(0.035);
+  // From below, the surface shows as a bright disc about 48.6 degrees off vertical:
+  // Snell's window. Its reflection is the highlight on every Bubble, so the window is
+  // in view even when the camera looks down.
+  const windowReflection = smoothstep(
+    0.7,
+    0.84,
+    reflectVector.y.add(windowRipple),
   );
 
-  const buildBubbleTierMat = (
-    tintHex: string,
-    coreOpacity: number,
-    prismMix: number,
+  const buildPearlMat = (
+    coreHex: string,
+    rimHex: string,
   ): MeshPhysicalNodeMaterial => {
-    const tintColor = new Color(tintHex);
-    const isPhysical = initialPreset.bubbleMaterialMode === "physical";
+    const core = new Color(coreHex);
+    const rim = new Color(rimHex);
     const mat = new MeshPhysicalNodeMaterial({
-      color: tintHex,
+      color: coreHex,
       side: FrontSide,
-      roughness: isPhysical ? 0.015 : 0.045,
-      metalness: 0.0,
-      ior: 1.333,
-      iridescence: isPhysical ? 1.0 : 0,
-      iridescenceIOR: 1.3,
-      iridescenceThicknessMinimum: 180,
-      iridescenceThicknessMaximum: 640,
-      clearcoat: isPhysical ? 1.0 : 0,
-      clearcoatRoughness: 0.02,
-      transparent: true,
-      depthWrite: false,
+      roughness: 0.32,
+      metalness: 0,
+      clearcoatRoughness: 0.08,
     });
-    mat.name = `BubblePhysicalMaterial_${tintHex}`;
-    const baseOpacity = float(coreOpacity).add(
-      bubbleFresnel.mul(float(0.92 - coreOpacity)),
+    applyPearlMode(mat, initialPreset.bubbleMaterialMode);
+    mat.name = `BubblePearlMaterial_${coreHex}`;
+    const surface = mix(
+      vec3(core.r, core.g, core.b),
+      vec3(rim.r, rim.g, rim.b),
+      pearlRim,
     );
-    mat.opacityNode = baseOpacity.mul(cameraRayFadeNode);
-    const baseTintVec = vec3(tintColor.r, tintColor.g, tintColor.b);
-    mat.emissiveNode = isPhysical
-      ? mix(baseTintVec, prismRgb, float(prismMix))
-          .mul(0.72)
-          .mul(bubbleFresnel)
-          .mul(bubbleShimmer)
-      : baseTintVec.mul(0.55).mul(bubbleFresnel);
+    mat.colorNode = surface;
+    // Light passing through the milk keeps the shaded side from going dark.
+    mat.emissiveNode = surface
+      .mul(PEARL_GLOW)
+      .add(uCanopyColor.mul(windowReflection.mul(0.55)));
+    mat.opacityNode = cameraRayFadeNode;
     return mat;
   };
 
   const bubbleTiers = {
-    0: buildBubbleTierMat(MODERN_ENTITY_COLORS.bubbleClear, 0.05, 0.62),
-    1: buildBubbleTierMat(MODERN_ENTITY_COLORS.bubbleBounce1, 0.07, 0.32),
-    2: buildBubbleTierMat(MODERN_ENTITY_COLORS.bubbleBounce2, 0.07, 0.32),
-    3: buildBubbleTierMat(MODERN_ENTITY_COLORS.bubbleBounce3, 0.07, 0.32),
+    0: buildPearlMat(BUBBLE_PEARLS[0].core, BUBBLE_PEARLS[0].rim),
+    1: buildPearlMat(BUBBLE_PEARLS[1].core, BUBBLE_PEARLS[1].rim),
+    2: buildPearlMat(BUBBLE_PEARLS[2].core, BUBBLE_PEARLS[2].rim),
+    3: buildPearlMat(BUBBLE_PEARLS[3].core, BUBBLE_PEARLS[3].rim),
   } as const;
-  const bubblePhysical = bubbleTiers[0];
+
+  // Clear glass for a Bubble with an Enemy inside, which has to stay visible.
+  const glassFresnel = pow(facing.oneMinus(), 2.6);
+  const buildGlassMat = (tintHex: string): MeshStandardNodeMaterial => {
+    const tint = new Color(tintHex);
+    const mat = new MeshStandardNodeMaterial({
+      color: tintHex,
+      side: FrontSide,
+      roughness: 0.05,
+      metalness: 0,
+      transparent: true,
+      depthWrite: false,
+    });
+    mat.name = `BubbleGlassMaterial_${tintHex}`;
+    mat.emissiveNode = vec3(tint.r, tint.g, tint.b).mul(
+      glassFresnel.mul(0.55).add(windowReflection.mul(0.4)),
+    );
+    mat.opacityNode = max(
+      glassFresnel.mul(0.8).add(0.12),
+      windowReflection.mul(0.7),
+    ).mul(cameraRayFadeNode);
+    return mat;
+  };
+  const trappedShell = buildGlassMat(MODERN_ENTITY_COLORS.trappedShell);
+  const incubatingShell = buildGlassMat(MODERN_ENTITY_COLORS.incubatingShell);
 
   // 2. ReefCausticsMaterial (dual-scale chromatic-dispersion Voronoi caustics + wet-stone PBR maps)
   // Keep material color pure white so InstancedMesh.instanceColor supplies exact per-tile albedo.
@@ -302,7 +337,9 @@ export function createSharedTslMaterials(
     }
     boundVolcanicMaps = useVolcanic;
 
-    const floorSet = useVolcanic ? textures.volcanicBasalt : textures.flagstone;
+    // The floor is cut stone in every biome, so threats never lie on a busy pattern. Lava
+    // cracks only show on the walls, the scenery and in the joints between the slabs.
+    const floorSet = textures.flagstone;
     reefCausticsFloor.map = floorSet.map;
     reefCausticsFloor.normalMap = floorSet.normalMap;
     reefCausticsFloor.roughnessMap = floorSet.roughnessMap;
@@ -337,34 +374,38 @@ export function createSharedTslMaterials(
     side: DoubleSide,
   });
   currentFlow.name = "CurrentFlowMaterial";
-  const centeredX = abs(uv().x.sub(0.5)).mul(2.0);
   const flowClock = uTime.mul(uMotionEnabled);
+  const centeredX = abs(uv().x.sub(0.5)).mul(2.0);
+  // One soft arrowhead per tile shows the direction. It stays dimmer than any threat.
   const chevronPhase = fract(
-    uv().y.add(flowClock.mul(1.55)).sub(centeredX.mul(0.45)),
+    uv().y.add(flowClock.mul(0.9)).sub(centeredX.mul(0.4)),
   );
-  const chevronBand = smoothstep(0.16, 0.34, chevronPhase).mul(
-    smoothstep(0.74, 0.48, chevronPhase),
+  const chevron = smoothstep(0.3, 0.46, chevronPhase).mul(
+    smoothstep(0.62, 0.48, chevronPhase),
   );
-  const ribbonWaveA = abs(
-    uv()
-      .x.sub(0.5)
-      .sub(sin(uv().y.mul(8.5).sub(flowClock.mul(3.6))).mul(0.14)),
-  );
-  const ribbonWaveB = abs(
-    uv()
-      .x.sub(0.5)
-      .add(sin(uv().y.mul(6.5).sub(flowClock.mul(2.9)).add(1.4)).mul(0.12)),
-  );
-  const silkThread = smoothstep(0.09, 0.015, ribbonWaveA).add(
-    smoothstep(0.08, 0.015, ribbonWaveB).mul(0.75),
-  );
-  const edgeFade = smoothstep(1.0, 0.56, centeredX);
-  currentFlow.colorNode = uFlowColor.mul(silkThread.mul(0.55).add(1.35));
-  currentFlow.opacityNode = clamp(
-    chevronBand.mul(0.78).add(silkThread.mul(0.52)),
-    0.0,
-    0.95,
-  ).mul(edgeFade);
+  const flowLine = (
+    offset: number,
+    waveLength: number,
+    speed: number,
+  ): Node<"float"> =>
+    smoothstep(
+      0.05,
+      0.0,
+      abs(
+        uv()
+          .x.sub(0.5 + offset)
+          .sub(sin(uv().y.mul(waveLength).sub(flowClock.mul(speed))).mul(0.05)),
+      ),
+    );
+  const TAU = Math.PI * 2;
+  const flowLines = flowLine(-0.24, TAU, 3.0).add(flowLine(0.24, TAU, 2.4));
+  const edgeFade = smoothstep(1.0, 0.6, centeredX);
+  currentFlow.colorNode = uFlowColor;
+  currentFlow.opacityNode = chevron
+    .mul(0.3)
+    .add(flowLines.mul(0.15))
+    .add(0.03)
+    .mul(edgeFade);
 
   // 4. BiolumEmissiveMaterial (selective HDR Bloom accent for fuses, Volt Jelly, Jewels, Kraken cracks)
   const biolumEmissive = new MeshStandardNodeMaterial({
@@ -437,56 +478,120 @@ export function createSharedTslMaterials(
     ),
   );
 
-  // 7. Overhead Snell's Window / Biolum Spore / Hydrothermal Canopy
-  // FrontSide faces -Y after rotateX(+PI/2) so steep top-down cameras cull it cleanly
-  // while low-angle 3rd-person cameras looking upward see the shimmering surface.
+  // 7. Snell's window in the water surface: a bright disc with a rippling edge, under which
+  // the biome's own spores or plumes glow. FrontSide faces down, so cameras above the
+  // surface don't see it.
   const snellsWindowCanopy = new MeshBasicNodeMaterial({
     color: "#ffffff",
     transparent: true,
     depthWrite: false,
     side: FrontSide,
+    // The fog would hide the whole surface at this distance.
+    fog: false,
   });
   snellsWindowCanopy.name = "SnellsWindowCanopyMaterial";
   const canopyCentered = uv().sub(vec2(0.5, 0.5)).mul(2.0);
-  const canopyRad = length(canopyCentered);
   const canopyTime = uTime.mul(0.55).mul(uMotionEnabled);
-  const canopyRipple = voronoi2d(canopyCentered.mul(5.2), canopyTime);
-  const snellCore = smoothstep(0.96, 0.14, canopyRad);
-  const rimRing = smoothstep(0.98, 0.68, canopyRad).mul(
-    smoothstep(0.35, 0.68, canopyRad),
+  const canopyRipple = voronoi2d(canopyCentered.mul(6.5), canopyTime);
+  const canopyRad = length(canopyCentered).add(canopyRipple.mul(0.14));
+  const windowDisc = smoothstep(0.86, 0.72, canopyRad);
+  const windowEdge = smoothstep(0.62, 0.78, canopyRad).mul(
+    smoothstep(0.9, 0.8, canopyRad),
   );
   const canopyFilament = pow(clamp(canopyRipple.mul(1.25), 0.0, 1.0), 2.8);
-  const canopyPattern = mix(
-    snellCore.mul(0.32).add(canopyFilament.mul(0.45).mul(snellCore)),
-    canopyFilament.mul(0.7).add(0.15).mul(snellCore),
-    smoothstep(0.5, 1.5, uCanopyMode),
-  );
+  const isClearSurface = smoothstep(0.5, 0.0, uCanopyMode);
   snellsWindowCanopy.colorNode = uCanopyColor.mul(
-    canopyPattern.mul(1.6).add(0.4),
+    canopyFilament.mul(0.6).add(windowEdge.mul(0.35)).add(0.7),
   );
-  snellsWindowCanopy.opacityNode = snellCore.mul(0.44).add(rimRing.mul(0.16));
+  snellsWindowCanopy.opacityNode = windowDisc
+    .mul(mix(float(0.36), float(0.5), isClearSurface))
+    .add(windowEdge.mul(0.25))
+    .add(canopyFilament.mul(smoothstep(1.0, 0.8, canopyRad)).mul(0.22))
+    .clamp(0.0, 0.92);
 
-  // 8. Soft-edge Additive Cathedral God-Ray Curtain (faded near camera lens)
+  // 8. Shafts of sunlight that end in a pool of light on the seabed.
   const godRayCurtain = new MeshBasicNodeMaterial({
     color: "#ffffff",
     transparent: true,
     depthWrite: false,
     side: DoubleSide,
     blending: AdditiveBlending,
+    // Fog would add its own colour to the light.
+    fog: false,
   });
   godRayCurtain.name = "GodRayCurtainMaterial";
-  const rayHoriz = pow(clamp(sin(uv().x.mul(Math.PI)), 0.0, 1.0), 2.4);
-  const rayVert = smoothstep(0.0, 0.25, uv().y).mul(
-    smoothstep(1.0, 0.72, uv().y),
+  // Narrow at the window, wide at the seabed.
+  const rayAcross = uv()
+    .x.sub(0.5)
+    .abs()
+    .mul(2.0)
+    .div(mix(float(1.0), float(0.42), uv().y));
+  const raySoftEdge = pow(clamp(rayAcross.oneMinus(), 0.0, 1.0), 1.6);
+  const rayVert = smoothstep(0.0, 0.16, uv().y).mul(
+    smoothstep(1.0, 0.6, uv().y),
   );
-  const rayCamFade = smoothstep(4.0, 13.0, length(positionWorld.sub(uCamPos)));
-  const rayShimmer = sin(
-    uv().x.mul(9.0).add(uTime.mul(0.85).mul(uMotionEnabled)),
+  const rayCamFade = smoothstep(5.0, 13.0, length(positionWorld.sub(uCamPos)));
+  // Bands of light and shade slide through each shaft as waves pass overhead.
+  const rayClock = uTime.mul(0.4).mul(uMotionEnabled);
+  const rayBands = sin(uv().x.mul(17.0).add(rayClock).add(positionWorld.x))
+    .mul(sin(uv().x.mul(29.0).sub(rayClock.mul(1.7))))
+    .mul(0.35)
+    .add(0.65);
+  godRayCurtain.colorNode = uGodRayColor;
+  godRayCurtain.opacityNode = raySoftEdge
+    .mul(rayVert)
+    .mul(rayBands)
+    .mul(rayCamFade)
+    .mul(0.34);
+
+  // Distant animals move their own bodies: rays beat their wings, fish sway their tails.
+  const swimClock = uTime.mul(uMotionEnabled);
+  const buildAnimalMat = (
+    name: string,
+    offset: Node<"vec3">,
+  ): MeshStandardNodeMaterial => {
+    const mat = new MeshStandardNodeMaterial({
+      color: "#ffffff",
+      roughness: 0.6,
+      metalness: 0.05,
+    });
+    mat.name = name;
+    mat.positionNode = positionLocal.add(offset);
+    return mat;
+  };
+  const wing = abs(uv().x.sub(0.5)).mul(2.0);
+  const mantaGlide = buildAnimalMat(
+    "MantaGlideMaterial",
+    vec3(
+      0,
+      // The tip follows the shoulder, so the beat travels outwards.
+      sin(
+        swimClock
+          .mul(1.5)
+          .add(instanceIndex.toFloat().mul(2.1))
+          .sub(wing.mul(1.1)),
+      )
+        .mul(wing.mul(wing))
+        .mul(0.42),
+      0,
+    ),
+  );
+  // `positionLocal` already holds the instance's place in the world, so the distance to the
+  // tail comes from the model itself. Fish circle the Arena, which makes outwards sideways.
+  const towardsTail = positionGeometry.z.sub(0.3).negate().max(0);
+  const outwards = normalize(vec2(positionLocal.x, positionLocal.z));
+  const tailSway = sin(
+    swimClock
+      .mul(7.5)
+      .add(instanceIndex.toFloat().mul(1.9))
+      .sub(towardsTail.mul(6.0)),
   )
-    .mul(0.18)
-    .add(0.82);
-  godRayCurtain.colorNode = uGodRayColor.mul(rayShimmer);
-  godRayCurtain.opacityNode = rayHoriz.mul(rayVert).mul(rayCamFade).mul(0.095);
+    .mul(towardsTail.mul(towardsTail))
+    .mul(0.13);
+  const fishSwim = buildAnimalMat(
+    "FishSwimMaterial",
+    vec3(outwards.x.mul(tailSway), 0, outwards.y.mul(tailSway)),
+  );
 
   // 9. Hydrodynamic Silk Push-Lane Aim-Thread & Target Tile Ripple
   const aimTint = mix(
@@ -681,7 +786,9 @@ export function createSharedTslMaterials(
     uCamPos,
     uPipPos,
     cameraRayFadeNode,
-    bubblePhysical,
+    bubblePearl: bubbleTiers[0],
+    trappedShell,
+    incubatingShell,
     getBubbleTierMaterial(remainingBounces) {
       if (remainingBounces >= 3) return bubbleTiers[3];
       if (remainingBounces === 2) return bubbleTiers[2];
@@ -695,6 +802,8 @@ export function createSharedTslMaterials(
     kelpSway,
     snellsWindowCanopy,
     godRayCurtain,
+    mantaGlide,
+    fishSwim,
     aimThread,
     aimTargetRipple,
     telegraphFissure,
@@ -730,12 +839,8 @@ export function createSharedTslMaterials(
 
       if (preset.bubbleMaterialMode !== currentBubbleMode) {
         currentBubbleMode = preset.bubbleMaterialMode;
-        const isPhysical = currentBubbleMode === "physical";
         for (const mat of Object.values(bubbleTiers)) {
-          mat.roughness = isPhysical ? 0.015 : 0.045;
-          mat.clearcoat = isPhysical ? 1.0 : 0;
-          mat.iridescence = isPhysical ? 1.0 : 0;
-          mat.needsUpdate = true;
+          applyPearlMode(mat, currentBubbleMode);
         }
       }
     },
@@ -743,6 +848,8 @@ export function createSharedTslMaterials(
       for (const mat of Object.values(bubbleTiers)) {
         mat.dispose();
       }
+      trappedShell.dispose();
+      incubatingShell.dispose();
       reefCausticsFloor.dispose();
       reefCausticsWall.dispose();
       reefCausticsInnerWall.dispose();
@@ -750,6 +857,8 @@ export function createSharedTslMaterials(
       kelpSway.dispose();
       snellsWindowCanopy.dispose();
       godRayCurtain.dispose();
+      mantaGlide.dispose();
+      fishSwim.dispose();
       aimThread.dispose();
       aimTargetRipple.dispose();
       telegraphFissure.dispose();

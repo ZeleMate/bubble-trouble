@@ -289,7 +289,7 @@ export async function createWebGpuRenderBackend(
 
     if (preset.gtaoEnabled) {
       // Occlusion is computed at half resolution from opaque surfaces, so this pass
-      // needs neither the glass Bubbles nor multisampling.
+      // needs neither the glass shells nor multisampling.
       const prePass = pass(scene, camera, { samples: 0 });
       prePass.transparent = false;
       prePass.setResolutionScale(scale);

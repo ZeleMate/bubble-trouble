@@ -50,6 +50,16 @@
   flex-direction: column;
   gap: 10px;
   pointer-events: none;
+  /* Keeps the small light labels readable over bright water. */
+  background:
+    linear-gradient(180deg, rgba(3, 20, 42, 0.6), transparent) top / 100% 132px
+      no-repeat,
+    linear-gradient(0deg, rgba(3, 20, 42, 0.6), transparent) bottom / 100% 48px
+      no-repeat;
+}
+
+.modern-shell--title-open .modern-hud-layer {
+  background: none;
 }
 
 .modern-edge-flares {
@@ -229,7 +239,7 @@
   font-weight: 600;
   letter-spacing: 0.14em;
   text-transform: uppercase;
-  color: rgba(226, 214, 186, 0.68);
+  color: rgba(240, 232, 212, 0.88);
 }
 
 .modern-hud-value {
@@ -566,7 +576,11 @@
   width: 156px;
   height: 156px;
   pointer-events: none;
-  background: transparent;
+  background: radial-gradient(
+    circle closest-side,
+    rgba(3, 20, 42, 0.8) 80%,
+    transparent 92%
+  );
 }
 
 .modern-reef-radar[hidden] {
@@ -930,7 +944,7 @@
   padding: 2px 10px;
   font-size: 10px;
   letter-spacing: 0.08em;
-  color: rgba(242, 236, 222, 0.58);
+  color: rgba(242, 236, 222, 0.86);
   text-shadow: 0 1px 8px rgba(2, 6, 18, 0.9);
 }
 

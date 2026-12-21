@@ -1,3 +1,4 @@
+import { Color } from "three";
 import { describe, expect, it } from "vitest";
 import {
   CAMERA_FOV_DEG,
@@ -20,6 +21,9 @@ import {
   yawForCardinalDir,
 } from "../../src/render/modern/cameraPlanner.js";
 import {
+  BUBBLE_PEARLS,
+  DYNAMITE_HULLS,
+  MODERN_ENTITY_COLORS,
   MODERN_THEME_PALETTES,
   QUALITY_PRESETS,
   getModernBounceColor,
@@ -41,6 +45,11 @@ import {
   type SimEvent,
 } from "../../src/sim/index.js";
 
+const THIRD_PERSON_OPTIONS = {
+  ...DEFAULT_RENDERER_OPTIONS,
+  cameraMode: "third_person" as const,
+};
+
 describe("Modern 3D palette, quality matrix, and camera planner", () => {
   it("provides curated 3D palettes for all 6 themes, bounce colors, and WebGL2 quality fallback", () => {
     const themes: readonly LevelTheme[] = [
@@ -54,7 +63,10 @@ describe("Modern 3D palette, quality matrix, and camera planner", () => {
     for (const theme of themes) {
       const p = getModernThemePalette(theme);
       expect(p).toBe(MODERN_THEME_PALETTES[theme]);
-      expect(p.waterBackground).toMatch(/^#[0-9A-Fa-f]{6}$/);
+      expect(p.waterZenith).toMatch(/^#[0-9A-Fa-f]{6}$/);
+      expect(p.waterHorizon).toMatch(/^#[0-9A-Fa-f]{6}$/);
+      expect(p.waterDeep).toMatch(/^#[0-9A-Fa-f]{6}$/);
+      expect(p.seabed).toMatch(/^#[0-9A-Fa-f]{6}$/);
       expect(p.causticTint).toMatch(/^#[0-9A-Fa-f]{6}$/);
       expect(p.brazierColor).toMatch(/^#[0-9A-Fa-f]{6}$/);
       expect(p.iblZenithColor).toMatch(/^#[0-9A-Fa-f]{6}$/);
@@ -74,8 +86,8 @@ describe("Modern 3D palette, quality matrix, and camera planner", () => {
         "hydrothermal_plumes",
       ]).toContain(p.canopyKind);
       expect(p.fogDensity).toBeGreaterThan(0);
-      expect(p.ambientIntensity).toBeGreaterThanOrEqual(0.18);
-      expect(p.ambientIntensity).toBeLessThanOrEqual(0.28);
+      expect(p.ambientIntensity).toBeGreaterThanOrEqual(0.5);
+      expect(p.ambientIntensity).toBeLessThanOrEqual(0.7);
       expect(p.causticArenaGain).toBeLessThan(p.causticOuterGain);
       expect(p.toneMappingExposure).toBeGreaterThanOrEqual(1.08);
       expect(p.toneMappingExposure).toBeLessThanOrEqual(1.14);
@@ -382,7 +394,7 @@ describe("Modern 3D palette, quality matrix, and camera planner", () => {
         state,
         { ...frame, events: i === 19 ? frame.events : [] },
         0.1,
-        DEFAULT_RENDERER_OPTIONS,
+        THIRD_PERSON_OPTIONS,
       );
     }
     const pose = computeCameraPose(state, 16 / 9, false);
@@ -444,4 +456,26 @@ describe("Modern 3D palette, quality matrix, and camera planner", () => {
       });
     }
   });
+
+  it.each(Object.values(MODERN_THEME_PALETTES))(
+    "keeps every Bubble at least 3:1 brighter than the floor of $theme",
+    (palette) => {
+      const luminance = (hex: string): number => {
+        const { r, g, b } = new Color(hex);
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      };
+      const floor = Math.max(
+        luminance(palette.floorPrimary),
+        luminance(palette.floorAlt),
+      );
+      for (const color of [
+        ...Object.values(BUBBLE_PEARLS).map(({ core }) => core),
+        ...Object.values(DYNAMITE_HULLS),
+        MODERN_ENTITY_COLORS.jewel,
+      ]) {
+        const contrast = (luminance(color) + 0.05) / (floor + 0.05);
+        expect(contrast, color).toBeGreaterThanOrEqual(3);
+      }
+    },
+  );
 });

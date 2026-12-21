@@ -1352,7 +1352,10 @@ describe("createClassicMacGameHost", () => {
     expect(host.getState().arena.pip.x).toBe(midRunPipX);
     expect(modern1.base.frames.length).toBeGreaterThanOrEqual(1);
 
-    // V hotkey cycles cameraMode third_person -> diorama -> overhead -> third_person, Quality switches high <-> balanced
+    // V hotkey cycles cameraMode diorama (raised default) -> overhead -> third_person, Quality switches high <-> balanced
+    expect(host.getRendererOptions().cameraMode).toBe("diorama");
+    fakeWin.emitKey("keydown", { code: "KeyV", repeat: false });
+    fakeWin.emitKey("keydown", { code: "KeyV", repeat: false });
     expect(host.getRendererOptions().cameraMode).toBe("third_person");
     fakeWin.emitKey("keydown", { code: "KeyQ", repeat: false });
     expect(host.getRendererOptions().cameraYawSteps).toBe(1);
@@ -1500,30 +1503,30 @@ describe("createClassicMacGameHost", () => {
       windowTarget: fakeWin1.target,
     });
     await host1.start();
-    expect(host1.getRendererOptions().cameraMode).toBe("third_person");
+    expect(host1.getRendererOptions().cameraMode).toBe("diorama");
     fakeWin1.emitKey("keydown", {
       code: "KeyV",
       repeat: false,
       target: { tagName: "TEXTAREA" },
     });
-    expect(host1.getRendererOptions().cameraMode).toBe("third_person");
+    expect(host1.getRendererOptions().cameraMode).toBe("diorama");
     fakeWin1.emitKey("keydown", {
       code: "KeyV",
       repeat: false,
       target: { tagName: "SELECT" },
     });
-    expect(host1.getRendererOptions().cameraMode).toBe("third_person");
+    expect(host1.getRendererOptions().cameraMode).toBe("diorama");
     fakeWin1.emitKey("keydown", {
       code: "KeyV",
       ctrlKey: true,
       repeat: false,
     });
-    expect(host1.getRendererOptions().cameraMode).toBe("third_person");
+    expect(host1.getRendererOptions().cameraMode).toBe("diorama");
     fakeWin1.emitKey("keydown", {
       code: "KeyV",
       repeat: true,
     });
-    expect(host1.getRendererOptions().cameraMode).toBe("third_person");
+    expect(host1.getRendererOptions().cameraMode).toBe("diorama");
 
     // 2. Same-kind setRenderer() deduplication & RAF firing post-dispose & setMode post-dispose
     await host1.setRenderer("retro");

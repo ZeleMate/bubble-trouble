@@ -7,7 +7,6 @@ import {
   DoubleSide,
   DynamicDrawUsage,
   Euler,
-  FogExp2,
   HemisphereLight,
   InstancedMesh,
   Matrix4,
@@ -52,6 +51,7 @@ import {
   CAMERA_NEAR,
   advanceCameraState,
   computeCameraPose,
+  type CameraPose,
   createInitialCameraState,
   type ModernCameraState,
   type Vec3Tuple,
@@ -63,7 +63,7 @@ import {
   createCalderaRimGeometry,
   createFlutedColumnGeometry,
   createKelpRibbonGeometry,
-  createMantaSilhouetteGeometry,
+  createMantaGeometry,
   createPearlClamGeometry,
   createReefFishGeometry,
   createSanctuaryBrazierGeometries,
@@ -85,6 +85,7 @@ import {
   planSanctuaryBraziers,
   SANCTUARY_BRAZIER_COORDS,
   type PlannedBrazier3d,
+  aimGodRay,
 } from "./environmentPlanner.js";
 import type { ModelId } from "./modelManifest.js";
 import {
@@ -123,6 +124,10 @@ import {
   type PlannedPip3d,
   type PlannedPushAimLane3d,
 } from "./vfxPlanner3d.js";
+import {
+  createWaterAtmosphere,
+  type WaterAtmosphere,
+} from "./waterAtmosphere.js";
 import type { ModernRenderBackend } from "./webgpuPipeline.js";
 
 const MAX_FLOOR_INSTANCES = 195;
@@ -169,6 +174,14 @@ export interface ModernRendererConfig {
     onResize: () => void,
   ) => () => void;
 }
+
+/** Height of the water surface. */
+const SURFACE_HEIGHT = 22.5;
+/**
+ * Snell's window is straight above a diver and moves along with them. The low camera only
+ * sees up to 26 degrees above the horizon, so the window is drawn this far ahead instead.
+ */
+const SURFACE_WINDOW_DISTANCE = 62;
 
 function defaultObserveResize(
   container: HTMLElement,
@@ -318,6 +331,7 @@ export class ModernRenderer implements Renderer {
   private cleanupResize: (() => void) | null = null;
 
   private scene: Scene | null = null;
+  private water: WaterAtmosphere | null = null;
   private camera: PerspectiveCamera | null = null;
   private sunLight: DirectionalLight | null = null;
   private hemiLight: HemisphereLight | null = null;
@@ -450,8 +464,9 @@ export class ModernRenderer implements Renderer {
 
     const palette = getModernThemePalette(this.activeTheme);
     const scene = new Scene();
-    scene.background = new Color(palette.waterBackground);
-    scene.fog = new FogExp2(palette.fogColor, palette.fogDensity);
+    const water = createWaterAtmosphere(palette);
+    scene.backgroundNode = water.backgroundNode;
+    scene.fogNode = water.fogNode;
 
     const width = Math.max(1, container.clientWidth || FALLBACK_VIEWPORT_WIDTH);
     const height = Math.max(
@@ -488,6 +503,7 @@ export class ModernRenderer implements Renderer {
     }
 
     this.scene = scene;
+    this.water = water;
     this.camera = camera;
     this.backend = backend;
     const preset = resolveQualityPreset(
@@ -748,13 +764,13 @@ export class ModernRenderer implements Renderer {
       true,
       "instanced_spawners",
     );
-    const clearFallbackGeo = new SphereGeometry(0.44, 12, 8);
+    const clearFallbackGeo = new SphereGeometry(0.44, 20, 12);
     clearFallbackGeo.translate(0, 0.44, 0);
     this.restingClearBubbleInstanced = mkInstanced(
       extractModelGeo("bubble_clear", clearFallbackGeo),
-      mats.bubblePhysical,
+      mats.bubblePearl,
       MAX_BUBBLE_INSTANCES,
-      false,
+      true,
       false,
       "instanced_clear_bubbles",
     );
@@ -890,10 +906,11 @@ export class ModernRenderer implements Renderer {
     this.plinthMesh = plinthMesh;
 
     const bowlMat = isHigh
-      ? slabMat
-      : new MeshLambertMaterial({
-          color: palette.bedrock,
-        });
+      ? new MeshStandardMaterial({ color: palette.seabed, roughness: 0.9 })
+      : new MeshLambertMaterial({ color: palette.seabed });
+    if (bowlMat instanceof MeshStandardMaterial) {
+      this.applySeabedSlabTextures(bowlMat, palette.theme);
+    }
     const seabedBowlMesh = new Mesh(createAbyssalSeabedBowlGeometry(), bowlMat);
     seabedBowlMesh.name = "cathedral_seabed_bowl";
     seabedBowlMesh.receiveShadow = false;
@@ -1018,14 +1035,9 @@ export class ModernRenderer implements Renderer {
       false,
       "instanced_plankton_motes",
     );
-    const wildlifeMat = new MeshStandardMaterial({
-      color: "#ffffff",
-      roughness: 0.65,
-      metalness: 0.15,
-    });
     this.mantaInstanced = mkInstanced(
-      createMantaSilhouetteGeometry(),
-      wildlifeMat,
+      createMantaGeometry(),
+      mats.mantaGlide,
       MAX_MANTA_INSTANCES,
       false,
       false,
@@ -1033,7 +1045,7 @@ export class ModernRenderer implements Renderer {
     );
     this.fishInstanced = mkInstanced(
       createReefFishGeometry(),
-      wildlifeMat,
+      mats.fishSwim,
       MAX_REEF_FISH_INSTANCES,
       false,
       false,
@@ -1045,7 +1057,7 @@ export class ModernRenderer implements Renderer {
     canopyGeo.rotateX(Math.PI / 2);
     const canopyMesh = new Mesh(canopyGeo, mats.snellsWindowCanopy);
     canopyMesh.name = "cathedral_overhead_canopy";
-    canopyMesh.position.set(0, 22.5, 0);
+    canopyMesh.position.set(0, SURFACE_HEIGHT, 0);
     canopyMesh.visible = isHigh;
     scene.add(canopyMesh);
     this.canopyMesh = canopyMesh;
@@ -1174,6 +1186,29 @@ export class ModernRenderer implements Renderer {
       pose.position,
       this.lastPipPos ?? pose.lookAt,
     );
+    this.aimSunlight(pose);
+  }
+
+  /** Keep the bright window in the surface ahead of the viewer and the shafts facing them. */
+  private aimSunlight(pose: CameraPose): void {
+    const dx = pose.lookAt.x - pose.position.x;
+    const dz = pose.lookAt.z - pose.position.z;
+    const length = Math.hypot(dx, dz) || 1;
+    const ahead = { x: dx / length, z: dz / length };
+    this.canopyMesh?.position.set(
+      pose.position.x + ahead.x * SURFACE_WINDOW_DISTANCE,
+      SURFACE_HEIGHT,
+      pose.position.z + ahead.z * SURFACE_WINDOW_DISTANCE,
+    );
+    const { godRays } = planCathedralEnvironment(this.activeTheme);
+    for (const [i, mesh] of this.godRayMeshes.entries()) {
+      const ray = godRays[i];
+      if (ray !== undefined) {
+        const { yaw, lean, opening } = aimGodRay(ray, pose.position, ahead);
+        mesh.rotation.set(0, yaw, -lean);
+        mesh.scale.set(Math.max(0.001, ray.width * opening), ray.height, 1);
+      }
+    }
   }
 
   private syncThemeAndLighting(
@@ -1186,13 +1221,7 @@ export class ModernRenderer implements Renderer {
     const qualityChanged = this.activeCathedralQuality !== preset.quality;
     if (themeChanged) {
       this.activeTheme = plan.theme;
-      if (scene.background instanceof Color) {
-        scene.background.set(palette.waterBackground);
-      }
-      if (scene.fog instanceof FogExp2) {
-        scene.fog.color.set(palette.fogColor);
-        scene.fog.density = palette.fogDensity;
-      }
+      this.water?.setPalette(palette);
       this.backend?.setEnvironmentTheme(palette);
       const slab = scene.getObjectByName("seabed_slab");
       if (
@@ -1201,6 +1230,13 @@ export class ModernRenderer implements Renderer {
       ) {
         slab.material.color.set(palette.bedrock);
         this.applySeabedSlabTextures(slab.material, plan.theme);
+      }
+      const bowlMat = this.seabedBowlMesh?.material;
+      if (bowlMat instanceof MeshStandardMaterial) {
+        bowlMat.color.set(palette.seabed);
+        this.applySeabedSlabTextures(bowlMat, plan.theme);
+      } else if (bowlMat instanceof MeshLambertMaterial) {
+        bowlMat.color.set(palette.seabed);
       }
     }
     if (themeChanged || qualityChanged) {
@@ -1291,15 +1327,6 @@ export class ModernRenderer implements Renderer {
           : null;
         this.plinthMesh.material.needsUpdate = true;
       }
-    }
-
-    if (
-      this.seabedBowlMesh !== null &&
-      (this.seabedBowlMesh.material instanceof MeshStandardMaterial ||
-        this.seabedBowlMesh.material instanceof MeshLambertMaterial) &&
-      !isHigh
-    ) {
-      this.seabedBowlMesh.material.color.set(palette.bedrock);
     }
 
     const layout = planCathedralEnvironment(palette.theme);
@@ -1483,8 +1510,6 @@ export class ModernRenderer implements Renderer {
         continue;
       }
       ray.position.set(spec.x, spec.y, spec.z);
-      ray.rotation.set(spec.tiltX, spec.yaw, spec.tiltZ);
-      ray.scale.set(spec.width, spec.height, 1);
     }
   }
 
@@ -1594,7 +1619,7 @@ export class ModernRenderer implements Renderer {
           f.scale,
           f.scale,
           f.scale,
-          "#C8F0FF",
+          palette.canopyColor,
         );
       }
       this.fishInstanced.count = count;
@@ -2003,10 +2028,10 @@ export class ModernRenderer implements Renderer {
         const spinesObj = instance.root.getObjectByName("urchin_spines");
         const jellyBellObj = instance.root.getObjectByName("jelly_bell");
         const jellyNucObj = instance.root.getObjectByName("jelly_nucleus");
-        trappedBubbleGeo = new SphereGeometry(0.42, 12, 8);
+        trappedBubbleGeo = new SphereGeometry(0.42, 20, 12);
         trappedBubble = new Mesh(
           trappedBubbleGeo,
-          this.materials?.bubblePhysical ?? extraMat,
+          this.materials?.trappedShell ?? extraMat,
         );
         trappedBubble.name = "enemy_trapped_bubble";
         trappedBubble.position.y = 0.42;
@@ -2106,16 +2131,14 @@ export class ModernRenderer implements Renderer {
   }
 
   private getCausticPuddleTint(b: PlannedBubble3d): string {
-    if (b.modelId === "bubble_clear") {
-      return "#D6F8FF";
-    }
     if (b.modelId === "jewel") {
       return "#8EFFEA";
     }
     if (b.modelId === "dynamite_std" || b.modelId === "dynamite_super") {
       return b.fuseLit ? "#FFAE78" : "#8FA0B4";
     }
-    return b.color;
+    // A pearl lets no light through, so it only darkens the floor under it.
+    return "#08141E";
   }
 
   private syncBubbles(
@@ -2751,9 +2774,10 @@ export class ModernRenderer implements Renderer {
       if (entry.trappedBubble !== null) {
         entry.trappedBubble.visible = isCaged;
         if (isCaged) {
-          const bubbleMat = mats?.getBubbleTierMaterial(
-            enemy.lifecycle === "incubating" ? 1 : 0,
-          );
+          const bubbleMat =
+            enemy.lifecycle === "incubating"
+              ? mats?.incubatingShell
+              : mats?.trappedShell;
           if (
             bubbleMat !== undefined &&
             entry.trappedBubble.material !== bubbleMat
@@ -3445,6 +3469,7 @@ export class ModernRenderer implements Renderer {
       disposeObject3DResources(this.scene);
       this.scene.clear();
       this.scene = null;
+      this.water = null;
     }
     this.camera = null;
 

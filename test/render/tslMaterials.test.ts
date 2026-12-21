@@ -1,5 +1,13 @@
 import { Color, FrontSide, Vector3 } from "three";
-import { normalView, positionViewDirection, positionWorld } from "three/tsl";
+import {
+  instanceIndex,
+  normalView,
+  positionGeometry,
+  positionLocal,
+  positionViewDirection,
+  positionWorld,
+  reflectVector,
+} from "three/tsl";
 import { MeshSSSNodeMaterial, MeshStandardNodeMaterial } from "three/webgpu";
 import { describe, expect, it } from "vitest";
 import {
@@ -7,10 +15,7 @@ import {
   resolveQualityPreset,
 } from "../../src/render/modern/palette3d.js";
 import { createProceduralPbrTextureSet } from "../../src/render/modern/proceduralTextures.js";
-import {
-  createSharedTslMaterials,
-  type SharedTslMaterials,
-} from "../../src/render/modern/tslMaterials.js";
+import { createSharedTslMaterials } from "../../src/render/modern/tslMaterials.js";
 
 type Value = number | readonly number[];
 type Inputs = ReadonlyMap<unknown, Value>;
@@ -23,6 +28,7 @@ interface GraphNode {
   readonly components?: string;
   readonly value?: unknown;
   readonly node?: unknown;
+  readonly nodes?: readonly unknown[];
   readonly aNode?: unknown;
   readonly bNode?: unknown;
   readonly cNode?: unknown;
@@ -52,6 +58,7 @@ const FUNCTIONS: Readonly<Record<string, (...args: number[]) => number>> = {
   cos: (a = NaN) => Math.cos(a),
   abs: (a = NaN) => Math.abs(a),
   oneMinus: (a = NaN) => 1 - a,
+  negate: (a = NaN) => -a,
   pow: (a = NaN, b = NaN) => Math.pow(a, b),
   max: (a = NaN, b = NaN) => Math.max(a, b),
   clamp: (a = NaN, lo = NaN, hi = NaN) => clamp(a, lo, hi),
@@ -97,6 +104,12 @@ function evaluate(raw: unknown, inputs: Inputs): Value {
       return component;
     }
   }
+  if (node.type === "JoinNode" && node.nodes !== undefined) {
+    return node.nodes.map((part) => scalar(evaluate(part, inputs)));
+  }
+  if (node.type === "ConvertNode") {
+    return evaluate(node.node, inputs);
+  }
   if (node.type === "OperatorNode") {
     const apply = OPERATORS[node.op ?? ""];
     const [a, b] = operands;
@@ -118,6 +131,11 @@ function evaluate(raw: unknown, inputs: Inputs): Value {
         (sum, component, i) => sum + component * (right[i] ?? NaN),
         0,
       );
+    }
+    if (node.method === "normalize" && Array.isArray(a)) {
+      const parts = a as readonly number[];
+      const size = Math.hypot(...parts);
+      return parts.map((part) => part / size);
     }
     if (node.method === "length" && Array.isArray(a)) {
       return Math.hypot(...(a as readonly number[]));
@@ -165,20 +183,20 @@ const PALETTE = getModernThemePalette("act1_shallows");
 const HIGH = resolveQualityPreset("high", false);
 const BALANCED = resolveQualityPreset("balanced", false);
 
-/** Opacity of a Bubble where the surface is `cosine` away from facing the camera. */
-function bubbleOpacity(
-  materials: SharedTslMaterials,
-  remainingBounces: number,
+/** Opacity of a Bubble shell where the surface is `cosine` away from facing the camera. */
+function shellOpacity(
+  material: { readonly opacityNode: unknown },
   cosine: number,
   worldPos: readonly number[] = [8, 0.45, -4],
 ): number {
   return scalar(
     evaluate(
-      materials.getBubbleTierMaterial(remainingBounces).opacityNode,
+      material.opacityNode,
       new Map<unknown, Value>([
         [normalView, [0, 0, 1]],
         [positionViewDirection, [Math.sqrt(1 - cosine * cosine), 0, cosine]],
         [positionWorld, worldPos],
+        [reflectVector, [0, 0, 1]],
       ]),
     ),
   );
@@ -186,9 +204,8 @@ function bubbleOpacity(
 
 describe("createSharedTslMaterials Bubble opacity & camera-ray proximity fade", () => {
   it.each([0, 1, 2, 3])(
-    "gives tier %i Bubbles crystal-transparent centers and steep pow(2.6) prismatic grazing rims",
+    "makes tier %i Bubbles solid pearls that hide what is behind them",
     (tier) => {
-      const expectedCore = tier === 0 ? 0.05 : 0.07;
       for (const preset of [HIGH, BALANCED]) {
         const materials = createSharedTslMaterials(PALETTE, preset);
         materials.setCameraRayTargets(
@@ -197,33 +214,29 @@ describe("createSharedTslMaterials Bubble opacity & camera-ray proximity fade", 
         );
         const mat = materials.getBubbleTierMaterial(tier);
         expect(mat.side).toBe(FrontSide);
-        expect(mat.ior).toBeCloseTo(1.333, 3);
+        expect(mat.depthWrite).toBe(true);
         expect(mat.clearcoat).toBe(
           preset.bubbleMaterialMode === "physical" ? 1 : 0,
         );
-        expect(mat.depthWrite).toBe(false);
-        expect(mat.roughness).toBeCloseTo(
-          preset.bubbleMaterialMode === "physical" ? 0.015 : 0.045,
-          3,
-        );
-        expect(mat.iridescence).toBeCloseTo(
-          preset.bubbleMaterialMode === "physical" ? 1.0 : 0,
-          2,
-        );
-        expect(bubbleOpacity(materials, tier, 1)).toBeCloseTo(expectedCore, 4);
-        expect(bubbleOpacity(materials, tier, 0)).toBeCloseTo(0.92, 4);
-        // Steep pow(fresnel, 2.6) keeps 45-degree shoulders clear too
-        const midCos = Math.cos(Math.PI / 4);
-        const expectedMid =
-          expectedCore + Math.pow(1 - midCos, 2.6) * (0.92 - expectedCore);
-        expect(bubbleOpacity(materials, tier, midCos)).toBeCloseTo(
-          expectedMid,
-          4,
-        );
+        // Ambient occlusion only sees opaque surfaces.
+        expect(mat.transparent).toBe(!preset.gtaoEnabled);
+        expect(mat.alphaToCoverage).toBe(preset.gtaoEnabled);
+        expect(shellOpacity(mat, 1)).toBeCloseTo(1, 4);
+        expect(shellOpacity(mat, 0)).toBeCloseTo(1, 4);
         materials.dispose();
       }
     },
   );
+
+  it("keeps the shell around a trapped Enemy clear in the middle", () => {
+    const materials = createSharedTslMaterials(PALETTE, HIGH);
+    for (const mat of [materials.trappedShell, materials.incubatingShell]) {
+      expect(mat.depthWrite).toBe(false);
+      expect(shellOpacity(mat, 1)).toBeLessThan(0.2);
+      expect(shellOpacity(mat, 0)).toBeGreaterThan(0.8);
+    }
+    materials.dispose();
+  });
 
   it("dissolves foreground fragments lying directly along the camera-to-Pip ray", () => {
     const materials = createSharedTslMaterials(PALETTE, HIGH);
@@ -250,23 +263,42 @@ describe("createSharedTslMaterials Bubble opacity & camera-ray proximity fade", 
 
     expect(fadeOffRay).toBeCloseTo(1, 5);
     expect(fadeOnRay).toBeCloseTo(0.18, 5);
-    expect(bubbleOpacity(materials, 0, 1, midRay)).toBeCloseTo(0.05 * 0.18, 5);
-    expect(bubbleOpacity(materials, 0, 0, midRay)).toBeCloseTo(0.92 * 0.18, 4);
+    expect(shellOpacity(materials.bubblePearl, 1, midRay)).toBeCloseTo(0.18, 5);
 
     materials.dispose();
   });
 
-  it("updates physical thin-film roughness & iridescence on preset switches and constructs aim/fissure mats", () => {
+  it("sways a fish's tail by the same small amount anywhere around the Arena", () => {
     const materials = createSharedTslMaterials(PALETTE, HIGH);
-    expect(materials.bubblePhysical.roughness).toBeCloseTo(0.015, 3);
+    materials.update(3.1, PALETTE, HIGH);
+    const moved = (modelZ: number, place: readonly number[]): number => {
+      const end = evaluate(
+        materials.fishSwim.positionNode,
+        new Map<unknown, Value>([
+          [positionGeometry, [0, 0, modelZ]],
+          [positionLocal, place],
+          [instanceIndex, 4],
+        ]),
+      );
+      if (typeof end === "number") {
+        throw new Error("Expected a position");
+      }
+      return Math.hypot(...end.map((part, i) => part - (place[i] ?? NaN)));
+    };
+    const near = moved(-0.44, [19, 2, 3]);
+    expect(near).toBeGreaterThan(0);
+    expect(near).toBeLessThan(0.1);
+    expect(moved(-0.44, [2, 3, -17])).toBeCloseTo(near, 5);
+    expect(moved(0.3, [2, 3, -17])).toBeCloseTo(0, 5);
+    materials.dispose();
+  });
+
+  it("drops the clear coat on Balanced and constructs aim/fissure mats", () => {
+    const materials = createSharedTslMaterials(PALETTE, HIGH);
     materials.update(0, PALETTE, BALANCED);
-    expect(materials.bubblePhysical.roughness).toBeCloseTo(0.045, 3);
-    expect(materials.bubblePhysical.clearcoat).toBe(0);
-    expect(materials.bubblePhysical.iridescence).toBe(0);
+    expect(materials.bubblePearl.clearcoat).toBe(0);
     materials.update(0, PALETTE, HIGH);
-    expect(materials.bubblePhysical.roughness).toBeCloseTo(0.015, 3);
-    expect(materials.bubblePhysical.clearcoat).toBe(1);
-    expect(materials.bubblePhysical.iridescence).toBeCloseTo(1.0, 2);
+    expect(materials.bubblePearl.clearcoat).toBe(1);
 
     expect(materials.aimThread.transparent).toBe(true);
     expect(materials.aimThread.depthWrite).toBe(false);
@@ -364,7 +396,8 @@ describe("createSharedTslMaterials chromatic Voronoi caustics and PBR map bindin
 
     const volcanic = getModernThemePalette("showcase_volcanic");
     materials.update(1.2, volcanic, HIGH);
-    expect(materials.reefCausticsFloor.map).toBe(textures.volcanicBasalt.map);
+    // The floor stays plain cut stone, without the lava cracks.
+    expect(materials.reefCausticsFloor.map).toBe(textures.flagstone.map);
     expect(materials.reefCausticsWall.map).toBe(textures.volcanicBasalt.map);
 
     materials.update(2.4, PALETTE, BALANCED);
