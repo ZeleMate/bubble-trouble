@@ -186,9 +186,69 @@ describe("baked cast sprites", () => {
     expect(lead("current_s")[1]).toBeGreaterThan(1);
   });
 
+  it("shows the Kraken's golden eyes, shut only for a blink", () => {
+    for (const phase of [1, 2, 3]) {
+      const id = `kraken_phase${String(phase)}`;
+      const gold = (baked.get(id) ?? []).map((frame) =>
+        countPixels(
+          frame,
+          (r, g, b, _x, y) =>
+            y > 55 && y < 90 && r > 150 && g > 120 && g < r && b < 90,
+        ),
+      );
+      const open = gold.filter((_, i) => i !== 12);
+      expect(Math.min(...open), `${id}: ${gold.join()}`).toBeGreaterThan(100);
+      // Embers near the eyes share the colour, so the blink is not quite zero.
+      expect(gold[12], `${id}: ${gold.join()}`).toBeLessThan(
+        Math.min(...open) * 0.6,
+      );
+    }
+  });
+
+  it("gives the Kraken a bright edge along the top of its shell", () => {
+    for (const phase of [1, 2, 3]) {
+      const id = `kraken_phase${String(phase)}`;
+      const edge = (baked.get(id) ?? []).map((frame) =>
+        countPixels(
+          frame,
+          (r, g, b, x, y) =>
+            y < 55 && x > 30 && x < 90 && b > 140 && b > r && r > g + 15,
+        ),
+      );
+      expect(Math.min(...edge), `${id}: ${edge.join()}`).toBeGreaterThan(10);
+    }
+  });
+
+  it("opens more ember fissures in each Kraken phase", () => {
+    // Count lava above the eyes, away from the glowing mouth.
+    const lava = [1, 2, 3].map((phase) => {
+      const frames = baked.get(`kraken_phase${String(phase)}`) ?? [];
+      const total = frames
+        .map((frame) =>
+          countPixels(
+            frame,
+            (r, g, b, _x, y) => y < 55 && r > 200 && g > 70 && b < 0.6 * r,
+          ),
+        )
+        .reduce((sum, count) => sum + count, 0);
+      return total / frames.length;
+    });
+    const [calm = 0, angry = 0, furious = 0] = lava;
+    expect(angry).toBeGreaterThan(calm + 60);
+    expect(furious).toBeGreaterThan(angry * 1.5);
+  });
+
+  it("gives the Tentacle Slam a different picture in every frame", () => {
+    const slam = baked.get("kraken_tentacle_slam") ?? [];
+    expect(
+      new Set(slam.map(({ data }) => Buffer.from(data).toString("base64")))
+        .size,
+    ).toBe(6);
+  });
+
   it("gives each attack a wind-up and a strike that look different", () => {
     const attacks = [...baked].filter(([id]) => id.includes("_telegraph"));
-    expect(attacks).toHaveLength(12);
+    expect(attacks).toHaveLength(13);
     for (const [id, frames] of attacks) {
       const distinct = new Set(
         frames.map(({ data }) => Buffer.from(data).toString("base64")),
@@ -199,9 +259,9 @@ describe("baked cast sprites", () => {
 
   it("keeps the eyes visible in every heading except directly away", () => {
     // Views from behind hide the face, the dying Pip shrinks to nothing, eggs
-    // hold sleeping Enemies, and ink, items and scenery have no eyes.
+    // hold sleeping Enemies, and ink, items and scenery have no eyes. The Kraken's are golden.
     const exempt =
-      /^pip_dying$|_up$|_incubating$|^(ink_trap|jewel|dynamite|drifter|current|ammo)/;
+      /^pip_dying$|_up$|_incubating$|^(ink_trap|jewel|dynamite|drifter|current|ammo|kraken)/;
     for (const [id, frames] of baked) {
       if (exempt.test(id)) continue;
       const visible = frames.map((frame) => countPixels(frame, isEyeWhite));
@@ -222,9 +282,9 @@ describe("baked cast sprites", () => {
         expect(soft, id).toHaveLength(0);
         for (const edge of [
           (x: number) => x === 0,
-          (x: number) => x === TILE - 1,
+          (x: number) => x === frame.width - 1,
           (_x: number, y: number) => y === 0,
-          (_x: number, y: number) => y === TILE - 1,
+          (_x: number, y: number) => y === frame.height - 1,
         ]) {
           expect(
             countPixels(frame, (_r, _g, _b, x, y) => edge(x, y)),
@@ -383,6 +443,15 @@ describe("sprite sheets and manifest", () => {
         { sprite: idle, frames: [red, createImage(TILE, TILE)] },
       ]),
     ).toThrow(`Frame 1 of ${idle.id} is empty`);
+  });
+
+  it("refuses sprites of different sizes on one sheet", () => {
+    expect(() =>
+      packSheet("pip", [
+        { sprite: idle, frames: [red] },
+        { sprite: { ...swim, tiles: 3 }, frames: [blue] },
+      ]),
+    ).toThrow(`${swim.id} does not fit the grid of sheet pip`);
   });
 
   it("writes a manifest the game accepts", () => {

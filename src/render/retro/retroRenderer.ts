@@ -14,6 +14,7 @@ import {
 import {
   INITIAL_RETRO_VFX_STATE,
   advanceVfxState,
+  krakenSpriteId,
   planRetroScene,
   type BouncePipOverlay,
   type PlannedAmbientBubbleDraw,
@@ -43,6 +44,7 @@ import {
   HUD_DIVIDER_LOWER_GLOW,
   HUD_DIVIDER_UPPER_GLOW,
   HUD_SCRIM_COLOR,
+  getKrakenHealthBar,
   planRetroHud,
 } from "./retroHud.js";
 import {
@@ -106,6 +108,9 @@ function defaultObserveResize(
     observer.disconnect();
   };
 }
+
+/** Trims the empty margin of a baked 120x120 Kraken frame for the HUD icon. */
+const KRAKEN_ICON_CROP = { x: 5, y: 2, size: 110 } as const;
 
 /** 1996 Classic Mac pixel-snapped Canvas2D implementation of Renderer. */
 export class RetroRenderer implements Renderer {
@@ -633,40 +638,27 @@ export class RetroRenderer implements Renderer {
 
   private drawBoss(ctx: CanvasRenderingContext2D, boss: PlannedBossDraw): void {
     this.drawPlannedSprite(ctx, boss);
-    if (boss.hurtFlash) {
-      ctx.save();
-      ctx.fillStyle = "rgba(255, 240, 102, 0.35)";
-      ctx.fillRect(
-        boss.x + 8,
-        boss.y + 8,
-        KRAKEN_SPRITE_SIZE - 16,
-        KRAKEN_SPRITE_SIZE - 16,
-      );
-      ctx.restore();
-    }
     if (boss.shield !== null) {
       this.drawPlannedSprite(ctx, boss.shield);
     }
-
-    ctx.save();
-    const pipW = 12;
-    const gap = 4;
-    const totalW = boss.maxHp * pipW + (boss.maxHp - 1) * gap;
-    const startX = boss.x + Math.floor((KRAKEN_SPRITE_SIZE - totalW) / 2);
-    const barY = boss.y + 4;
-    for (let i = 0; i < boss.maxHp; i += 1) {
-      const px = startX + i * (pipW + gap);
-      ctx.fillStyle = RETRO_FOREGROUND_PALETTE.outline;
-      ctx.fillRect(px - 1, barY - 1, pipW + 2, 7);
-      ctx.fillStyle =
-        i < boss.hp
-          ? boss.vulnerable
-            ? RETRO_FOREGROUND_PALETTE.krakenGlow
-            : RETRO_FOREGROUND_PALETTE.freezeCyan
-          : "#1A1B33";
-      ctx.fillRect(px, barY, pipW, 5);
+    if (boss.hurtFlash) {
+      // Adding the sprite lights up the creature, not the box around it. A hit
+      // also raises the shield, so the flash goes on top at full strength.
+      ctx.save();
+      ctx.globalCompositeOperation = "lighter";
+      this.drawPlannedSprite(ctx, { ...boss, alpha: 1 });
+      ctx.restore();
     }
-    ctx.restore();
+
+    const bar = getKrakenHealthBar(boss.hp, boss.maxHp, !boss.vulnerable);
+    this.drawPixelBufferAt(
+      ctx,
+      bar,
+      boss.x + Math.floor((KRAKEN_SPRITE_SIZE - bar.width) / 2),
+      // Below the arms, but inside the 3x3 footprint, so no other tile is covered.
+      boss.y + KRAKEN_SPRITE_SIZE - bar.height,
+      1,
+    );
   }
 
   private drawStatusRing(
@@ -702,13 +694,29 @@ export class RetroRenderer implements Renderer {
 
     const plannedHud = planRetroHud(state, this.options);
     const useOverrideHudPip = this.atlas.hasOverride?.("pip_idle") === true;
+    const bossSpriteId = krakenSpriteId(state.arena.boss?.phase ?? 1);
+    const useOverrideHudKraken =
+      this.atlas.hasOverride?.(bossSpriteId) === true;
     for (const item of plannedHud.draws) {
-      if (
-        useOverrideHudPip &&
-        item.zone === "lives" &&
-        item.buffer.width === 28 &&
-        item.buffer.height === 28
-      ) {
+      if (useOverrideHudKraken && item.icon === "kraken") {
+        const icon = this.atlas.getFrame(bossSpriteId, 0);
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = "high";
+        ctx.drawImage(
+          this.resolveDrawableSource(icon.source),
+          icon.sx + KRAKEN_ICON_CROP.x,
+          icon.sy + KRAKEN_ICON_CROP.y,
+          KRAKEN_ICON_CROP.size,
+          KRAKEN_ICON_CROP.size,
+          item.x - 6,
+          item.y - 5,
+          36,
+          36,
+        );
+        ctx.imageSmoothingEnabled = false;
+        continue;
+      }
+      if (useOverrideHudPip && item.icon === "pip") {
         const pipFrame = this.atlas.getFrame("pip_idle", 0);
         const pipDrawable = this.resolveDrawableSource(pipFrame.source);
         ctx.imageSmoothingEnabled = true;
@@ -720,8 +728,8 @@ export class RetroRenderer implements Renderer {
           pipFrame.sh,
           item.x,
           item.y,
-          28,
-          28,
+          item.buffer.width,
+          item.buffer.height,
         );
         ctx.imageSmoothingEnabled = false;
         continue;

@@ -20,6 +20,9 @@ import {
   createInkSquidModel,
   createInkTrapModel,
   createJewelModel,
+  createKrakenModel,
+  createKrakenShieldModel,
+  createKrakenTentacleModel,
   createPearlShell,
   createPhongCastMaterial,
   createPinchCrabModel,
@@ -223,6 +226,9 @@ describe.each([
   ["invisibility Drifter", () => createDrifterModel("invis")],
   ["Current", createCurrentModel],
   ["spawner pad", createAmmoSpawnerModel],
+  ["Abyssal Kraken", createKrakenModel],
+  ["Kraken shield", createKrakenShieldModel],
+  ["Kraken tentacle", createKrakenTentacleModel],
 ] as const)("%s", (name, create) => {
   it("animates through a seamless loop and frees its resources", () => {
     const model = create();
@@ -237,10 +243,56 @@ describe.each([
       ).toBeLessThan(1e-4);
     }
     const { triangles } = measureObject3DMetrics(model.root);
-    expect(triangles).toBeLessThanOrEqual(15_000);
+    // There is only one Kraken, and it fills nine tiles.
+    expect(triangles).toBeLessThanOrEqual(
+      name === "Abyssal Kraken" ? 40_000 : 15_000,
+    );
     expect(() => {
       model.dispose();
     }).not.toThrow();
+  });
+});
+
+describe("Kraken tentacle", () => {
+  it("rises out of the seabed, then whips over", () => {
+    const model = createKrakenTentacleModel();
+    const top = (pose: Partial<CastPose>): Vector3 => {
+      model.pose({ amplitude: 0, ...pose });
+      return new Box3().setFromObject(model.root).max;
+    };
+    const hidden = top({ raise: 0.1 });
+    const upright = top({ raise: 1 });
+    expect(upright.y).toBeGreaterThan(hidden.y + 0.7);
+    // Bent over it reaches further forward.
+    expect(top({ raise: 1, mouth: 1 }).z).toBeGreaterThanOrEqual(upright.z);
+    expect(
+      largestMove(model, { raise: 1 }, { raise: 1, mouth: 1 }),
+    ).toBeGreaterThan(0.5);
+    model.dispose();
+  });
+});
+
+describe.each(["std", "super"] as const)("%s Dynamite", (kind) => {
+  it("shows no fire and lies still until its fuse is lit", () => {
+    const model = createDynamiteModel(kind);
+    const hidden = (glow: number): Object3D[] => {
+      model.pose({ glow });
+      const nodes: Object3D[] = [];
+      model.root.traverse((node) => {
+        if (!node.visible) {
+          nodes.push(node);
+        }
+      });
+      return nodes;
+    };
+    expect(hidden(1)).toHaveLength(0);
+    const fire = hidden(0);
+    expect(fire).toHaveLength(1);
+    fire[0]?.removeFromParent();
+    expect(
+      largestMove(model, { glow: 0, phase: 0 }, { glow: 0, phase: 0.25 }),
+    ).toBeLessThan(1e-4);
+    model.dispose();
   });
 });
 

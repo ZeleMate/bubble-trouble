@@ -150,7 +150,7 @@ function act2Coral(): SeabedScene {
       ramp("#140f04", "#4a4410", "#857a1e", "#b8ab45", "#ddd27c"),
     ],
     caustics: createCaustics(4, 241, 1.7, 0.06),
-    tones: [0.11, 0.17, 0.45],
+    tones: [0.125, 0.175, 0.45],
     shoulder: 0.25,
     grain: 0.16,
   };

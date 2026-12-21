@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { ProceduralSpriteAtlas } from "../../src/render/retro/proceduralAtlas.js";
 import {
   SheetSpriteAtlas,
+  loadSeabedTile,
   loadSheetSpriteAtlas,
 } from "../../src/render/retro/sheetAtlas.js";
 import type {
@@ -315,4 +316,72 @@ describe("SheetSpriteAtlas and loadSheetSpriteAtlas", () => {
       vi.unstubAllGlobals();
     }
   });
+});
+
+describe("loadSeabedTile", () => {
+  const manifest = {
+    schemaVersion: 1,
+    tileSize: 40,
+    sheets: {
+      floor: { src: "/assets/floor.png", width: 256, height: 128 },
+      cast: { src: "/assets/cast.png", width: 160, height: 80 },
+    },
+    sprites: {
+      bubble_clear: {
+        sheet: "cast",
+        frames: [{ sx: 0, sy: 0, sw: 40, sh: 40 }],
+      },
+    },
+    seabeds: { act1_shallows: "floor" },
+  };
+  const fetchFn = () => Promise.resolve(Response.json(manifest));
+
+  it("loads only the seabed that the manifest names", async () => {
+    const source = makeFakeSheet("F");
+    const loadImageFn = vi.fn(() => Promise.resolve(source));
+    const onWarning = vi.fn();
+    expect(
+      await loadSeabedTile("act1_shallows", {
+        fetchFn,
+        loadImageFn,
+        onWarning,
+      }),
+    ).toEqual({ source, width: 256, height: 128 });
+    expect(loadImageFn.mock.calls).toEqual([["/assets/floor.png"]]);
+    expect(onWarning).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [
+      "the manifest is missing",
+      "act1_shallows",
+      { fetchFn: () => Promise.resolve(new Response("", { status: 404 })) },
+      "HTTP 404",
+    ],
+    ["the theme has no seabed", "act2_coral", { fetchFn }, "has no seabed"],
+    [
+      "the picture fails",
+      "act1_shallows",
+      { fetchFn, loadImageFn: () => Promise.reject(new Error("broken")) },
+      "broken",
+    ],
+    [
+      "the picture stalls",
+      "act1_shallows",
+      {
+        fetchFn,
+        loadImageFn: () => new Promise<never>(() => undefined),
+        timeoutMs: 20,
+      },
+      "timed out after 20 ms",
+    ],
+  ] as const)(
+    "warns and gives nothing when %s",
+    async (_case, theme, options, reason) => {
+      const onWarning = vi.fn();
+      expect(await loadSeabedTile(theme, { ...options, onWarning })).toBeNull();
+      expect(onWarning).toHaveBeenCalledTimes(1);
+      expect(onWarning).toHaveBeenCalledWith(expect.stringContaining(reason));
+    },
+  );
 });

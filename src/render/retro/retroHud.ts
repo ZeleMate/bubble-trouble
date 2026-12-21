@@ -87,6 +87,8 @@ export interface PlannedHudSpriteDraw {
   readonly x: number;
   readonly y: number;
   readonly zone: "lives" | "score" | "pearl" | "time" | "multiplier" | "boss";
+  /** Set when the Renderer may draw a baked sprite here instead of the buffer. */
+  readonly icon?: "pip" | "kraken";
 }
 
 /** Complete planned Retro HUD draw list for one frame. */
@@ -210,6 +212,7 @@ const TILT_RADIANS: Readonly<Record<HudTiltSlot, number>> = {
 const glyphCache = new Map<string, PixelBuffer>();
 let cachedPipIcon: PixelBuffer | null = null;
 const cachedKrakenIcons = new Map<boolean, PixelBuffer>();
+const cachedHealthBars = new Map<string, PixelBuffer>();
 const cachedHpOrbs = new Map<HudOrbVariant, PixelBuffer>();
 
 function distToSegment(
@@ -781,6 +784,102 @@ export function getHudKrakenHpOrb(variant: HudOrbVariant): PixelBuffer {
   return baked;
 }
 
+/** Pixels between the sockets of the health bar under the Abyssal Kraken. */
+const HEALTH_SOCKET_STEP = 15;
+const KRAKEN_HEALTH_BAR_HEIGHT = 18;
+
+/** Return the cached health bar under the Abyssal Kraken: ember gems in a carved basalt setting. */
+export function getKrakenHealthBar(
+  hp: number,
+  maxHp: number,
+  shielded: boolean,
+): PixelBuffer {
+  const sockets = Math.max(1, maxHp);
+  const key = `${String(hp)}/${String(sockets)}/${String(shielded)}`;
+  const existing = cachedHealthBars.get(key);
+  if (existing !== undefined) {
+    return existing;
+  }
+
+  const ss = 4;
+  const width = sockets * HEALTH_SOCKET_STEP + 17;
+  const height = KRAKEN_HEALTH_BAR_HEIGHT;
+  const studio = createStudioCanvas(width * ss, height * ss);
+  const midY = (height * ss) / 2;
+  const stone: Material3D = {
+    base: hexToRgbFloat("#5A4262"),
+    deep: hexToRgbFloat("#1A1024"),
+    rim: hexToRgbFloat(
+      shielded ? RETRO_FOREGROUND_PALETTE.freezeCyan : "#C88CB0",
+    ),
+    rimStrength: 0.5,
+    specular: 0.8,
+    shininess: 60,
+  };
+  // Horn tips at both ends echo the crown on its head.
+  for (const [root, tip] of [
+    [34, 5],
+    [width * ss - 34, width * ss - 5],
+  ] as const) {
+    drawCapsule3D(studio, {
+      p0: [root, midY, 0],
+      p1: [tip, midY - 24, 0],
+      r0: 14,
+      r1: 3,
+      material: {
+        base: hexToRgbFloat("#D8C4A4"),
+        deep: hexToRgbFloat("#5C4634"),
+        specular: 0.8,
+        shininess: 60,
+      },
+    });
+  }
+  drawCapsule3D(studio, {
+    p0: [46, midY, 0],
+    p1: [width * ss - 46, midY, 0],
+    r0: 26,
+    r1: 26,
+    material: stone,
+  });
+  const bar = downsampleStudioCanvas(studio, width, height, 3 / 255);
+  const result = addCrispRimEdge(bar, HUD_EDGE_COLOR);
+  for (let i = 0; i < sockets; i += 1) {
+    const orb = getHudKrakenHpOrb(
+      i < hp ? (shielded ? "shielded" : "active") : "empty",
+    );
+    stampBuffer(result, orb, 9 + i * HEALTH_SOCKET_STEP, 2);
+  }
+  cachedHealthBars.set(key, result);
+  return result;
+}
+
+/** Copy the solid pixels of `source` onto `target`. */
+function stampBuffer(
+  target: PixelBuffer,
+  source: PixelBuffer,
+  left: number,
+  top: number,
+): void {
+  for (let y = 0; y < source.height; y += 1) {
+    for (let x = 0; x < source.width; x += 1) {
+      const from = (y * source.width + x) * 4;
+      const to = ((y + top) * target.width + x + left) * 4;
+      const alpha = (source.data[from + 3] ?? 0) / 255;
+      if (alpha === 0) continue;
+      for (let c = 0; c < 3; c += 1) {
+        target.data[to + c] = Math.round(
+          (source.data[from + c] ?? 0) * alpha +
+            (target.data[to + c] ?? 0) * (1 - alpha),
+        );
+      }
+      target.data[to + 3] = Math.max(
+        target.data[to + 3] ?? 0,
+        source.data[from + 3] ?? 0,
+      );
+    }
+  }
+}
+
 function asGlyphDigit(ch: string): HudGlyphChar {
   if (ch >= "0" && ch <= "9") {
     return ch as HudGlyphChar;
@@ -813,6 +912,7 @@ export function planRetroHud(
     x: 12,
     y: HUD_DIVIDER_Y + 6,
     zone: "lives",
+    icon: "pip",
   });
   draws.push({
     buffer: getHudGlyphBuffer("x", "compact", 0, "#F4FAFF", false),
@@ -952,6 +1052,7 @@ export function planRetroHud(
       x: 524,
       y: HUD_DIVIDER_Y + 7,
       zone: "boss",
+      icon: "kraken",
     });
 
     const maxHp = Math.max(1, boss.maxHp);

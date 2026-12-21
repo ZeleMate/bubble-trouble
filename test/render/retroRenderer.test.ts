@@ -417,6 +417,79 @@ describe("RetroRenderer and createRenderer seam", () => {
     win.close();
   });
 
+  it("uses the baked Kraken for its HUD icon and lights only the creature when hit", async () => {
+    const win = new Window();
+    const doc = win.document;
+    const container = doc.createElement("div") as unknown as HTMLElement;
+    const sheet = {
+      width: 120,
+      height: 120,
+      getContext: () => null,
+    } as unknown as HTMLCanvasElement;
+    const { atlas } = SheetSpriteAtlas.fromManifest(
+      {
+        schemaVersion: 1,
+        tileSize: 40,
+        sheets: {
+          custom: { src: "/assets/custom.png", width: 120, height: 120 },
+        },
+        sprites: {
+          kraken_phase1: {
+            sheet: "custom",
+            frames: [{ sx: 0, sy: 0, sw: 120, sh: 120 }],
+          },
+        },
+      },
+      { custom: sheet },
+    );
+    const base = createInitialRunState(SHOWCASE_LEVELS, {
+      mode: "showcase",
+      seed: 3,
+      startLevelIndex: 2,
+    });
+    const state: RunState = { ...base, tick: 24, phase: "playing" };
+    const spy = createSpy2dContext();
+    const draws: { size: string; blend: string }[] = [];
+    vi.spyOn(spy.ctx, "drawImage").mockImplementation((...call: unknown[]) => {
+      if (call[0] === sheet) {
+        draws.push({
+          size: call.slice(-2).join("x"),
+          blend: spy.ctx.globalCompositeOperation,
+        });
+      }
+    });
+    const renderer = new RetroRenderer({
+      atlas,
+      createCanvas: () => {
+        const c = doc.createElement("canvas") as unknown as HTMLCanvasElement;
+        vi.spyOn(c, "getContext").mockImplementation(() => spy.ctx);
+        return c;
+      },
+    });
+    await renderer.mount(container);
+    renderer.render({
+      prevState: state,
+      currState: state,
+      alpha: 1,
+      events: [
+        {
+          type: "bossDamaged",
+          tick: 24,
+          hpRemaining: 2,
+          source: "dynamite_blast",
+          x: 7,
+          y: 5,
+        },
+      ],
+    });
+    renderer.dispose();
+    const boss = draws.filter(({ size }) => size === "120x120");
+    expect(boss).toHaveLength(2);
+    expect(boss[1]?.blend).toBe("lighter");
+    expect(draws.filter(({ size }) => size === "36x36")).toHaveLength(1);
+    win.close();
+  });
+
   it("slides the old Level out sideways over half a second, and cuts under reduced motion", async () => {
     const win = new Window();
     const doc = win.document;

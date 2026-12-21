@@ -20,3 +20,8 @@ export {
 } from "./items.js";
 export { createDrifterModel, type DrifterGlyph } from "./drifters.js";
 export { createAmmoSpawnerModel, createCurrentModel } from "./seabedProps.js";
+export { createKrakenModel } from "./kraken.js";
+export {
+  createKrakenShieldModel,
+  createKrakenTentacleModel,
+} from "./krakenProps.js";

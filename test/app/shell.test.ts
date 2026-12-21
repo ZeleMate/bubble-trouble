@@ -814,7 +814,7 @@ describe("Borderless Retro shell and slim outer utility bar", () => {
     expect(container.children).toHaveLength(0);
   });
 
-  it("mounts the 1996 Title Screen in Retro and Modern shells, handles menu/keyboard/Controls/star trail, and respects reducedMotion", () => {
+  it("mounts the 1996 Title Screen in Retro and Modern shells, handles menu/keyboard/Controls/star trail, and respects reducedMotion", async () => {
     const container = document.createElement("div");
     document.body.append(container);
     const callbacks = {
@@ -978,11 +978,9 @@ describe("Borderless Retro shell and slim outer utility bar", () => {
         expect(title.getTrailLength()).toBe(0);
         title.dispose();
 
-        // Once the seabed image has loaded, it is tiled over the whole backdrop.
+        // Once the manifest's Act 1 seabed has loaded, it is tiled over the backdrop.
         const images: HTMLImageElement[] = [];
         class FakeImage {
-          readonly naturalWidth = 256;
-          readonly naturalHeight = 256;
           onload: (() => void) | null = null;
           onerror: (() => void) | null = null;
           src = "";
@@ -991,24 +989,68 @@ describe("Borderless Retro shell and slim outer utility bar", () => {
           }
         }
         vi.stubGlobal("Image", FakeImage);
-        const seabedTitle = mountTitleScreen(container, {
-          variant: "retro",
-          callbacks: { onStartClassic: callbacks.onTitleStartClassic },
+        vi.stubGlobal("fetch", () =>
+          Promise.resolve(
+            Response.json({
+              schemaVersion: 1,
+              tileSize: 40,
+              sheets: {
+                floor: { src: "/assets/floor.png", width: 256, height: 256 },
+              },
+              sprites: {},
+              seabeds: { act1_shallows: "floor" },
+            }),
+          ),
+        );
+        const warnSpy = vi
+          .spyOn(console, "warn")
+          .mockImplementation(() => undefined);
+        const mountSeabedTitle = async (index: number) => {
+          const seabedTitle = mountTitleScreen(container, {
+            variant: "retro",
+            callbacks: { onStartClassic: callbacks.onTitleStartClassic },
+          });
+          seabedTitle.setVisible(true);
+          await vi.waitFor(() => {
+            expect(images).toHaveLength(index + 1);
+          });
+          const image = images[index];
+          expect(image?.src).toBe("/assets/floor.png");
+          const draws = (): number =>
+            drawImageSpy.mock.calls.filter(([source]) => source === image)
+              .length;
+          return { seabedTitle, image, draws };
+        };
+
+        const loaded = await mountSeabedTitle(0);
+        expect(loaded.draws()).toBe(0);
+        loaded.image?.onload?.(new Event("load"));
+        await vi.waitFor(() => {
+          expect(loaded.draws()).toBe(6);
         });
-        seabedTitle.setVisible(true);
-        const [seabed] = images;
-        expect(seabed?.src).toBe("/assets/sprites/seabed-act1.png");
-        const seabedDraws = (): number =>
-          drawImageSpy.mock.calls.filter(([source]) => source === seabed)
-            .length;
-        seabed?.onerror?.(new Event("error"));
-        expect(seabedDraws()).toBe(0);
-        seabed?.onload?.(new Event("load"));
-        expect(seabedDraws()).toBe(6);
-        seabedTitle.stepAnimation();
-        expect(seabedDraws()).toBe(6);
-        seabedTitle.dispose();
-        expect(seabed?.onload).toBeNull();
+        loaded.seabedTitle.stepAnimation();
+        expect(loaded.draws()).toBe(6);
+        loaded.seabedTitle.dispose();
+        expect(warnSpy).not.toHaveBeenCalled();
+
+        // A picture that fails is reported, and the procedural seabed stays.
+        const failed = await mountSeabedTitle(1);
+        failed.image?.onerror?.(new Event("error"));
+        await vi.waitFor(() => {
+          expect(warnSpy).toHaveBeenCalledWith(
+            expect.stringContaining("using the procedural seabed"),
+          );
+        });
+        expect(failed.draws()).toBe(0);
+        failed.seabedTitle.dispose();
+
+        // A picture that arrives after the screen has closed is ignored.
+        const late = await mountSeabedTitle(2);
+        late.seabedTitle.dispose();
+        late.image?.onload?.(new Event("load"));
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        expect(late.draws()).toBe(0);
+        warnSpy.mockRestore();
       } finally {
         vi.unstubAllGlobals();
         getContextSpy.mockRestore();

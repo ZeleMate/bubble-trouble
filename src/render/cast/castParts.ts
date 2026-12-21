@@ -95,11 +95,12 @@ export function createEyeRig(
   radius: number,
   lidColor: string,
   material: CastMaterialFactory,
+  look: { readonly color?: string; readonly slit?: boolean } = {},
 ): EyeRig {
   const root = new Group();
   const sclera = new Mesh(
     new SphereGeometry(radius, 20, 14),
-    material({ role: "eye", color: "#ffffff", gloss: 0.8 }),
+    material({ role: "eye", color: look.color ?? "#ffffff", gloss: 0.8 }),
   );
   const gaze = new Group();
   const pupil = new Mesh(
@@ -107,6 +108,9 @@ export function createEyeRig(
     material({ role: "eye", color: "#0b0a14", gloss: 1 }),
   );
   pupil.position.x = radius * 0.6;
+  if (look.slit === true) {
+    pupil.scale.set(1, 1.35, 0.42);
+  }
   const glint = new Mesh(
     new SphereGeometry(radius * 0.17, 8, 6),
     material({ role: "glint", color: "#ffffff", gloss: 1 }),
