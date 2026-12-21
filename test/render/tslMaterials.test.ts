@@ -1,6 +1,9 @@
 import { Color, FrontSide, Vector3 } from "three";
 import {
+  instanceIndex,
   normalView,
+  positionGeometry,
+  positionLocal,
   positionViewDirection,
   positionWorld,
   reflectVector,
@@ -25,6 +28,7 @@ interface GraphNode {
   readonly components?: string;
   readonly value?: unknown;
   readonly node?: unknown;
+  readonly nodes?: readonly unknown[];
   readonly aNode?: unknown;
   readonly bNode?: unknown;
   readonly cNode?: unknown;
@@ -54,6 +58,7 @@ const FUNCTIONS: Readonly<Record<string, (...args: number[]) => number>> = {
   cos: (a = NaN) => Math.cos(a),
   abs: (a = NaN) => Math.abs(a),
   oneMinus: (a = NaN) => 1 - a,
+  negate: (a = NaN) => -a,
   pow: (a = NaN, b = NaN) => Math.pow(a, b),
   max: (a = NaN, b = NaN) => Math.max(a, b),
   clamp: (a = NaN, lo = NaN, hi = NaN) => clamp(a, lo, hi),
@@ -99,6 +104,12 @@ function evaluate(raw: unknown, inputs: Inputs): Value {
       return component;
     }
   }
+  if (node.type === "JoinNode" && node.nodes !== undefined) {
+    return node.nodes.map((part) => scalar(evaluate(part, inputs)));
+  }
+  if (node.type === "ConvertNode") {
+    return evaluate(node.node, inputs);
+  }
   if (node.type === "OperatorNode") {
     const apply = OPERATORS[node.op ?? ""];
     const [a, b] = operands;
@@ -120,6 +131,11 @@ function evaluate(raw: unknown, inputs: Inputs): Value {
         (sum, component, i) => sum + component * (right[i] ?? NaN),
         0,
       );
+    }
+    if (node.method === "normalize" && Array.isArray(a)) {
+      const parts = a as readonly number[];
+      const size = Math.hypot(...parts);
+      return parts.map((part) => part / size);
     }
     if (node.method === "length" && Array.isArray(a)) {
       return Math.hypot(...(a as readonly number[]));
@@ -246,6 +262,31 @@ describe("createSharedTslMaterials Bubble opacity & camera-ray proximity fade", 
     expect(fadeOnRay).toBeCloseTo(0.18, 5);
     expect(shellOpacity(materials.bubblePearl, 1, midRay)).toBeCloseTo(0.18, 5);
 
+    materials.dispose();
+  });
+
+  it("sways a fish's tail by the same small amount anywhere around the Arena", () => {
+    const materials = createSharedTslMaterials(PALETTE, HIGH);
+    materials.update(3.1, PALETTE, HIGH);
+    const moved = (modelZ: number, place: readonly number[]): number => {
+      const end = evaluate(
+        materials.fishSwim.positionNode,
+        new Map<unknown, Value>([
+          [positionGeometry, [0, 0, modelZ]],
+          [positionLocal, place],
+          [instanceIndex, 4],
+        ]),
+      );
+      if (typeof end === "number") {
+        throw new Error("Expected a position");
+      }
+      return Math.hypot(...end.map((part, i) => part - (place[i] ?? NaN)));
+    };
+    const near = moved(-0.44, [19, 2, 3]);
+    expect(near).toBeGreaterThan(0);
+    expect(near).toBeLessThan(0.1);
+    expect(moved(-0.44, [2, 3, -17])).toBeCloseTo(near, 5);
+    expect(moved(0.3, [2, 3, -17])).toBeCloseTo(0, 5);
     materials.dispose();
   });
 

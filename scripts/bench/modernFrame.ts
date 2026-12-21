@@ -11,8 +11,9 @@
  *
  * Other query parameters: `variants=high,no-ao`, `rounds=3`, `frames=120`, and
  * `still=600` to draw every chosen variant up to the same frame and keep the pictures in
- * `window.benchStills`. A still can also show another Level or camera:
- * `level=showcase-01`, `camera=diorama`. Pip then stands still from the start of the Level.
+ * `window.benchStills`. A still can also show another Level, `level=showcase-01`, in
+ * which Pip stands still from the start. `camera=diorama` picks the camera for stills and
+ * timings; third person is the default, so results stay comparable.
  */
 import {
   CLASSIC_CAMPAIGN_LEVELS,
@@ -157,7 +158,7 @@ async function loadFrames(count: number): Promise<RenderFrame[]> {
 
 async function mountVariant(
   id: VariantId,
-  cameraMode: CameraMode = "third_person",
+  cameraMode: CameraMode,
 ): Promise<{ renderer: ModernRenderer; clock: { now: number } }> {
   const variant = VARIANTS[id];
   const clock = { now: 0 };
@@ -188,7 +189,7 @@ async function runVariant(
   id: VariantId,
   frames: readonly RenderFrame[],
 ): Promise<Run> {
-  const { renderer, clock } = await mountVariant(id);
+  const { renderer, clock } = await mountVariant(id, cameraMode);
   const pending: Promise<FrameSample>[] = [];
   let lastTimestamp = 0;
   for (const [index, frame] of frames.entries()) {
@@ -270,15 +271,15 @@ if (unknown.length > 0) {
 }
 const variants = known.filter((id) => requested.includes(id));
 const still = readCount("still", 0);
+const requestedCamera = params.get("camera") ?? "third_person";
+const cameraMode =
+  CAMERA_MODES.find((mode) => mode === requestedCamera) ??
+  fail(`Unknown camera: ${requestedCamera}.`);
 
 if (still > 0) {
   const level = params.get("level");
   const frames =
     level === null ? await loadFrames(still) : idleFrames(level, still);
-  const requestedCamera = params.get("camera") ?? "third_person";
-  const cameraMode =
-    CAMERA_MODES.find((mode) => mode === requestedCamera) ??
-    fail(`Unknown camera: ${requestedCamera}.`);
   const stills: Record<string, string> = {};
   for (const id of variants) {
     report.textContent = `Drawing ${id}`;

@@ -19,6 +19,8 @@ import {
   max,
   mix,
   normalView,
+  normalize,
+  positionGeometry,
   positionLocal,
   positionViewDirection,
   positionWorld,
@@ -559,21 +561,21 @@ export function createSharedTslMaterials(
       0,
     ),
   );
-  const towardsTail = positionLocal.z.sub(0.3).negate().max(0);
+  // `positionLocal` already holds the instance's place in the world, so the distance to the
+  // tail comes from the model itself. Fish circle the Arena, which makes outwards sideways.
+  const towardsTail = positionGeometry.z.sub(0.3).negate().max(0);
+  const outwards = normalize(vec2(positionLocal.x, positionLocal.z));
+  const tailSway = sin(
+    swimClock
+      .mul(7.5)
+      .add(instanceIndex.toFloat().mul(1.9))
+      .sub(towardsTail.mul(6.0)),
+  )
+    .mul(towardsTail.mul(towardsTail))
+    .mul(0.13);
   const fishSwim = buildAnimalMat(
     "FishSwimMaterial",
-    vec3(
-      sin(
-        swimClock
-          .mul(7.5)
-          .add(instanceIndex.toFloat().mul(1.9))
-          .sub(towardsTail.mul(6.0)),
-      )
-        .mul(towardsTail.mul(towardsTail))
-        .mul(0.13),
-      0,
-      0,
-    ),
+    vec3(outwards.x.mul(tailSway), 0, outwards.y.mul(tailSway)),
   );
 
   // 9. Hydrodynamic Silk Push-Lane Aim-Thread & Target Tile Ripple

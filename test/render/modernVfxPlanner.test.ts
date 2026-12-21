@@ -1037,6 +1037,34 @@ describe("Modern 3D VFX planner and ModernRenderer", () => {
     )?.material as MeshStandardMaterial | undefined;
     expect(flaredFlameMat?.emissive.getHexString()).not.toBe(baseFlameHex);
 
+    // The bright window and the light shafts stay under reduced motion, ahead of the viewer.
+    renderer.setOptions({
+      ...DEFAULT_RENDERER_OPTIONS,
+      cameraMode: "third_person",
+      reducedMotion: true,
+    });
+    const sunWindow = captured.scene?.getObjectByName(
+      "cathedral_overhead_canopy",
+    );
+    expect(sunWindow?.visible).toBe(true);
+    const toWindow = new Vector3()
+      .subVectors(
+        sunWindow?.position ?? new Vector3(),
+        captured.camera?.position ?? new Vector3(),
+      )
+      .setY(0)
+      .normalize();
+    const viewDirection = new Vector3();
+    captured.camera?.getWorldDirection(viewDirection);
+    expect(toWindow.dot(viewDirection)).toBeGreaterThan(0.95);
+    const shafts = Array.from({ length: 8 }, (_, i) =>
+      captured.scene?.getObjectByName(`cathedral_god_ray_${String(i)}`),
+    );
+    expect(shafts.every((shaft) => shaft?.visible === true)).toBe(true);
+    expect(
+      shafts.filter((shaft) => (shaft?.scale.x ?? 0) > 3).length,
+    ).toBeGreaterThanOrEqual(3);
+
     // Trigger ResizeObserver
     resizeRef.cb?.();
     expect(fakeBackend.calls.setSize).toBe(1);
