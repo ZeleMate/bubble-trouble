@@ -3,16 +3,55 @@ import {
   type CastPose,
 } from "../../src/render/cast/index.js";
 
-export type BakedCreature = "pip" | "drift_urchin";
+export const BAKED_CREATURES = [
+  "pip",
+  "drift_urchin",
+  "pinch_crab",
+  "ink_squid",
+  "volt_jelly",
+  "ink_trap",
+  "jewel",
+  "dynamite_std",
+  "dynamite_super",
+  "drifter_p",
+  "drifter_e",
+  "drifter_a",
+  "drifter_r",
+  "drifter_l",
+  "drifter_freeze",
+  "drifter_invis",
+  "current",
+  "ammo_spawner",
+] as const;
+export type BakedCreature = (typeof BAKED_CREATURES)[number];
+
+/** Small things share a sheet; every creature has its own. */
+export const SHEET_NAMES = [
+  "pip",
+  "drift_urchin",
+  "pinch_crab",
+  "ink_squid",
+  "volt_jelly",
+  "ink_trap",
+  "items",
+  "drifters",
+  "seabed_props",
+] as const;
+export type SheetName = (typeof SHEET_NAMES)[number];
+
+/** What the creature is drawn inside: nothing, a trapping Bubble, a hatching egg or a clear pearl. */
+export type BakedShell = "none" | "trapped" | "hatching" | "pearl";
 
 /** One sprite: an ordered list of poses for one creature. */
 export interface CastSprite {
   readonly id: string;
   readonly creature: BakedCreature;
+  readonly sheet: SheetName;
+  /** Camera height in radians above the floor: PI / 2 looks straight down. */
+  readonly elevation: number;
   /** Whether the frames repeat, or play once and stop. */
   readonly loops: boolean;
-  /** Whether the creature is drawn inside a trapping Bubble. */
-  readonly inBubble: boolean;
+  readonly shell: BakedShell;
   readonly poses: readonly Partial<CastPose>[];
 }
 
@@ -44,18 +83,36 @@ function cycle(
   }));
 }
 
+/** Raised three-quarter view, so faces stay readable in most headings. */
+const CAST_ELEVATION = 0.5;
+
+function sheetNamed(creature: BakedCreature): SheetName {
+  const name = SHEET_NAMES.find((sheet) => sheet === creature);
+  if (name === undefined) {
+    throw new Error(`${creature} needs a shared sheet.`);
+  }
+  return name;
+}
+
 function sprite(
   id: string,
   creature: BakedCreature,
   poses: readonly Partial<CastPose>[],
-  options: { readonly loops?: boolean; readonly inBubble?: boolean } = {},
+  options: {
+    readonly loops?: boolean;
+    readonly shell?: BakedShell;
+    readonly sheet?: SheetName;
+    readonly elevation?: number;
+  } = {},
 ): CastSprite {
   return {
     id,
     creature,
     poses,
     loops: options.loops ?? true,
-    inBubble: options.inBubble ?? false,
+    shell: options.shell ?? "none",
+    sheet: options.sheet ?? sheetNamed(creature),
+    elevation: options.elevation ?? CAST_ELEVATION,
   };
 }
 
@@ -180,6 +237,228 @@ const URCHIN_TRAPPED = cycle(8, "down", (t, i) => ({
   scale: TRAPPED_CAST_SCALE,
 }));
 
+/** Frames of the wind-up before an Enemy acts; the strike and recovery follow. */
+const WINDUP: readonly number[] = [0.25, 0.55, 0.8, 0.95, 1, 0.9];
+
+/** A glance to each side, as in the Urchin's crawl. */
+const DART = URCHIN_GAZE.map((gaze) => gaze * 1.3);
+/** Claws snap twice, quickly, in the second half of the walk. */
+const CRAB_SNAP = [
+  0.3, 0.3, 0.4, 0.5, 0.35, 0.3, 0.3, 0.6, 1, 0.1, 0.9, 0, 0.25, 0.3, 0.35, 0.3,
+] as const;
+
+const crabScuttle = (view: View): readonly Partial<CastPose>[] =>
+  cycle(DART.length, view, (t, i) => ({
+    // Two full steps of all six legs.
+    phase: t * 2,
+    lidTilt: -0.38,
+    mouth: CRAB_SNAP[i] ?? 0.3,
+    raise: 0.12 + 0.18 * Math.max(0, Math.sin(t * TAU)),
+    ...faceFor(view, i === 14 ? 0.1 : (URCHIN_LID[i] ?? 0.68), DART[i]),
+    scale: 0.94,
+  }));
+
+/** Rear up with both claws wide, then lunge and snap them shut. */
+const crabTelegraph = (view: View): readonly Partial<CastPose>[] => [
+  ...WINDUP.map((power, i) => ({
+    heading: BAKED_HEADINGS[view],
+    phase: i / 6,
+    amplitude: 0.5,
+    lid: 0.75 + power * 0.2,
+    lidTilt: -0.3 - power * 0.25,
+    raise: power,
+    mouth: 0.3 + power * 0.7 - (i % 2) * 0.12,
+    squash: -0.08 * power,
+    lunge: -0.12 * power,
+    roll: i % 2 === 0 ? 0.04 * power : -0.04 * power,
+    scale: 0.82,
+  })),
+  ...[
+    { raise: 0.25, mouth: 0.9, lunge: 0.09, squash: 0.12, lid: 0.95 },
+    { raise: 0.05, mouth: 0, lunge: 0.1, squash: 0.1, lid: 0.5 },
+    { raise: 0.1, mouth: 0.15, lunge: 0.05, squash: -0.03, lid: 0.62 },
+  ].map((strike) => ({
+    heading: BAKED_HEADINGS[view],
+    lidTilt: -0.5,
+    amplitude: 0.5,
+    scale: 0.84,
+    ...strike,
+  })),
+];
+
+const squidSwim = (view: View): readonly Partial<CastPose>[] =>
+  cycle(DART.length, view, (t, i) => ({
+    phase: t * 2,
+    // Heavy lids and slow looks: the Squid is in no hurry.
+    ...faceFor(view, i >= 12 && i <= 13 ? 0.05 : 0.6, DART[i]),
+    lidTilt: -0.16,
+    scale: 0.92,
+  }));
+
+/** Gather the front tentacles, then whip them forward. */
+const squidPush = (view: View): readonly Partial<CastPose>[] => [
+  ...WINDUP.map((power, i) => ({
+    heading: BAKED_HEADINGS[view],
+    phase: i / 6,
+    amplitude: 0.7,
+    lid: 0.55 + power * 0.3,
+    lidTilt: -0.2 - power * 0.3,
+    raise: power,
+    puff: power * 0.6,
+    squash: -0.1 * power,
+    lunge: -0.12 * power,
+    scale: 0.84,
+  })),
+  ...[
+    { raise: 0.8, lunge: 0.16, squash: 0.14, lid: 0.95 },
+    { raise: 0.4, lunge: 0.14, squash: 0.08, lid: 0.8 },
+    { raise: 0.1, lunge: 0.04, squash: -0.03, lid: 0.6 },
+  ].map((strike, i) => ({
+    heading: BAKED_HEADINGS[view],
+    phase: i / 6,
+    lidTilt: -0.4,
+    amplitude: 0.7,
+    scale: 0.84,
+    ...strike,
+  })),
+];
+
+/** Swell with charging ink that pulses from cyan to gold, then spit and deflate. */
+const squidSpit = (view: View): readonly Partial<CastPose>[] => [
+  ...WINDUP.map((power, i) => ({
+    heading: BAKED_HEADINGS[view],
+    phase: i / 4,
+    amplitude: 0.5,
+    lid: 0.5 + power * 0.5,
+    lidTilt: -0.45,
+    puff: power,
+    glow: power * (i % 2 === 0 ? 1 : 0.72),
+    squash: -0.08 * power,
+    lunge: -0.1 * power,
+    scale: 0.86,
+  })),
+  ...[
+    { puff: 0.1, glow: 0.75, lunge: 0.12, squash: 0.14, lid: 0.25 },
+    { puff: 0, glow: 0.25, lunge: 0.08, squash: 0.08, lid: 0.35 },
+    { puff: 0, glow: 0, lunge: 0.02, squash: -0.03, lid: 0.5 },
+  ].map((strike, i) => ({
+    heading: BAKED_HEADINGS[view],
+    phase: i / 6,
+    lidTilt: -0.35,
+    amplitude: 0.6,
+    scale: 0.88,
+    ...strike,
+  })),
+];
+
+const jellyDrift = (view: View): readonly Partial<CastPose>[] =>
+  cycle(DART.length, view, (t, i) => ({
+    phase: t * 2,
+    // Wide, restless eyes; a small flicker runs through the bell now and then.
+    ...faceFor(view, i === 6 ? 0.05 : 0.8, DART[i]),
+    lidTilt: 0.12,
+    glow: i === 10 || i === 12 ? 0.35 : 0,
+    scale: 0.9,
+  }));
+
+/** Charge up with flashing sparks, then discharge. */
+const jellyTelegraph = (view: View): readonly Partial<CastPose>[] => [
+  ...WINDUP.map((power, i) => ({
+    heading: BAKED_HEADINGS[view],
+    phase: i / 6,
+    amplitude: 0.8,
+    lid: 0.85 + power * 0.25,
+    lidTilt: -0.35 * power,
+    gazeY: 0.1,
+    glow: power * (i % 2 === 0 ? 1 : 0.6),
+    raise: power * 0.5,
+    squash: -0.08 * power,
+    scale: 0.8,
+  })),
+  ...[
+    { glow: 1, raise: 0.8, lunge: 0.14, squash: 0.1, lid: 1 },
+    { glow: 0.5, raise: 0.3, lunge: 0.1, squash: 0.06, lid: 0.8 },
+    { glow: 0.15, raise: 0, lunge: 0.03, squash: -0.03, lid: 0.7 },
+  ].map((strike, i) => ({
+    heading: BAKED_HEADINGS[view],
+    phase: i / 6,
+    lidTilt: -0.35,
+    amplitude: 0.7,
+    scale: 0.8,
+    ...strike,
+  })),
+];
+
+/** Struggling inside a Bubble: looking for a way out, and thumping against the wall. */
+const trapped = (extra: Partial<CastPose> = {}): readonly Partial<CastPose>[] =>
+  cycle(12, "down", (t, i) => ({
+    heading: BAKED_HEADINGS.down + 0.45 * Math.sin(t * TAU),
+    phase: t * 2,
+    lid: i % 6 === 5 ? 0.15 : 1,
+    lidTilt: 0.42,
+    gazeX: 0.45 * Math.sin(t * TAU * 2),
+    mouth: i % 3 === 0 ? 1 : 0.3,
+    raise: 0.45 + 0.4 * Math.sin(t * TAU * 2),
+    roll: 0.28 * Math.cos(t * TAU),
+    ...extra,
+    scale: TRAPPED_CAST_SCALE * (extra.scale ?? 1),
+  }));
+
+/**
+ * Asleep and breathing for the first third, which repeats while the egg waits,
+ * then twitching, then wide awake just before the egg bursts.
+ */
+const HATCH_LID = [0, 0, 0, 0, 0.2, 0, 0.35, 0.1, 0.5, 0.6, 0.9, 1] as const;
+const SLEEP_FRAMES = HATCH_LID.length / 3;
+/** How ready an egg is in one of its frames, from 0 to 1. */
+export const hatchProgress = (frame: number): number =>
+  Math.max(0, (frame + 1 - SLEEP_FRAMES) / (HATCH_LID.length - SLEEP_FRAMES));
+const hatching = (
+  extra: Partial<CastPose> = {},
+): readonly Partial<CastPose>[] =>
+  HATCH_LID.map((lid, i) => {
+    const age = hatchProgress(i);
+    return {
+      heading: BAKED_HEADINGS.down + 0.3 * Math.sin(i * 1.4) * age,
+      phase: i / 4,
+      amplitude: 0.25 + age * 0.75,
+      lid,
+      lidTilt: -0.3 * age,
+      mouth: age,
+      raise: age > 0.7 ? 0.6 : 0,
+      roll: 0.16 * Math.sin(i * 2.2) * age,
+      ...extra,
+      scale: (0.42 + 0.3 * age) * (extra.scale ?? 1),
+    };
+  });
+
+/** One sprite per drawn view: facing the viewer, sideways, away, and the two turns. */
+const allViews = (
+  id: string,
+  creature: BakedCreature,
+  plan: (view: View) => readonly Partial<CastPose>[],
+  down = `${id}_move`,
+): readonly CastSprite[] => [
+  sprite(down, creature, plan("down")),
+  sprite(`${id}_move_h`, creature, plan("h")),
+  sprite(`${id}_move_up`, creature, plan("up")),
+  sprite(`${id}_turn_up_h`, creature, plan("turn_up_h")),
+  sprite(`${id}_turn_down_h`, creature, plan("turn_down_h")),
+];
+
+const threat = (
+  id: string,
+  creature: BakedCreature,
+  plan: (view: View) => readonly Partial<CastPose>[],
+): readonly CastSprite[] => [
+  sprite(id, creature, plan("down"), { loops: false }),
+  sprite(`${id}_h`, creature, plan("h"), { loops: false }),
+  sprite(`${id}_up`, creature, plan("up"), { loops: false }),
+];
+
+const DRIFTER_FLOAT = cycle(12, "h", () => ({ heading: 0, scale: 1.04 }));
+const INK_TRAP_WOBBLE = cycle(8, "h", () => ({ heading: 0 }));
+
 /**
  * Every baked sprite. The names extend the Retro sprite IDs: `_h` faces right,
  * `_up` away, and `pip_idle` / `urchin_move` without a suffix face the viewer.
@@ -202,5 +481,98 @@ export const CAST_SPRITES: readonly CastSprite[] = [
   sprite("urchin_move_up", "drift_urchin", urchinCrawl("up")),
   sprite("urchin_turn_up_h", "drift_urchin", urchinCrawl("turn_up_h")),
   sprite("urchin_turn_down_h", "drift_urchin", urchinCrawl("turn_down_h")),
-  sprite("urchin_trapped", "drift_urchin", URCHIN_TRAPPED, { inBubble: true }),
+  sprite("urchin_trapped", "drift_urchin", URCHIN_TRAPPED, {
+    shell: "trapped",
+  }),
+  sprite("urchin_incubating", "drift_urchin", hatching(), {
+    loops: false,
+    shell: "hatching",
+  }),
+  ...allViews("crab", "pinch_crab", crabScuttle, "crab_move_v"),
+  ...threat("crab_telegraph", "pinch_crab", crabTelegraph),
+  sprite("crab_trapped", "pinch_crab", trapped({ scale: 0.95 }), {
+    shell: "trapped",
+  }),
+  sprite("crab_incubating", "pinch_crab", hatching({ scale: 0.95 }), {
+    loops: false,
+    shell: "hatching",
+  }),
+  ...allViews("squid", "ink_squid", squidSwim),
+  ...threat("squid_push_telegraph", "ink_squid", squidPush),
+  ...threat("squid_spit_telegraph", "ink_squid", squidSpit),
+  sprite("squid_trapped", "ink_squid", trapped({ raise: 0.2, scale: 0.95 }), {
+    shell: "trapped",
+  }),
+  sprite("squid_incubating", "ink_squid", hatching({ scale: 0.95 }), {
+    loops: false,
+    shell: "hatching",
+  }),
+  ...allViews("jelly", "volt_jelly", jellyDrift),
+  ...threat("jelly_telegraph", "volt_jelly", jellyTelegraph),
+  sprite("jelly_trapped", "volt_jelly", trapped({ raise: 0.2, scale: 0.95 }), {
+    shell: "trapped",
+  }),
+  sprite(
+    "jelly_incubating",
+    "volt_jelly",
+    hatching({ raise: 0, scale: 0.95 }),
+    {
+      loops: false,
+      shell: "hatching",
+    },
+  ),
+  sprite("ink_trap", "ink_trap", INK_TRAP_WOBBLE),
+  sprite(
+    "jewel",
+    "jewel",
+    cycle(12, "h", () => ({ heading: 0, scale: 0.98 })),
+    { shell: "pearl", sheet: "items" },
+  ),
+  ...(["std", "super"] as const).flatMap((kind) => [
+    sprite(`dynamite_${kind}_idle`, `dynamite_${kind}`, [{ heading: 0 }], {
+      loops: false,
+      sheet: "items",
+    }),
+    sprite(
+      `dynamite_${kind}_fuse`,
+      `dynamite_${kind}`,
+      cycle(8, "h", () => ({ heading: 0, glow: 1 })),
+      { sheet: "items" },
+    ),
+  ]),
+  ...(["p", "e", "a", "r", "l"] as const).map((letter) =>
+    sprite(`drifter_pearl_${letter}`, `drifter_${letter}`, DRIFTER_FLOAT, {
+      sheet: "drifters",
+    }),
+  ),
+  ...(["freeze", "invis"] as const).map((kind) =>
+    sprite(`drifter_${kind}`, `drifter_${kind}`, DRIFTER_FLOAT, {
+      sheet: "drifters",
+    }),
+  ),
+  ...(
+    [
+      ["current_n", Math.PI / 2],
+      ["current_e", 0],
+      ["current_s", -Math.PI / 2],
+      ["current_w", Math.PI],
+    ] as const
+  ).map(([id, heading]) =>
+    // Seen from straight above, so every direction looks the same.
+    sprite(
+      id,
+      "current",
+      cycle(12, "h", (t) => ({ heading, phase: t / 3 })),
+      {
+        sheet: "seabed_props",
+        elevation: Math.PI / 2,
+      },
+    ),
+  ),
+  sprite(
+    "ammo_spawner",
+    "ammo_spawner",
+    cycle(12, "h", () => ({ heading: 0, scale: 0.98 })),
+    { sheet: "seabed_props", elevation: 1 },
+  ),
 ];

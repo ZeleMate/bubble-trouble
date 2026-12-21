@@ -7,17 +7,35 @@ import {
   WebGLRenderer,
 } from "three";
 import {
+  createAmmoSpawnerModel,
   createBubbleShell,
+  createCurrentModel,
+  createDrifterModel,
   createDriftUrchinModel,
+  createDynamiteModel,
+  createHatchingShell,
+  createInkSquidModel,
+  createInkTrapModel,
+  createJewelModel,
+  createPearlShell,
+  createPinchCrabModel,
   createPipModel,
+  createVoltJellyModel,
   type CastModel,
   type CastPose,
 } from "../../src/render/cast/index.js";
-import type { BakedCreature } from "./castFrames.js";
+import {
+  hatchProgress,
+  type BakedCreature,
+  type BakedShell,
+} from "./castFrames.js";
 
 export interface BakeRequest {
   readonly creature: BakedCreature;
-  readonly inBubble: boolean;
+  readonly shell: BakedShell;
+  readonly frame: number;
+  /** Camera height in radians above the floor. */
+  readonly elevation: number;
   readonly pose: Partial<CastPose>;
   readonly size: number;
 }
@@ -31,8 +49,6 @@ declare global {
 
 /** Half the width of the view, in body radii. */
 const VIEW_RADIUS = 1.39;
-/** Raised three-quarter view, so faces stay readable in most headings. */
-const VIEW_ELEVATION = 0.5;
 
 const scene = new Scene();
 scene.add(new HemisphereLight("#fff4e0", "#5a3a90", 1.15));
@@ -50,12 +66,12 @@ const camera = new OrthographicCamera(
   0.1,
   30,
 );
-camera.position.set(
-  0,
-  Math.sin(VIEW_ELEVATION) * 10,
-  Math.cos(VIEW_ELEVATION) * 10,
-);
-camera.lookAt(0, 0, 0);
+/** Aim at the origin from above and in front. Away from the viewer is always up. */
+function aimCamera(elevation: number): void {
+  camera.up.set(0, Math.cos(elevation), -Math.sin(elevation));
+  camera.position.set(0, Math.sin(elevation) * 10, Math.cos(elevation) * 10);
+  camera.lookAt(0, 0, 0);
+}
 
 const renderer = new WebGLRenderer({ antialias: true, alpha: true });
 renderer.setClearColor(0x000000, 0);
@@ -63,16 +79,43 @@ renderer.setClearColor(0x000000, 0);
 const models: Record<BakedCreature, CastModel> = {
   pip: createPipModel(),
   drift_urchin: createDriftUrchinModel(),
+  pinch_crab: createPinchCrabModel(),
+  ink_squid: createInkSquidModel(),
+  volt_jelly: createVoltJellyModel(),
+  ink_trap: createInkTrapModel(),
+  jewel: createJewelModel(),
+  dynamite_std: createDynamiteModel("std"),
+  dynamite_super: createDynamiteModel("super"),
+  drifter_p: createDrifterModel("p"),
+  drifter_e: createDrifterModel("e"),
+  drifter_a: createDrifterModel("a"),
+  drifter_r: createDrifterModel("r"),
+  drifter_l: createDrifterModel("l"),
+  drifter_freeze: createDrifterModel("freeze"),
+  drifter_invis: createDrifterModel("invis"),
+  current: createCurrentModel(),
+  ammo_spawner: createAmmoSpawnerModel(),
 };
-const shell = createBubbleShell();
-scene.add(shell, ...Object.values(models).map((model) => model.root));
+const bubble = createBubbleShell();
+const pearl = createPearlShell();
+const egg = createHatchingShell();
+scene.add(
+  bubble,
+  pearl,
+  egg.root,
+  ...Object.values(models).map((model) => model.root),
+);
 
-window.bakeFrame = ({ creature, inBubble, pose, size }) => {
+window.bakeFrame = ({ creature, shell, frame, elevation, pose, size }) => {
+  aimCamera(elevation);
   renderer.setSize(size, size, false);
   for (const [name, model] of Object.entries(models)) {
     model.root.visible = name === creature;
   }
-  shell.visible = inBubble;
+  bubble.visible = shell === "trapped";
+  pearl.visible = shell === "pearl";
+  egg.root.visible = shell === "hatching";
+  egg.set(hatchProgress(frame), Math.sin((frame * Math.PI) / 2));
   models[creature].pose(pose);
   renderer.render(scene, camera);
 
