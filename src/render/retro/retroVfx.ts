@@ -1,4 +1,4 @@
-import type { EnemyArchetype } from "../../sim/index.js";
+import type { EnemyArchetype, LevelTheme } from "../../sim/index.js";
 import { hexToRgba } from "./palette.js";
 import { createPixelBuffer } from "./pixelSurface.js";
 import {
@@ -19,6 +19,20 @@ export const SCATTER_STAR_COLORS = Object.freeze([
   "#FFD426",
 ] as const);
 
+/** Star colours that disappear into a theme's seabed. */
+const HIDDEN_STAR_COLORS: Readonly<Partial<Record<LevelTheme, string>>> = {
+  act2_coral: "#FF384B",
+  act3_kelp: "#FF3EA5",
+};
+
+/** Pick the one colour that every star of a hit shares, readable on the theme's seabed. */
+export function pickScatterStarColor(theme: LevelTheme, seed: number): string {
+  const visible = SCATTER_STAR_COLORS.filter(
+    (color) => color !== HIDDEN_STAR_COLORS[theme],
+  );
+  return visible[Math.abs(Math.floor(seed)) % visible.length] ?? "#FFD426";
+}
+
 /** Supported ambient rising hollow bubble diameters (px). */
 export const AMBIENT_BUBBLE_DIAMETERS = Object.freeze([
   18, 20, 22, 24, 26,
@@ -26,12 +40,16 @@ export const AMBIENT_BUBBLE_DIAMETERS = Object.freeze([
 
 export type AmbientBubbleDiameter = (typeof AMBIENT_BUBBLE_DIAMETERS)[number];
 export type StarburstVariant = "pop" | "crush" | "combo";
-export type ScatterStarSize = "sm" | "md" | "lg";
+export type ScatterStarSize = "sm" | "md" | "lg" | "xl";
 export type ScatterStarRotationStep = 0 | 1 | 2 | 3;
 export type CaptureFlashKind = "white_burst" | "capture_ring";
 export type EnemySilhouetteMode = "incubating" | "trapped";
 
 export const STARBURST_FRAME_COUNT = 4;
+/** Shapes in one wobble of a rising air bubble's outline. */
+export const AMBIENT_WOBBLE_STEPS = 12;
+/** Clear margin around an air bubble buffer, so a stretched outline is never cut off. */
+export const AMBIENT_BUBBLE_PADDING = 3;
 export const CAPTURE_FLASH_FRAME_COUNT = 4;
 
 export interface PlannedScorePopupGlyph {
@@ -42,7 +60,7 @@ export interface PlannedScorePopupGlyph {
 
 const starburstCache = new Map<string, PixelBuffer>();
 const scatterStarCache = new Map<string, PixelBuffer>();
-const ambientBubbleCache = new Map<number, PixelBuffer>();
+const ambientBubbleCache = new Map<string, PixelBuffer>();
 const captureFlashCache = new Map<string, PixelBuffer>();
 const enemySilhouetteCache = new Map<string, PixelBuffer>();
 
@@ -83,35 +101,50 @@ function starSignedDistance(
   return r - edgeR;
 }
 
+/** Repeatable noise in [0, 1) that gives flat colour the grain of the baked sprites. */
+function grainAt(px: number, py: number, seed: number): number {
+  let h =
+    Math.imul(px + 1, 374761393) ^
+    Math.imul(py + 1, 668265263) ^
+    Math.imul(seed + 1, 1597334677);
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+}
+
+const STARBURST_SHAPES: Readonly<
+  Record<StarburstVariant, { readonly size: number; readonly spikes: number }>
+> = {
+  pop: { size: 48, spikes: 9 },
+  crush: { size: 68, spikes: 11 },
+  combo: { size: 80, spikes: 13 },
+};
+
+/** Radius, hollow centre and opacity of the burst as it flares up and tears apart. */
+const STARBURST_FRAMES = [
+  { scale: 0.66, hole: 0, alpha: 1 },
+  { scale: 1, hole: 0, alpha: 1 },
+  { scale: 0.96, hole: 0.3, alpha: 0.96 },
+  { scale: 0.86, hole: 0.52, alpha: 0.72 },
+] as const;
+
 function bakeStarburstBuffer(
   variant: StarburstVariant,
   frameIndex: number,
 ): PixelBuffer {
-  const clampedFrame = Math.max(
-    0,
-    Math.min(STARBURST_FRAME_COUNT - 1, Math.floor(frameIndex)),
-  );
-  const size = variant === "pop" ? 48 : 56;
+  const { size, spikes } = STARBURST_SHAPES[variant];
+  const frame = STARBURST_FRAMES[frameIndex] ?? STARBURST_FRAMES[0];
   const half = size * 0.5;
-  const spikes = variant === "pop" ? 10 : variant === "crush" ? 12 : 14;
-  const scaleFactors = [0.68, 0.92, 1.0, 0.84] as const;
-  const alphaFactors = [0.95, 1.0, 0.9, 0.52] as const;
-  const scale = scaleFactors[clampedFrame] ?? 1.0;
-  const frameAlpha = alphaFactors[clampedFrame] ?? 1.0;
-  const maxOuter = (half - 3) * scale;
-  const minInner = maxOuter * (variant === "combo" ? 0.44 : 0.48);
-  const coreRadius = maxOuter * 0.34;
-  const outlineWidth = 1.6;
-  const rotation = clampedFrame * 0.14 + (variant === "combo" ? 0.2 : 0.08);
+  const outerR = (half - 2) * frame.scale;
+  const holeR = outerR * frame.hole;
+  const rimWidth = 1.5;
+  const rotation = 0.08 + frameIndex * 0.05;
+  const period = (Math.PI * 2) / spikes;
 
-  const [er, eg, eb] = hexToRgba(HUD_EDGE_COLOR, 255);
-  const [yr, yg, yb] = hexToRgba("#FFE629", 255);
-  const [or, og, ob] = hexToRgba(
-    variant === "combo" ? "#FF5C28" : "#FF941A",
-    255,
-  );
-  const [cr, cg, cb] = hexToRgba("#FFFBE0", 255);
-
+  const rim = hexToRgba("#4A1002", 255);
+  const tip = hexToRgba("#E23A08", 255);
+  const body = hexToRgba("#FF8A14", 255);
+  const hot = hexToRgba("#FFD845", 255);
+  const core = hexToRgba("#FFFBE0", 255);
   const out = createPixelBuffer(size, size);
 
   for (let py = 0; py < size; py += 1) {
@@ -125,37 +158,37 @@ function bakeStarburstBuffer(
         const dy = py + oy - half;
         for (const ox of SUB_OFFSETS) {
           const dx = px + ox - half;
-          const dist = starSignedDistance(
-            dx,
-            dy,
-            spikes,
-            maxOuter,
-            minInner,
-            rotation,
-          );
-          if (dist <= 0) {
-            const radial = Math.min(
-              1,
-              Math.hypot(dx, dy) / Math.max(1, maxOuter),
-            );
-            if (Math.hypot(dx, dy) <= coreRadius) {
-              sumR += cr;
-              sumG += cg;
-              sumB += cb;
-              sumA += frameAlpha;
-            } else {
-              const t = Math.max(0, (radial - 0.3) / 0.7);
-              sumR += mixRgb(yr, or, t * 0.85);
-              sumG += mixRgb(yg, og, t * 0.85);
-              sumB += mixRgb(yb, ob, t * 0.85);
-              sumA += frameAlpha;
-            }
-          } else if (dist <= outlineWidth) {
-            sumR += er;
-            sumG += eg;
-            sumB += eb;
-            sumA += frameAlpha;
+          const r = Math.hypot(dx, dy);
+          const angle = Math.atan2(dy, dx) + Math.PI * 2 - rotation;
+          const spike = Math.floor(angle / period) % spikes;
+          // Uneven spikes look like a blast; equal ones look like a badge.
+          const reach = 0.74 + 0.26 * grainAt(spike, spikes, 7);
+          const along = Math.abs((angle % period) / period - 0.5) * 2;
+          const innerR = outerR * 0.46;
+          const edgeR = innerR + (outerR * reach - innerR) * (1 - along);
+          if (r > edgeR + rimWidth || r < holeR - rimWidth) {
+            continue;
           }
+          let color: readonly [number, number, number, number] = rim;
+          if (r <= edgeR && r >= holeR) {
+            const heat = r / Math.max(1, outerR);
+            const [from, to, t] =
+              heat < 0.24
+                ? ([core, hot, heat / 0.24] as const)
+                : heat < 0.46
+                  ? ([hot, body, (heat - 0.24) / 0.22] as const)
+                  : ([body, tip, (heat - 0.46) / 0.5] as const);
+            color = [
+              mixRgb(from[0], to[0], t),
+              mixRgb(from[1], to[1], t),
+              mixRgb(from[2], to[2], t),
+              255,
+            ];
+          }
+          sumR += color[0] * frame.alpha;
+          sumG += color[1] * frame.alpha;
+          sumB += color[2] * frame.alpha;
+          sumA += frame.alpha;
         }
       }
 
@@ -163,10 +196,11 @@ function bakeStarburstBuffer(
       if (avgA <= 0.01) {
         continue;
       }
+      const shade = 0.88 + grainAt(px, py, frameIndex) * 0.2;
       const idx = (py * size + px) * 4;
-      out.data[idx] = clampByte(sumR / sumA);
-      out.data[idx + 1] = clampByte(sumG / sumA);
-      out.data[idx + 2] = clampByte(sumB / sumA);
+      out.data[idx] = clampByte((sumR / sumA) * shade);
+      out.data[idx + 1] = clampByte((sumG / sumA) * shade);
+      out.data[idx + 2] = clampByte((sumB / sumA) * shade);
       out.data[idx + 3] = clampByte(avgA * 255);
     }
   }
@@ -175,7 +209,7 @@ function bakeStarburstBuffer(
 }
 
 /**
- * Return a cached chunky yellow cartoon starburst flash PixelBuffer.
+ * Return a cached grainy orange starburst PixelBuffer.
  */
 export function getStarburstBuffer(
   variant: StarburstVariant,
@@ -203,6 +237,8 @@ function scatterStarSizePx(sizeVariant: ScatterStarSize): number {
       return 16;
     case "lg":
       return 20;
+    case "xl":
+      return 26;
   }
 }
 
@@ -214,7 +250,7 @@ function bakeScatterStarBuffer(
   const size = scatterStarSizePx(sizeVariant);
   const half = size * 0.5;
   const outerR = half - 1.9;
-  const innerR = outerR * 0.44;
+  const innerR = outerR * 0.52;
   const outlineWidth = 1.35;
   const rotation = -Math.PI * 0.5 + rotationStep * (Math.PI / 10);
 
@@ -235,11 +271,16 @@ function bakeScatterStarBuffer(
           const dx = px + ox - half;
           const dist = starSignedDistance(dx, dy, 5, outerR, innerR, rotation);
           if (dist <= 0) {
-            const spec = Math.hypot(dx + outerR * 0.16, dy + outerR * 0.18);
-            const hl = Math.max(0, 1 - spec / (outerR * 0.42)) * 0.58;
-            sumR += mixRgb(fr, 255, hl);
-            sumG += mixRgb(fg, 255, hl);
-            sumB += mixRgb(fb, 255, hl);
+            const spec = Math.hypot(dx + outerR * 0.2, dy + outerR * 0.24);
+            const hl = Math.max(0, 1 - spec / (outerR * 0.46)) * 0.66;
+            // Lit from the upper left like the baked sprites, with a little grain.
+            const light =
+              0.86 -
+              ((dx + dy) / (outerR * 2)) * 0.3 +
+              grainAt(px, py, rotationStep) * 0.12;
+            sumR += mixRgb(fr * light, 255, hl);
+            sumG += mixRgb(fg * light, 255, hl);
+            sumB += mixRgb(fb * light, 255, hl);
             sumA += 1;
           } else if (dist <= outlineWidth) {
             sumR += er;
@@ -284,12 +325,24 @@ export function getScatterStarBuffer(
   return baked;
 }
 
+/** Outline radius of a wobbling air bubble at an angle, as a share of its round radius. */
+function wobbleRadius(angle: number, wobbleStep: number): number {
+  const phase = (wobbleStep / AMBIENT_WOBBLE_STEPS) * Math.PI * 2;
+  // The bubble squashes and stretches while a three-sided ripple runs around it.
+  return (
+    1 +
+    0.1 * Math.cos(angle * 2) * Math.cos(phase) +
+    0.055 * Math.cos(angle * 3 + phase)
+  );
+}
+
 function bakeAmbientBubbleBuffer(
   diameterPx: AmbientBubbleDiameter,
+  wobbleStep: number,
 ): PixelBuffer {
-  const size = diameterPx;
+  const size = diameterPx + AMBIENT_BUBBLE_PADDING * 2;
   const half = size * 0.5;
-  const outerR = half - 0.8;
+  const outerR = diameterPx * 0.5 - 0.8;
   const innerR = outerR - 1.65;
   const contrastR = outerR + 0.7;
   const out = createPixelBuffer(size, size);
@@ -305,7 +358,9 @@ function bakeAmbientBubbleBuffer(
         const dy = py + oy - half;
         for (const ox of SUB_OFFSETS) {
           const dx = px + ox - half;
-          const r = Math.hypot(dx, dy);
+          // Measuring against the wobbled outline bends the rim and the highlights together.
+          const r =
+            Math.hypot(dx, dy) / wobbleRadius(Math.atan2(dy, dx), wobbleStep);
 
           if (r > contrastR) {
             continue;
@@ -379,17 +434,23 @@ function bakeAmbientBubbleBuffer(
 }
 
 /**
- * Return a cached hollow thin-rimmed 18–26 px ambient rising air bubble PixelBuffer.
+ * Return a cached hollow air bubble PixelBuffer, 18–26 px plus padding, whose outline
+ * bends through `AMBIENT_WOBBLE_STEPS` shapes.
  */
 export function getAmbientBubbleBuffer(
   diameterPx: AmbientBubbleDiameter,
+  wobbleStep = 0,
 ): PixelBuffer {
-  const cached = ambientBubbleCache.get(diameterPx);
+  const step =
+    ((Math.floor(wobbleStep) % AMBIENT_WOBBLE_STEPS) + AMBIENT_WOBBLE_STEPS) %
+    AMBIENT_WOBBLE_STEPS;
+  const key = `${String(diameterPx)}|${String(step)}`;
+  const cached = ambientBubbleCache.get(key);
   if (cached !== undefined) {
     return cached;
   }
-  const baked = bakeAmbientBubbleBuffer(diameterPx);
-  ambientBubbleCache.set(diameterPx, baked);
+  const baked = bakeAmbientBubbleBuffer(diameterPx, step);
+  ambientBubbleCache.set(key, baked);
   return baked;
 }
 
