@@ -122,9 +122,10 @@ describe("committed Retro seabeds", () => {
     }
   });
 
-  // Measured from the 1996 game, see #120. Act 1 is left out on purpose: the
-  // owner compared it with a version tuned to its targets and kept this one.
+  // Acts 2–4 match the 1996 targets from #120; Act 1 keeps the
+  // colours of the picture the owner approved, with the clean-room shells of #123.
   it.each([
+    ["act1_shallows", 0.09, 0.23, 0.34, 0.51, 192],
     ["act2_coral", 0.15, 0.21, 0.48, 0.99, 5],
     ["act3_kelp", 0.13, 0.34, 0.58, 0.7, 335],
     ["act4_abyss", 0.08, 0.25, 0.47, 0.98, 227],
@@ -147,7 +148,6 @@ describe("committed Retro seabeds", () => {
     },
   );
 
-  // The approved Act 1 picture is older and holds a few more.
   it.each(SEABED_SCENES.map(({ theme }) => theme))(
     "draws %s with at most 256 colours",
     (theme) => {
@@ -175,6 +175,32 @@ describe("committed Retro seabeds", () => {
       expect(measure(tileOf(theme)).bright).toBeLessThan(0.3);
     },
   );
+
+  it("guards committed Act 1 and Act 2 PNGs against rust-red and olive-green accent colours", () => {
+    const act1 = tileOf("act1_shallows");
+    let rustRedPixels = 0;
+    for (let i = 0; i < act1.data.length; i += 4) {
+      const r = act1.data[i] ?? 0;
+      const g = act1.data[i + 1] ?? 0;
+      const b = act1.data[i + 2] ?? 0;
+      if (r > g + 45 && r > b + 60 && r > 90 && g < 60) {
+        rustRedPixels += 1;
+      }
+    }
+    expect(rustRedPixels).toBe(0);
+
+    const act2 = tileOf("act2_coral");
+    let oliveGreenPixels = 0;
+    for (let i = 0; i < act2.data.length; i += 4) {
+      const r = act2.data[i] ?? 0;
+      const g = act2.data[i + 1] ?? 0;
+      const b = act2.data[i + 2] ?? 0;
+      if (g > r + 10 && g > b + 20) {
+        oliveGreenPixels += 1;
+      }
+    }
+    expect(oliveGreenPixels).toBe(0);
+  });
 
   it.each(SEABED_SCENES.map((scene) => [scene.theme, scene] as const))(
     "still draws %s as committed",

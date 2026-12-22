@@ -17,7 +17,7 @@ import {
 } from "../../src/render/retro/titleScreenArt.js";
 
 describe("1996 Title Screen 3D artwork and star cursor trail", () => {
-  it("renders and caches the 640x480 Act 1 coral/starfish backdrop with radial and menu vignette", () => {
+  it("renders and caches the 640x480 Act 1 limestone and seashell backdrop with radial and menu vignette", () => {
     const buf = renderTitleBackdropBuffer(640, 480);
     expect(buf.width).toBe(640);
     expect(buf.height).toBe(480);

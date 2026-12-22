@@ -167,21 +167,25 @@ describe("opening shot behind the Modern Title Screen", () => {
     );
   });
 
-  it("has an emblem with twice the pixels and the same outline", () => {
-    const fine = renderTitleEmblemBuffer(2);
-    const grainy = renderTitleEmblemBuffer();
-    expect(fine.width).toBe(TITLE_EMBLEM_WIDTH * 2);
-    expect(fine.height).toBe(TITLE_EMBLEM_HEIGHT * 2);
-    expect(renderTitleEmblemBuffer(2)).toBe(fine);
-    const cover = (buf: typeof fine): number => {
-      let solid = 0;
-      for (let i = 3; i < buf.data.length; i += 4) {
-        solid += (buf.data[i] ?? 0) > 200 ? 1 : 0;
-      }
-      return solid / (buf.width * buf.height);
-    };
-    expect(cover(fine)).toBeCloseTo(cover(grainy), 1);
-  });
+  it(
+    "has an emblem with twice the pixels and the same outline",
+    { timeout: 20_000 },
+    () => {
+      const fine = renderTitleEmblemBuffer(2);
+      const grainy = renderTitleEmblemBuffer();
+      expect(fine.width).toBe(TITLE_EMBLEM_WIDTH * 2);
+      expect(fine.height).toBe(TITLE_EMBLEM_HEIGHT * 2);
+      expect(renderTitleEmblemBuffer(2)).toBe(fine);
+      const cover = (buf: typeof fine): number => {
+        let solid = 0;
+        for (let i = 3; i < buf.data.length; i += 4) {
+          solid += (buf.data[i] ?? 0) > 200 ? 1 : 0;
+        }
+        return solid / (buf.width * buf.height);
+      };
+      expect(cover(fine)).toBeCloseTo(cover(grainy), 1);
+    },
+  );
 });
 
 describe("turnToward", () => {

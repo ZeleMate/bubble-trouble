@@ -145,7 +145,7 @@ uvx pre-commit run --all-files
 ```bash
 # Re-bake the Retro sprite sheets after changing a model in src/render/cast/
 pnpm run sprites:bake       # add `--contact-sheet FILE` for an enlarged overview
-pnpm run seabeds:bake       # redraw every Retro seabed except Act 1
+pnpm run seabeds:bake       # redraw all six Retro seabeds
 ```
 
 ### Modern Frame Budget

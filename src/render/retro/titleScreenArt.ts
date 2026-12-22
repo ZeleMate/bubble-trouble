@@ -203,7 +203,8 @@ function getTitleLetters(): readonly TitleLetter[] {
 
 /** Vector from the nearest point on a letter's centre line to (x, y). */
 function offsetFromStroke(letter: TitleLetter, x: number, y: number): Point {
-  let best: Point = [Number.POSITIVE_INFINITY, 0];
+  let bestX = Number.POSITIVE_INFINITY;
+  let bestY = 0;
   let bestSq = Number.POSITIVE_INFINITY;
   for (const [[x0, y0], [x1, y1]] of letter.segments) {
     const dx = x1 - x0;
@@ -215,10 +216,11 @@ function offsetFromStroke(letter: TitleLetter, x: number, y: number): Point {
     const sq = ox * ox + oy * oy;
     if (sq < bestSq) {
       bestSq = sq;
-      best = [ox, oy];
+      bestX = ox;
+      bestY = oy;
     }
   }
-  return best;
+  return [bestX, bestY];
 }
 
 /** Distance from (x, y) to the nearest letter stroke's centre line, or `limit` if farther. */
@@ -278,7 +280,7 @@ export function getTitleFoamClusterSpec(): readonly TitleFoamBubbleSpec[] {
 export const TITLE_FOAM_BUBBLE_COUNT = getTitleFoamClusterSpec().length;
 
 /**
- * Render and cache the full-bleed Act 1 coral/starfish repeating seabed backdrop
+ * Render and cache the full-bleed Act 1 limestone and seashell repeating seabed backdrop
  * overlaid with a soft radial + bottom-menu vignette.
  */
 export function renderTitleBackdropBuffer(
