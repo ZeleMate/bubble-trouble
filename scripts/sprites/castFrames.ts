@@ -125,6 +125,9 @@ function sprite(
   };
 }
 
+/** Leaves a white ring of Bubble around the stick. */
+const DYNAMITE_SCALE = 0.84;
+
 /** Where Pip looks in each idle frame: 1 is to the left, -1 to the right. */
 const IDLE_GLANCE = [
   0, 0, 0, 0.6, 1, 1, 1, 1, 0.5, 0, 0, -0.5, -1, -1, -1, -1, -1, -0.5, 0, 0, 0,
@@ -152,7 +155,7 @@ const pipIdle = (view: View): readonly Partial<CastPose>[] =>
             heading: BAKED_HEADINGS.up + glance * 1.35,
             gazeX: glance * 0.6,
             lid: BLINK[i - 14] ?? 0.9,
-            scale: 0.95,
+            scale: 0.9,
           }
         : { gazeX: glance * 0.45, lid: BLINK[i - 19] ?? 0.68 }),
     };
@@ -168,6 +171,8 @@ const pipSwim = (view: View): readonly Partial<CastPose>[] =>
   cycle(8, view, (t) => ({
     squash: 0.03 * Math.sin(t * TAU * 2),
     ...faceFor(view, 0.64),
+    // From the side, the tail needs room to swing.
+    scale: view === "h" ? 0.95 : view === "turn_up_h" ? 0.92 : 1,
   }));
 
 /**
@@ -594,15 +599,18 @@ export const CAST_SPRITES: readonly CastSprite[] = [
     { shell: "pearl", sheet: "items" },
   ),
   ...(["std", "super"] as const).flatMap((kind) => [
-    sprite(`dynamite_${kind}_idle`, `dynamite_${kind}`, [{ heading: 0 }], {
-      loops: false,
-      sheet: "items",
-    }),
+    // Dynamite is a wall of the maze like any other, so it sits in a Bubble.
+    sprite(
+      `dynamite_${kind}_idle`,
+      `dynamite_${kind}`,
+      [{ heading: 0, scale: DYNAMITE_SCALE }],
+      { loops: false, shell: "pearl", sheet: "items" },
+    ),
     sprite(
       `dynamite_${kind}_fuse`,
       `dynamite_${kind}`,
-      cycle(8, "h", () => ({ heading: 0, glow: 1 })),
-      { sheet: "items" },
+      cycle(8, "h", () => ({ heading: 0, glow: 1, scale: DYNAMITE_SCALE })),
+      { shell: "pearl", sheet: "items" },
     ),
   ]),
   ...(["p", "e", "a", "r", "l"] as const).map((letter) =>

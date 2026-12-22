@@ -24,6 +24,7 @@ const BASE_PIP: PlannedPip3d = {
   statusColor: null,
   isInvisible: false,
   celebrating: false,
+  cheer: 0,
 };
 
 const BASE_ENEMY: PlannedEnemy3d = {
@@ -40,6 +41,7 @@ const BASE_ENEMY: PlannedEnemy3d = {
   trappedWarning: false,
   telegraphKind: null,
   telegraphIntensity: 0,
+  dread: 0,
 };
 
 const BASE_BOSS: PlannedBoss3d = {
@@ -56,6 +58,46 @@ const BASE_BOSS: PlannedBoss3d = {
 };
 
 describe("castPosePlanner", () => {
+  it("lets Pip grin over a hit, whatever Pip is doing", () => {
+    for (const animState of ["idle", "move"] as const) {
+      const calm = planPipCastPose({ ...BASE_PIP, animState }, 1, false);
+      const happy = planPipCastPose(
+        { ...BASE_PIP, animState, cheer: 1 },
+        1,
+        false,
+      );
+      expect(happy.mouth).toBeCloseTo(1);
+      expect(happy.lid).toBeCloseTo(1);
+      expect(happy.mouth).toBeGreaterThan(calm.mouth ?? 1);
+    }
+    const cheering = { ...BASE_PIP, cheer: 1 };
+    expect(planPipCastPose(cheering, 1, true)).toEqual(
+      planPipCastPose(BASE_PIP, 1, true),
+    );
+    const dying = { ...BASE_PIP, animState: "dying" as const };
+    expect(planPipCastPose({ ...dying, cheer: 1 }, 1, false)).toEqual(
+      planPipCastPose(dying, 1, false),
+    );
+  });
+
+  it("makes Enemies panic at a Bubble on its way, and stare when they fly off", () => {
+    const calm = planEnemyCastPose(BASE_ENEMY, 1, false);
+    const scared = planEnemyCastPose({ ...BASE_ENEMY, dread: 1 }, 1, false);
+    expect(scared.lid).toBe(1);
+    expect(scared.mouth).toBe(1);
+    expect(scared.lidTilt).toBeGreaterThan(calm.lidTilt ?? 0);
+    expect(planEnemyCastPose({ ...BASE_ENEMY, dread: 1 }, 1, true)).toEqual(
+      planEnemyCastPose(BASE_ENEMY, 1, true),
+    );
+    const flying = planEnemyCastPose(
+      { ...BASE_ENEMY, lifecycle: "eliminated", dread: 1 },
+      1,
+      false,
+    );
+    expect(flying.lid).toBe(1);
+    expect(flying.raise).toBeGreaterThan(0.8);
+  });
+
   it("plans expressive Pip poses across idle, blinks, move banking, puffed push, celebration, dying, and reduced motion", () => {
     // Idle glance & blink window
     const idleOpen = planPipCastPose(BASE_PIP, 1.0, false);

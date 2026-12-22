@@ -4,11 +4,32 @@ import {
   smoothstep,
   type CastMaterialFactory,
 } from "./castModel.js";
-import { createSoftBody } from "./castParts.js";
+import { createSoftBody, fibonacciDirections } from "./castParts.js";
 
 /** Radius that nearly fills a tile when the creature inside is drawn at `TRAPPED_CAST_SCALE`. */
 export const BUBBLE_SHELL_RADIUS = 1.33;
 export const TRAPPED_CAST_SCALE = 0.72;
+
+/** Round pale and lilac patches in the skin of a pearl, each with a size and a sign. */
+const PATCHES = fibonacciDirections(46).map(([x, y, z], i) => ({
+  // Pushed off the even grid, so no rows show.
+  x: x + Math.sin(i * 12.9) * 0.2,
+  y: y + Math.sin(i * 78.2) * 0.2,
+  z: z + Math.sin(i * 37.7) * 0.2,
+  tightness: 14 + ((i * 7) % 5) * 7,
+  sign: i % 2 === 0 ? 1 : -1,
+}));
+
+/** Cloudiness of a pearl at a place on the unit sphere, from -1 (white) to 1 (lilac). */
+export function pearlCloud(x: number, y: number, z: number): number {
+  let sum = 0;
+  for (const patch of PATCHES) {
+    const distance =
+      (x - patch.x) ** 2 + (y - patch.y) ** 2 + (z - patch.z) ** 2;
+    sum += patch.sign * Math.exp(-patch.tightness * distance);
+  }
+  return Math.min(1, Math.max(-1, sum * 1.5));
+}
 
 /** Milky bubble seen from inside, so a trapped creature shows in front of its far wall. */
 export function createBubbleShell(
@@ -79,7 +100,7 @@ export function createHatchingShell(
   };
 }
 
-/** Marbled pearl bubble, open at the front, for showing off what is inside. */
+/** Pale pearl bubble, open at the front, for showing off what is inside. */
 export function createPearlShell(
   material: CastMaterialFactory = createPhongCastMaterial,
 ): Group {
@@ -87,27 +108,30 @@ export function createPearlShell(
   root.name = "cast_pearl_shell";
   const lining = createSoftBody(64, 48);
   lining.reshape((x, y, z, out) =>
-    out.set(x, y, z).multiplyScalar(BUBBLE_SHELL_RADIUS * 0.995),
+    out.set(x, y, z).multiplyScalar(BUBBLE_SHELL_RADIUS * 0.965),
   );
-  const pale = new Color("#f6f0ff");
-  const vein = new Color("#8f86d8");
-  const blush = new Color("#ffc4e6");
+  const white = new Color("#ffffff");
+  const lilac = new Color("#c6c6fb");
+  const shade = new Color("#8f8ede");
   lining.paint((x, y, z, out) => {
-    // Folding one wave into another gives wandering veins, as on the Bubbles.
-    const fold = Math.sin(y * 3.1 + Math.sin(z * 2.7 + x * 2) * 1.7);
-    const line = 1 - Math.abs(Math.sin(x * 2.6 + fold * 1.5));
     out
-      .copy(pale)
-      .lerp(blush, 0.35 * (0.5 + 0.5 * fold))
-      .lerp(vein, smoothstep(0.55, 1, line) * 0.8);
+      .copy(white)
+      .lerp(lilac, smoothstep(-0.75, 0.75, pearlCloud(x, y, z)))
+      .lerp(shade, smoothstep(0.35, 1, x * 0.5 - y * 0.62) * 0.7);
   });
+  // Unlit, because a Bubble is the brightest thing on the floor.
   const surface = material({
-    role: "bubble",
-    color: "#f6f0ff",
-    gloss: 0.3,
+    role: "glow",
+    color: "#ffffff",
+    gloss: 0,
     vertexColors: true,
   });
   surface.side = BackSide;
-  root.add(new Mesh(lining.geometry, surface));
+  const rim = material({ role: "glow", color: "#1e1c68", gloss: 0 });
+  rim.side = BackSide;
+  root.add(
+    new Mesh(lining.geometry, surface),
+    new Mesh(new SphereGeometry(BUBBLE_SHELL_RADIUS * 1.002, 48, 32), rim),
+  );
   return root;
 }

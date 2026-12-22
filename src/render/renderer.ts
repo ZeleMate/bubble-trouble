@@ -7,6 +7,8 @@ export interface RenderFrame {
   readonly alpha: number;
   readonly events: readonly SimEvent[];
   readonly simSpeedMultiplier?: number;
+  /** Nobody is playing yet: Modern shows its opening shot behind the Title Screen. */
+  readonly openingShot?: boolean;
 }
 
 /** Supported camera viewing modes across the Modern 3D renderer and UI settings. */

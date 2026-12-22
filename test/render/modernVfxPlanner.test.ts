@@ -86,8 +86,11 @@ function createFakeMaterials(): {
   const floor = new MeshStandardMaterial({ color: "#ffffff" }) as never;
   const wall = new MeshStandardMaterial({ color: "#ffffff" }) as never;
   const innerWall = new MeshStandardMaterial({ color: "#ffffff" }) as never;
-  const coralSss = new MeshStandardMaterial({ color: "#ffffff" }) as never;
-  const kelpSway = new MeshStandardMaterial({ color: "#ffffff" }) as never;
+  const reefSolid = new MeshStandardMaterial({ color: "#ffffff" }) as never;
+  const reefFlora = new MeshStandardMaterial({ color: "#ffffff" }) as never;
+  const seabedSand = new MeshStandardMaterial({ color: "#ffffff" }) as never;
+  const toyGlow = new MeshStandardMaterial({ color: "#ffffff" }) as never;
+  const airBead = new MeshBasicMaterial({ color: "#ffffff" }) as never;
   const canopy = new MeshBasicMaterial({ color: "#ffffff" }) as never;
   const godRay = new MeshBasicMaterial({ color: "#ffffff" }) as never;
   const current = new MeshBasicMaterial({ color: "#74F2FF" }) as never;
@@ -126,12 +129,18 @@ function createFakeMaterials(): {
     reefCausticsFloor: floor,
     reefCausticsWall: wall,
     reefCausticsInnerWall: innerWall,
-    coralSss,
-    kelpSway,
+    sunlight: uCamPos,
+    reefSolid,
+    reefFlora,
+    seabedSand,
+    planktonGlow: airBead,
+    fireball: toyGlow,
+    airBead,
+    toyGlow,
     snellsWindowCanopy: canopy,
     godRayCurtain: godRay,
-    mantaGlide: coralSss,
-    fishSwim: coralSss,
+    mantaGlide: reefSolid,
+    fishSwim: reefSolid,
     aimThread,
     aimTargetRipple,
     telegraphFissure,
@@ -146,6 +155,8 @@ function createFakeMaterials(): {
       uPipPos.value.set(pipPos.x, pipPos.y, pipPos.z);
     },
     setAimThreadBounceAccent: () => undefined,
+    setReefPulses: () => undefined,
+    setSunlight: () => undefined,
     update: () => {
       updates += 1;
     },
@@ -157,8 +168,11 @@ function createFakeMaterials(): {
       (floor as unknown as MeshStandardMaterial).dispose();
       (wall as unknown as MeshStandardMaterial).dispose();
       (innerWall as unknown as MeshStandardMaterial).dispose();
-      (coralSss as unknown as MeshStandardMaterial).dispose();
-      (kelpSway as unknown as MeshStandardMaterial).dispose();
+      (reefSolid as unknown as MeshStandardMaterial).dispose();
+      (reefFlora as unknown as MeshStandardMaterial).dispose();
+      (seabedSand as unknown as MeshStandardMaterial).dispose();
+      (toyGlow as unknown as MeshStandardMaterial).dispose();
+      (airBead as unknown as MeshBasicMaterial).dispose();
       (canopy as unknown as MeshBasicMaterial).dispose();
       (godRay as unknown as MeshBasicMaterial).dispose();
       (aimThread as unknown as MeshBasicMaterial).dispose();
@@ -991,7 +1005,7 @@ describe("Modern 3D VFX planner and ModernRenderer", () => {
       planktonInst instanceof InstancedMesh
     ) {
       expect(mantasInst.count).toBe(3);
-      expect(fishInst.count).toBe(24);
+      expect(fishInst.count).toBe(92);
       expect(planktonInst.count).toBe(48);
     }
 
@@ -2819,13 +2833,13 @@ describe("Modern 3D VFX planner and ModernRenderer", () => {
       expect(intensities[0]).toBeCloseTo(0.18, 2);
       expect(intensities[1]).toBeGreaterThan(0.95);
 
-      const pipTail = scene.getObjectByName("pip_tail_fin");
+      const pipTail = scene.getObjectByName("pip_tail_fin_right");
       expect(pipTail).toBeInstanceOf(Mesh);
       if (
         !(pipTail instanceof Mesh) ||
         !(pipTail.material instanceof MeshStandardNodeMaterial)
       ) {
-        throw new Error("Expected pip_tail_fin MeshStandardNodeMaterial");
+        throw new Error("Expected pip_tail_fin_right MeshStandardNodeMaterial");
       }
       expect(pipTail.material).not.toBe(nodeFinMat);
       expect(pipTail.material.opacity).toBeCloseTo(0.78, 2);

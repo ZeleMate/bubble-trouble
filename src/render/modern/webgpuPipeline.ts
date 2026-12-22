@@ -1,15 +1,12 @@
 import {
-  ACESFilmicToneMapping,
   BackSide,
+  BufferAttribute,
   Color,
-  CylinderGeometry,
-  DoubleSide,
   Mesh,
   MeshBasicMaterial,
-  PlaneGeometry,
+  NeutralToneMapping,
   Scene,
-  type BufferGeometry,
-  type Material,
+  SphereGeometry,
   type PerspectiveCamera,
 } from "three";
 import { ao } from "three/addons/tsl/display/GTAONode.js";
@@ -29,6 +26,7 @@ import {
   FALLBACK_VIEWPORT_HEIGHT,
   FALLBACK_VIEWPORT_WIDTH,
 } from "./cameraPlanner.js";
+import { smoothRamp } from "./meshSketch.js";
 import {
   resolveQualityPreset,
   resolveSceneResolutionScale,
@@ -47,10 +45,14 @@ const {
   renderOutput,
   rtt,
   screenUV,
+  smoothstep,
 } = TSL;
 
 /** In stops below FSR1's maximum sharpening; higher is softer. */
-const FSR1_SHARPNESS = 0.2;
+const FSR1_SHARPNESS = 0.7;
+
+/** Share of the light that is missing in the corners of the picture. */
+const VIGNETTE = 0.42;
 
 /** Imperative WebGPU / WebGL2 pipeline seam allowing headless testing of ModernRenderer. */
 export interface ModernRenderBackend {
@@ -65,129 +67,83 @@ export interface ModernRenderBackend {
   dispose(): void;
 }
 
+/** Height of a ripple in the reflected water surface, from 0 to 1. */
+function surfaceRipple(x: number, z: number): number {
+  return (
+    0.5 +
+    0.25 * Math.sin(x * 1.9 + Math.sin(z * 1.3) * 1.6) +
+    0.25 * Math.sin(z * 2.3 + Math.sin(x * 1.1) * 1.9)
+  );
+}
+
+/**
+ * Bake what shiny things reflect: water that brightens towards a rippled window of
+ * daylight overhead, dark reef along the horizon, and sand that throws warm light back up.
+ */
 function buildBiomeStudioEnv(
   pmremGenerator: PMREMGenerator,
   palette: ModernThemePalette,
 ): CubeRenderTarget {
   const envScene = new Scene();
-  envScene.background = new Color(palette.iblNadirColor);
+  const zenith = new Color(palette.iblZenithColor);
+  const horizon = new Color(palette.iblHorizonColor);
+  const nadir = new Color(palette.iblNadirColor);
+  const sand = new Color(palette.seabed);
+  const warm = new Color(palette.iblWarmBounceColor);
+  const cool = new Color(palette.iblCoolBounceColor);
 
-  const geometries: BufferGeometry[] = [];
-  const materials: Material[] = [];
-
-  const addPanel = (
-    geo: BufferGeometry,
-    colorHex: string,
-    hdrGain: number,
-    px: number,
-    py: number,
-    pz: number,
-    rx: number,
-    ry: number,
-    side: typeof DoubleSide | typeof BackSide = DoubleSide,
-  ): void => {
-    const color = new Color(colorHex).multiplyScalar(hdrGain);
-    const mat = new MeshBasicMaterial({ color, side });
-    const mesh = new Mesh(geo, mat);
-    mesh.position.set(px, py, pz);
-    mesh.rotation.set(rx, ry, 0);
-    envScene.add(mesh);
-    geometries.push(geo);
-    materials.push(mat);
-  };
-
-  // Dark abyssal nadir floor
-  addPanel(
-    new PlaneGeometry(40, 40),
-    palette.iblNadirColor,
-    1,
-    0,
-    -8,
-    0,
-    -Math.PI / 2,
-    0,
-  );
-
-  // Deep underwater horizon ring
-  addPanel(
-    new CylinderGeometry(18, 18, 14, 24, 1, true),
-    palette.iblHorizonColor,
-    1,
-    0,
-    1,
-    0,
-    0,
-    0,
-    BackSide,
-  );
-
-  // 3 crisp Snell's-window overhead specular strips for sharp glass & bronze highlights
-  // without flooding the PMREM diffuse irradiance mip levels
-  for (const offsetZ of [-3.5, 0, 3.5]) {
-    addPanel(
-      new PlaneGeometry(8, 1.15),
-      palette.iblZenithColor,
-      2.2,
-      0,
-      12,
-      offsetZ,
-      Math.PI / 2,
-      0,
-    );
+  const dome = new SphereGeometry(20, 96, 64);
+  const position = dome.getAttribute("position");
+  const colors = new Float32Array(position.count * 3);
+  const color = new Color();
+  const mark = new Color();
+  for (let i = 0; i < position.count; i += 1) {
+    const x = position.getX(i) / 20;
+    const y = position.getY(i) / 20;
+    const z = position.getZ(i) / 20;
+    if (y >= 0) {
+      color.lerpColors(horizon, zenith, smoothRamp(0.05, 0.85, y) * 0.75);
+      const ripple = surfaceRipple(x * 7, z * 7);
+      const window = smoothRamp(0.74, 0.88, y + (ripple - 0.5) * 0.12);
+      color.lerp(mark.copy(zenith).multiplyScalar(2.6 + ripple * 2.2), window);
+      const angle = Math.atan2(z, x);
+      const reef =
+        0.1 +
+        0.09 * Math.sin(angle * 5 + 1) +
+        0.06 * Math.sin(angle * 11) +
+        0.03 * Math.sin(angle * 23);
+      color.lerp(mark.copy(nadir).multiplyScalar(0.8), y < reef ? 0.75 : 0);
+      // Lamps and lit coral show as soft spots left and right.
+      const glow = smoothRamp(
+        0.32,
+        0.02,
+        Math.hypot(Math.abs(x) - 0.96, y - 0.14),
+      );
+      color.lerp(mark.copy(warm).multiplyScalar(1.7), glow);
+      const chill = smoothRamp(
+        0.36,
+        0.02,
+        Math.hypot(Math.abs(z) - 0.95, y - 0.24),
+      );
+      color.lerp(mark.copy(cool).multiplyScalar(1.2), chill * 0.8);
+    } else {
+      color.lerpColors(nadir, sand, smoothRamp(0.05, 0.6, -y) * 0.42);
+    }
+    color.toArray(colors, i * 3);
   }
-
-  // Slim warm lateral brazier accent strips (left/right) and cool abyssal accent strips (fore/aft)
-  addPanel(
-    new PlaneGeometry(7, 2.2),
-    palette.iblWarmBounceColor,
-    1.15,
-    -15,
-    2.5,
-    0,
-    0,
-    Math.PI / 2,
-  );
-  addPanel(
-    new PlaneGeometry(7, 2.2),
-    palette.iblWarmBounceColor,
-    1.05,
-    15,
-    2.5,
-    0,
-    0,
-    -Math.PI / 2,
-  );
-  addPanel(
-    new PlaneGeometry(7, 2.2),
-    palette.iblCoolBounceColor,
-    0.95,
-    0,
-    2.5,
-    -15,
-    0,
-    0,
-  );
-  addPanel(
-    new PlaneGeometry(7, 2.2),
-    palette.iblCoolBounceColor,
-    0.95,
-    0,
-    2.5,
-    15,
-    0,
-    Math.PI,
-  );
+  dome.setAttribute("color", new BufferAttribute(colors, 3));
+  const material = new MeshBasicMaterial({
+    vertexColors: true,
+    side: BackSide,
+  });
+  envScene.add(new Mesh(dome, material));
 
   try {
     return pmremGenerator.fromScene(envScene, 0.04);
   } finally {
     envScene.clear();
-    for (const geo of geometries) {
-      geo.dispose();
-    }
-    for (const mat of materials) {
-      mat.dispose();
-    }
+    dome.dispose();
+    material.dispose();
   }
 }
 
@@ -218,7 +174,8 @@ export async function createWebGpuRenderBackend(
     antialias: hasWebGpu,
     powerPreference: "high-performance",
   });
-  renderer.toneMapping = ACESFilmicToneMapping;
+  // Keeps corals and Pip as colourful in bright light as they are in the shade.
+  renderer.toneMapping = NeutralToneMapping;
   renderer.toneMappingExposure = 1.1;
 
   await renderer.init();
@@ -286,6 +243,12 @@ export async function createWebGpuRenderBackend(
       disposableNodes.push(bloomPass);
       composed = scenePassColor.add(bloomPass);
     }
+
+    // Dimmer corners draw the eye to the Arena.
+    const fromMiddle = screenUV.sub(0.5).length();
+    composed = composed.mul(
+      smoothstep(0.38, 0.86, fromMiddle).mul(VIGNETTE).oneMinus(),
+    );
 
     if (preset.gtaoEnabled) {
       // Occlusion is computed at half resolution from opaque surfaces, so this pass

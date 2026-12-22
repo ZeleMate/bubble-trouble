@@ -2321,6 +2321,42 @@ describe("createClassicMacGameHost", () => {
     host.dispose();
   });
 
+  it("keeps the Modern reef alive behind the Title Screen, but not the Retro Arena", async () => {
+    const container = document.createElement("div");
+    const fake = createFakeRenderer();
+    const host = createClassicMacGameHost({
+      container,
+      initialScreen: "title",
+      audioSink: new NullAudioSink(),
+      createRendererImpl: () => Promise.resolve(fake.renderer),
+      requestFrame: () => 1,
+      cancelFrame: vi.fn(),
+      windowTarget: createFakeWindowTarget().target,
+    });
+    await host.start();
+    const openingFrames = (): number =>
+      fake.frames.filter((frame) => frame.openingShot === true).length;
+
+    host.stepFrame(0);
+    host.stepFrame(20);
+    expect(openingFrames()).toBe(0);
+
+    await host.setRenderer("modern");
+    host.stepFrame(40);
+    host.stepFrame(60);
+    expect(openingFrames()).toBe(2);
+    expect(host.getState().tick).toBe(0);
+    expect(
+      container.querySelector('[data-testid="title-btn-classic"] svg'),
+    ).not.toBeNull();
+
+    mustButton(container, '[data-testid="title-btn-classic"]').click();
+    host.stepFrame(80);
+    host.stepFrame(100);
+    expect(openingFrames()).toBe(2);
+    host.dispose();
+  });
+
   it("supports initialScreen='title', pauses sim ticks behind the Title Screen, preserves state across Retro/Modern swaps, and never re-opens mid-Run", async () => {
     const container = document.createElement("div");
     const fakeWin = createFakeWindowTarget();

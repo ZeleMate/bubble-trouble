@@ -5,6 +5,7 @@ import {
   FrontSide,
   Vector2,
   Vector3,
+  Vector4,
 } from "three";
 import { voronoi2d } from "three/addons/tsl/math/voronoiNoise.js";
 import {
@@ -12,14 +13,20 @@ import {
   attribute,
   clamp,
   cos,
+  diffuseColor,
   dot,
+  exp,
   float,
   fract,
   instanceIndex,
   length,
   max,
   mix,
+  mx_noise_float,
+  normalGeometry,
+  normalLocal,
   normalView,
+  normalWorld,
   normalize,
   positionGeometry,
   positionLocal,
@@ -29,8 +36,10 @@ import {
   reflectVector,
   sin,
   smoothstep,
+  texture,
   uniform,
   uv,
+  varying,
   vec2,
   vec3,
 } from "three/tsl";
@@ -42,6 +51,7 @@ import {
   type Node,
   type UniformNode,
 } from "three/webgpu";
+import { CAUSTIC_PEAK } from "./causticTexture.js";
 import type { Vec3Tuple } from "./cameraPlanner.js";
 import {
   BUBBLE_PEARLS,
@@ -50,6 +60,11 @@ import {
   type ModernThemePalette,
   type QualityPresetConfig,
 } from "./palette3d.js";
+import {
+  MAX_REEF_PULSES,
+  REEF_PULSE_WIDTH,
+  type PlannedReefPulse,
+} from "./reefPulse.js";
 import type { ProceduralPbrTextureSet } from "./proceduralTextures.js";
 
 export type TslMaterialFamilyId =
@@ -59,7 +74,7 @@ export type TslMaterialFamilyId =
   | "BiolumEmissiveMaterial";
 
 /**
- * 4 shared TSL material families driving bubbles, chromatic Voronoi reef caustics,
+ * Shared TSL material families driving bubbles, sunlight with caustics, the living reef,
  * current chevrons, camera-ray proximity fade, and selective HDR bioluminescent bloom
  * across WebGPU and WebGL2 fallback.
  */
@@ -76,8 +91,14 @@ export interface SharedTslMaterials {
   readonly reefCausticsFloor: MeshStandardNodeMaterial;
   readonly reefCausticsWall: MeshStandardNodeMaterial;
   readonly reefCausticsInnerWall: MeshStandardNodeMaterial;
-  readonly coralSss: MeshStandardNodeMaterial;
-  readonly kelpSway: MeshStandardNodeMaterial;
+  /** Light of the sun after the waves have focused it, for `DirectionalLight.colorNode`. */
+  readonly sunlight: Node<"vec3">;
+  /** Rock, ruins and stony corals: vertex colours times the instance tint. */
+  readonly reefSolid: MeshStandardNodeMaterial;
+  /** Thin and soft growth that moves in the current and lets light through. */
+  readonly reefFlora: MeshStandardNodeMaterial;
+  readonly seabedSand: MeshStandardNodeMaterial;
+  readonly planktonGlow: MeshBasicNodeMaterial;
   readonly snellsWindowCanopy: MeshBasicNodeMaterial;
   readonly godRayCurtain: MeshBasicNodeMaterial;
   readonly mantaGlide: MeshStandardNodeMaterial;
@@ -91,8 +112,18 @@ export interface SharedTslMaterials {
   readonly magmaCaldera: MeshBasicNodeMaterial;
   readonly currentFlow: MeshBasicNodeMaterial;
   readonly biolumEmissive: MeshStandardNodeMaterial;
+  /** Billows of a blast. Reads the instance attribute `puff`: heat, erosion, seed, size. */
+  readonly fireball: MeshStandardNodeMaterial;
+  /** Small air bubbles, in the colour of the instance. */
+  readonly airBead: MeshBasicNodeMaterial;
+  /** Stars, shell splinters and embers that glow in the colour of the instance. */
+  readonly toyGlow: MeshStandardNodeMaterial;
   setCameraRayTargets(camPos: Vec3Tuple, pipPos: Vec3Tuple): void;
   setAimThreadBounceAccent(isBounce: boolean): void;
+  /** Waves of light that run over the Arena and through the reef. */
+  setReefPulses(pulses: readonly PlannedReefPulse[]): void;
+  /** `direction` points from the scene to the sun. */
+  setSunlight(color: Color, intensity: number, direction: Vector3): void;
   update(
     elapsedSec: number,
     palette: ModernThemePalette,
@@ -126,6 +157,68 @@ export function createCameraRayFadeNode(
 }
 
 /**
+ * Fire that boils: noise pushes the surface out into lumps, the lumps are the hottest, and
+ * the billow cools from white over orange to smoke before it is eaten away.
+ */
+function createFireballMaterial(
+  uTime: UniformNode<"float">,
+): MeshStandardNodeMaterial {
+  const mat = new MeshStandardNodeMaterial({ roughness: 1, metalness: 0 });
+  mat.name = "FireballMaterial";
+  const puff = attribute<"vec4">("puff", "vec4");
+  const heat = varying(puff.x);
+  const erosion = varying(puff.y);
+  const drift = vec3(
+    puff.z,
+    puff.z.mul(0.37).sub(uTime.mul(1.7)),
+    puff.z.mul(1.9),
+  );
+  const lumps = mx_noise_float(positionGeometry.mul(2.1).add(drift))
+    .abs()
+    .oneMinus();
+  const height = varying(lumps);
+  mat.positionNode = positionLocal.add(
+    normalLocal.mul(lumps.sub(0.72).mul(puff.w.mul(0.85))),
+  );
+  const detail = mx_noise_float(
+    positionWorld.mul(4.3).add(vec3(0, uTime.mul(-2.2), 0)),
+  );
+  const facing = dot(normalView, positionViewDirection).abs();
+  const glow = heat
+    .mul(1.25)
+    .add(height.sub(0.72).mul(1.5))
+    .add(detail.mul(0.16))
+    .sub(facing.oneMinus().mul(0.42));
+  const flame = mix(
+    mix(
+      vec3(0.22, 0.012, 0.004),
+      vec3(1.0, 0.17, 0.015),
+      smoothstep(0.12, 0.42, glow),
+    ),
+    mix(
+      vec3(1.0, 0.52, 0.06),
+      vec3(1.0, 0.9, 0.58),
+      smoothstep(0.78, 1.12, glow),
+    ),
+    smoothstep(0.42, 0.74, glow),
+  );
+  mat.colorNode = mix(
+    vec3(0.17, 0.13, 0.2),
+    vec3(0, 0, 0),
+    smoothstep(0.1, 0.4, glow),
+  );
+  mat.emissiveNode = flame.mul(smoothstep(0.02, 0.36, glow)).mul(1.35);
+  mat.opacityNode = detail
+    .mul(0.5)
+    .add(height.mul(0.55))
+    .add(0.25)
+    .sub(erosion.mul(1.25))
+    .add(0.5);
+  mat.alphaTest = 0.5;
+  return mat;
+}
+
+/**
  * On High the pearls are opaque, because ambient occlusion only sees opaque surfaces. One
  * that hides Pip fades by covering fewer samples of each pixel. Balanced has no ambient
  * occlusion, and may have no multisampling, so the pearls blend there.
@@ -156,7 +249,6 @@ export function createSharedTslMaterials(
   const uCausticLayers = uniform(initialLayers);
   const uFlowColor = uniform(new Color(initialPalette.currentColor));
   const uBiolumColor = uniform(new Color(initialPalette.spawnerGlow));
-  const uCoralAccentColor = uniform(new Color(initialPalette.coralAccent));
   const uCanopyColor = uniform(new Color(initialPalette.canopyColor));
   const uGodRayColor = uniform(new Color(initialPalette.godRayColor));
   const canopyKindValue = (kind: ModernThemePalette["canopyKind"]): number =>
@@ -167,6 +259,86 @@ export function createSharedTslMaterials(
   const uCamPos = uniform(new Vector3(0, 24, 24));
   const uPipPos = uniform(new Vector3(0, 0.45, 4));
   const cameraRayFadeNode = createCameraRayFadeNode(uCamPos, uPipPos);
+
+  // 0. Sunlight. Waves focus it into a net of bright lines, projected along the light, so
+  // the net falls on everything the sun reaches and bends over whatever it hits.
+  const uSunRadiance = uniform(new Color(1, 1, 1));
+  const uSunDirection = uniform(new Vector3(0.4, 0.85, 0.3).normalize());
+  const flow = uTime.mul(uMotionEnabled);
+  const caustics = textures?.caustics;
+  const sampleCaustics = (at: Node<"vec2">): Node<"vec3"> =>
+    caustics === undefined
+      ? vec3(1, 1, 1)
+      : texture(caustics, at).rgb.mul(CAUSTIC_PEAK);
+  const onWaterPlane = vec2(positionWorld.x, positionWorld.z).sub(
+    vec2(uSunDirection.x, uSunDirection.z).mul(
+      positionWorld.y.div(uSunDirection.y),
+    ),
+  );
+  /** Slow bending of the net, so it looks alive instead of sliding past. */
+  const wobble = (at: Node<"vec2">, phase: number): Node<"vec2"> =>
+    vec2(
+      sin(at.y.mul(1.1).add(flow.mul(0.9)).add(phase)),
+      sin(
+        at.x
+          .mul(1.3)
+          .sub(flow.mul(0.76))
+          .add(phase * 1.7),
+      ),
+    ).mul(0.16);
+  const netA = sampleCaustics(
+    onWaterPlane
+      .add(wobble(onWaterPlane, 0))
+      .mul(0.2)
+      .add(vec2(flow.mul(0.011), flow.mul(0.007))),
+  );
+  const netB = sampleCaustics(
+    vec2(
+      onWaterPlane.x.mul(0.78).sub(onWaterPlane.y.mul(0.62)),
+      onWaterPlane.x.mul(0.62).add(onWaterPlane.y.mul(0.78)),
+    )
+      .add(wobble(onWaterPlane, 2.4))
+      .mul(0.155)
+      .sub(vec2(flow.mul(0.008), flow.mul(0.012))),
+  );
+  const net =
+    initialPreset.causticLayers >= 2
+      ? mix(netA, netA.add(netB).mul(0.5), smoothstep(1.2, 1.8, uCausticLayers))
+      : netA;
+  // The net stays faint on the Arena floor, where it must not hide a threat.
+  const insideArena = smoothstep(9.2, 7.9, abs(positionWorld.x)).mul(
+    smoothstep(6.7, 5.4, abs(positionWorld.z)),
+  );
+  const netStrength = uCausticIntensity.mul(
+    mix(uCausticOuterGain, uCausticArenaGain, insideArena),
+  );
+  const sunlight = net
+    .mul(uCausticTint)
+    .sub(1)
+    .mul(netStrength)
+    .add(1)
+    .mul(uSunRadiance);
+
+  // Waves that big moments send out: where each one is, and how brightly it lights this point.
+  const pulseUniforms = Array.from({ length: MAX_REEF_PULSES }, () => ({
+    /** x, z, radius and strength. */
+    place: uniform(new Vector4(0, 0, 0, 0)),
+    color: uniform(new Color(0, 0, 0)),
+  }));
+  const pulseFront = (
+    at: Node<"vec2">,
+    place: UniformNode<"vec4">,
+  ): Node<"float"> => {
+    const offset = length(at.sub(place.xy)).sub(place.z).div(REEF_PULSE_WIDTH);
+    return exp(offset.mul(offset).negate()).mul(place.w);
+  };
+  let pulseGlow: Node<"vec3"> = vec3(0, 0, 0);
+  let pulseLight: Node<"float"> = float(0);
+  for (const { place, color } of pulseUniforms) {
+    const front = pulseFront(vec2(positionWorld.x, positionWorld.z), place);
+    pulseLight = pulseLight.add(front);
+    pulseGlow = pulseGlow.add(color.mul(front));
+  }
 
   // 1. BubblePearlMaterial: a solid, milky core with a coloured rim. Bubbles are the walls
   // of the maze, so they have to stand out from the floor in every camera.
@@ -187,40 +359,59 @@ export function createSharedTslMaterials(
     reflectVector.y.add(windowRipple),
   );
 
+  // Nacre: soft bands of colour that wind around the pearl and shift with the view. They
+  // follow the surface, so a rolling Bubble is seen to roll.
+  const onPearl = normalGeometry;
+  const swirl = sin(
+    onPearl.y
+      .mul(4.2)
+      .add(sin(onPearl.x.mul(3.4).add(0.8)).mul(1.5))
+      .add(sin(onPearl.z.mul(4.1).add(onPearl.x.mul(1.9))).mul(1.2)),
+  );
+  const filmPhase = facing.mul(0.85).add(swirl.mul(0.24));
+  const TURN = Math.PI * 2;
+  const film = vec3(
+    cos(filmPhase.mul(TURN)),
+    cos(filmPhase.sub(0.33).mul(TURN)),
+    cos(filmPhase.sub(0.67).mul(TURN)),
+  );
+  const milk = swirl.mul(0.5).add(0.5);
+
   const buildPearlMat = (
     coreHex: string,
     rimHex: string,
+    filmStrength: number,
   ): MeshPhysicalNodeMaterial => {
     const core = new Color(coreHex);
     const rim = new Color(rimHex);
     const mat = new MeshPhysicalNodeMaterial({
       color: coreHex,
       side: FrontSide,
-      roughness: 0.32,
+      roughness: 0.3,
       metalness: 0,
-      clearcoatRoughness: 0.08,
+      clearcoatRoughness: 0.04,
     });
     applyPearlMode(mat, initialPreset.bubbleMaterialMode);
     mat.name = `BubblePearlMaterial_${coreHex}`;
-    const surface = mix(
-      vec3(core.r, core.g, core.b),
-      vec3(rim.r, rim.g, rim.b),
-      pearlRim,
-    );
+    const nacre = vec3(core.r, core.g, core.b)
+      .mul(milk.mul(0.2).add(0.88))
+      .mul(film.mul(filmStrength).add(1));
+    const surface = mix(nacre, vec3(rim.r, rim.g, rim.b), pearlRim);
     mat.colorNode = surface;
     // Light passing through the milk keeps the shaded side from going dark.
     mat.emissiveNode = surface
       .mul(PEARL_GLOW)
-      .add(uCanopyColor.mul(windowReflection.mul(0.55)));
+      .add(film.mul(0.5).add(0.5).mul(pearlRim.mul(filmStrength)))
+      .add(uCanopyColor.mul(windowReflection.mul(0.4)));
     mat.opacityNode = cameraRayFadeNode;
     return mat;
   };
 
   const bubbleTiers = {
-    0: buildPearlMat(BUBBLE_PEARLS[0].core, BUBBLE_PEARLS[0].rim),
-    1: buildPearlMat(BUBBLE_PEARLS[1].core, BUBBLE_PEARLS[1].rim),
-    2: buildPearlMat(BUBBLE_PEARLS[2].core, BUBBLE_PEARLS[2].rim),
-    3: buildPearlMat(BUBBLE_PEARLS[3].core, BUBBLE_PEARLS[3].rim),
+    0: buildPearlMat(BUBBLE_PEARLS[0].core, BUBBLE_PEARLS[0].rim, 0.13),
+    1: buildPearlMat(BUBBLE_PEARLS[1].core, BUBBLE_PEARLS[1].rim, 0.1),
+    2: buildPearlMat(BUBBLE_PEARLS[2].core, BUBBLE_PEARLS[2].rim, 0.1),
+    3: buildPearlMat(BUBBLE_PEARLS[3].core, BUBBLE_PEARLS[3].rim, 0.07),
   } as const;
 
   // Clear glass for a Bubble with an Enemy inside, which has to stay visible.
@@ -248,125 +439,92 @@ export function createSharedTslMaterials(
   const trappedShell = buildGlassMat(MODERN_ENTITY_COLORS.trappedShell);
   const incubatingShell = buildGlassMat(MODERN_ENTITY_COLORS.incubatingShell);
 
-  // 2. ReefCausticsMaterial (dual-scale chromatic-dispersion Voronoi caustics + wet-stone PBR maps)
+  // 2. ReefCausticsMaterial: cut stone of the Arena. The caustics come with the sunlight.
   // Keep material color pure white so InstancedMesh.instanceColor supplies exact per-tile albedo.
-  const sampleCausticRgb = (
-    uvBase: Node<"vec2">,
-    timeNode: Node<"float">,
-  ): Node<"vec3"> => {
-    const dispersion = vec2(0.012, 0.006);
-    const r = pow(
-      clamp(voronoi2d(uvBase.add(dispersion), timeNode).mul(1.22), 0.0, 1.0),
-      3.6,
-    );
-    const g = pow(clamp(voronoi2d(uvBase, timeNode).mul(1.22), 0.0, 1.0), 3.6);
-    const b = pow(
-      clamp(voronoi2d(uvBase.sub(dispersion), timeNode).mul(1.22), 0.0, 1.0),
-      3.6,
-    );
-    return vec3(r, g, b);
-  };
-
-  const buildCausticMaterial = (
+  const buildArenaStone = (
     roughness: number,
     name: string,
   ): MeshStandardNodeMaterial => {
     const mat = new MeshStandardNodeMaterial({
       color: "#ffffff",
+      vertexColors: true,
       roughness,
-      metalness: 0.06,
+      metalness: 0,
     });
     mat.name = name;
-    const worldXZ = vec2(positionWorld.x, positionWorld.z);
-    const uv1 = worldXZ.mul(0.82);
-    const layer1 = sampleCausticRgb(uv1, uTime.mul(0.75));
-    const combinedRgb =
-      initialPreset.causticLayers >= 2
-        ? mix(
-            layer1,
-            layer1
-              .mul(0.62)
-              .add(
-                sampleCausticRgb(
-                  worldXZ.mul(1.55).add(vec2(3.7, -2.1)),
-                  uTime.mul(-0.58),
-                ).mul(0.58),
-              ),
-            smoothstep(1.2, 1.8, uCausticLayers),
-          )
-        : layer1;
-
-    const insideArena = smoothstep(8.6, 7.6, abs(positionWorld.x)).mul(
-      smoothstep(6.1, 5.1, abs(positionWorld.z)),
-    );
-    const spatialGain = mix(uCausticOuterGain, uCausticArenaGain, insideArena);
-    const radialDist = length(worldXZ);
-    const depthAtten = smoothstep(42.0, 10.0, radialDist).mul(0.85).add(0.15);
-
-    mat.emissiveNode = combinedRgb
-      .mul(uCausticTint)
-      .mul(uCausticIntensity)
-      .mul(spatialGain)
-      .mul(depthAtten);
+    // Mostly the light of the water itself: a pure tint would turn teal stone to mud.
+    mat.emissiveNode = pulseLight
+      .mul(vec3(0.02, 0.17, 0.2))
+      .add(pulseGlow.mul(0.05));
     return mat;
   };
 
-  const reefCausticsFloor = buildCausticMaterial(
+  const reefCausticsFloor = buildArenaStone(
     textures !== undefined ? 1.0 : 0.72,
     "ReefCausticsMaterial_Floor",
   );
-  const reefCausticsWall = buildCausticMaterial(
+  const reefCausticsWall = buildArenaStone(
     textures !== undefined ? 1.0 : 0.58,
     "ReefCausticsMaterial_Wall",
   );
   reefCausticsWall.transparent = true;
   reefCausticsWall.opacityNode = cameraRayFadeNode;
-  const reefCausticsInnerWall = buildCausticMaterial(
+  const reefCausticsInnerWall = buildArenaStone(
     textures !== undefined ? 1.0 : 0.58,
     "ReefCausticsMaterial_InnerWall",
   );
   reefCausticsInnerWall.transparent = true;
   reefCausticsInnerWall.opacityNode = cameraRayFadeNode;
 
-  let boundVolcanicMaps: boolean | null = null;
-  const syncPbrSurfaceMaps = (theme: ModernThemePalette["theme"]): void => {
+  const bindSurfaceMaps = (): void => {
     if (textures === undefined) {
       return;
     }
-    const useVolcanic = theme === "showcase_volcanic";
-    if (boundVolcanicMaps === useVolcanic) {
-      return;
-    }
-    boundVolcanicMaps = useVolcanic;
-
-    // The floor is cut stone in every biome, so threats never lie on a busy pattern. Lava
-    // cracks only show on the walls, the scenery and in the joints between the slabs.
+    // The floor is cut stone in every biome, so threats never lie on a busy pattern.
     const floorSet = textures.flagstone;
     reefCausticsFloor.map = floorSet.map;
     reefCausticsFloor.normalMap = floorSet.normalMap;
     reefCausticsFloor.roughnessMap = floorSet.roughnessMap;
     reefCausticsFloor.roughness = 1.0;
     reefCausticsFloor.normalScale = new Vector2(0.65, 0.65);
-    reefCausticsFloor.needsUpdate = true;
 
-    const wallSet = useVolcanic ? textures.volcanicBasalt : textures.coralStone;
     for (const wallMat of [reefCausticsWall, reefCausticsInnerWall]) {
-      wallMat.map = wallSet.map;
-      wallMat.normalMap = wallSet.normalMap;
-      wallMat.roughnessMap = wallSet.roughnessMap;
+      wallMat.map = textures.coralStone.map;
+      wallMat.normalMap = textures.coralStone.normalMap;
+      wallMat.roughnessMap = textures.coralStone.roughnessMap;
       wallMat.roughness = 1.0;
       wallMat.normalScale = new Vector2(0.75, 0.75);
-      wallMat.needsUpdate = true;
     }
-
-    if (initialPreset.quality === "high") {
-      coralSss.normalMap = wallSet.normalMap;
-      coralSss.roughnessMap = wallSet.roughnessMap;
-      coralSss.roughness = 1.0;
-      coralSss.normalScale = new Vector2(0.85, 0.85);
-      coralSss.needsUpdate = true;
-    }
+    seabedSand.map = textures.sand.map;
+    seabedSand.normalMap = textures.sand.normalMap;
   };
+
+  const fireball = createFireballMaterial(uTime);
+  const airBead = new MeshBasicNodeMaterial({
+    color: "#ffffff",
+    transparent: true,
+    depthWrite: false,
+  });
+  airBead.name = "AirBeadMaterial";
+  const beadRim = smoothstep(0.25, 0.95, facing.oneMinus());
+  const beadGlint = smoothstep(
+    0.86,
+    0.94,
+    dot(normalView, vec3(-0.42, 0.62, 0.66)),
+  );
+  airBead.colorNode = vec3(1, 1, 1)
+    .mul(beadRim.mul(0.75).add(0.5))
+    .add(beadGlint);
+  airBead.opacityNode = max(beadRim.mul(0.8).add(0.24), beadGlint);
+
+  const toyGlow = new MeshStandardNodeMaterial({
+    color: "#ffffff",
+    roughness: 0.32,
+    metalness: 0,
+    side: DoubleSide,
+  });
+  toyGlow.name = "ToyGlowMaterial";
+  toyGlow.emissiveNode = diffuseColor.rgb.mul(0.75);
 
   // 3. CurrentFlowMaterial (glowing hydrodynamic silk ribbons + gliding chevrons along +Z)
   const currentFlow = new MeshBasicNodeMaterial({
@@ -419,66 +577,130 @@ export function createSharedTslMaterials(
   const biolumPulse = sin(uTime.mul(3.4)).mul(0.25).add(1.15);
   biolumEmissive.emissiveNode = uBiolumColor.mul(biolumPulse);
 
-  // 5. CoralSSS Material (MeshSSSNodeMaterial on high/WebGPU, fast PBR normal-mapped on balanced/WebGL2)
-  let coralSss: MeshStandardNodeMaterial;
-  if (initialPreset.quality === "high") {
-    const sss = new MeshSSSNodeMaterial({
-      color: "#ffffff",
-      roughness: 0.62,
-      metalness: 0.04,
-    });
-    sss.thicknessColorNode = uCoralAccentColor;
-    sss.thicknessDistortionNode = float(0.14);
-    sss.thicknessAttenuationNode = float(0.45);
-    sss.thicknessPowerNode = float(3.2);
-    sss.thicknessScaleNode = float(0.28);
-    coralSss = sss;
-  } else {
-    coralSss = new MeshStandardNodeMaterial({
-      color: "#ffffff",
-      roughness: 0.68,
-      metalness: 0.04,
-    });
-  }
-  coralSss.name = "CoralSSSMaterial";
-  syncPbrSurfaceMaps(initialPalette.theme);
+  // 5. Reef. Shape, shading and glow are sculpted into the vertices (see `meshSketch.ts`);
+  // the shader adds stone grain, a soft veil of water light on edges, and the biome's glow.
+  const uReefGlow = uniform(initialPalette.reefGlow);
+  const uWaterLight = uniform(new Color(initialPalette.waterZenith));
+  const velvet = pow(facing.oneMinus(), 3.0).mul(0.11);
+  const ownColor = diffuseColor.rgb;
+  const glowPulse = sin(
+    flow.mul(1.1).add(positionWorld.x.mul(0.7)).add(positionWorld.z.mul(0.5)),
+  )
+    .mul(0.22)
+    .add(0.9);
+  const shine = ownColor
+    .mul(uv().x.mul(uReefGlow).mul(glowPulse))
+    .add(pulseGlow.mul(ownColor.mul(1.5).add(0.05)));
 
-  // 6. KelpSway Material (anchored UV.y^2 current-wave vertex sway + SSS backlit translucency on high)
-  let kelpSway: MeshStandardNodeMaterial;
-  if (initialPreset.quality === "high") {
-    const sss = new MeshSSSNodeMaterial({
-      color: "#ffffff",
-      roughness: 0.56,
-      metalness: 0.02,
-      side: DoubleSide,
-    });
-    sss.thicknessColorNode = uCoralAccentColor;
-    sss.thicknessDistortionNode = float(0.18);
-    sss.thicknessAttenuationNode = float(0.5);
-    sss.thicknessPowerNode = float(3.0);
-    sss.thicknessScaleNode = float(0.34);
-    kelpSway = sss;
-  } else {
-    kelpSway = new MeshStandardNodeMaterial({
-      color: "#ffffff",
-      roughness: 0.6,
-      metalness: 0.02,
-      side: DoubleSide,
-    });
+  const reefSolid = new MeshStandardNodeMaterial({
+    color: "#ffffff",
+    vertexColors: true,
+    roughness: 0.86,
+    metalness: 0,
+  });
+  reefSolid.name = "ReefSolidMaterial";
+  if (textures !== undefined) {
+    const grain = textures.coralStone.map;
+    const fromAbove = texture(
+      grain,
+      vec2(positionWorld.x, positionWorld.z).mul(0.42),
+    ).g;
+    const fromSide = texture(
+      grain,
+      vec2(positionWorld.x.add(positionWorld.z.mul(0.83)), positionWorld.y).mul(
+        0.42,
+      ),
+    ).g;
+    const isTop = smoothstep(0.45, 0.8, abs(normalWorld.y));
+    reefSolid.colorNode = vec3(
+      mix(fromSide, fromAbove, isTop).sub(0.62).mul(1.15).add(1),
+    );
   }
-  kelpSway.name = "KelpSwaySSSMaterial";
-  const swayPhase = uTime
-    .mul(1.65)
-    .add(instanceIndex.toFloat().mul(1.37))
-    .add(uv().y.mul(4.2));
-  const swayAmp = uv().y.mul(uv().y).mul(0.38).mul(uMotionEnabled);
-  kelpSway.positionNode = positionLocal.add(
+  reefSolid.emissiveNode = shine
+    .add(uWaterLight.mul(velvet))
+    .add(ownColor.mul(0.05));
+
+  // 6. Everything soft bends with one slow wave that travels across the reef.
+  const reefFlora = new MeshStandardNodeMaterial({
+    color: "#ffffff",
+    vertexColors: true,
+    roughness: 0.7,
+    metalness: 0,
+    side: DoubleSide,
+  });
+  reefFlora.name = "ReefFloraMaterial";
+  const wave = flow
+    .mul(1.15)
+    .add(positionLocal.x.mul(0.42))
+    .add(positionLocal.z.mul(0.31));
+  const lift = positionLocal.y.mul(0.55);
+  // A passing wave pushes everything soft outwards.
+  let pulsePush: Node<"vec3"> = vec3(0, 0, 0);
+  for (const { place } of pulseUniforms) {
+    const at = vec2(positionLocal.x, positionLocal.z);
+    const away = normalize(at.sub(place.xy).add(0.001));
+    const push = pulseFront(at, place);
+    pulsePush = pulsePush.add(vec3(away.x.mul(push), 0, away.y.mul(push)));
+  }
+  reefFlora.positionNode = positionLocal.add(
     vec3(
-      sin(swayPhase).mul(swayAmp),
+      sin(wave.sub(lift)).add(sin(wave.mul(2.3).sub(lift.mul(1.6))).mul(0.3)),
       float(0),
-      cos(swayPhase.mul(0.83)).mul(swayAmp.mul(0.65)),
-    ),
+      cos(wave.mul(0.83).sub(lift)).mul(0.7),
+    )
+      .mul(uv().y)
+      .add(pulsePush.mul(uv().y.mul(2.6))),
   );
+  // Sunlight from behind shows through a leaf.
+  const throughLeaf = dot(normalWorld, uSunDirection).negate().clamp(0, 1);
+  reefFlora.emissiveNode = shine
+    .add(ownColor.mul(uSunRadiance).mul(throughLeaf.mul(0.12).add(0.035)))
+    .add(uWaterLight.mul(velvet.mul(0.6)));
+
+  const seabedSand = new MeshStandardNodeMaterial({
+    color: initialPalette.seabed,
+    vertexColors: true,
+    roughness: 0.95,
+    metalness: 0,
+  });
+  seabedSand.name = "SeabedSandMaterial";
+  seabedSand.normalScale = new Vector2(0.8, 0.8);
+  // Around the volcano the ground has split open. The cracks have the shape of a caustic
+  // net that stands still, and glow in some places more than in others.
+  const uLava = uniform(initialPalette.theme === "showcase_volcanic" ? 1 : 0);
+  const ground = vec2(positionWorld.x, positionWorld.z);
+  const crack = smoothstep(
+    1.5,
+    3.6,
+    sampleCaustics(
+      ground
+        .mul(0.085)
+        .add(vec2(sin(ground.y.mul(0.9)), sin(ground.x.mul(0.8))).mul(0.018)),
+    ).g,
+  );
+  const heat = sin(ground.x.mul(0.31).add(flow.mul(0.35)))
+    .mul(sin(ground.y.mul(0.37).sub(flow.mul(0.28))))
+    .mul(0.45)
+    .add(0.6);
+  seabedSand.emissiveNode = mix(
+    vec3(1.0, 0.16, 0.02),
+    vec3(1.0, 0.62, 0.18),
+    crack.mul(heat),
+  )
+    .mul(crack.mul(heat).mul(uLava).mul(2.4))
+    .add(pulseGlow.mul(0.22));
+  bindSurfaceMaps();
+
+  // Drifting specks: round and soft, without a hard edge.
+  const planktonGlow = new MeshBasicNodeMaterial({
+    color: "#ffffff",
+    transparent: true,
+    depthWrite: false,
+    blending: AdditiveBlending,
+    fog: false,
+  });
+  planktonGlow.name = "PlanktonGlowMaterial";
+  planktonGlow.opacityNode = pow(facing, 2.2).mul(0.55);
 
   // 7. Snell's window in the water surface: a bright disc with a rippling edge, under which
   // the biome's own spores or plumes glow. FrontSide faces down, so cameras above the
@@ -493,23 +715,33 @@ export function createSharedTslMaterials(
   });
   snellsWindowCanopy.name = "SnellsWindowCanopyMaterial";
   const canopyCentered = uv().sub(vec2(0.5, 0.5)).mul(2.0);
-  const canopyTime = uTime.mul(0.55).mul(uMotionEnabled);
-  const canopyRipple = voronoi2d(canopyCentered.mul(6.5), canopyTime);
-  const canopyRad = length(canopyCentered).add(canopyRipple.mul(0.14));
-  const windowDisc = smoothstep(0.86, 0.72, canopyRad);
-  const windowEdge = smoothstep(0.62, 0.78, canopyRad).mul(
-    smoothstep(0.9, 0.8, canopyRad),
+  // Waves seen from below: the same net of light that falls on the reef.
+  const surfaceNet = sampleCaustics(
+    canopyCentered
+      .mul(1.25)
+      .add(
+        vec2(
+          sin(canopyCentered.y.mul(9).add(flow.mul(0.6))),
+          sin(canopyCentered.x.mul(8).sub(flow.mul(0.5))),
+        ).mul(0.03),
+      )
+      .add(vec2(flow.mul(0.008), flow.mul(0.005))),
+  ).g.clamp(0, 3);
+  const canopyRad = length(canopyCentered).add(
+    surfaceNet
+      .sub(1)
+      .mul(0.05)
+      .add(sin(canopyCentered.x.mul(7).add(flow.mul(0.7))).mul(0.035)),
   );
-  const canopyFilament = pow(clamp(canopyRipple.mul(1.25), 0.0, 1.0), 2.8);
+  const windowDisc = smoothstep(1.0, 0.25, canopyRad);
   const isClearSurface = smoothstep(0.5, 0.0, uCanopyMode);
   snellsWindowCanopy.colorNode = uCanopyColor.mul(
-    canopyFilament.mul(0.6).add(windowEdge.mul(0.35)).add(0.7),
+    surfaceNet.mul(0.5).add(windowDisc.mul(0.75)).add(0.25),
   );
-  snellsWindowCanopy.opacityNode = windowDisc
-    .mul(mix(float(0.36), float(0.5), isClearSurface))
-    .add(windowEdge.mul(0.25))
-    .add(canopyFilament.mul(smoothstep(1.0, 0.8, canopyRad)).mul(0.22))
-    .clamp(0.0, 0.92);
+  snellsWindowCanopy.opacityNode = pow(windowDisc, 1.35)
+    .mul(mix(float(0.55), float(0.92), isClearSurface))
+    .mul(surfaceNet.mul(0.22).add(0.62))
+    .clamp(0.0, 0.95);
 
   // 8. Shafts of sunlight that end in a pool of light on the seabed.
   const godRayCurtain = new MeshBasicNodeMaterial({
@@ -534,17 +766,22 @@ export function createSharedTslMaterials(
   );
   const rayCamFade = smoothstep(5.0, 13.0, length(positionWorld.sub(uCamPos)));
   // Bands of light and shade slide through each shaft as waves pass overhead.
-  const rayClock = uTime.mul(0.4).mul(uMotionEnabled);
-  const rayBands = sin(uv().x.mul(17.0).add(rayClock).add(positionWorld.x))
-    .mul(sin(uv().x.mul(29.0).sub(rayClock.mul(1.7))))
-    .mul(0.35)
-    .add(0.65);
+  const rayClock = flow.mul(0.012);
+  const rayBands = sampleCaustics(
+    vec2(
+      uv().x.mul(0.36).add(positionWorld.x.mul(0.004)).add(rayClock),
+      rayClock.mul(0.7).add(uv().y.mul(0.012)),
+    ),
+  )
+    .g.clamp(0, 2.2)
+    .mul(0.7)
+    .add(0.22);
   godRayCurtain.colorNode = uGodRayColor;
   godRayCurtain.opacityNode = raySoftEdge
     .mul(rayVert)
     .mul(rayBands)
     .mul(rayCamFade)
-    .mul(0.34);
+    .mul(0.3);
 
   // Distant animals move their own bodies: rays beat their wings, fish sway their tails.
   const swimClock = uTime.mul(uMotionEnabled);
@@ -559,6 +796,10 @@ export function createSharedTslMaterials(
     });
     mat.name = name;
     mat.positionNode = positionLocal.add(offset);
+    // Pale below and darker above, as open-water animals are.
+    const back = smoothstep(-0.45, 0.6, normalWorld.y);
+    mat.colorNode = vec3(mix(float(1.35), float(0.62), back));
+    mat.emissiveNode = diffuseColor.rgb.mul(0.12);
     return mat;
   };
   const wing = abs(uv().x.sub(0.5)).mul(2.0);
@@ -823,8 +1064,14 @@ export function createSharedTslMaterials(
     reefCausticsFloor,
     reefCausticsWall,
     reefCausticsInnerWall,
-    coralSss,
-    kelpSway,
+    sunlight,
+    reefSolid,
+    reefFlora,
+    seabedSand,
+    planktonGlow,
+    fireball,
+    airBead,
+    toyGlow,
     snellsWindowCanopy,
     godRayCurtain,
     mantaGlide,
@@ -845,6 +1092,22 @@ export function createSharedTslMaterials(
     setAimThreadBounceAccent(isBounce) {
       uAimBounceAccent.value = isBounce ? 1 : 0;
     },
+    setReefPulses(pulses) {
+      for (const [i, { place, color }] of pulseUniforms.entries()) {
+        const pulse = pulses[i];
+        place.value.set(
+          pulse?.x ?? 0,
+          pulse?.z ?? 0,
+          pulse?.radius ?? 0,
+          pulse?.strength ?? 0,
+        );
+        color.value.set(pulse?.color ?? "#000000");
+      }
+    },
+    setSunlight(color, intensity, direction) {
+      uSunRadiance.value.copy(color).multiplyScalar(intensity);
+      uSunDirection.value.copy(direction).normalize();
+    },
     update(elapsedSec, palette, preset, suppressMotion = false) {
       uTime.value = elapsedSec;
       uMotionEnabled.value = suppressMotion ? 0 : 1;
@@ -855,13 +1118,15 @@ export function createSharedTslMaterials(
       uCausticLayers.value = preset.causticLayers;
       uFlowColor.value.set(palette.currentColor);
       uBiolumColor.value.set(palette.spawnerGlow);
-      uCoralAccentColor.value.set(palette.coralAccent);
+      uReefGlow.value = palette.reefGlow;
+      uWaterLight.value.set(palette.waterZenith);
+      seabedSand.color.set(palette.seabed);
       uCanopyColor.value.set(palette.canopyColor);
       uCanopyMode.value = canopyKindValue(palette.canopyKind);
       uGodRayColor.value.set(palette.godRayColor);
 
       biolumEmissive.color.set(palette.spawnerGlow);
-      syncPbrSurfaceMaps(palette.theme);
+      uLava.value = palette.theme === "showcase_volcanic" ? 1 : 0;
 
       if (preset.bubbleMaterialMode !== currentBubbleMode) {
         currentBubbleMode = preset.bubbleMaterialMode;
@@ -879,8 +1144,13 @@ export function createSharedTslMaterials(
       reefCausticsFloor.dispose();
       reefCausticsWall.dispose();
       reefCausticsInnerWall.dispose();
-      coralSss.dispose();
-      kelpSway.dispose();
+      reefSolid.dispose();
+      reefFlora.dispose();
+      seabedSand.dispose();
+      planktonGlow.dispose();
+      fireball.dispose();
+      airBead.dispose();
+      toyGlow.dispose();
       snellsWindowCanopy.dispose();
       godRayCurtain.dispose();
       mantaGlide.dispose();

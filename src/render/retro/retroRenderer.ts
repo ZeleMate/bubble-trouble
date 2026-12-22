@@ -591,12 +591,14 @@ export class RetroRenderer implements Renderer {
             ];
 
     for (const [ox, oy] of offsets) {
-      ctx.fillStyle = "rgba(11, 16, 32, 0.55)";
-      ctx.fillRect(x + ox - 1, y + oy - 1, 5, 5);
-      ctx.fillStyle = pips.color;
-      ctx.fillRect(x + ox, y + oy, 3, 3);
+      // A white bead with cut corners and a soft dark ring, like a small air bubble.
+      ctx.fillStyle = "rgba(11, 16, 32, 0.5)";
+      ctx.fillRect(x + ox - 1, y + oy, 5, 3);
+      ctx.fillRect(x + ox, y + oy - 1, 3, 5);
       ctx.fillStyle = RETRO_FOREGROUND_PALETTE.pipDotFill;
-      ctx.fillRect(x + ox + 1, y + oy + 1, 1, 1);
+      ctx.fillRect(x + ox, y + oy, 3, 3);
+      ctx.fillStyle = pips.color;
+      ctx.fillRect(x + ox + 2, y + oy + 2, 1, 1);
     }
     ctx.restore();
   }

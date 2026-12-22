@@ -1,5 +1,7 @@
 import {
+  AdditiveBlending,
   BoxGeometry,
+  BufferGeometry,
   CanvasTexture,
   CircleGeometry,
   Color,
@@ -8,13 +10,13 @@ import {
   DynamicDrawUsage,
   Euler,
   HemisphereLight,
+  IcosahedronGeometry,
+  InstancedBufferAttribute,
   InstancedMesh,
   Matrix4,
   Mesh,
   MeshBasicMaterial,
-  MeshLambertMaterial,
   MeshStandardMaterial,
-  OctahedronGeometry,
   PerspectiveCamera,
   PlaneGeometry,
   PointLight,
@@ -26,12 +28,15 @@ import {
   SRGBColorSpace,
   TorusGeometry,
   Vector3,
-  type BufferGeometry,
   type Material,
   type Object3D,
   type Texture,
 } from "three";
-import { MeshStandardNodeMaterial } from "three/webgpu";
+import { lights } from "three/tsl";
+import {
+  MeshStandardNodeMaterial,
+  type Node as ShaderNode,
+} from "three/webgpu";
 import type { LevelTheme, PearlLetter } from "../../sim/index.js";
 import {
   createKrakenShieldModel,
@@ -51,6 +56,7 @@ import {
   planKrakenCastPose,
   planKrakenTentacleCastPose,
   planPipCastPose,
+  turnToward,
 } from "./castPosePlanner.js";
 import {
   ARENA_WORLD_DEPTH,
@@ -68,21 +74,28 @@ import {
   type Vec3Tuple,
 } from "./cameraPlanner.js";
 import {
-  createAbyssalSeabedBowlGeometry,
-  createAnemoneRosetteGeometry,
-  createBrokenArchGeometry,
   createCalderaRimGeometry,
-  createFlutedColumnGeometry,
-  createKelpRibbonGeometry,
   createMantaGeometry,
-  createPearlClamGeometry,
   createReefFishGeometry,
-  createSanctuaryBrazierGeometries,
-  createStaghornCoralGeometry,
-  createStrataLedgeGeometry,
-  createTableCoralGeometry,
-  createTemplePlinthGeometry,
 } from "./environmentGeometry.js";
+import {
+  FLORA_KINDS,
+  REEF_PROP_KINDS,
+  createReefPropGeometry,
+  type ReefDetail,
+  type ReefPropKind,
+} from "./reefGeometry.js";
+import { planReef, type PlannedReefProp } from "./reefPlanner.js";
+import {
+  createArchesGeometry,
+  createColumnBaseGeometry,
+  createColumnCapitalGeometry,
+  createColumnShaftGeometry,
+  createColumnStumpGeometry,
+  createShrineLampGeometries,
+  createTerraceGeometry,
+} from "./ruinGeometry.js";
+import { createSeabedGeometry, distanceFromTerrace } from "./seabedTerrain.js";
 import {
   ModelAnimationController,
   type CanonicalAnimClipState,
@@ -96,8 +109,17 @@ import {
   planSanctuaryBraziers,
   SANCTUARY_BRAZIER_COORDS,
   type PlannedBrazier3d,
+  type PlannedColumn3d,
   aimGodRay,
 } from "./environmentPlanner.js";
+import type { ParticleShape } from "./burstPlanner.js";
+import {
+  createImpactStarTexture,
+  createScorchTexture,
+  createShardGeometry,
+  createShockRingTexture,
+  createStarGeometry,
+} from "./impactArt.js";
 import type { ModelId } from "./modelManifest.js";
 import {
   DEFAULT_MODEL_MANIFEST_URL,
@@ -146,20 +168,19 @@ const MAX_WALL_INSTANCES = 260;
 const MAX_BUBBLE_INSTANCES = 195;
 const MAX_ACTOR_SHADOWS = 64;
 const MAX_TELEGRAPH_INSTANCES = 195;
-const MAX_EXPLOSION_INSTANCES = 64;
+const MAX_EXPLOSION_INSTANCES = 160;
 const MAX_PARTICLE_INSTANCES = 448;
+const MAX_TOY_INSTANCES = 192;
+const PARTICLE_SHAPES = ["bead", "ember", "star", "shard"] as const;
+const SOOT = "#080A12";
 const MAX_SPAWNER_INSTANCES = 16;
 const MAX_DYNAMIC_LIGHT_POOL = 8;
 const MAX_CAPTURE_FLASH_POOL = 12;
 const MAX_SCORE_POPUP_POOL = 12;
 const MAX_COLONNADE_COLUMNS = 32;
-const MAX_COLONNADE_ARCHES = 16;
-const MAX_STRATA_LEDGES = 28;
-const MAX_CORAL_INSTANCES = 36;
-const MAX_KELP_INSTANCES = 48;
 const MAX_PLANKTON_MOTES = 64;
 const MAX_MANTA_INSTANCES = 4;
-const MAX_REEF_FISH_INSTANCES = 32;
+const MAX_REEF_FISH_INSTANCES = 96;
 
 /** Optional dependency injection hooks for ModernRenderer testing and custom hosts. */
 export interface ModernRendererConfig {
@@ -185,6 +206,12 @@ export interface ModernRendererConfig {
     onResize: () => void,
   ) => () => void;
 }
+
+/** Reef within this distance of the terrace is drawn in full detail and casts shadows. */
+const CLOSE_REEF = 4.5;
+
+/** Radius of a Bubble, and the height of its middle above the floor. */
+const BUBBLE_RADIUS = 0.44;
 
 /** Height of the water surface. */
 const SURFACE_HEIGHT = 22.5;
@@ -296,25 +323,38 @@ interface PooledEntityEntry {
   readonly mixer: ModelAnimationController | null;
 }
 
+const COLUMN_PARTS = ["base", "shaft", "capital", "stump"] as const;
+type ColumnPart = (typeof COLUMN_PARTS)[number];
+
 interface BrazierRig {
-  readonly pedestalMesh: Mesh;
   readonly bronzeRingMesh: Mesh;
   readonly flameMesh: Mesh;
   light: PointLight | null;
 }
 
+/** Direction from the scene to the sun. It stands to one side, so everything gets a shape. */
+const SUN_POSITION = new Vector3(11.5, 19, 6.5);
+
 /** The key light. `syncThemeAndLighting` sets its colour, intensity and shadow switch. */
-function createSunLight(shadowMapSize: number): DirectionalLight {
-  const sun = new DirectionalLight();
-  sun.position.set(7.5, 19, 10.5);
+function createSunLight(
+  shadowMapSize: number,
+  sunlight: ShaderNode<"vec3">,
+): DirectionalLight {
+  const sun: DirectionalLight & { colorNode?: ShaderNode<"vec3"> } =
+    new DirectionalLight();
+  // Waves focus the light before it reaches the reef.
+  sun.colorNode = sunlight;
+  sun.position.copy(SUN_POSITION);
   sun.shadow.mapSize.set(shadowMapSize, shadowMapSize);
-  sun.shadow.camera.near = 2;
-  sun.shadow.camera.far = 48;
-  sun.shadow.camera.left = -10;
-  sun.shadow.camera.right = 10;
-  sun.shadow.camera.top = 10;
-  sun.shadow.camera.bottom = -10;
-  sun.shadow.bias = -0.0005;
+  sun.shadow.camera.near = 1;
+  sun.shadow.camera.far = 60;
+  // Covers the Arena and the gardens next to it.
+  sun.shadow.camera.left = -16;
+  sun.shadow.camera.right = 16;
+  sun.shadow.camera.top = 13;
+  sun.shadow.camera.bottom = -13;
+  sun.shadow.bias = -0.0006;
+  sun.shadow.normalBias = 0.02;
   return sun;
 }
 
@@ -368,22 +408,21 @@ export class ModernRenderer implements Renderer {
   private calderaUnderLight: PointLight | null = null;
   private appliedCalderaHigh: boolean | null = null;
   private explosionInstanced: InstancedMesh | null = null;
-  private particleInstanced: InstancedMesh | null = null;
+  private puffState: InstancedBufferAttribute | null = null;
+  private particleInstanced: Readonly<
+    Record<ParticleShape, InstancedMesh>
+  > | null = null;
 
-  private plinthMesh: Mesh | null = null;
-  private seabedBowlMesh: Mesh | null = null;
   private canopyMesh: Mesh | null = null;
   private godRayMeshes: Mesh[] = [];
   private brazierRigs: BrazierRig[] = [];
-  private colonnadeMat: MeshStandardMaterial | null = null;
-  private columnInstanced: InstancedMesh | null = null;
-  private archInstanced: InstancedMesh | null = null;
-  private ledgeInstanced: InstancedMesh | null = null;
-  private staghornInstanced: InstancedMesh | null = null;
-  private tableCoralInstanced: InstancedMesh | null = null;
-  private anemoneInstanced: InstancedMesh | null = null;
-  private clamInstanced: InstancedMesh | null = null;
-  private kelpInstanced: InstancedMesh | null = null;
+  /** The sun that `lightsNode` of the reef materials holds. */
+  private reefLitBy: DirectionalLight | null = null;
+  private archesMesh: Mesh | null = null;
+  private terraceInstanced: InstancedMesh | null = null;
+  private pedestalInstanced: InstancedMesh | null = null;
+  private reefInstanced: InstancedMesh[] = [];
+  private columnInstanced: ReadonlyMap<ColumnPart, InstancedMesh> = new Map();
   private planktonInstanced: InstancedMesh | null = null;
   private mantaInstanced: InstancedMesh | null = null;
   private fishInstanced: InstancedMesh | null = null;
@@ -402,11 +441,15 @@ export class ModernRenderer implements Renderer {
   private pearlMaterials = new Map<PearlLetter, MeshStandardMaterial>();
   private scorePopupTextures = new Map<string, Texture>();
   private scorePopupSprites: Sprite[] = [];
-  private captureRingGeo: TorusGeometry | null = null;
-  private captureBurstGeo: SphereGeometry | null = null;
-  private scorchGeo: CircleGeometry | null = null;
+  private captureRingGeo: PlaneGeometry | null = null;
+  private scorchGeo: PlaneGeometry | null = null;
   private captureRingPool: Mesh[] = [];
-  private captureBurstPool: Mesh[] = [];
+  private captureBurstPool: Sprite[] = [];
+  private readonly impactTextures = {
+    ring: createShockRingTexture(),
+    star: createImpactStarTexture(),
+    scorch: createScorchTexture(),
+  };
   private scorchPool: Mesh[] = [];
 
   private cameraState: ModernCameraState;
@@ -421,6 +464,15 @@ export class ModernRenderer implements Renderer {
   private disposed = false;
 
   private readonly dummyMatrix = new Matrix4();
+  /** Which way every cast member faces right now, while it may still be turning. */
+  private readonly headings = new Map<number | "pip", number>();
+  private readonly bubbleRolls = new Map<
+    number,
+    { x: number; z: number; readonly turn: Quaternion }
+  >();
+  private readonly rollAxis = new Vector3();
+  private readonly rollStep = new Quaternion();
+  private readonly rollMatrix = new Matrix4();
   private readonly dummyPos = new Vector3();
   private readonly dummyEuler = new Euler();
   private readonly dummyQuat = new Quaternion();
@@ -587,6 +639,7 @@ export class ModernRenderer implements Renderer {
       ...(frame.simSpeedMultiplier !== undefined
         ? { simSpeedMultiplier: frame.simSpeedMultiplier }
         : {}),
+      ...(frame.openingShot === true ? { openingShot: true } : {}),
     };
     this.drawFrame(frame, dtSec);
   }
@@ -668,7 +721,7 @@ export class ModernRenderer implements Renderer {
       palette.ambientGroundColor,
       palette.ambientIntensity,
     );
-    const sun = createSunLight(preset.shadowMapSize);
+    const sun = createSunLight(preset.shadowMapSize, mats.sunlight);
 
     const rim = new DirectionalLight(
       palette.rimLightColor,
@@ -870,70 +923,78 @@ export class ModernRenderer implements Renderer {
     aimTargetRippleMesh.visible = false;
     scene.add(aimTargetRippleMesh);
     this.aimTargetRippleMesh = aimTargetRippleMesh;
+    const puffGeo = new IcosahedronGeometry(1, 4);
+    this.puffState = new InstancedBufferAttribute(
+      new Float32Array(MAX_EXPLOSION_INSTANCES * 4),
+      4,
+    );
+    this.puffState.setUsage(DynamicDrawUsage);
+    puffGeo.setAttribute("puff", this.puffState);
     this.explosionInstanced = mkInstanced(
-      new SphereGeometry(0.42, 10, 8),
-      new MeshStandardMaterial({
-        color: "#ffffff",
-        emissive: MODERN_ENTITY_COLORS.blastCore,
-        emissiveIntensity: 1.6,
-        transparent: true,
-        opacity: 0.86,
-      }),
+      puffGeo,
+      mats.fireball,
       MAX_EXPLOSION_INSTANCES,
       false,
       false,
       "instanced_explosions",
     );
-    this.particleInstanced = mkInstanced(
-      new SphereGeometry(0.5, 6, 5),
-      new MeshBasicMaterial({ color: "#ffffff" }),
-      MAX_PARTICLE_INSTANCES,
-      false,
-      false,
-      "instanced_particles",
-    );
+    this.particleInstanced = {
+      bead: mkInstanced(
+        new SphereGeometry(0.5, 12, 9),
+        mats.airBead,
+        MAX_PARTICLE_INSTANCES,
+        false,
+        false,
+        "instanced_particles",
+      ),
+      ember: mkInstanced(
+        new SphereGeometry(0.5, 8, 6),
+        mats.toyGlow,
+        MAX_TOY_INSTANCES,
+        false,
+        false,
+        "instanced_embers",
+      ),
+      star: mkInstanced(
+        createStarGeometry(),
+        mats.toyGlow,
+        MAX_TOY_INSTANCES,
+        false,
+        false,
+        "instanced_stars",
+      ),
+      shard: mkInstanced(
+        createShardGeometry(),
+        mats.toyGlow,
+        MAX_TOY_INSTANCES,
+        false,
+        false,
+        "instanced_shards",
+      ),
+    };
 
     // 360° Flooded Sunken Cathedral Dais, Colonnades, Sanctuary Braziers & Living Reef Biomes
     const tex = this.proceduralTextures;
     const isHigh = preset.quality === "high";
-    const colonnadeMat = new MeshStandardMaterial({
-      color: "#ffffff",
-      roughness: 0.84,
-      metalness: 0.04,
-      map: tex?.coralStone.map ?? null,
-      normalMap: isHigh ? (tex?.coralStone.normalMap ?? null) : null,
-      roughnessMap: isHigh ? (tex?.coralStone.roughnessMap ?? null) : null,
-    });
-    this.colonnadeMat = colonnadeMat;
-
-    const plinthMat = new MeshStandardMaterial({
-      color: palette.colonnadeColor,
-      roughness: 0.8,
-      metalness: 0.05,
-      map: tex?.coralStone.map ?? null,
-      normalMap: isHigh ? (tex?.coralStone.normalMap ?? null) : null,
-      roughnessMap: isHigh ? (tex?.coralStone.roughnessMap ?? null) : null,
-    });
-    const plinthMesh = new Mesh(createTemplePlinthGeometry(), plinthMat);
-    plinthMesh.name = "cathedral_temple_plinth";
-    plinthMesh.receiveShadow = true;
-    scene.add(plinthMesh);
-    this.plinthMesh = plinthMesh;
-
-    const bowlMat = isHigh
-      ? new MeshStandardMaterial({ color: palette.seabed, roughness: 0.9 })
-      : new MeshLambertMaterial({ color: palette.seabed });
-    if (bowlMat instanceof MeshStandardMaterial) {
-      this.applySeabedSlabTextures(bowlMat, palette.theme);
-    }
-    const seabedBowlMesh = new Mesh(createAbyssalSeabedBowlGeometry(), bowlMat);
-    seabedBowlMesh.name = "cathedral_seabed_bowl";
-    seabedBowlMesh.receiveShadow = false;
-    scene.add(seabedBowlMesh);
-    this.seabedBowlMesh = seabedBowlMesh;
+    const detail: ReefDetail = isHigh ? "full" : "light";
+    this.terraceInstanced = mkInstanced(
+      createTerraceGeometry(),
+      mats.reefSolid,
+      1,
+      isHigh,
+      true,
+      "cathedral_temple_plinth",
+    );
+    const seabedMesh = new Mesh(
+      createSeabedGeometry(isHigh ? 150 : 72),
+      mats.seabedSand,
+    );
+    seabedMesh.name = "cathedral_seabed_bowl";
+    seabedMesh.receiveShadow = true;
+    scene.add(seabedMesh);
 
     // 4 Corner Sanctuary Braziers (carved stone chalice + tarnished bronze collar + crystal flame)
-    const brazierGeos = createSanctuaryBrazierGeometries();
+    const brazierGeos = createShrineLampGeometries();
     const bronzeMat = new MeshStandardMaterial({
       color: "#B58246",
       metalness: 0.86,
@@ -948,13 +1009,15 @@ export class ModernRenderer implements Renderer {
       roughness: 0.2,
     });
     const useBrazierLights = isHigh;
+    this.pedestalInstanced = mkInstanced(
+      brazierGeos.pedestalGeo,
+      mats.reefSolid,
+      SANCTUARY_BRAZIER_COORDS.length,
+      true,
+      true,
+      "instanced_shrine_pedestals",
+    );
     this.brazierRigs = SANCTUARY_BRAZIER_COORDS.map((coord, i) => {
-      const pedestalMesh = new Mesh(brazierGeos.pedestalGeo, plinthMat);
-      pedestalMesh.name = `sanctuary_brazier_pedestal_${String(i)}`;
-      pedestalMesh.position.set(coord.x, coord.y, coord.z);
-      pedestalMesh.castShadow = false;
-      pedestalMesh.receiveShadow = true;
-
       const bronzeRingMesh = new Mesh(brazierGeos.bronzeRingGeo, bronzeMat);
       bronzeRingMesh.name = `sanctuary_brazier_bronze_${String(i)}`;
       bronzeRingMesh.position.set(coord.x, coord.y, coord.z);
@@ -963,7 +1026,7 @@ export class ModernRenderer implements Renderer {
       flameMesh.name = `sanctuary_brazier_flame_${String(i)}`;
       flameMesh.position.set(coord.x, coord.y, coord.z);
 
-      scene.add(pedestalMesh, bronzeRingMesh, flameMesh);
+      scene.add(bronzeRingMesh, flameMesh);
       let light: PointLight | null = null;
       if (useBrazierLights) {
         light = new PointLight(palette.brazierColor, 1.15, 9, 2);
@@ -971,80 +1034,38 @@ export class ModernRenderer implements Renderer {
         light.position.set(coord.x, coord.y + 0.85, coord.z);
         scene.add(light);
       }
-      return { pedestalMesh, bronzeRingMesh, flameMesh, light };
+      return { bronzeRingMesh, flameMesh, light };
     });
 
-    this.columnInstanced = mkInstanced(
-      createFlutedColumnGeometry(),
-      colonnadeMat,
-      MAX_COLONNADE_COLUMNS,
-      false,
-      false,
-      "instanced_cathedral_columns",
+    const columnGeometries: Readonly<Record<ColumnPart, BufferGeometry>> = {
+      base: createColumnBaseGeometry(detail),
+      shaft: createColumnShaftGeometry(detail),
+      capital: createColumnCapitalGeometry(detail),
+      stump: createColumnStumpGeometry(detail),
+    };
+    this.columnInstanced = new Map(
+      COLUMN_PARTS.map((part) => [
+        part,
+        mkInstanced(
+          columnGeometries[part],
+          mats.reefSolid,
+          MAX_COLONNADE_COLUMNS,
+          false,
+          true,
+          part === "shaft"
+            ? "instanced_cathedral_columns"
+            : `instanced_column_${part}s`,
+        ),
+      ]),
     );
-    this.archInstanced = mkInstanced(
-      createBrokenArchGeometry(),
-      colonnadeMat,
-      MAX_COLONNADE_ARCHES,
-      false,
-      false,
-      "instanced_cathedral_arches",
-    );
-    this.ledgeInstanced = mkInstanced(
-      createStrataLedgeGeometry(),
-      colonnadeMat,
-      MAX_STRATA_LEDGES,
-      false,
-      false,
-      "instanced_strata_ledges",
-    );
-    this.staghornInstanced = mkInstanced(
-      createStaghornCoralGeometry(),
-      mats.coralSss,
-      MAX_CORAL_INSTANCES,
-      false,
-      false,
-      "instanced_staghorn_corals",
-    );
-    this.tableCoralInstanced = mkInstanced(
-      createTableCoralGeometry(),
-      mats.coralSss,
-      MAX_CORAL_INSTANCES,
-      false,
-      false,
-      "instanced_table_corals",
-    );
-    this.anemoneInstanced = mkInstanced(
-      createAnemoneRosetteGeometry(),
-      mats.coralSss,
-      MAX_CORAL_INSTANCES,
-      false,
-      false,
-      "instanced_anemone_rosettes",
-    );
-    this.clamInstanced = mkInstanced(
-      createPearlClamGeometry(),
-      colonnadeMat,
-      MAX_CORAL_INSTANCES,
-      false,
-      false,
-      "instanced_pearl_clams",
-    );
-    this.kelpInstanced = mkInstanced(
-      createKelpRibbonGeometry(),
-      mats.kelpSway,
-      MAX_KELP_INSTANCES,
-      false,
-      false,
-      "instanced_kelp_curtains",
-    );
+    const archesMesh = new Mesh(new BufferGeometry(), mats.reefSolid);
+    archesMesh.name = "cathedral_arches";
+    archesMesh.frustumCulled = false;
+    scene.add(archesMesh);
+    this.archesMesh = archesMesh;
     this.planktonInstanced = mkInstanced(
-      new OctahedronGeometry(1, 0),
-      new MeshBasicMaterial({
-        color: "#ffffff",
-        transparent: true,
-        opacity: 0.7,
-      }),
+      new SphereGeometry(1, 12, 8),
+      mats.planktonGlow,
       MAX_PLANKTON_MOTES,
       false,
       false,
@@ -1133,6 +1154,7 @@ export class ModernRenderer implements Renderer {
       preset,
       plan.suppressMotion,
     );
+    this.materials?.setReefPulses(plan.reefPulses);
     const braziers = planSanctuaryBraziers(
       palette,
       plan.bonusMultiplier,
@@ -1204,6 +1226,59 @@ export class ModernRenderer implements Renderer {
     this.aimSunlight(pose);
   }
 
+  /**
+   * Turn a Bubble by as much as it has moved since the last frame, so it rolls. Returns its
+   * orientation, which stays when it comes to rest.
+   */
+  private rollBubble(
+    bubble: PlannedBubble3d,
+    suppressMotion: boolean,
+  ): Quaternion {
+    let roll = this.bubbleRolls.get(bubble.entityId);
+    if (roll === undefined) {
+      // Every pearl starts with its own side up.
+      const turn = bubble.entityId * 2.39996;
+      roll = {
+        x: bubble.x,
+        z: bubble.z,
+        turn: new Quaternion().setFromEuler(
+          new Euler(
+            Math.sin(turn * 1.7) * 0.7,
+            turn,
+            Math.cos(turn * 1.3) * 0.7,
+          ),
+        ),
+      };
+      this.bubbleRolls.set(bubble.entityId, roll);
+    }
+    const dx = bubble.x - roll.x;
+    const dz = bubble.z - roll.z;
+    const distance = Math.hypot(dx, dz);
+    roll.x = bubble.x;
+    roll.z = bubble.z;
+    // Anything farther than two tiles is a jump, not a roll.
+    if (distance > 1e-5 && distance < 2 && !suppressMotion) {
+      this.rollAxis.set(dz / distance, 0, -dx / distance);
+      this.rollStep.setFromAxisAngle(this.rollAxis, distance / BUBBLE_RADIUS);
+      roll.turn.premultiply(this.rollStep).normalize();
+    }
+    return roll.turn;
+  }
+
+  /** Swing an actor round to its new heading instead of snapping it there. */
+  private easeHeading(
+    actor: number | "pip",
+    yaw: number,
+    dtSec: number,
+    suppressMotion: boolean,
+  ): number {
+    const from = this.headings.get(actor);
+    const next =
+      from === undefined || suppressMotion ? yaw : turnToward(from, yaw, dtSec);
+    this.headings.set(actor, next);
+    return next;
+  }
+
   /** Keep the bright window in the surface ahead of the viewer and the shafts facing them. */
   private aimSunlight(pose: CameraPose): void {
     const dx = pose.lookAt.x - pose.position.x;
@@ -1246,13 +1321,6 @@ export class ModernRenderer implements Renderer {
         slab.material.color.set(palette.bedrock);
         this.applySeabedSlabTextures(slab.material, plan.theme);
       }
-      const bowlMat = this.seabedBowlMesh?.material;
-      if (bowlMat instanceof MeshStandardMaterial) {
-        bowlMat.color.set(palette.seabed);
-        this.applySeabedSlabTextures(bowlMat, plan.theme);
-      } else if (bowlMat instanceof MeshLambertMaterial) {
-        bowlMat.color.set(palette.seabed);
-      }
     }
     if (themeChanged || qualityChanged) {
       this.syncCathedralBiome(palette, preset);
@@ -1263,20 +1331,40 @@ export class ModernRenderer implements Renderer {
       this.hemiLight.groundColor.set(palette.ambientGroundColor);
       this.hemiLight.intensity = palette.ambientIntensity;
     }
-    if (this.sunLight !== null) {
+    const mats = this.materials;
+    if (this.sunLight !== null && mats !== null) {
       if (this.sunLight.shadow.mapSize.width !== preset.shadowMapSize) {
         // Replace the light instead of resizing its shadow map. Three.js draws a shadow once
         // per animation frame, so a second draw in that frame skips the resize but still
         // binds the old texture, and static meshes keep it after it is destroyed.
         const previous = this.sunLight;
-        this.sunLight = createSunLight(preset.shadowMapSize);
+        this.sunLight = createSunLight(preset.shadowMapSize, mats.sunlight);
         scene.add(this.sunLight);
         previous.removeFromParent();
         previous.dispose();
       }
+      if (this.reefLitBy !== this.sunLight) {
+        // The lamps and blasts of the Arena hardly reach the reef, but every light costs
+        // time on every pixel it covers.
+        this.reefLitBy = this.sunLight;
+        const reefLights = lights(
+          [this.hemiLight, this.sunLight, this.rimLight].filter(
+            (light) => light !== null,
+          ),
+        );
+        for (const material of [
+          mats.reefSolid,
+          mats.reefFlora,
+          mats.seabedSand,
+        ]) {
+          material.lightsNode = reefLights;
+          material.needsUpdate = true;
+        }
+      }
       this.sunLight.color.set(palette.sunColor);
       this.sunLight.intensity = palette.sunIntensity;
       this.sunLight.castShadow = preset.shadowsEnabled;
+      mats.setSunlight(this.sunLight.color, palette.sunIntensity, SUN_POSITION);
     }
     if (this.rimLight !== null) {
       this.rimLight.color.set(palette.rimLightColor);
@@ -1309,212 +1397,241 @@ export class ModernRenderer implements Renderer {
     }
   }
 
+  /** Everything small that flies or floats, sorted into one instanced mesh per shape. */
+  private syncParticles(
+    plan: ModernScenePlan,
+    braziers: ReturnType<typeof planSanctuaryBraziers>,
+  ): void {
+    const meshes = this.particleInstanced;
+    if (meshes === null) {
+      return;
+    }
+    const counts: Record<ParticleShape, number> = {
+      bead: 0,
+      ember: 0,
+      star: 0,
+      shard: 0,
+    };
+    const add = (
+      shape: ParticleShape,
+      at: { readonly x: number; readonly y: number; readonly z: number },
+      scale: number,
+      color: string,
+      turn = 0,
+    ): void => {
+      const mesh = meshes[shape];
+      const index = counts[shape];
+      if (index >= mesh.instanceMatrix.count) {
+        return;
+      }
+      counts[shape] = index + 1;
+      this.setInstanceTransform(
+        mesh,
+        index,
+        at.x,
+        at.y,
+        at.z,
+        turn * 0.6,
+        turn,
+        turn * 0.35,
+        scale,
+        scale,
+        scale,
+        color,
+      );
+    };
+    for (const p of plan.particles) {
+      add(p.shape ?? "bead", p, p.scale, p.color, p.turn);
+    }
+    for (const bubble of plan.ambientBubbles) {
+      add(
+        "bead",
+        bubble,
+        bubble.radius * 1.4,
+        MODERN_ENTITY_COLORS.bubbleClear,
+      );
+    }
+    for (const bubble of planBrazierCelebrationBubbles(
+      braziers,
+      plan.elapsedSec,
+      plan.suppressMotion,
+    )) {
+      add("bead", bubble, bubble.scale, "#74F2FF");
+    }
+    for (const shape of PARTICLE_SHAPES) {
+      this.commitInstances(meshes[shape], counts[shape]);
+    }
+  }
+
+  private commitInstances(inst: InstancedMesh, count: number): void {
+    inst.count = count;
+    inst.visible = count > 0;
+    inst.instanceMatrix.needsUpdate = true;
+    if (inst.instanceColor !== null) {
+      inst.instanceColor.needsUpdate = true;
+    }
+  }
+
+  /** Rebuild the reef for a biome or quality. Balanced only shows what stands close by. */
+  private syncReef(palette: ModernThemePalette, isHigh: boolean): void {
+    const { scene, materials } = this;
+    if (scene === null || materials === null) {
+      return;
+    }
+    for (const inst of this.reefInstanced) {
+      inst.removeFromParent();
+      inst.geometry.dispose();
+      inst.dispose();
+    }
+    this.reefInstanced = [];
+    const props = planReef(palette.theme);
+    const plant = (
+      kind: ReefPropKind,
+      items: readonly PlannedReefProp[],
+      detail: ReefDetail,
+      castShadow: boolean,
+    ): void => {
+      if (items.length === 0) return;
+      const inst = new InstancedMesh(
+        createReefPropGeometry(kind, detail),
+        FLORA_KINDS.has(kind) ? materials.reefFlora : materials.reefSolid,
+        items.length,
+      );
+      inst.name = `instanced_reef_${kind}_${detail}`;
+      inst.frustumCulled = false;
+      inst.castShadow = castShadow;
+      inst.receiveShadow = true;
+      for (const [i, item] of items.entries()) {
+        this.setInstanceTransform(
+          inst,
+          i,
+          item.x,
+          item.y,
+          item.z,
+          0,
+          item.yaw,
+          0,
+          item.scale,
+          item.scale * item.stretch,
+          item.scale,
+          item.tint,
+        );
+      }
+      this.commitInstances(inst, items.length);
+      scene.add(inst);
+      this.reefInstanced.push(inst);
+    };
+    for (const kind of REEF_PROP_KINDS) {
+      const close = props[kind].filter(
+        ({ x, z }) => distanceFromTerrace(x, z) < CLOSE_REEF,
+      );
+      plant(kind, close, isHigh ? "full" : "light", isHigh);
+      if (isHigh) {
+        // Out here the water blurs detail, and the shadow map has ended.
+        const far = props[kind].filter((prop) => !close.includes(prop));
+        plant(kind, far, "light", false);
+      }
+    }
+  }
+
   private syncCathedralBiome(
     palette: ModernThemePalette,
     preset: ReturnType<typeof resolveQualityPreset>,
   ): void {
     this.activeCathedralQuality = preset.quality;
     const isHigh = preset.quality === "high";
-    const tex = this.proceduralTextures;
-    const isVolcanic = palette.theme === "showcase_volcanic";
-
-    if (this.colonnadeMat !== null && tex !== null) {
-      const stoneSet = isVolcanic ? tex.volcanicBasalt : tex.coralStone;
-      this.colonnadeMat.map = stoneSet.map;
-      this.colonnadeMat.normalMap = isHigh ? stoneSet.normalMap : null;
-      this.colonnadeMat.roughnessMap = isHigh ? stoneSet.roughnessMap : null;
-      this.colonnadeMat.needsUpdate = true;
-    }
-
-    if (
-      this.plinthMesh !== null &&
-      this.plinthMesh.material instanceof MeshStandardMaterial
-    ) {
-      this.plinthMesh.material.color.set(palette.colonnadeColor);
-      if (tex !== null) {
-        const plinthSet = isVolcanic ? tex.volcanicBasalt : tex.coralStone;
-        this.plinthMesh.material.map = plinthSet.map;
-        this.plinthMesh.material.normalMap = isHigh
-          ? plinthSet.normalMap
-          : null;
-        this.plinthMesh.material.roughnessMap = isHigh
-          ? plinthSet.roughnessMap
-          : null;
-        this.plinthMesh.material.needsUpdate = true;
-      }
-    }
-
     const layout = planCathedralEnvironment(palette.theme);
-    const keepArchCol = (x: number, z: number): boolean =>
-      isHigh || Math.hypot(x, z) <= 18.5;
-    const keepLedgeProp = (x: number, z: number): boolean =>
-      isHigh || Math.hypot(x, z) <= 15.0;
 
-    if (this.columnInstanced !== null) {
-      const columns = isHigh
-        ? layout.columns
-        : layout.columns.filter((c) => keepArchCol(c.x, c.z));
-      const count = Math.min(columns.length, MAX_COLONNADE_COLUMNS);
-      for (let i = 0; i < count; i += 1) {
-        const c = columns[i];
-        if (c === undefined) continue;
+    const columns = layout.columns
+      .filter((c) => isHigh || Math.hypot(c.x, c.z) <= 18.5)
+      .slice(0, MAX_COLONNADE_COLUMNS);
+    const writeColumns = (
+      part: ColumnPart,
+      items: readonly PlannedColumn3d[],
+      height: (column: PlannedColumn3d) => number,
+      scaleY: (column: PlannedColumn3d) => number,
+    ): void => {
+      const inst = this.columnInstanced.get(part);
+      if (inst === undefined) return;
+      for (const [i, c] of items.entries()) {
         this.setInstanceTransform(
-          this.columnInstanced,
+          inst,
           i,
           c.x,
-          c.yBase,
+          c.yBase + height(c),
           c.z,
           0,
           c.yaw,
           0,
           c.radius,
-          c.height,
+          scaleY(c),
           c.radius,
           palette.colonnadeColor,
         );
       }
-      this.columnInstanced.count = count;
-      this.columnInstanced.instanceMatrix.needsUpdate = true;
-      if (this.columnInstanced.instanceColor !== null) {
-        this.columnInstanced.instanceColor.needsUpdate = true;
-      }
+      this.commitInstances(inst, items.length);
+    };
+    const foot = (c: PlannedColumn3d): number => c.radius;
+    const isWhole = (c: PlannedColumn3d): boolean => !c.isBroken;
+    writeColumns("base", columns, () => 0, foot);
+    writeColumns("shaft", columns, foot, (c) => c.height - c.radius);
+    writeColumns("capital", columns.filter(isWhole), (c) => c.height, foot);
+    writeColumns(
+      "stump",
+      columns.filter((c) => c.isBroken),
+      (c) => c.height,
+      foot,
+    );
+
+    if (this.archesMesh !== null) {
+      this.archesMesh.geometry.dispose();
+      this.archesMesh.geometry = createArchesGeometry(
+        layout.arches.filter((a) => isHigh || Math.hypot(a.x, a.z) <= 18.5),
+        palette.colonnadeColor,
+      );
     }
 
-    if (this.archInstanced !== null) {
-      const arches = isHigh
-        ? layout.arches
-        : layout.arches.filter((a) => keepArchCol(a.x, a.z));
-      const count = Math.min(arches.length, MAX_COLONNADE_ARCHES);
-      for (let i = 0; i < count; i += 1) {
-        const a = arches[i];
-        if (a === undefined) continue;
+    if (this.terraceInstanced !== null) {
+      this.setInstanceTransform(
+        this.terraceInstanced,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1,
+        1,
+        1,
+        palette.colonnadeColor,
+      );
+      this.commitInstances(this.terraceInstanced, 1);
+    }
+    if (this.pedestalInstanced !== null) {
+      for (const [i, { x, y, z }] of SANCTUARY_BRAZIER_COORDS.entries()) {
         this.setInstanceTransform(
-          this.archInstanced,
+          this.pedestalInstanced,
           i,
-          a.x,
-          a.y,
-          a.z,
+          x,
+          y,
+          z,
           0,
-          a.yaw,
           0,
-          a.span,
-          a.height,
+          0,
+          1,
+          1,
           1,
           palette.colonnadeColor,
         );
       }
-      this.archInstanced.count = count;
-      this.archInstanced.instanceMatrix.needsUpdate = true;
-      if (this.archInstanced.instanceColor !== null) {
-        this.archInstanced.instanceColor.needsUpdate = true;
-      }
+      this.commitInstances(
+        this.pedestalInstanced,
+        SANCTUARY_BRAZIER_COORDS.length,
+      );
     }
 
-    if (this.ledgeInstanced !== null) {
-      const ledges = isHigh
-        ? layout.strataLedges
-        : layout.strataLedges.filter((l) => keepLedgeProp(l.x, l.z));
-      const count = Math.min(ledges.length, MAX_STRATA_LEDGES);
-      for (let i = 0; i < count; i += 1) {
-        const l = ledges[i];
-        if (l === undefined) continue;
-        this.setInstanceTransform(
-          this.ledgeInstanced,
-          i,
-          l.x,
-          l.yTop,
-          l.z,
-          0,
-          l.yaw,
-          0,
-          l.scaleXZ,
-          l.scaleY,
-          l.scaleXZ,
-          palette.colonnadeColor,
-        );
-      }
-      this.ledgeInstanced.count = count;
-      this.ledgeInstanced.instanceMatrix.needsUpdate = true;
-      if (this.ledgeInstanced.instanceColor !== null) {
-        this.ledgeInstanced.instanceColor.needsUpdate = true;
-      }
-    }
-
-    const writeProps = (
-      inst: InstancedMesh | null,
-      items: readonly {
-        readonly x: number;
-        readonly y: number;
-        readonly z: number;
-        readonly scale: number;
-        readonly yaw: number;
-        readonly tint: string;
-      }[],
-    ): void => {
-      if (inst === null) return;
-      const filtered = isHigh
-        ? items
-        : items.filter((p) => keepLedgeProp(p.x, p.z));
-      const count = Math.min(filtered.length, MAX_CORAL_INSTANCES);
-      for (let i = 0; i < count; i += 1) {
-        const p = filtered[i];
-        if (p === undefined) continue;
-        this.setInstanceTransform(
-          inst,
-          i,
-          p.x,
-          p.y,
-          p.z,
-          0,
-          p.yaw,
-          0,
-          p.scale,
-          p.scale,
-          p.scale,
-          p.tint,
-        );
-      }
-      inst.count = count;
-      inst.instanceMatrix.needsUpdate = true;
-      if (inst.instanceColor !== null) {
-        inst.instanceColor.needsUpdate = true;
-      }
-    };
-
-    writeProps(this.staghornInstanced, layout.staghornCorals);
-    writeProps(this.tableCoralInstanced, layout.tableCorals);
-    writeProps(this.anemoneInstanced, layout.anemones);
-    writeProps(this.clamInstanced, layout.pearlClams);
-
-    if (this.kelpInstanced !== null) {
-      const kelpList = isHigh
-        ? layout.kelpCurtains
-        : layout.kelpCurtains.filter((k) => keepLedgeProp(k.x, k.z));
-      const count = Math.min(kelpList.length, MAX_KELP_INSTANCES);
-      for (let i = 0; i < count; i += 1) {
-        const k = kelpList[i];
-        if (k === undefined) continue;
-        this.setInstanceTransform(
-          this.kelpInstanced,
-          i,
-          k.x,
-          k.y,
-          k.z,
-          0,
-          k.yaw,
-          0,
-          k.widthScale,
-          k.height,
-          k.widthScale,
-          k.tint,
-        );
-      }
-      this.kelpInstanced.count = count;
-      this.kelpInstanced.instanceMatrix.needsUpdate = true;
-      if (this.kelpInstanced.instanceColor !== null) {
-        this.kelpInstanced.instanceColor.needsUpdate = true;
-      }
-    }
+    this.syncReef(palette, isHigh);
 
     for (let i = 0; i < this.godRayMeshes.length; i += 1) {
       const ray = this.godRayMeshes[i];
@@ -1582,7 +1699,7 @@ export class ModernRenderer implements Renderer {
     ) {
       sharedFlameMat.color.set(leadSpec.flameColor);
       sharedFlameMat.emissive.set(leadSpec.flameColor);
-      sharedFlameMat.emissiveIntensity = 1.45 + leadSpec.lightIntensity * 0.45;
+      sharedFlameMat.emissiveIntensity = 2.2 + leadSpec.lightIntensity * 0.7;
     }
 
     const wildlife = planDistantWildlife(
@@ -1607,7 +1724,7 @@ export class ModernRenderer implements Renderer {
           m.scale,
           m.scale,
           m.scale,
-          palette.colonnadeColor,
+          palette.waterDeep,
         );
       }
       this.mantaInstanced.count = count;
@@ -1618,6 +1735,7 @@ export class ModernRenderer implements Renderer {
     }
 
     if (this.fishInstanced !== null) {
+      const schoolTints = palette.reefTints;
       const count = Math.min(wildlife.reefFish.length, MAX_REEF_FISH_INSTANCES);
       for (let i = 0; i < count; i += 1) {
         const f = wildlife.reefFish[i];
@@ -1634,7 +1752,7 @@ export class ModernRenderer implements Renderer {
           f.scale,
           f.scale,
           f.scale,
-          palette.canopyColor,
+          schoolTints[f.school % schoolTints.length] ?? palette.canopyColor,
         );
       }
       this.fishInstanced.count = count;
@@ -1835,99 +1953,38 @@ export class ModernRenderer implements Renderer {
     }
 
     if (this.explosionInstanced !== null) {
-      const count = Math.min(plan.explosions.length, MAX_EXPLOSION_INSTANCES);
+      const count = Math.min(plan.puffs.length, MAX_EXPLOSION_INSTANCES);
       for (let i = 0; i < count; i += 1) {
-        const ex = plan.explosions[i];
-        if (ex === undefined) continue;
+        const puff = plan.puffs[i];
+        if (puff === undefined) continue;
         this.setInstanceTransform(
           this.explosionInstanced,
           i,
-          ex.x,
-          ex.y,
-          ex.z,
+          puff.x,
+          puff.y,
+          puff.z,
           0,
+          puff.seed,
           0,
-          0,
-          ex.scale,
-          ex.scale,
-          ex.scale,
-          ex.color,
+          puff.scale,
+          puff.scale,
+          puff.scale,
+        );
+        this.puffState?.setXYZW(
+          i,
+          puff.heat,
+          puff.erosion,
+          puff.seed,
+          puff.scale,
         );
       }
-      this.explosionInstanced.count = count;
-      this.explosionInstanced.instanceMatrix.needsUpdate = true;
-      if (this.explosionInstanced.instanceColor !== null) {
-        this.explosionInstanced.instanceColor.needsUpdate = true;
+      this.commitInstances(this.explosionInstanced, count);
+      if (this.puffState !== null) {
+        this.puffState.needsUpdate = true;
       }
     }
 
-    if (this.particleInstanced !== null) {
-      let particleCount = 0;
-      for (const p of plan.particles) {
-        if (particleCount >= MAX_PARTICLE_INSTANCES) break;
-        this.setInstanceTransform(
-          this.particleInstanced,
-          particleCount,
-          p.x,
-          p.y,
-          p.z,
-          0,
-          0,
-          0,
-          p.scale,
-          p.scale,
-          p.scale,
-          p.color,
-        );
-        particleCount += 1;
-      }
-      for (const ab of plan.ambientBubbles) {
-        if (particleCount >= MAX_PARTICLE_INSTANCES) break;
-        const s = ab.radius * 1.4;
-        this.setInstanceTransform(
-          this.particleInstanced,
-          particleCount,
-          ab.x,
-          ab.y,
-          ab.z,
-          0,
-          0,
-          0,
-          s,
-          s,
-          s,
-          MODERN_ENTITY_COLORS.bubbleClear,
-        );
-        particleCount += 1;
-      }
-      for (const bb of planBrazierCelebrationBubbles(
-        braziers,
-        plan.elapsedSec,
-        plan.suppressMotion,
-      )) {
-        if (particleCount >= MAX_PARTICLE_INSTANCES) break;
-        this.setInstanceTransform(
-          this.particleInstanced,
-          particleCount,
-          bb.x,
-          bb.y,
-          bb.z,
-          0,
-          0,
-          0,
-          bb.scale,
-          bb.scale,
-          bb.scale,
-          "#74F2FF",
-        );
-        particleCount += 1;
-      }
-      this.particleInstanced.count = particleCount;
-      this.particleInstanced.instanceMatrix.needsUpdate = true;
-      if (this.particleInstanced.instanceColor !== null) {
-        this.particleInstanced.instanceColor.needsUpdate = true;
-      }
-    }
+    this.syncParticles(plan, braziers);
   }
 
   private acquirePoolEntry(
@@ -2189,6 +2246,7 @@ export class ModernRenderer implements Renderer {
     preset: ReturnType<typeof resolveQualityPreset>,
   ): void {
     const activeIds = new Set<number>();
+    const seenIds = new Set<number>();
     const mats = this.materials;
     const biolumMat = mats?.biolumEmissive;
     const tex = this.proceduralTextures;
@@ -2219,23 +2277,24 @@ export class ModernRenderer implements Renderer {
         puddleInstCount += 1;
       }
 
+      seenIds.add(b.entityId);
+      const roll = this.rollBubble(b, plan.suppressMotion);
       if (
         b.isInstancedClear &&
         this.restingClearBubbleInstanced !== null &&
         clearInstCount < MAX_BUBBLE_INSTANCES
       ) {
-        this.setInstanceTransform(
-          this.restingClearBubbleInstanced,
+        this.dummyMatrix.makeScale(b.scaleX, b.scaleY, b.scaleZ);
+        this.dummyMatrix.setPosition(b.x, b.y, b.z);
+        this.rollMatrix
+          .makeRotationFromQuaternion(roll)
+          .setPosition(0, BUBBLE_RADIUS, 0);
+        this.dummyMatrix.multiply(this.rollMatrix);
+        this.rollMatrix.makeTranslation(0, -BUBBLE_RADIUS, 0);
+        this.dummyMatrix.multiply(this.rollMatrix);
+        this.restingClearBubbleInstanced.setMatrixAt(
           clearInstCount,
-          b.x,
-          b.y,
-          b.z,
-          0,
-          0,
-          0,
-          b.scaleX,
-          b.scaleY,
-          b.scaleZ,
+          this.dummyMatrix,
         );
         clearInstCount += 1;
         continue;
@@ -2258,6 +2317,9 @@ export class ModernRenderer implements Renderer {
         const tierMat = mats.getBubbleTierMaterial(b.remainingBounces);
         if (refs.shell.material !== tierMat) {
           refs.shell.material = tierMat;
+        }
+        if (b.modelId.startsWith("bubble_")) {
+          refs.shell.quaternion.copy(roll);
         }
       }
 
@@ -2400,6 +2462,11 @@ export class ModernRenderer implements Renderer {
     }
 
     this.pruneUnusedPool(this.bubblePool, activeIds);
+    for (const id of this.bubbleRolls.keys()) {
+      if (!seenIds.has(id)) {
+        this.bubbleRolls.delete(id);
+      }
+    }
   }
 
   private syncCaldera(
@@ -2483,7 +2550,7 @@ export class ModernRenderer implements Renderer {
       addShadow(plan.pip.x, plan.pip.z, 0.72 * plan.pip.scale);
     }
     for (const enemy of plan.enemies) {
-      addShadow(enemy.x, enemy.z, 0.74 * enemy.scale);
+      addShadow(enemy.x, enemy.z, (0.74 * enemy.scale) / (1 + enemy.y));
     }
     for (const drifter of plan.drifters) {
       addShadow(drifter.x, drifter.z, 0.64);
@@ -2579,7 +2646,7 @@ export class ModernRenderer implements Renderer {
         m.dispose();
       }
       this.pipRefs = {
-        tailFin: inst.root.getObjectByName("pip_tail_fin"),
+        tailFin: inst.root.getObjectByName("pip_tail"),
         finLeft: inst.root.getObjectByName("pip_fin_left"),
         finRight: inst.root.getObjectByName("pip_fin_right"),
         dorsalFin: inst.root.getObjectByName("pip_dorsal_fin"),
@@ -2601,7 +2668,11 @@ export class ModernRenderer implements Renderer {
 
     root.position.set(pip.x, pip.y, pip.z);
     if (castModel !== undefined) {
-      root.rotation.set(0, pip.yaw, 0);
+      root.rotation.set(
+        0,
+        this.easeHeading("pip", pip.yaw, dtSec, plan.suppressMotion),
+        0,
+      );
       root.scale.setScalar(pip.scale);
       castModel.pose(
         planPipCastPose(pip, plan.elapsedSec, plan.suppressMotion),
@@ -2728,8 +2799,21 @@ export class ModernRenderer implements Renderer {
       const { root, subGroups, castModel } = entry.instance;
       const refs = entry.enemyRefs;
       root.position.set(enemy.x, enemy.y, enemy.z);
-      root.rotation.set(0, enemy.yaw, 0);
+      root.rotation.set(
+        0,
+        this.easeHeading(enemy.entityId, enemy.yaw, dtSec, plan.suppressMotion),
+        0,
+      );
       root.scale.setScalar(enemy.scale);
+      if (enemy.knockout !== undefined) {
+        const { squash, tumble } = enemy.knockout;
+        root.rotation.set(tumble, 0, tumble * 0.45);
+        root.scale.set(
+          enemy.scale * (1 + squash * 0.5),
+          enemy.scale * (1 - squash * 0.78),
+          enemy.scale * (1 + squash * 0.5),
+        );
+      }
 
       if (mats !== null && refs !== null && castModel === undefined) {
         if (
@@ -2902,6 +2986,11 @@ export class ModernRenderer implements Renderer {
     }
 
     this.pruneUnusedPool(this.enemyPool, activeIds);
+    for (const actor of this.headings.keys()) {
+      if (actor !== "pip" && !activeIds.has(actor)) {
+        this.headings.delete(actor);
+      }
+    }
   }
 
   private syncInkTraps(plan: ModernScenePlan): void {
@@ -3214,8 +3303,8 @@ export class ModernRenderer implements Renderer {
         this.scorePopupTextures.delete(oldestKey);
       }
     }
-    const width = 256;
-    const height = 64;
+    const width = 512;
+    const height = 160;
     const canvas =
       typeof document !== "undefined"
         ? document.createElement("canvas")
@@ -3226,16 +3315,25 @@ export class ModernRenderer implements Renderer {
       typeof canvas.getContext === "function" ? canvas.getContext("2d") : null;
     if (ctx !== null) {
       ctx.clearRect(0, 0, width, height);
-      const fontSize =
-        emphasis === "mega" ? 28 : emphasis === "combo" ? 34 : 32;
-      ctx.font = `900 ${String(fontSize)}px system-ui, -apple-system, sans-serif`;
+      const font = (px: number): string =>
+        `italic 900 ${String(px)}px "Arial Rounded MT Bold", "Arial Black", system-ui, sans-serif`;
+      const fullSize = emphasis === "normal" ? 92 : 104;
+      ctx.font = font(fullSize);
+      // Long labels shrink until they fit.
+      const room = (width - 56) / Math.max(1, ctx.measureText(label).width);
+      ctx.font = font(Math.floor(fullSize * Math.min(1, room)));
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
-      ctx.lineWidth = 6;
-      ctx.strokeStyle = "#060812";
-      ctx.strokeText(label, width / 2, 34);
-      ctx.fillStyle = colorHex;
-      ctx.fillText(label, width / 2, 34);
+      ctx.lineJoin = "round";
+      ctx.lineWidth = 26;
+      ctx.strokeStyle = "#0A1030";
+      ctx.strokeText(label, width / 2, 86);
+      const fill = ctx.createLinearGradient(0, 40, 0, 124);
+      fill.addColorStop(0, "#FFFFFF");
+      fill.addColorStop(0.42, colorHex);
+      fill.addColorStop(1, emphasis === "normal" ? colorHex : "#FF8A2A");
+      ctx.fillStyle = fill;
+      ctx.fillText(label, width / 2, 82);
     }
     const tex = new CanvasTexture(canvas);
     tex.colorSpace = SRGBColorSpace;
@@ -3260,7 +3358,8 @@ export class ModernRenderer implements Renderer {
     const scorches = plan.captureFlashes.filter((f) => f.kind === "scorch");
 
     if (rings.length > 0 && this.captureRingGeo === null) {
-      this.captureRingGeo = new TorusGeometry(0.46, 0.05, 6, 24);
+      this.captureRingGeo = new PlaneGeometry(1.1, 1.1);
+      this.captureRingGeo.rotateX(-Math.PI / 2);
     }
     while (
       this.captureRingPool.length <
@@ -3273,8 +3372,9 @@ export class ModernRenderer implements Renderer {
         opacity: 1,
         depthWrite: false,
       });
+      mat.map = this.impactTextures.ring;
+      mat.blending = AdditiveBlending;
       const mesh = new Mesh(this.captureRingGeo, mat);
-      mesh.rotation.x = Math.PI / 2;
       mesh.name = "vfx_capture_ring";
       scene.add(mesh);
       this.captureRingPool.push(mesh);
@@ -3297,7 +3397,7 @@ export class ModernRenderer implements Renderer {
     }
 
     if (scorches.length > 0 && this.scorchGeo === null) {
-      this.scorchGeo = new CircleGeometry(0.46, 16);
+      this.scorchGeo = new PlaneGeometry(2, 2);
       this.scorchGeo.rotateX(-Math.PI / 2);
     }
     while (
@@ -3311,6 +3411,7 @@ export class ModernRenderer implements Renderer {
         opacity: 0.65,
         depthWrite: false,
       });
+      mat.map = this.impactTextures.scorch;
       const mesh = new Mesh(this.scorchGeo, mat);
       mesh.name = "vfx_blast_scorch";
       scene.add(mesh);
@@ -3328,45 +3429,42 @@ export class ModernRenderer implements Renderer {
       mesh.position.set(spec.x, spec.y, spec.z);
       mesh.scale.setScalar(spec.scale);
       if (mesh.material instanceof MeshBasicMaterial) {
-        mesh.material.color.set(spec.color);
+        // It glows for a moment, then only soot is left.
+        mesh.material.color
+          .set(SOOT)
+          .lerp(this.dummyColor.set(spec.color), spec.glow);
         mesh.material.opacity = spec.opacity;
       }
     }
 
-    if (bursts.length > 0 && this.captureBurstGeo === null) {
-      this.captureBurstGeo = new SphereGeometry(0.42, 10, 8);
-    }
     while (
       this.captureBurstPool.length <
-        Math.min(bursts.length, MAX_CAPTURE_FLASH_POOL) &&
-      this.captureBurstGeo !== null
+      Math.min(bursts.length, MAX_CAPTURE_FLASH_POOL)
     ) {
-      const mat = new MeshBasicMaterial({
-        color: "#ffffff",
-        transparent: true,
-        opacity: 1,
-        depthWrite: false,
-      });
-      const mesh = new Mesh(this.captureBurstGeo, mat);
-      mesh.name = "vfx_white_burst";
-      scene.add(mesh);
-      this.captureBurstPool.push(mesh);
+      const sprite = new Sprite(
+        new SpriteMaterial({
+          map: this.impactTextures.star,
+          transparent: true,
+          depthTest: false,
+          depthWrite: false,
+        }),
+      );
+      sprite.name = "vfx_white_burst";
+      sprite.renderOrder = 2;
+      scene.add(sprite);
+      this.captureBurstPool.push(sprite);
     }
-    for (let i = 0; i < this.captureBurstPool.length; i += 1) {
-      const mesh = this.captureBurstPool[i];
+    for (const [i, sprite] of this.captureBurstPool.entries()) {
       const spec = bursts[i];
-      if (mesh === undefined) continue;
+      sprite.visible = spec !== undefined;
       if (spec === undefined) {
-        mesh.visible = false;
         continue;
       }
-      mesh.visible = true;
-      mesh.position.set(spec.x, spec.y, spec.z);
-      mesh.scale.setScalar(spec.scale);
-      if (mesh.material instanceof MeshBasicMaterial) {
-        mesh.material.color.set(spec.color);
-        mesh.material.opacity = spec.opacity;
-      }
+      sprite.position.set(spec.x, spec.y, spec.z);
+      sprite.scale.setScalar(spec.scale * 1.5);
+      sprite.material.rotation = spec.x * 1.7 + spec.z * 2.3;
+      sprite.material.color.set(spec.color);
+      sprite.material.opacity = Math.min(1, spec.opacity * 2.2);
     }
 
     while (
@@ -3408,19 +3506,14 @@ export class ModernRenderer implements Renderer {
               ),
             )
           : 1;
-      const baseW =
-        spec.emphasis === "mega"
-          ? 2.2
-          : spec.emphasis === "combo"
-            ? 1.75
-            : 1.45;
-      const baseH =
-        spec.emphasis === "mega"
-          ? 0.62
-          : spec.emphasis === "combo"
-            ? 0.52
-            : 0.44;
-      sprite.scale.set(baseW * distScale, baseH * distScale, 1);
+      const width =
+        spec.emphasis === "mega" ? 4.4 : spec.emphasis === "combo" ? 3.1 : 2.1;
+      // It pops up too big and settles, slightly tilted, like a sticker.
+      const pop = spec.pop * distScale;
+      sprite.scale.set(width * pop, width * 0.3125 * pop, 1);
+      sprite.material.rotation =
+        Math.sin(spec.x * 5.1 + spec.z * 3.7) * 0.12 * (1 - spec.progress);
+      sprite.renderOrder = 3;
       const tex = this.getScorePopupTexture(
         spec.label,
         spec.color,
@@ -3535,8 +3628,6 @@ export class ModernRenderer implements Renderer {
       mesh.removeFromParent();
     }
     this.captureBurstPool = [];
-    this.captureBurstGeo?.dispose();
-    this.captureBurstGeo = null;
 
     for (const mesh of this.scorchPool) {
       if (mesh.material instanceof MeshBasicMaterial) {
@@ -3558,15 +3649,15 @@ export class ModernRenderer implements Renderer {
     this.actorContactShadowInstanced?.dispose();
     this.telegraphInstanced?.dispose();
     this.explosionInstanced?.dispose();
-    this.particleInstanced?.dispose();
-    this.columnInstanced?.dispose();
-    this.archInstanced?.dispose();
-    this.ledgeInstanced?.dispose();
-    this.staghornInstanced?.dispose();
-    this.tableCoralInstanced?.dispose();
-    this.anemoneInstanced?.dispose();
-    this.clamInstanced?.dispose();
-    this.kelpInstanced?.dispose();
+    for (const mesh of Object.values(this.particleInstanced ?? {})) {
+      mesh.dispose();
+    }
+    for (const inst of this.columnInstanced.values()) {
+      inst.dispose();
+    }
+    for (const inst of this.reefInstanced) {
+      inst.dispose();
+    }
     this.planktonInstanced?.dispose();
     this.mantaInstanced?.dispose();
     this.fishInstanced?.dispose();
@@ -3589,14 +3680,7 @@ export class ModernRenderer implements Renderer {
     this.appliedCalderaHigh = null;
     this.explosionInstanced = null;
     this.particleInstanced = null;
-    this.columnInstanced = null;
-    this.archInstanced = null;
-    this.ledgeInstanced = null;
-    this.staghornInstanced = null;
-    this.tableCoralInstanced = null;
-    this.anemoneInstanced = null;
-    this.clamInstanced = null;
-    this.kelpInstanced = null;
+    this.puffState = null;
     this.planktonInstanced = null;
     this.mantaInstanced = null;
     this.fishInstanced = null;
@@ -3607,9 +3691,13 @@ export class ModernRenderer implements Renderer {
     this.brazierRigs = [];
     this.godRayMeshes = [];
     this.canopyMesh = null;
-    this.plinthMesh = null;
-    this.seabedBowlMesh = null;
-    this.colonnadeMat = null;
+    this.archesMesh = null;
+    this.terraceInstanced?.dispose();
+    this.terraceInstanced = null;
+    this.pedestalInstanced?.dispose();
+    this.pedestalInstanced = null;
+    this.reefInstanced = [];
+    this.columnInstanced = new Map();
     this.activeCathedralQuality = null;
     this.lastStaticArenaKey = "";
 

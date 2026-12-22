@@ -25,6 +25,9 @@ export const CAMERA_NEAR = 0.2;
 export const CAMERA_FAR = 160;
 export const FLY_IN_DURATION_SEC = 1.5;
 export const CAMERA_TRANSITION_DURATION_SEC = 0.35;
+/** How long the camera takes from the opening shot down to the Arena. Fits in the ready phase. */
+export const OPENING_SWOOP_SEC = 1.4;
+const OPENING_FOV_DEG = 52;
 
 export const ARENA_WORLD_WIDTH = ARENA_WIDTH + 2;
 export const ARENA_WORLD_DEPTH = ARENA_HEIGHT + 2;
@@ -64,6 +67,10 @@ export interface ModernCameraState {
   readonly trauma: number;
   readonly fovPunchDeg: number;
   readonly shakeClockSec: number;
+  /** 1 = opening shot behind the Title Screen, 0 = the camera of the current mode. */
+  readonly openingWeight: number;
+  /** How long the opening shot has been drifting. */
+  readonly openingSec: number;
 }
 
 /** Computed camera transform and optical focus parameters for a single frame. */
@@ -98,6 +105,8 @@ export function createInitialCameraState(
     trauma: 0,
     fovPunchDeg: 0,
     shakeClockSec: 0,
+    openingWeight: 0,
+    openingSec: 0,
   };
 }
 
@@ -345,6 +354,8 @@ export function advanceCameraState(
       trauma: 0,
       fovPunchDeg: 0,
       shakeClockSec: 0,
+      openingWeight: frame.openingShot === true ? 1 : 0,
+      openingSec: 0,
     };
   }
 
@@ -388,7 +399,14 @@ export function advanceCameraState(
     ? bossTargetW
     : stepLinearToward(prev.bossFocusWeight, bossTargetW, safeDt / 0.45);
 
-  const baseFlyIn = reset ? 0 : prev.flyInElapsedSec;
+  const opening = frame.openingShot === true;
+  const openingWeight = opening
+    ? 1
+    : Math.max(0, prev.openingWeight - safeDt / OPENING_SWOOP_SEC);
+
+  // The swoop down from the opening shot takes the place of the fly-in.
+  const baseFlyIn =
+    openingWeight > 0 ? FLY_IN_DURATION_SEC : reset ? 0 : prev.flyInElapsedSec;
   const flyInElapsedSec =
     currState.phase === "ready" || baseFlyIn < FLY_IN_DURATION_SEC
       ? Math.min(FLY_IN_DURATION_SEC, baseFlyIn + safeDt)
@@ -422,6 +440,8 @@ export function advanceCameraState(
     trauma: nextTrauma,
     fovPunchDeg: nextFovPunch,
     shakeClockSec: reset ? 0 : prev.shakeClockSec + safeDt,
+    openingWeight,
+    openingSec: openingWeight > 0 ? prev.openingSec + safeDt : 0,
   };
 }
 
@@ -453,6 +473,22 @@ export function computeCameraDistance(
   const dHoriz = halfW / tanHalfH + halfD * cosT;
 
   return Math.max(dVertBottom, dVertTop, dHoriz) * FRAMING_PADDING;
+}
+
+/**
+ * The opening shot: low over the near edge of the Arena, looking up at the arches and the
+ * bright surface, and drifting slowly from side to side.
+ */
+function openingShotPose(sec: number): {
+  readonly position: Vec3Tuple;
+  readonly lookAt: Vec3Tuple;
+} {
+  const drift = Math.sin(sec * 0.13);
+  const bob = Math.sin(sec * 0.21);
+  return {
+    position: { x: drift * 2.6, y: 2.0 + bob * 0.2, z: 10.7 },
+    lookAt: { x: drift * -0.8, y: 2.75 + bob * 0.15, z: -4 },
+  };
 }
 
 /** Derive the exact 3D camera pose (position, lookAt, pitch, yaw, fov, distance, shake) for a frame. */
@@ -556,6 +592,28 @@ export function computeCameraPose(
   const fovDeg = lerpNum(CAMERA_FOV_DEG, THIRD_PERSON_FOV_DEG, tpW) + fovPunch;
   const pitchDeg = lerpNum(orthoPitchDeg, THIRD_PERSON_PITCH_DEG, tpW);
   const distance = lerpNum(orthoDistance, THIRD_PERSON_DISTANCE, tpW);
+
+  if (state.openingWeight > 0) {
+    const w = clamp01(state.openingWeight);
+    const ease = w * w * (3 - 2 * w);
+    const shot = openingShotPose(state.openingSec);
+    const toward = (from: Vec3Tuple, to: Vec3Tuple): Vec3Tuple => ({
+      x: lerpNum(from.x, to.x, ease),
+      y: lerpNum(from.y, to.y, ease),
+      z: lerpNum(from.z, to.z, ease),
+    });
+    return {
+      position: toward(position, shot.position),
+      lookAt: toward(lookAt, shot.lookAt),
+      fovDeg: lerpNum(fovDeg, OPENING_FOV_DEG, ease),
+      near: CAMERA_NEAR,
+      far: CAMERA_FAR,
+      pitchDeg: lerpNum(pitchDeg, 0, ease),
+      yawRad,
+      distance,
+      shakeRollRad: shakeRollRad * (1 - ease),
+    };
+  }
 
   return {
     position,

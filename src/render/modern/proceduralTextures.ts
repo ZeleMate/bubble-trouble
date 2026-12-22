@@ -11,6 +11,7 @@ import {
   type Texture,
   type Wrapping,
 } from "three";
+import { createCausticTexture } from "./causticTexture.js";
 
 export interface PbrColorNormalRoughnessMaps {
   readonly map: Texture;
@@ -46,6 +47,8 @@ export interface ProceduralPbrTextureSet {
   readonly volcanicBasalt: PbrVolcanicBasaltMaps;
   readonly contactShadow: Texture;
   readonly bubbleCausticPuddle: Texture;
+  /** Sunlight focused by the waves above. See `causticTexture.ts`. */
+  readonly caustics: Texture;
   readonly textures: readonly Texture[];
   dispose(): void;
 }
@@ -296,46 +299,37 @@ function bakeFlagstonePixels(
       const idx = y * size + x;
       const p = idx * 4;
 
-      // Subtle carved Voronoi slate blocks + clean beveled outer stone border
-      const vor = tileableVoronoi(u, v, 5, 101, 0.42);
-      const fbm = tileableFbm(u, v, 8, 4, 211);
-      const finePit = tileableNoise(u, v, 32, 307);
-
+      // One polished slab: soft clouds of colour, a few pale veins and a carved inner line
+      const cloud = tileableFbm(u, v, 3, 5, 211);
+      const drift = tileableFbm(u, v, 2, 4, 307);
+      const vein =
+        1 -
+        smoothstep(
+          0,
+          0.05,
+          Math.abs(tileableFbm(u, v, 2, 5, 131) - 0.5 + (drift - 0.5) * 0.12),
+        );
       const borderDist = Math.min(u, 1 - u, v, 1 - v);
-      const outerSeam = 1 - smoothstep(0.01, 0.036, borderDist);
-      const stoneSeam = 1 - smoothstep(0.018, 0.072, vor.edgeDist);
-      const seam = Math.max(outerSeam, stoneSeam * 0.85);
+      const groove =
+        smoothstep(0.088, 0.1, borderDist) *
+        (1 - smoothstep(0.108, 0.12, borderDist));
+      // Feet and tides wear the rim of a slab paler than its middle.
+      const worn =
+        1 - smoothstep(0.02, 0.17, borderDist + (drift - 0.5) * 0.12);
 
-      const bevelHeight = 1 - seam;
-      const pit = finePit < 0.16 ? (0.16 - finePit) * 1.6 : 0;
-      const h = clamp01(bevelHeight * 0.85 + fbm * 0.22 - pit * 0.35);
-      height[idx] = h;
+      height[idx] = clamp01(0.6 + (cloud - 0.5) * 0.12 - groove * 0.4);
 
-      // Subtle weathered celestial-gold / bioluminescent inlay inside tile border ring
-      const inlayBand =
-        smoothstep(0.042, 0.052, borderDist) *
-        (1 - smoothstep(0.058, 0.07, borderDist));
-      const inlayWeather = smoothstep(0.32, 0.72, fbm);
-      const inlay = inlayBand * inlayWeather;
-
-      // Keep base albedo bright-neutral (tinted by instanceColor per biome) with dark seams
-      const stoneTone = 0.76 + vor.cellHash * 0.12 + fbm * 0.12 - pit * 0.2;
-      const seamDarken = 1 - seam * 0.56;
-      const baseLum = clamp01(stoneTone * seamDarken);
-
-      const r = lerp(baseLum * 238, 255, inlay * 0.62);
-      const g = lerp(baseLum * 244, 232, inlay * 0.58);
-      const b = lerp(baseLum * 255, 178, inlay * 0.48);
-
-      map[p] = clampByte(r);
-      map[p + 1] = clampByte(g);
-      map[p + 2] = clampByte(b);
+      const lum = clamp01(
+        0.72 + (cloud - 0.5) * 0.34 + vein * 0.12 + worn * 0.14 - groove * 0.26,
+      );
+      map[p] = clampByte(lum * (244 + vein * 10));
+      map[p + 1] = clampByte(lum * 248);
+      map[p + 2] = clampByte(lum * 255);
       map[p + 3] = 255;
 
-      // Wet carved slate: smooth glossy faces (0.16..0.32), matte pitted mortar seams (0.72)
-      const wetSlateRough = 0.16 + fbm * 0.11 + pit * 0.18 - inlay * 0.04;
-      const roughVal = clamp01(lerp(wetSlateRough, 0.74, seam));
-      const roughByte = clampByte(roughVal * 255);
+      const roughByte = clampByte(
+        clamp01(0.26 + cloud * 0.18 + groove * 0.3 + worn * 0.14) * 255,
+      );
       roughness[p] = roughByte;
       roughness[p + 1] = roughByte;
       roughness[p + 2] = roughByte;
@@ -346,7 +340,7 @@ function bakeFlagstonePixels(
   return {
     size,
     map,
-    normal: buildSobelNormalPixels(height, size, 2.4),
+    normal: buildSobelNormalPixels(height, size, 1.6),
     roughness,
   };
 }
@@ -363,25 +357,24 @@ function bakeSandPixels(size: number): NonNullable<BakedPixelsCache["sand"]> {
       const idx = y * size + x;
       const p = idx * 4;
 
-      const fbm = tileableFbm(u, v, 6, 4, 419);
-      const ripplePhase = (u * 8 + v * 3 + fbm * 0.65) * Math.PI * 2;
-      const ripple = Math.sin(ripplePhase) * 0.5 + 0.5;
-      const shellNoise = tileableNoise(u, v, 48, 503);
-      const shellFleck = shellNoise > 0.92 ? (shellNoise - 0.92) / 0.08 : 0;
+      // Wind-like ripples that wander and fork, over fine grain
+      const wander = tileableFbm(u, v, 3, 4, 419);
+      const grain = hash2i(x, y, 503);
+      const ripplePhase = (u * 2 + v * 9 + (wander - 0.5) * 2.6) * Math.PI * 2;
+      const wave = Math.sin(ripplePhase) * 0.5 + 0.5;
+      const ripple = wave ** 1.6;
+      const calm = smoothstep(0.35, 0.65, tileableFbm(u, v, 2, 3, 433));
+      const crest = ripple * (0.35 + 0.65 * calm);
 
-      const h = clamp01(ripple * 0.65 + fbm * 0.35);
-      height[idx] = h;
+      height[idx] = clamp01(crest * 0.6 + wander * 0.25 + grain * 0.035);
 
-      const lum = clamp01(0.68 + ripple * 0.16 + fbm * 0.12 + shellFleck * 0.2);
-      map[p] = clampByte(lum * 228);
-      map[p + 1] = clampByte(lum * 234);
-      map[p + 2] = clampByte(lum * 238);
+      const lum = clamp01(0.8 + crest * 0.12 + (grain - 0.5) * 0.09);
+      map[p] = clampByte(lum * 252);
+      map[p + 1] = clampByte(lum * 250);
+      map[p + 2] = clampByte(lum * 246);
       map[p + 3] = 255;
 
-      const roughByte = clampByte(
-        clamp01(0.7 + (1 - ripple) * 0.12 + fbm * 0.08 - shellFleck * 0.22) *
-          255,
-      );
+      const roughByte = clampByte(clamp01(0.86 + grain * 0.1) * 255);
       roughness[p] = roughByte;
       roughness[p + 1] = roughByte;
       roughness[p + 2] = roughByte;
@@ -392,7 +385,7 @@ function bakeSandPixels(size: number): NonNullable<BakedPixelsCache["sand"]> {
   return {
     size,
     map,
-    normal: buildSobelNormalPixels(height, size, 1.8),
+    normal: buildSobelNormalPixels(height, size, 2.2),
     roughness,
   };
 }
@@ -411,26 +404,38 @@ function bakeCoralStonePixels(
       const idx = y * size + x;
       const p = idx * 4;
 
-      const fbm = tileableFbm(u, v, 6, 4, 607);
-      const poresA = tileableVoronoi(u, v, 14, 701, 0.85);
-      const poresB = tileableVoronoi(u, v, 26, 751, 0.85);
-      const porePit =
-        (1 - smoothstep(0.12, 0.34, poresA.f1)) * 0.55 +
-        (1 - smoothstep(0.1, 0.3, poresB.f1)) * 0.35;
+      // Soft limestone: broad stains, faint layers and a few small pits
+      const stain = tileableFbm(u, v, 3, 5, 607);
+      const fine = tileableFbm(u, v, 14, 3, 641);
+      const layer =
+        Math.sin((v * 5 + (stain - 0.5) * 1.6) * Math.PI * 2) * 0.5 + 0.5;
+      const pores = tileableVoronoi(u, v, 13, 701, 0.95);
+      const pit =
+        pores.cellHash > 0.62
+          ? 1 - smoothstep(0.07, 0.2 + (fine - 0.5) * 0.2, pores.f1)
+          : 0;
 
-      const h = clamp01(0.62 + fbm * 0.38 - porePit * 0.65);
-      height[idx] = h;
+      height[idx] = clamp01(
+        0.5 +
+          (stain - 0.5) * 0.3 +
+          (fine - 0.5) * 0.24 +
+          layer * 0.06 -
+          pit * 0.2,
+      );
 
-      const lum = clamp01(0.78 + fbm * 0.22 - porePit * 0.38);
-      map[p] = clampByte(lum * 238);
-      map[p + 1] = clampByte(lum * 232);
-      map[p + 2] = clampByte(lum * 230);
+      const lum = clamp01(
+        0.82 +
+          (stain - 0.5) * 0.42 +
+          (fine - 0.5) * 0.2 +
+          (layer - 0.5) * 0.07 -
+          pit * 0.16,
+      );
+      map[p] = clampByte(lum * 250);
+      map[p + 1] = clampByte(lum * 247);
+      map[p + 2] = clampByte(lum * 240);
       map[p + 3] = 255;
 
-      // Matte porous organic reef stone (0.78..0.94) contrasting with wet slate
-      const roughByte = clampByte(
-        clamp01(0.78 + porePit * 0.14 + fbm * 0.06) * 255,
-      );
+      const roughByte = clampByte(clamp01(0.8 + pit * 0.1 + fine * 0.08) * 255);
       roughness[p] = roughByte;
       roughness[p + 1] = roughByte;
       roughness[p + 2] = roughByte;
@@ -441,7 +446,7 @@ function bakeCoralStonePixels(
   return {
     size,
     map,
-    normal: buildSobelNormalPixels(height, size, 2.8),
+    normal: buildSobelNormalPixels(height, size, 1.6),
     roughness,
   };
 }
@@ -797,6 +802,7 @@ export function createProceduralPbrTextureSet(
   let chromatophoreCache: PbrEmissiveSkinMaps | null = null;
   let contactShadowCache: Texture | null = null;
   let bubbleCausticPuddleCache: Texture | null = null;
+  let causticsCache: Texture | null = null;
   let disposed = false;
 
   return {
@@ -869,6 +875,13 @@ export function createProceduralPbrTextureSet(
         );
       }
       return bubbleCausticPuddleCache;
+    },
+    get caustics(): Texture {
+      if (causticsCache === null) {
+        causticsCache = createCausticTexture();
+        textures.push(causticsCache);
+      }
+      return causticsCache;
     },
     textures,
     dispose() {

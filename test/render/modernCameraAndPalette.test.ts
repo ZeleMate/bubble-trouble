@@ -86,10 +86,10 @@ describe("Modern 3D palette, quality matrix, and camera planner", () => {
         "hydrothermal_plumes",
       ]).toContain(p.canopyKind);
       expect(p.fogDensity).toBeGreaterThan(0);
-      expect(p.ambientIntensity).toBeGreaterThanOrEqual(0.5);
+      expect(p.ambientIntensity).toBeGreaterThanOrEqual(0.4);
       expect(p.ambientIntensity).toBeLessThanOrEqual(0.7);
       expect(p.causticArenaGain).toBeLessThan(p.causticOuterGain);
-      expect(p.toneMappingExposure).toBeGreaterThanOrEqual(1.08);
+      expect(p.toneMappingExposure).toBeGreaterThanOrEqual(1);
       expect(p.toneMappingExposure).toBeLessThanOrEqual(1.14);
     }
 

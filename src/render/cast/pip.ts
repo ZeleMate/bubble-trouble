@@ -18,23 +18,43 @@ import {
   createEyeRig,
   createFinGeometry,
   createWeldedSphere,
-  fibonacciDirections,
 } from "./castParts.js";
 
-const SKIN = "#ffae08";
-const SKIN_BACK = "#f27a06";
-const BELLY = "#fff0b0";
-const LID = "#f08a0a";
-const LIP = "#ee5a1c";
-const FIN_ROOT = "#ff8420";
-const FIN_TIP = "#f03a10";
-const BUMP_COUNT = 64;
-const BUMP_HEIGHT = 0.055;
+const SKIN = "#ffb60a";
+const SKIN_BACK = "#ff7d06";
+const SADDLE = "#ee5204";
+const BELLY = "#fff2bc";
+const LID = "#fb6f08";
+const LIP = "#f4521a";
+const FIN_ROOT = "#ff8a1c";
+const FIN_TIP = "#ee2f0a";
+/** Half the angle between the two sides of the fantail. */
+const TAIL_SPLIT = 0.98;
 /** Moves the body so the whole silhouette, tail and crest included, is centred on the origin. */
-const CENTER_X = 0.17;
-const CENTER_Y = -0.08;
+const CENTER_X = 0.19;
+const CENTER_Y = -0.12;
 
-/** Build Pip, the golden pufferfish hero: bumpy body, ribbed fins and heavy-lidded eyes. */
+/** Soft darker bands over the back: middle along the body, half width, and strength. */
+const SADDLES = [
+  [0, 0.24, 0.8],
+  [-0.56, 0.2, 0.85],
+] as const;
+
+/** How strongly a saddle colours the skin at a place on the unit sphere. */
+function saddleAt(x: number, y: number, z: number): number {
+  // The bands lean back as they run down the sides, and end above the belly.
+  const along = x + Math.abs(z) * 0.16;
+  const reach = smoothstep(-0.12, 0.42, y);
+  return SADDLES.reduce((most, [middle, width, strength]) => {
+    const off = Math.abs(along - middle);
+    return Math.max(
+      most,
+      strength * reach * (1 - smoothstep(width * 0.3, width, off)),
+    );
+  }, 0);
+}
+
+/** Build Pip, the golden fantail hero: smooth round body, split tail and heavy-lidded eyes. */
 export function createPipModel(
   material: CastMaterialFactory = createPhongCastMaterial,
 ): CastModel {
@@ -43,16 +63,14 @@ export function createPipModel(
   const body = new Group();
   root.add(body);
 
-  const hull = createWeldedSphere(72, 48);
+  const hull = createWeldedSphere(80, 52);
   const position = hull.getAttribute("position") as BufferAttribute;
   // Unit-sphere directions of every vertex; each pose deforms these afresh.
   const unit = Float32Array.from(position.array);
   const colors = new Float32Array(unit.length);
-  // Bumps never move over the skin, so their height is worked out once.
-  const bumps = new Float32Array(position.count);
-  const bumpDirections = fibonacciDirections(BUMP_COUNT);
   const skin = new Color(SKIN);
   const back = new Color(SKIN_BACK);
+  const saddle = new Color(SADDLE);
   const belly = new Color(BELLY);
   for (let i = 0; i < position.count; i += 1) {
     const x = unit[i * 3] ?? 0;
@@ -60,35 +78,29 @@ export function createPipModel(
     const z = unit[i * 3 + 2] ?? 0;
     belly
       .clone()
-      .lerp(skin, smoothstep(-0.62, -0.08, y))
-      .lerp(back, smoothstep(0.5, 1, y) * 0.75)
+      .lerp(skin, smoothstep(-0.6, -0.12, y))
+      .lerp(back, smoothstep(0.3, 0.95, y) * 0.85)
+      .lerp(saddle, saddleAt(x, y, z))
       .toArray(colors, i * 3);
-    if (y > -0.5 && x < 0.55) {
-      for (const [bx, by, bz] of bumpDirections) {
-        bumps[i] =
-          (bumps[i] ?? 0) +
-          BUMP_HEIGHT * smoothstep(0.985, 1, x * bx + y * by + z * bz);
-      }
-    }
   }
   hull.setAttribute("color", new BufferAttribute(colors, 3));
   const hullMesh = new Mesh(
     hull,
-    material({ role: "skin", color: SKIN, gloss: 0.45, vertexColors: true }),
+    material({ role: "skin", color: SKIN, gloss: 0.7, vertexColors: true }),
   );
   hullMesh.name = "pip_hull";
   body.add(hullMesh);
 
-  const rightEye = createEyeRig(0.4, LID, material);
-  const leftEye = createEyeRig(0.4, LID, material);
-  rightEye.root.position.set(0.54, 0.5, 0.49);
-  leftEye.root.position.set(0.54, 0.5, -0.49);
+  const rightEye = createEyeRig(0.46, LID, material);
+  const leftEye = createEyeRig(0.46, LID, material);
+  rightEye.root.position.set(0.46, 0.62, 0.46);
+  leftEye.root.position.set(0.46, 0.62, -0.46);
   rightEye.root.rotation.y = -0.36;
   leftEye.root.rotation.y = 0.36;
 
   const mouth = new Group();
   const lips = new Mesh(
-    new TorusGeometry(0.17, 0.075, 10, 24),
+    new TorusGeometry(0.19, 0.095, 12, 24),
     material({ role: "skin", color: LIP, gloss: 0.5 }),
   );
   lips.rotation.y = Math.PI / 2;
@@ -121,16 +133,26 @@ export function createPipModel(
         vertexColors: true,
       }),
     );
-  const tail = fin(5, 0.74, 2.2);
-  tail.name = "pip_tail_fin";
+  // A fantail opens to both sides, so it also shows from behind and above.
+  const tail = new Group();
+  tail.name = "pip_tail";
+  for (const side of [1, -1] as const) {
+    const lobe = fin(6, 0.9, 1.75, 0.2);
+    lobe.name = side === 1 ? "pip_tail_fin_right" : "pip_tail_fin_left";
+    const hinge = new Group();
+    hinge.rotation.x = side * TAIL_SPLIT;
+    lobe.rotation.z = -0.5;
+    hinge.add(lobe);
+    tail.add(hinge);
+  }
   const crest = new Group();
-  const crestFin = fin(5, 0.66, 1.7, 0.26);
+  const crestFin = fin(5, 0.74, 1.75, 0.3);
   crestFin.name = "pip_dorsal_fin";
   crestFin.rotation.z = -Math.PI / 2 - 0.25;
   crest.add(crestFin);
-  const rightFin = fin(4, 0.58, 1.7);
+  const rightFin = fin(4, 0.66, 1.7);
   rightFin.name = "pip_fin_right";
-  const leftFin = fin(4, 0.58, 1.7);
+  const leftFin = fin(4, 0.66, 1.7);
   leftFin.name = "pip_fin_left";
   const analFin = fin(3, 0.34, 1);
   analFin.name = "pip_anal_fin";
@@ -182,7 +204,7 @@ export function createPipModel(
               -5 *
                 ((x - 0.55) ** 2 + (y + 0.12) ** 2 + (Math.abs(z) - 0.62) ** 2),
             );
-          const radius = 1 + (bumps[i] ?? 0) + cheek + puff * 0.06;
+          const radius = 1 + cheek + puff * 0.06;
           const taper = radius * (1 - 0.36 * smoothstep(0, -1, x));
           position.setXYZ(
             i,

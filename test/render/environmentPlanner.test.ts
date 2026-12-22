@@ -7,20 +7,10 @@ import {
 } from "three";
 import { describe, expect, it } from "vitest";
 import {
-  createAbyssalSeabedBowlGeometry,
-  createAnemoneRosetteGeometry,
   createBishopLoftGeometry,
-  createBrokenArchGeometry,
-  createFlutedColumnGeometry,
-  createKelpRibbonGeometry,
+  createCalderaRimGeometry,
   createMantaGeometry,
-  createPearlClamGeometry,
   createReefFishGeometry,
-  createSanctuaryBrazierGeometries,
-  createStaghornCoralGeometry,
-  createStrataLedgeGeometry,
-  createTableCoralGeometry,
-  createTemplePlinthGeometry,
   normalizeAndMergeGeometries,
 } from "../../src/render/modern/environmentGeometry.js";
 import {
@@ -42,6 +32,15 @@ import {
   startleWildlife,
 } from "../../src/render/modern/environmentPlanner.js";
 import { getModernThemePalette } from "../../src/render/modern/palette3d.js";
+import {
+  FLORA_KINDS,
+  REEF_PROP_KINDS,
+} from "../../src/render/modern/reefGeometry.js";
+import {
+  REEF_PROP_HEIGHTS,
+  planReef,
+} from "../../src/render/modern/reefPlanner.js";
+import { seabedHeight } from "../../src/render/modern/seabedTerrain.js";
 import type { LevelTheme } from "../../src/sim/index.js";
 
 const ALL_THEMES: readonly LevelTheme[] = [
@@ -91,16 +90,15 @@ describe("360° Cathedral Environment & Reactivity Planner", () => {
     }
   });
 
-  it("surrounds all 4 quadrants with colonnades, ledges, seated flora, and biome differentiation", () => {
+  it("surrounds all 4 quadrants with colonnades that stand on the seabed", () => {
     for (const theme of ALL_THEMES) {
       const layout = planCathedralEnvironment(theme);
       expect(planCathedralEnvironment(theme)).toBe(layout);
       expect(layout.columns.length).toBeGreaterThanOrEqual(24);
       expect(layout.arches.length).toBeGreaterThanOrEqual(6);
-      expect(layout.strataLedges.length).toBeGreaterThanOrEqual(20);
       expect(layout.godRays).toHaveLength(8);
 
-      // All 4 quadrants covered by columns & ledges for 360° Q/E orbiting
+      // All 4 quadrants covered by columns for 360° Q/E orbiting
       const quadrants = new Set<string>();
       for (const col of layout.columns) {
         quadrants.add(`${col.x >= 0 ? "+" : "-"}${col.z >= 0 ? "+" : "-"}`);
@@ -108,25 +106,13 @@ describe("360° Cathedral Environment & Reactivity Planner", () => {
       }
       expect(quadrants.size).toBe(4);
 
-      const ledgeTops = new Set(layout.strataLedges.map((l) => l.yTop));
-      for (const prop of [
-        ...layout.staghornCorals,
-        ...layout.tableCorals,
-        ...layout.anemones,
-        ...layout.pearlClams,
-      ]) {
-        expect(ledgeTops.has(prop.y)).toBe(true);
-        expect(prop.y).toBeLessThan(0);
+      for (const col of layout.columns) {
+        // Sunk in a little, so no gap shows on a slope.
+        expect(col.yBase).toBeLessThan(seabedHeight(col.x, col.z));
+        // Broken ones are short, but all of them stick out.
+        expect(col.yBase + col.height).toBeGreaterThan(0.5);
       }
     }
-
-    const kelpLayout = planCathedralEnvironment("act3_kelp");
-    const shallowsLayout = planCathedralEnvironment("act1_shallows");
-    const volcanicLayout = planCathedralEnvironment("showcase_volcanic");
-    expect(kelpLayout.kelpCurtains.length).toBeGreaterThan(
-      shallowsLayout.kelpCurtains.length,
-    );
-    expect(volcanicLayout.kelpCurtains).toHaveLength(0);
   });
 
   it("scales sanctuary braziers with multiplier, flares on celebration, and respects suppressMotion", () => {
@@ -161,7 +147,8 @@ describe("360° Cathedral Environment & Reactivity Planner", () => {
     const frozen = planDistantWildlife(5.0, 2.5, true);
 
     expect(calm0.mantas).toHaveLength(3);
-    expect(calm0.reefFish).toHaveLength(24);
+    expect(calm0.reefFish.length).toBeGreaterThan(80);
+    expect(new Set(calm0.reefFish.map((f) => f.school)).size).toBe(4);
     expect(frozen).toEqual(calm0);
 
     const m2 = calm2.mantas[0];
@@ -204,21 +191,8 @@ describe("360° Cathedral Environment & Reactivity Planner", () => {
     assertValidGeometry(loft);
     loft.dispose();
 
-    const braziers = createSanctuaryBrazierGeometries();
     const geos = [
-      createTemplePlinthGeometry(),
-      createAbyssalSeabedBowlGeometry(),
-      createFlutedColumnGeometry(),
-      createBrokenArchGeometry(),
-      braziers.pedestalGeo,
-      braziers.bronzeRingGeo,
-      braziers.flameGeo,
-      createStrataLedgeGeometry(),
-      createStaghornCoralGeometry(),
-      createTableCoralGeometry(),
-      createAnemoneRosetteGeometry(),
-      createPearlClamGeometry(),
-      createKelpRibbonGeometry(),
+      createCalderaRimGeometry(),
       createMantaGeometry(),
       createReefFishGeometry(),
     ];
@@ -352,23 +326,14 @@ function sceneryPoints(
   const layout = planCathedralEnvironment(theme);
   const axis = (x: number, y: number, z: number, height: number): Vector3[] =>
     [0, 0.25, 0.5, 0.75, 1].map((t) => new Vector3(x, y + height * t, z));
-  const reef = (
-    items: readonly { x: number; y: number; z: number; scale: number }[],
-    height: number,
-  ) =>
-    items.map(({ x, y, z, scale }) => ({
-      plant: true,
-      points: axis(x, y, z, height * scale),
-    }));
+  const reef = planReef(theme);
   return [
-    ...reef(layout.staghornCorals, 1.45),
-    ...reef(layout.tableCorals, 1.05),
-    ...reef(layout.anemones, 0.75),
-    ...reef(layout.pearlClams, 0.95),
-    ...layout.kelpCurtains.map(({ x, y, z, height }) => ({
-      plant: true,
-      points: axis(x, y, z, height),
-    })),
+    ...REEF_PROP_KINDS.flatMap((kind) =>
+      reef[kind].map(({ x, y, z, scale, stretch }) => ({
+        plant: FLORA_KINDS.has(kind),
+        points: axis(x, y, z, REEF_PROP_HEIGHTS[kind] * scale * stretch),
+      })),
+    ),
     ...layout.columns.map(({ x, yBase, z, height }) => ({
       plant: false,
       points: axis(x, yBase, z, height),

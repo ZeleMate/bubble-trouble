@@ -137,21 +137,26 @@ function addCoral(
 /** Scarlet volcanic reef with olive corals in maroon gaps. */
 function act2Coral(): SeabedScene {
   const relief = createRelief(
-    createRock(3, 211, { depth: 15, rough: 0.5 }),
+    createRock(4, 211, { depth: 8, rough: 0.42 }),
     createStoneTint(219, 0.25, 3),
   );
   scatter(9, 58, 23).forEach(({ x, y }, i) => {
     addCoral(relief, x, y, 8 + (i % 3) * 2.4, 1, 230 + i);
   });
+  // Dark feather stars between the corals break up the red.
+  scatter(5, 88, 61).forEach(({ x, y }, i) => {
+    addTentacles(relief, x, y, 17 + (i % 3) * 3, 9, 2, 260 + i);
+  });
   return {
     relief,
     ramps: [
-      ramp("#1c010a", "#66020c", "#d2060e", "#fc2414", "#ff7450", "#ffb48c"),
+      ramp("#1c0006", "#6a0406", "#b80a08", "#e01606", "#f6300c", "#ff7a4c"),
       ramp("#140f04", "#4a4410", "#857a1e", "#b8ab45", "#ddd27c"),
+      ramp("#0e0206", "#2c0608", "#5c0f0c", "#8c2412", "#b84a20"),
     ],
-    caustics: createCaustics(4, 241, 1.7, 0.06),
-    tones: [0.125, 0.175, 0.45],
-    shoulder: 0.25,
+    caustics: createCaustics(5, 241, 0.7, 0.05),
+    tones: [0.108, 0.2, 0.452],
+    shoulder: 0.265,
     grain: 0.16,
   };
 }

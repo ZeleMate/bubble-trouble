@@ -198,7 +198,7 @@ describe("ModelManifest, 23 procedural sculpts, and GlbModelRegistry", () => {
     // Verify upgraded #121 shared posable cast & colossal gilded-obsidian Abyssal Kraken
     const pip = buildProceduralModelTemplate("pip");
     expect(pip.getObjectByName("pip_hull")).toBeDefined();
-    expect(pip.getObjectByName("pip_tail_fin")).toBeDefined();
+    expect(pip.getObjectByName("pip_tail")).toBeDefined();
     expect(pip.getObjectByName("pip_fin_left")).toBeDefined();
     expect(pip.getObjectByName("pip_dorsal_fin")).toBeDefined();
     disposeObject3DResources(pip);
@@ -415,7 +415,7 @@ describe("ModelManifest, 23 procedural sculpts, and GlbModelRegistry", () => {
     // Budget metrics check
     expect(
       validateModelMetrics("bubble_clear", {
-        triangles: 1100,
+        triangles: 2500,
         bounds: { x: 0.8, y: 0.8, z: 0.8 },
         maxTextureDim: 512,
       }).ok,
@@ -611,8 +611,8 @@ describe("ModelManifest, 23 procedural sculpts, and GlbModelRegistry", () => {
 
   it("preserves full wall+cap height in single merged geometry for tile walls", () => {
     for (const [id, expectedHeight, expectedTriangles] of [
-      ["tile_wall_outer", 0.24, 24],
-      ["tile_wall_inner", 0.68, 80],
+      ["tile_wall_outer", 0.26, 216],
+      ["tile_wall_inner", 0.69, 324],
     ] as const) {
       const wall = buildProceduralModelTemplate(id);
       let meshCount = 0;
