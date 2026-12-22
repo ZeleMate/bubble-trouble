@@ -52,6 +52,7 @@ import {
   getAmbientBubbleBuffer,
   getCaptureFlashBuffer,
   getEnemySilhouetteBuffer,
+  getPanicBadgeBuffer,
   getScatterStarBuffer,
   getStarburstBuffer,
   planScorePopupGlyphs,
@@ -445,6 +446,15 @@ export class RetroRenderer implements Renderer {
       }
       if (enemy.telegraphDir !== null) {
         this.drawTelegraphChevron(ctx, enemy.x, enemy.y, enemy.telegraphDir);
+      } else if (enemy.dread > 0) {
+        const badge = getPanicBadgeBuffer();
+        this.drawPixelBufferAt(
+          ctx,
+          badge,
+          enemy.x + Math.floor((RETRO_TILE_SIZE - badge.width) / 2),
+          Math.max(0, enemy.y - badge.height + 4),
+          1,
+        );
       }
     }
 
@@ -460,6 +470,25 @@ export class RetroRenderer implements Renderer {
         scene.pip.y,
         scene.pip.statusRingColor,
       );
+    }
+
+    if (scene.knockouts.length > 0) {
+      ctx.save();
+      if (
+        typeof ctx.beginPath === "function" &&
+        typeof ctx.rect === "function" &&
+        typeof ctx.clip === "function"
+      ) {
+        ctx.beginPath();
+        ctx.rect(0, 0, RETRO_PLAYFIELD_WIDTH, HUD_DIVIDER_Y);
+        ctx.clip();
+      }
+      for (const knockout of scene.knockouts) {
+        if (knockout.y < HUD_DIVIDER_Y) {
+          this.drawPlannedSprite(ctx, knockout);
+        }
+      }
+      ctx.restore();
     }
 
     for (const drifter of scene.drifters) {
@@ -509,10 +538,34 @@ export class RetroRenderer implements Renderer {
     const drawable = this.resolveDrawableSource(slice.source);
     const dx = Math.round(draw.x);
     const dy = Math.round(draw.y);
+    const scaleX = draw.scaleX ?? 1;
+    const scaleY = draw.scaleY ?? 1;
+    const rotationRad = draw.rotationRad ?? 0;
+    const hasTransform = scaleX !== 1 || scaleY !== 1 || rotationRad !== 0;
 
     ctx.save();
     ctx.globalAlpha = draw.alpha;
-    if (draw.flipX) {
+    if (hasTransform) {
+      const pivotX = dx + slice.sw * 0.5;
+      // Rotate around the center; squash/stretch unrotated sprites from their feet.
+      const pivotY = rotationRad !== 0 ? dy + slice.sh * 0.5 : dy + slice.sh;
+      ctx.translate(pivotX, pivotY);
+      if (rotationRad !== 0 && typeof ctx.rotate === "function") {
+        ctx.rotate(rotationRad);
+      }
+      ctx.scale(draw.flipX ? -scaleX : scaleX, scaleY);
+      ctx.drawImage(
+        drawable,
+        slice.sx,
+        slice.sy,
+        slice.sw,
+        slice.sh,
+        -slice.sw * 0.5,
+        rotationRad !== 0 ? -slice.sh * 0.5 : -slice.sh,
+        slice.sw,
+        slice.sh,
+      );
+    } else if (draw.flipX) {
       ctx.translate(dx + slice.sw, dy);
       ctx.scale(-1, 1);
       ctx.drawImage(

@@ -25,7 +25,7 @@ export const REEF_PROP_KINDS = [
   "lettuce",
   "barrel",
   "clam",
-  "starfish",
+  "nautilus",
   "seagrass",
   "kelp",
 ] as const;
@@ -631,29 +631,42 @@ function createClam(detail: ReefDetail): BufferGeometry {
   return sketch.build();
 }
 
-/** Five plump arms, lying flat. */
-function createStarfish(detail: ReefDetail): BufferGeometry {
+/** Coiled logarithmic nautilus shell with ribbed growth chambers, resting on the sand. */
+function createNautilus(detail: ReefDetail): BufferGeometry {
   const sketch = new MeshSketch();
-  const reach = (angle: number): number =>
-    0.2 + 0.8 * Math.abs(Math.cos((angle * 5) / 2)) ** 1.7;
-  sketch.sheet(
-    pick(detail, 50, 30),
-    pick(detail, 5, 3),
-    (u, v) => {
-      const angle = -u * TAU;
-      const q = 1 - v;
-      const r = reach(angle) * q;
-      return [
-        Math.cos(angle) * r,
-        0.2 * Math.sqrt(Math.max(0, 1 - q * q)) * (1.25 - 0.6 * q),
-        Math.sin(angle) * r,
-      ];
+  const steps = pick(detail, 44, 24);
+  const sides = pick(detail, 12, 8);
+  const turns = 1.9;
+  const path: Vector3[] = [];
+  for (let i = 0; i <= steps; i += 1) {
+    const t = i / steps;
+    const angle = t * turns * TAU;
+    const spiralR = 0.05 + 0.52 * t ** 1.45;
+    const tubeR = 0.035 + 0.145 * t * t;
+    path.push(
+      new Vector3(
+        Math.cos(angle) * spiralR,
+        tubeR * 0.82,
+        Math.sin(angle) * spiralR,
+      ),
+    );
+  }
+  sketch.tube(
+    path,
+    sides,
+    (t) => 0.035 + 0.145 * t * t,
+    (t) => {
+      const band = 0.5 + 0.5 * Math.cos(t * 28);
+      return {
+        shade: mixShade(
+          [0.72, 0.54, 0.34],
+          [1.06, 0.98, 0.84],
+          0.35 + 0.65 * band,
+        ),
+        u: t,
+        v: 0.5 + 0.5 * band,
+      };
     },
-    (u, v) => {
-      const ridge = Math.abs(Math.cos(u * TAU * 2.5)) ** 6;
-      return { shade: grey(0.68 + 0.36 * v + 0.34 * ridge) };
-    },
-    true,
   );
   return sketch.build();
 }
@@ -830,8 +843,8 @@ export function createReefPropGeometry(
       return createBarrel(detail);
     case "clam":
       return createClam(detail);
-    case "starfish":
-      return createStarfish(detail);
+    case "nautilus":
+      return createNautilus(detail);
     case "seagrass":
       return createSeagrass(detail);
     case "kelp":
