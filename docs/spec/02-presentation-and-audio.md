@@ -65,10 +65,11 @@ Standardized across Ticket `#13`, Ticket `#14`, Ticket `#19`, and `#89`: Retro t
 | `showcase_volcanic` | `showcase-03` | Dark slate around sunken calderas under dim ultramarine light, so the **Abyssal Kraken** and **Currents** stand out | `#0B1C6E` / `#132D9E` | `#592622` / `#FF7838` fissure glow |
 
 - **Seabed Files (`public/assets/sprites/seabed-*.png`)**: all six themes load from PNG files listed under `seabeds` in the sprite manifest. The Title Screen takes its Act 1 seabed from the same entry. The procedural seabeds in `seabedBackgrounds.ts` remain as the fallback. `pnpm run seabeds:bake` draws all six themes from `scripts/seabeds/` and gives the same files each time.
-- **Seabed Colour Targets**: measured from the 1996 game in [`#120`](https://github.com/ZeleMate/bubble-trouble/issues/120) and checked by `test/tooling/bakeSeabeds.test.ts`. Luminance and saturation may differ by `0.05` and hue by `10°`. Act 1 keeps our brighter oceanic teal harmony (`dark ~0.08`, `middle ~0.20`, `bright ~0.36`, `hue ~192°`) with clean-room nautilus and scallop shell motifs. The Showcase themes have no target; they stay dark.
+- **Seabed Colour Targets**: checked by `test/tooling/bakeSeabeds.test.ts` (Acts 2–4 measured from the 1996 game in [`#120`](https://github.com/ZeleMate/bubble-trouble/issues/120); Act 1 pins our brighter oceanic teal harmony with clean-room nautilus and scallop shells). Luminance and saturation may differ by `0.05` and hue by `10°`. The Showcase themes have no target; they stay dark.
 
   | Theme | Dark (10%) | Middle (50%) | Bright (90%) | Saturation | Hue |
   |---|---|---|---|---|---|
+  | `act1_shallows` | `0.08` | `0.20` | `0.36` | `0.78` | `193°` |
   | `act2_coral` | `0.15` | `0.21` | `0.48` | `0.99` | `5°` |
   | `act3_kelp` | `0.13` | `0.34` | `0.58` | `0.70` | `335°` |
   | `act4_abyss` | `0.08` | `0.25` | `0.47` | `0.98` | `227°` |

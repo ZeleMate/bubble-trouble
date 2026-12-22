@@ -122,9 +122,10 @@ describe("committed Retro seabeds", () => {
     }
   });
 
-  // Measured from the 1996 game, see #120. Act 1 uses our brighter oceanic
-  // teal harmony with clean-room nautilus and scallop shells.
+  // Acts 2–4 match the 1996 targets from #120; Act 1 pins our brighter oceanic
+  // teal harmony with clean-room nautilus and scallop shells (#123).
   it.each([
+    ["act1_shallows", 0.08, 0.2, 0.36, 0.78, 193],
     ["act2_coral", 0.15, 0.21, 0.48, 0.99, 5],
     ["act3_kelp", 0.13, 0.34, 0.58, 0.7, 335],
     ["act4_abyss", 0.08, 0.25, 0.47, 0.98, 227],
@@ -175,30 +176,30 @@ describe("committed Retro seabeds", () => {
     },
   );
 
-  it("keeps Act 1 and Act 2 free of red-starfish and olive-tuft motifs", () => {
+  it("guards committed Act 1 and Act 2 PNGs against rust-red and olive-green accent colours", () => {
     const act1 = tileOf("act1_shallows");
-    let redStarfishPixels = 0;
+    let rustRedPixels = 0;
     for (let i = 0; i < act1.data.length; i += 4) {
       const r = act1.data[i] ?? 0;
       const g = act1.data[i + 1] ?? 0;
       const b = act1.data[i + 2] ?? 0;
       if (r > g + 45 && r > b + 60 && r > 90 && g < 60) {
-        redStarfishPixels += 1;
+        rustRedPixels += 1;
       }
     }
-    expect(redStarfishPixels).toBe(0);
+    expect(rustRedPixels).toBe(0);
 
     const act2 = tileOf("act2_coral");
-    let oliveTuftPixels = 0;
+    let oliveGreenPixels = 0;
     for (let i = 0; i < act2.data.length; i += 4) {
       const r = act2.data[i] ?? 0;
       const g = act2.data[i + 1] ?? 0;
       const b = act2.data[i + 2] ?? 0;
       if (g > r + 10 && g > b + 20) {
-        oliveTuftPixels += 1;
+        oliveGreenPixels += 1;
       }
     }
-    expect(oliveTuftPixels).toBe(0);
+    expect(oliveGreenPixels).toBe(0);
   });
 
   it.each(SEABED_SCENES.map((scene) => [scene.theme, scene] as const))(
