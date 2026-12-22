@@ -24,6 +24,7 @@ import {
 } from "../../sim/index.js";
 import { canInterpolateStates, clampAlpha } from "../retro/layoutPlanner.js";
 import { SCATTER_STAR_COLORS } from "../retro/retroVfx.js";
+import { cheerSpecForEvent, enemyDread } from "../reactions.js";
 import type { RenderFrame, ResolvedRendererOptions } from "../renderer.js";
 import { arenaTileToWorld, yawForCardinalDir } from "./cameraPlanner.js";
 import {
@@ -521,26 +522,8 @@ function buildBurstSeeds(
 
 /** The best cheer wins when several things happen at once. */
 function cheerFor(event: SimEvent): ActiveCheer3d | null {
-  switch (event.type) {
-    case "enemyCrushed":
-      return {
-        ageSec: 0,
-        durationSec: 0.5 + Math.min(4, event.comboCount) * 0.18,
-        spins: event.comboCount >= 4 ? 2 : event.comboCount >= 2 ? 1 : 0,
-      };
-    case "jewelFused":
-      return { ageSec: 0, durationSec: 1.4, spins: 2 };
-    case "bossDamaged":
-      return { ageSec: 0, durationSec: 0.9, spins: 1 };
-    case "drifterCollected":
-      return {
-        ageSec: 0,
-        durationSec: event.pearlCompleted === true ? 1.4 : 0.6,
-        spins: event.pearlCompleted === true ? 2 : 1,
-      };
-    default:
-      return null;
-  }
+  const spec = cheerSpecForEvent(event);
+  return spec === null ? null : { ageSec: 0, ...spec };
 }
 
 /** Advance pure 3D VFX bursts, blocked-push nudges, and clock state for one frame. */
@@ -2030,44 +2013,6 @@ function planPip3d(
   };
 }
 
-/** How many tiles away an Enemy sees a Bubble coming. */
-const DREAD_TILES = 7;
-
-/** 0 to 1: how sure an Enemy is that a Bubble is about to flatten it. */
-function dreadOf(enemy: EnemyState, state: Readonly<RunState>): number {
-  let dread = 0;
-  const boss =
-    state.arena.boss !== undefined && state.arena.boss.hp > 0
-      ? state.arena.boss
-      : undefined;
-  for (const bubble of state.arena.bubbles.sliding) {
-    const step = DIR_DELTA[bubble.dir];
-    const dx = enemy.x - bubble.x;
-    const dy = enemy.y - bubble.y;
-    const ahead = dx * step.x + dy * step.y;
-    const aside = Math.abs(dx * step.y) + Math.abs(dy * step.x);
-    if (ahead <= 0 || ahead > DREAD_TILES || aside > 0.6) {
-      continue;
-    }
-    let blocked = false;
-    for (let i = 1; i < Math.round(ahead) && !blocked; i += 1) {
-      const x = Math.round(bubble.x + step.x * i);
-      const y = Math.round(bubble.y + step.y * i);
-      blocked = !isWalkableCell(
-        state.arena.walls,
-        state.arena.bubbles.resting,
-        x,
-        y,
-        boss,
-      );
-    }
-    if (!blocked) {
-      dread = Math.max(dread, 1 - (ahead - 1) / DREAD_TILES);
-    }
-  }
-  return dread;
-}
-
 function planEnemies3d(
   frame: RenderFrame,
   vfx: ModernVfxState,
@@ -2135,7 +2080,7 @@ function planEnemies3d(
           : 0,
       dread:
         enemy.state === "active" && !options.reducedMotion
-          ? dreadOf(enemy, currState)
+          ? enemyDread(enemy, currState)
           : 0,
     };
   });

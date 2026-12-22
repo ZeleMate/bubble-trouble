@@ -19,6 +19,13 @@ import {
   type RunState,
   type SlidingBubble,
 } from "../../sim/index.js";
+import {
+  KNOCKOUT_DURATION_SEC,
+  KNOCKOUT_SPLAT_SEC,
+  PARTY_BEAT_SEC,
+  cheerSpecForEvent,
+  enemyDread,
+} from "../reactions.js";
 import type { RenderFrame, ResolvedRendererOptions } from "../renderer.js";
 import {
   ENEMY_STRIKE_TICKS,
@@ -65,6 +72,20 @@ const PUSH_NUDGE_FRAMES = 8;
 const POP_VFX_FRAMES = 12;
 const FUSION_VFX_FRAMES = 18;
 const BOSS_HURT_FLASH_FRAMES = 12;
+const FRAMES_PER_SEC = 60;
+const KNOCKOUT_SPLAT_FRAMES = KNOCKOUT_SPLAT_SEC * FRAMES_PER_SEC;
+export const RETRO_KNOCKOUT_FRAMES = KNOCKOUT_DURATION_SEC * FRAMES_PER_SEC;
+export const RETRO_PARTY_BEAT_FRAMES = PARTY_BEAT_SEC * FRAMES_PER_SEC;
+const PARTY_WAVE_DURATION_FRAMES = 81;
+const PARTY_WAVE_REACH_PX = 760;
+const PARTY_WAVE_WIDTH_PX = 46;
+const MAX_RETRO_PARTY_WAVES = 3;
+const PARTY_CORNERS: readonly (readonly [number, number])[] = [
+  [56, 56],
+  [584, 56],
+  [584, 384],
+  [56, 384],
+];
 /** Frames a hit's stars wait, so the starburst is seen first. */
 const HIT_STAR_DELAY_FRAMES = 5;
 /** Frames of flight the stars start with, so they do not appear as one clump. */
@@ -279,6 +300,34 @@ export interface ActiveCaptureFlashVfx {
   readonly durationFrames: number;
 }
 
+/** A crushed Enemy flattening and tumbling off the Retro playfield. */
+export interface ActiveRetroKnockout {
+  readonly entityId: number;
+  readonly archetype: EnemyArchetype;
+  readonly originX: number;
+  readonly originY: number;
+  readonly vx: number;
+  readonly vy: number;
+  readonly spin: -1 | 1;
+  readonly ageFrames: number;
+}
+
+/** Pip's celebratory hop and spin after a strong play. */
+export interface ActiveRetroCheer {
+  readonly ageFrames: number;
+  readonly durationFrames: number;
+  readonly spins: number;
+}
+
+/** Expanding party ripple that lifts resting Bubbles as it passes. */
+export interface ActiveRetroWave {
+  readonly x: number;
+  readonly y: number;
+  readonly reachPx: number;
+  readonly ageFrames: number;
+  readonly durationFrames: number;
+}
+
 /** Renderer-owned transient cosmetic VFX state across frames. */
 export interface RetroVfxState {
   readonly levelId: string;
@@ -290,6 +339,10 @@ export interface RetroVfxState {
   readonly stars: readonly ActiveScatterStarVfx[];
   readonly scorePopups: readonly ActiveScorePopupVfx[];
   readonly flashes: readonly ActiveCaptureFlashVfx[];
+  readonly knockouts: readonly ActiveRetroKnockout[];
+  readonly cheer: ActiveRetroCheer | null;
+  readonly partyFrames: number | null;
+  readonly partyWaves: readonly ActiveRetroWave[];
   readonly ambientTick: number;
   /** Drawn headings and recent actions of Pip and the Enemies. */
   readonly cast: CastMotion;
@@ -305,6 +358,10 @@ export const INITIAL_RETRO_VFX_STATE: RetroVfxState = Object.freeze({
   stars: [],
   scorePopups: [],
   flashes: [],
+  knockouts: [],
+  cheer: null,
+  partyFrames: null,
+  partyWaves: [],
   ambientTick: 0,
   cast: INITIAL_CAST_MOTION,
 });
@@ -324,6 +381,9 @@ export interface PlannedSpriteDraw {
   readonly y: number;
   readonly flipX: boolean;
   readonly alpha: number;
+  readonly scaleX?: number;
+  readonly scaleY?: number;
+  readonly rotationRad?: number;
 }
 
 /** Planned floor highlight rectangle (dynamite blast warning, enemy telegraph, or tentacle lane). */
@@ -343,6 +403,7 @@ export interface PlannedFloorHighlight {
 /** Planned Bubble draw with optional live decrementing Bounce Tier pips. */
 export interface PlannedBubbleDraw extends PlannedSpriteDraw {
   readonly bouncePips: BouncePipOverlay | null;
+  readonly hopPx: number;
 }
 
 /** Planned Enemy draw with optional diegetic telegraph direction badge and inner silhouette. */
@@ -351,11 +412,22 @@ export interface PlannedEnemyDraw extends PlannedSpriteDraw {
   readonly trappedWarningRing: boolean;
   readonly silhouetteArchetype: EnemyArchetype | null;
   readonly silhouetteMode: EnemySilhouetteMode | null;
+  readonly dread: number;
+}
+
+/** Planned knocked-out Enemy flattening and tumbling off the playfield. */
+export interface PlannedKnockoutDraw extends PlannedSpriteDraw {
+  readonly entityId: number;
+  readonly archetype: EnemyArchetype;
+  readonly squash: number;
 }
 
 /** Planned Pip draw with optional reduced-motion status ring color. */
 export interface PlannedPipDraw extends PlannedSpriteDraw {
   readonly statusRingColor: string | null;
+  readonly cheer: number;
+  readonly hopPx: number;
+  readonly celebrating: boolean;
 }
 
 /** Planned 120x120 Abyssal Kraken draw with optional shield and hurt flash overlays. */
@@ -424,6 +496,7 @@ export interface RetroScenePlan {
   readonly bubbles: readonly PlannedBubbleDraw[];
   readonly boss: PlannedBossDraw | null;
   readonly enemies: readonly PlannedEnemyDraw[];
+  readonly knockouts: readonly PlannedKnockoutDraw[];
   readonly inkTraps: readonly PlannedSpriteDraw[];
   readonly pip: PlannedPipDraw;
   readonly drifters: readonly PlannedSpriteDraw[];
@@ -445,6 +518,20 @@ function tileCenterLogicalPixels(
   return { x: topLeft.x + half, y: topLeft.y + half };
 }
 
+function hashKnockoutUnit(
+  entityId: number,
+  tick: number,
+  salt: number,
+): number {
+  let h =
+    (Math.imul(entityId | 0, 374761393) +
+      Math.imul(tick | 0, 668265263) +
+      Math.imul(salt | 0, 1597334677)) |
+    0;
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967295;
+}
+
 /** Launch a hit's stars. They share one colour and start once the starburst has shown. */
 function pushScatterStars(
   stars: ActiveScatterStarVfx[],
@@ -454,6 +541,7 @@ function pushScatterStars(
   count: number,
   seed: number,
   durationFrames = 30,
+  delayFrames = HIT_STAR_DELAY_FRAMES,
 ): void {
   const color = pickScatterStarColor(theme, seed);
   const sizes: readonly ScatterStarSize[] = ["xl", "lg", "md"];
@@ -468,7 +556,7 @@ function pushScatterStars(
       color,
       sizeVariant: sizes[i % sizes.length] ?? "lg",
       baseRotStep: (Math.abs(seed + i) % 4) as ScatterStarRotationStep,
-      ageFrames: -HIT_STAR_DELAY_FRAMES,
+      ageFrames: -delayFrames,
       durationFrames,
     });
   }
@@ -528,12 +616,36 @@ export function advanceVfxState(
           .map((p) => ({ ...p, ageFrames: p.ageFrames + elapsedFrames }))
           .filter((p) => p.ageFrames < p.durationFrames);
 
+  const suppressMotion = reducedMotion || fastForward;
   const agedFlashes: ActiveCaptureFlashVfx[] =
-    reset || fastForward || reducedMotion
+    reset || suppressMotion
       ? []
       : prevVfx.flashes
           .map((f) => ({ ...f, ageFrames: f.ageFrames + elapsedFrames }))
           .filter((f) => f.ageFrames < f.durationFrames);
+
+  const agedKnockouts: ActiveRetroKnockout[] =
+    reset || suppressMotion
+      ? []
+      : prevVfx.knockouts
+          .map((k) => ({ ...k, ageFrames: k.ageFrames + elapsedFrames }))
+          .filter((k) => k.ageFrames < RETRO_KNOCKOUT_FRAMES);
+
+  let cheer: ActiveRetroCheer | null = null;
+  if (!reset && !suppressMotion && prevVfx.cheer !== null) {
+    const ageFrames = prevVfx.cheer.ageFrames + elapsedFrames;
+    cheer =
+      ageFrames < prevVfx.cheer.durationFrames
+        ? { ...prevVfx.cheer, ageFrames }
+        : null;
+  }
+
+  let partyWaves: ActiveRetroWave[] =
+    reset || suppressMotion
+      ? []
+      : prevVfx.partyWaves
+          .map((w) => ({ ...w, ageFrames: w.ageFrames + elapsedFrames }))
+          .filter((w) => w.ageFrames < w.durationFrames);
 
   let bossHurtFlashFrames =
     reset || fastForward
@@ -542,7 +654,7 @@ export function advanceVfxState(
 
   const ambientTick = reset
     ? 0
-    : reducedMotion || fastForward
+    : suppressMotion
       ? prevVfx.ambientTick
       : prevVfx.ambientTick + elapsedFrames;
 
@@ -551,6 +663,18 @@ export function advanceVfxState(
       const event = events[idx];
       if (event === undefined) {
         continue;
+      }
+      if (!reducedMotion) {
+        const spec = cheerSpecForEvent(event);
+        if (spec !== null) {
+          const durationFrames = spec.durationSec * FRAMES_PER_SEC;
+          if (
+            cheer === null ||
+            durationFrames >= cheer.durationFrames - cheer.ageFrames
+          ) {
+            cheer = { ageFrames: 0, durationFrames, spins: spec.spins };
+          }
+        }
       }
       const seed = currState.tick + idx * 3;
       switch (event.type) {
@@ -617,6 +741,26 @@ export function advanceVfxState(
               Math.min(8, 4 + event.comboCount),
               seed,
             );
+            const outward = Math.atan2(
+              center.y - HUD_DIVIDER_Y * 0.5,
+              center.x - RETRO_PLAYFIELD_WIDTH * 0.5,
+            );
+            const angle =
+              outward +
+              (hashKnockoutUnit(event.entityId, event.tick, 3) - 0.5) * 1.4;
+            const speed =
+              115 + hashKnockoutUnit(event.entityId, event.tick, 4) * 65;
+            agedKnockouts.push({
+              entityId: event.entityId,
+              archetype: event.archetype,
+              originX: pt.x,
+              originY: pt.y,
+              vx: Math.cos(angle) * speed,
+              vy: Math.sin(angle) * speed - 170,
+              spin:
+                hashKnockoutUnit(event.entityId, event.tick, 5) < 0.5 ? -1 : 1,
+              ageFrames: 0,
+            });
           }
           if (event.points > 0) {
             agedScorePopups.push({
@@ -861,6 +1005,58 @@ export function advanceVfxState(
     }
   }
 
+  let partyFrames: number | null = null;
+  if (
+    !suppressMotion &&
+    (currState.phase === "level_clear" || currState.phase === "run_won")
+  ) {
+    const before = reset ? null : prevVfx.partyFrames;
+    partyFrames = before === null ? 0 : before + elapsedFrames;
+    const beat = Math.floor(partyFrames / RETRO_PARTY_BEAT_FRAMES);
+    if (
+      before === null ||
+      Math.floor(before / RETRO_PARTY_BEAT_FRAMES) !== beat
+    ) {
+      const pipCenter = tileCenterLogicalPixels(
+        currState.arena.pip.x,
+        currState.arena.pip.y,
+      );
+      partyWaves = [
+        {
+          x: pipCenter.x,
+          y: pipCenter.y,
+          reachPx: PARTY_WAVE_REACH_PX,
+          ageFrames: 0,
+          durationFrames: PARTY_WAVE_DURATION_FRAMES,
+        },
+        ...partyWaves,
+      ].slice(0, MAX_RETRO_PARTY_WAVES);
+      const corners = PARTY_CORNERS.filter((_, i) => i % 2 === beat % 2);
+      const origins: readonly (readonly [number, number])[] = [
+        ...corners,
+        [pipCenter.x, pipCenter.y],
+      ];
+      for (let i = 0; i < origins.length; i += 1) {
+        const origin = origins[i];
+        if (origin === undefined) {
+          continue;
+        }
+        pushScatterStars(
+          agedStars,
+          theme,
+          origin[0],
+          origin[1],
+          5,
+          beat * 7 + i,
+          36,
+          0,
+        );
+      }
+    }
+  } else {
+    partyWaves = [];
+  }
+
   return {
     levelId: currState.levelId,
     lastTick: currState.tick,
@@ -871,6 +1067,10 @@ export function advanceVfxState(
     stars: agedStars,
     scorePopups: agedScorePopups,
     flashes: agedFlashes,
+    knockouts: agedKnockouts,
+    cheer,
+    partyFrames,
+    partyWaves,
     ambientTick,
     cast: advanceCastMotion(
       reset ? INITIAL_CAST_MOTION : prevVfx.cast,
@@ -1226,11 +1426,30 @@ function planFloorHighlights(
   return highlights;
 }
 
+/** How many pixels a passing party wave lifts a resting Bubble at (cx, cy). */
+function retroWaveHopPx(
+  waves: readonly ActiveRetroWave[],
+  cx: number,
+  cy: number,
+): number {
+  let height = 0;
+  for (const wave of waves) {
+    const left = Math.max(0, 1 - wave.ageFrames / wave.durationFrames);
+    const radius = wave.reachPx * (1 - left ** 1.8);
+    const strength = left ** 1.2;
+    const offset =
+      (Math.hypot(cx - wave.x, cy - wave.y) - radius) / PARTY_WAVE_WIDTH_PX;
+    height += strength * 9 * Math.exp(-offset * offset * 1.6);
+  }
+  return Math.round(Math.min(12, height));
+}
+
 function planBubbles(
   frame: RenderFrame,
   vfxState: RetroVfxState,
   options: PlanOptions,
   interpolate: boolean,
+  fastForward: boolean,
 ): PlannedBubbleDraw[] {
   const { prevState, currState, alpha } = frame;
   const { arena, tick } = currState;
@@ -1239,6 +1458,8 @@ function planBubbles(
   for (const nudge of vfxState.nudges) {
     nudgesById.set(nudge.entityId, nudge);
   }
+  const hasWaves =
+    vfxState.partyWaves.length > 0 && !options.reducedMotion && !fastForward;
 
   const planned: PlannedBubbleDraw[] = [];
 
@@ -1254,6 +1475,13 @@ function planBubbles(
         nudge !== undefined && !options.reducedMotion
           ? dirOffsetPixels(nudge.dir, nudge.ageFrames < 4 ? 2 : 1)
           : { x: 0, y: 0 };
+      const hopPx = hasWaves
+        ? retroWaveHopPx(
+            vfxState.partyWaves,
+            base.x + RETRO_TILE_SIZE * 0.5,
+            base.y + RETRO_TILE_SIZE * 0.5,
+          )
+        : 0;
 
       const { spriteId, frameIndex } = getBubbleSpriteAndFrame(
         bubble.kind,
@@ -1266,13 +1494,14 @@ function planBubbles(
         spriteId,
         frameIndex,
         x: base.x + offset.x,
-        y: base.y + offset.y,
+        y: base.y + offset.y - hopPx,
         flipX: false,
         alpha: 1,
         bouncePips: getBouncePipOverlay(
           bubble.kind,
           initialBouncesForKind(bubble.kind),
         ),
+        hopPx,
       });
     }
   }
@@ -1305,6 +1534,7 @@ function planBubbles(
       flipX: false,
       alpha: 1,
       bouncePips: getBouncePipOverlay(bubble.kind, bubble.remainingBounces),
+      hopPx: 0,
     });
   }
 
@@ -1339,6 +1569,7 @@ function getEnemySpriteChoice(
   state: Readonly<RunState>,
   motion: EnemyMotion | undefined,
   options: PlanOptions,
+  panicking: boolean,
 ): EnemySpriteChoice {
   const { tick, rules } = state;
   const { archetype } = enemy;
@@ -1415,14 +1646,12 @@ function getEnemySpriteChoice(
     ENEMY_MOVE_VIEWS[archetype],
     motion?.turn.view ?? viewForDir(enemy.dir),
   );
+  const moveCycle = panicking
+    ? Math.max(12, Math.round(ENEMY_MOVE_CYCLE_TICKS[archetype] * 0.5))
+    : ENEMY_MOVE_CYCLE_TICKS[archetype];
   return {
     spriteId,
-    frameIndex: loopFrame(
-      options,
-      spriteId,
-      ownTick,
-      ENEMY_MOVE_CYCLE_TICKS[archetype],
-    ),
+    frameIndex: loopFrame(options, spriteId, ownTick, moveCycle),
     flipX,
     telegraphDir,
   };
@@ -1430,11 +1659,13 @@ function getEnemySpriteChoice(
 
 function planEnemies(
   frame: RenderFrame,
-  cast: CastMotion,
+  vfxState: RetroVfxState,
   options: PlanOptions,
   interpolate: boolean,
+  fastForward: boolean,
 ): PlannedEnemyDraw[] {
   const { prevState, currState, alpha } = frame;
+  const { cast } = vfxState;
   const prevById = new Map(
     prevState.arena.enemies.map((e) => [e.entityId, e] as const),
   );
@@ -1452,11 +1683,17 @@ function planEnemies(
       alpha,
       interpolate && enemy.state === "active",
     );
+    const dread =
+      enemy.state === "active" && !options.reducedMotion && !fastForward
+        ? enemyDread(enemy, currState)
+        : 0;
+    const panicking = dread > 0 && enemy.telegraphKind === undefined;
     const choice = getEnemySpriteChoice(
       enemy,
       currState,
       cast.enemies.get(enemy.entityId),
       options,
+      panicking,
     );
     const trappedWarning =
       enemy.state === "trapped" &&
@@ -1466,7 +1703,12 @@ function planEnemies(
         ? Math.floor(currState.tick / 3) % 2 === 0
           ? -1
           : 1
-        : 0;
+        : panicking
+          ? Math.round(
+              Math.sin(vfxState.ambientTick * 1.35 + enemy.entityId * 1.7) *
+                (1 + dread * 1.5),
+            )
+          : 0;
 
     return {
       spriteId: choice.spriteId,
@@ -1475,6 +1717,9 @@ function planEnemies(
       y: pos.y,
       flipX: choice.flipX,
       alpha: 1,
+      ...(panicking
+        ? { scaleX: 1 - 0.1 * dread, scaleY: 1 + 0.14 * dread }
+        : {}),
       telegraphDir: choice.telegraphDir,
       trappedWarningRing: trappedWarning && options.reducedMotion,
       silhouetteArchetype:
@@ -1485,6 +1730,59 @@ function planEnemies(
         enemy.state === "incubating" || enemy.state === "trapped"
           ? enemy.state
           : null,
+      dread,
+    };
+  });
+}
+
+/** Plan crushed Enemies flattening and tumbling off the Retro playfield. */
+function planKnockouts(
+  vfxState: RetroVfxState,
+  options: PlanOptions,
+  fastForward: boolean,
+): PlannedKnockoutDraw[] {
+  if (options.reducedMotion || fastForward) {
+    return [];
+  }
+  return vfxState.knockouts.map((k) => {
+    const spriteId = ENEMY_MOVE_VIEWS[k.archetype][4];
+    if (k.ageFrames < KNOCKOUT_SPLAT_FRAMES) {
+      const squash = Math.min(1, k.ageFrames / (KNOCKOUT_SPLAT_FRAMES * 0.35));
+      return {
+        entityId: k.entityId,
+        archetype: k.archetype,
+        spriteId,
+        frameIndex: 0,
+        x: Math.round(k.originX),
+        y: Math.round(k.originY),
+        flipX: false,
+        alpha: 1,
+        scaleX: 1 + 0.42 * squash,
+        scaleY: 1 - 0.62 * squash,
+        rotationRad: 0,
+        squash,
+      };
+    }
+    const tSec = (k.ageFrames - KNOCKOUT_SPLAT_FRAMES) / FRAMES_PER_SEC;
+    const flightSec = KNOCKOUT_DURATION_SEC - KNOCKOUT_SPLAT_SEC;
+    const left = Math.max(0, 1 - tSec / flightSec);
+    const fade = Math.min(1, left * 3.4);
+    const baseScale =
+      (1 + 0.3 * Math.sin(Math.min(1, tSec * 2.2) * Math.PI)) * fade;
+    const squash = -0.3 * Math.sin(Math.min(1, tSec / 0.24) * Math.PI);
+    return {
+      entityId: k.entityId,
+      archetype: k.archetype,
+      spriteId,
+      frameIndex: 0,
+      x: Math.round(k.originX + k.vx * tSec),
+      y: Math.round(k.originY + k.vy * tSec + 210 * tSec * tSec),
+      flipX: false,
+      alpha: fade,
+      scaleX: baseScale * (1 + 0.3 * squash),
+      scaleY: baseScale * (1 - 0.3 * squash),
+      rotationRad: k.spin * tSec * 12.5,
+      squash,
     };
   });
 }
@@ -1572,11 +1870,13 @@ function getPipSpriteChoice(
 
 function planPip(
   frame: RenderFrame,
-  cast: CastMotion,
+  vfxState: RetroVfxState,
   options: PlanOptions,
   interpolate: boolean,
+  fastForward: boolean,
 ): PlannedPipDraw {
-  const { prevState, currState, alpha } = frame;
+  const { prevState, currState, alpha, events } = frame;
+  const { cast } = vfxState;
   const { pip } = currState.arena;
   const prevPip = prevState.arena.pip;
   const { rules, tick } = currState;
@@ -1603,6 +1903,9 @@ function planPip(
       flipX: false,
       alpha: 1,
       statusRingColor: null,
+      cheer: 0,
+      hopPx: 0,
+      celebrating: false,
     };
   }
 
@@ -1627,12 +1930,71 @@ function planPip(
     }
   }
 
+  let spriteChoice = getPipSpriteChoice(frame, cast, options);
+  const suppressMotion = options.reducedMotion || fastForward;
+  const celebrating =
+    !suppressMotion &&
+    (currState.phase === "level_clear" || currState.phase === "run_won");
+  let cheer = 0;
+  let hopPx = 0;
+
+  if (celebrating) {
+    const partySec = (vfxState.partyFrames ?? 0) / FRAMES_PER_SEC;
+    cheer = 1;
+    hopPx = Math.round(
+      Math.abs(Math.sin((partySec * Math.PI) / PARTY_BEAT_SEC)) * 10,
+    );
+    const baseView = cast.pip?.turn.view ?? viewForDir(pip.facing);
+    const spinView = ((baseView + Math.floor(partySec * 9.6)) % 8) as CastView;
+    const spun = spriteForView(PIP_IDLE_VIEWS, spinView);
+    spriteChoice = {
+      ...spun,
+      frameIndex: loopFrame(options, spun.spriteId, tick, PIP_SWIM_CYCLE_TICKS),
+    };
+  } else if (!suppressMotion && vfxState.cheer !== null) {
+    const cheerAgeSec = vfxState.cheer.ageFrames / FRAMES_PER_SEC;
+    const cheerPart =
+      vfxState.cheer.ageFrames / Math.max(1, vfxState.cheer.durationFrames);
+    cheer = Math.min(1, Math.max(0, (1 - cheerPart) * 2.5));
+    const lastMovedTick = cast.pip?.lastMovedTick ?? -Infinity;
+    const swimming =
+      events.some((e) => e.type === "pipMoved") ||
+      Math.abs(pip.x - prevPip.x) + Math.abs(pip.y - prevPip.y) > EPS ||
+      tick - lastMovedTick <= SWIM_HOLD_TICKS;
+    const hopAmp = swimming ? 6 : 11;
+    hopPx = Math.round(cheer * Math.abs(Math.sin(cheerAgeSec * 10.5)) * hopAmp);
+    if (vfxState.cheer.spins > 0) {
+      const eased = 1 - (1 - Math.min(1, cheerPart)) ** 2;
+      const baseView = cast.pip?.turn.view ?? viewForDir(pip.facing);
+      const spinView = ((baseView +
+        Math.round(vfxState.cheer.spins * 8 * eased)) %
+        8) as CastView;
+      const spun = spriteForView(PIP_IDLE_VIEWS, spinView);
+      spriteChoice = {
+        ...spun,
+        frameIndex: loopFrame(
+          options,
+          spun.spriteId,
+          tick,
+          PIP_SWIM_CYCLE_TICKS,
+        ),
+      };
+    }
+  }
+
+  const hopFactor = hopPx / 11;
   return {
-    ...getPipSpriteChoice(frame, cast, options),
+    ...spriteChoice,
     x: pos.x,
-    y: pos.y,
+    y: pos.y - hopPx,
     alpha: drawAlpha,
+    ...(hopPx > 0
+      ? { scaleX: 1 - 0.08 * hopFactor, scaleY: 1 + 0.1 * hopFactor }
+      : {}),
     statusRingColor,
+    cheer,
+    hopPx,
+    celebrating,
   };
 }
 
@@ -2066,11 +2428,12 @@ export function planRetroScene(
       options.reducedMotion,
     ),
     ambientBubbles: planAmbientBubbles(vfxState, options, fastForward),
-    bubbles: planBubbles(frame, vfxState, options, interpolate),
+    bubbles: planBubbles(frame, vfxState, options, interpolate, fastForward),
     boss: planBoss(frame.currState, vfxState, options),
-    enemies: planEnemies(frame, vfxState.cast, options, interpolate),
+    enemies: planEnemies(frame, vfxState, options, interpolate, fastForward),
+    knockouts: planKnockouts(vfxState, options, fastForward),
     inkTraps: planInkTraps(frame, options, interpolate),
-    pip: planPip(frame, vfxState.cast, options, interpolate),
+    pip: planPip(frame, vfxState, options, interpolate, fastForward),
     drifters: planDrifters(frame, options, interpolate),
     tentacles: planTentacles(frame.currState, options),
     explosions: planExplosions(frame.currState, options),

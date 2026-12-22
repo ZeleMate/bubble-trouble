@@ -1,6 +1,9 @@
 import type { SimEvent } from "../../sim/index.js";
+import { PARTY_BEAT_SEC } from "../reactions.js";
 import { arenaTileToWorld } from "./cameraPlanner.js";
 import { MODERN_ENTITY_COLORS } from "./palette3d.js";
+
+export { PARTY_BEAT_SEC };
 
 /** A wave that a big moment sends through the water, over the Arena and into the reef. */
 export interface ActiveReefPulse {
@@ -121,9 +124,6 @@ const PARTY_COLORS = [
   MODERN_ENTITY_COLORS.jewel,
   "#FF7AC8",
 ] as const;
-
-/** Beats of the party after a win, in seconds. */
-export const PARTY_BEAT_SEC = 0.5;
 
 /** One beat of the party: a wave from Pip to the far reef that every Bubble rides. */
 export function partyPulse(

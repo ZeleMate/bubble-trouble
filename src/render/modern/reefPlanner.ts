@@ -41,7 +41,7 @@ export const REEF_PROP_HEIGHTS: Readonly<Record<ReefPropKind, number>> =
     lettuce: 0.8,
     barrel: 1.1,
     clam: 0.95,
-    starfish: 0.26,
+    nautilus: 0.35,
     seagrass: 0.75,
     kelp: 1.05,
   });
@@ -53,7 +53,7 @@ const LOW_SCENERY_TOP = 0.2;
 
 type CoralKind = Exclude<
   ReefPropKind,
-  "boulder" | "crag" | "cobble" | "starfish" | "seagrass" | "kelp" | "clam"
+  "boulder" | "crag" | "cobble" | "nautilus" | "seagrass" | "kelp" | "clam"
 >;
 
 /** Places on the lower step where something may have settled. */
@@ -396,9 +396,9 @@ export function planReef(theme: LevelTheme): ReefProps {
     const z = Math.sin(turn) * (TERRACE_HALF_Z + away) * 1.1;
     if (distanceFromTerrace(x, z) <= 0) continue;
     if (i % 11 === 0 && theme !== "showcase_volcanic") {
-      add("starfish", x, z, 0.26 + random(i, 132) * 0.16, {
+      add("nautilus", x, z, 0.26 + random(i, 132) * 0.16, {
         yaw: random(i, 133) * 6.283,
-        tint: tint(random(i, 134)),
+        tint: palette.clamColor,
       });
     } else {
       add("cobble", x, z, 0.1 + random(i, 135) ** 2 * 0.34, {

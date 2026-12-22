@@ -1,4 +1,5 @@
 import type { EnemyArchetype, SimEvent } from "../../sim/index.js";
+import { KNOCKOUT_DURATION_SEC, KNOCKOUT_SPLAT_SEC } from "../reactions.js";
 import { arenaTileToWorld } from "./cameraPlanner.js";
 import { hashUnit } from "./meshSketch.js";
 
@@ -26,9 +27,9 @@ export interface KnockoutPose {
 }
 
 /** First the Bubble flattens it, */
-const SPLAT_SEC = 0.11;
+const SPLAT_SEC = KNOCKOUT_SPLAT_SEC;
 /** then it flies off and is gone. */
-export const KNOCKOUT_SEC = 1.05;
+export const KNOCKOUT_SEC = KNOCKOUT_DURATION_SEC;
 
 const LAUNCH_SPEED = 5.4;
 const FALL = 4.7;

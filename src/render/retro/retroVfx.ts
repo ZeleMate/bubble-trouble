@@ -704,6 +704,62 @@ export function getEnemySilhouetteBuffer(
   return baked;
 }
 
+let panicBadgeCache: PixelBuffer | null = null;
+
+/**
+ * Return a cached crisp 12×16 arcade `!` panic badge PixelBuffer shown above an Enemy
+ * that sees a sliding Bubble coming.
+ */
+export function getPanicBadgeBuffer(): PixelBuffer {
+  if (panicBadgeCache !== null) {
+    return panicBadgeCache;
+  }
+  const width = 12;
+  const height = 16;
+  const out = createPixelBuffer(width, height);
+  const edge = hexToRgba(HUD_EDGE_COLOR, 255);
+  const bright = hexToRgba("#FFF04A", 255);
+  const warm = hexToRgba("#FF8A18", 255);
+  const rows = [
+    "....oooo....",
+    "...oYYYYo...",
+    "...oYYYYo...",
+    "...oYYYYo...",
+    "...oYYYYo...",
+    "...oYWWYo...",
+    "....oWWo....",
+    "....oWWo....",
+    "....oWWo....",
+    ".....oo.....",
+    "............",
+    "....oooo....",
+    "...oYYYYo...",
+    "...oYWWYo...",
+    "....oooo....",
+    "............",
+  ] as const;
+
+  for (let y = 0; y < height; y += 1) {
+    const row = rows[y] ?? "";
+    for (let x = 0; x < width; x += 1) {
+      const ch = row[x];
+      const rgba =
+        ch === "o" ? edge : ch === "Y" ? bright : ch === "W" ? warm : null;
+      if (rgba === null) {
+        continue;
+      }
+      const idx = (y * width + x) * 4;
+      out.data[idx] = rgba[0];
+      out.data[idx + 1] = rgba[1];
+      out.data[idx + 2] = rgba[2];
+      out.data[idx + 3] = rgba[3];
+    }
+  }
+
+  panicBadgeCache = out;
+  return out;
+}
+
 /**
  * Plan black-outlined multi-colored compact floating score pop-up glyphs using retroHud's rasterizer.
  */

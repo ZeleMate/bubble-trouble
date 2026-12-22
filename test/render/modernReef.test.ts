@@ -144,6 +144,13 @@ describe("reef planner", () => {
     );
     expect(planReef("showcase_volcanic").kelp).toHaveLength(0);
   });
+
+  it("replaces starfish with clean-room nautilus shells on non-volcanic sand", () => {
+    expect(REEF_PROP_KINDS as readonly string[]).not.toContain("starfish");
+    expect(REEF_PROP_KINDS).toContain("nautilus");
+    expect(planReef("act1_shallows").nautilus.length).toBeGreaterThan(0);
+    expect(planReef("showcase_volcanic").nautilus).toHaveLength(0);
+  });
 });
 
 describe("seabed", () => {

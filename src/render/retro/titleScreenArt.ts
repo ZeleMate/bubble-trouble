@@ -2,7 +2,6 @@ import { createPixelBuffer } from "./pixelSurface.js";
 import {
   createStudioCanvas,
   downsampleStudioCanvas,
-  drawEllipsoid3D,
   hexToRgbFloat,
   marbleField,
   mixRgb,
@@ -49,8 +48,17 @@ const SHADOW_OFFSET: Point = [5, 7];
 
 const backdropCache = new Map<string, PixelBuffer>();
 const emblemCache = new Map<1 | 2, PixelBuffer>();
+/** Pre-shadow emblems shared so switching Retro ↔ Modern skips re-rasterizing. */
+let cachedLoResRaw: PixelBuffer | null = null;
+let cachedHiResRaw: PixelBuffer | null = null;
+let studioRenderCount = 0;
 let cachedFoamSpec: readonly TitleFoamBubbleSpec[] | null = null;
 let cachedLetters: readonly TitleLetter[] | null = null;
+
+/** Number of times the shared emblem studio has been rasterized in this module instance. */
+export function getTitleEmblemStudioRenderCount(): number {
+  return studioRenderCount;
+}
 
 function clamp01(v: number): number {
   return v < 0 ? 0 : v > 1 ? 1 : v;
@@ -353,30 +361,57 @@ function paintLetter(
   const x1 = Math.min(studio.width - 1, Math.ceil((letter.maxX + reach) * ss));
   const y0 = Math.max(0, Math.floor((letter.minY - reach) * ss));
   const y1 = Math.min(studio.height - 1, Math.ceil((letter.maxY + reach) * ss));
+  const invSpanY = 1 / Math.max(1, letter.maxY - letter.minY);
+  const invStroke = 1 / STROKE_RADIUS;
+  const maxDistSq = (STROKE_RADIUS + 0.5 / ss) ** 2;
+  const segments = letter.segments;
 
   for (let py = y0; py <= y1; py += 1) {
     const y = (py + 0.5) / ss;
+    const down = clamp01((y - letter.minY) * invSpanY);
+    const veinMix = clamp01((down - 0.75) * 1.6) * 0.45;
+    const rowOffset = py * studio.width;
     for (let px = x0; px <= x1; px += 1) {
       const x = (px + 0.5) / ss;
-      const [ox, oy] = offsetFromStroke(letter, x, y);
-      const nx = ox / STROKE_RADIUS;
-      const ny = oy / STROKE_RADIUS;
-      const flat = nx * nx + ny * ny;
-      if (flat >= 1) {
+      let bestX = 0;
+      let bestY = 0;
+      let bestSq = Number.POSITIVE_INFINITY;
+      for (const [p0, p1] of segments) {
+        const dx = p1[0] - p0[0];
+        const dy = p1[1] - p0[1];
+        const lenSq = dx * dx + dy * dy;
+        const t =
+          lenSq > 0
+            ? clamp01(((x - p0[0]) * dx + (y - p0[1]) * dy) / lenSq)
+            : 0;
+        const ox = x - (p0[0] + dx * t);
+        const oy = y - (p0[1] + dy * t);
+        const sq = ox * ox + oy * oy;
+        if (sq < bestSq) {
+          bestSq = sq;
+          bestX = ox;
+          bestY = oy;
+        }
+      }
+      if (bestSq >= maxDistSq) {
         continue;
       }
-      const u = x * 0.03;
-      const v = y * 0.03;
-      const marble = marbleField(u, v, 0.4, 1.2);
-      const down = clamp01(
-        (y - letter.minY) / Math.max(1, letter.maxY - letter.minY),
-      );
+      const dist = Math.sqrt(bestSq);
+      const cov = clamp01((STROKE_RADIUS - dist) * ss + 0.5);
+      if (cov <= 0) {
+        continue;
+      }
+      const scaleN = dist > STROKE_RADIUS ? 1 / dist : invStroke;
+      const nx = bestX * scaleN;
+      const ny = bestY * scaleN;
+      const flat = Math.min(1, nx * nx + ny * ny);
+      const marble = marbleField(x * 0.03, y * 0.03, 0.4, 1.2);
       const light = mixRgb(
         GOLD,
         ORANGE,
         clamp01(0.12 + down * 0.72 + ny * 0.2 + (marble - 0.5) * 0.35),
       );
-      const base = mixRgb(light, VEIN, clamp01((down - 0.75) * 1.6) * 0.45);
+      const base = mixRgb(light, VEIN, veinMix);
       const [r, g, b] = shadeSurface3D(
         nx,
         ny,
@@ -389,49 +424,136 @@ function paintLetter(
       );
       // The side facing away from the light falls into real shadow, as on Pip.
       const shade = 1 - clamp01((nx + ny) * 0.75 - 0.2) * 0.55;
-      const idx = (py * studio.width + px) * 4;
-      studio.rgba[idx] = clamp01(r * shade);
-      studio.rgba[idx + 1] = clamp01(g * shade);
-      studio.rgba[idx + 2] = clamp01(b * shade);
-      studio.rgba[idx + 3] = 1;
+      const lr = clamp01(r * shade);
+      const lg = clamp01(g * shade);
+      const lb = clamp01(b * shade);
+      const idx = (rowOffset + px) * 4;
+      if (cov >= 1) {
+        studio.rgba[idx] = lr;
+        studio.rgba[idx + 1] = lg;
+        studio.rgba[idx + 2] = lb;
+        studio.rgba[idx + 3] = 1;
+      } else {
+        const inv = 1 - cov;
+        studio.rgba[idx] = lr * cov + (studio.rgba[idx] ?? 0) * inv;
+        studio.rgba[idx + 1] = lg * cov + (studio.rgba[idx + 1] ?? 0) * inv;
+        studio.rgba[idx + 2] = lb * cov + (studio.rgba[idx + 2] ?? 0) * inv;
+        studio.rgba[idx + 3] = cov + (studio.rgba[idx + 3] ?? 0) * inv;
+      }
+    }
+  }
+}
+
+/** Paint one axis-aligned marbled foam bubble with early Z rejection and smooth edge AA. */
+function paintFoamBubble(
+  studio: StudioCanvas,
+  bubble: TitleFoamBubbleSpec,
+  index: number,
+  base: RgbFloat,
+  deep: RgbFloat,
+  milk: RgbFloat,
+  material: Material3D,
+  ss: number,
+): void {
+  const cx = bubble.cx * ss;
+  const cy = bubble.cy * ss;
+  const cz = bubble.cz * ss;
+  const r = bubble.radius * ss;
+  const invR = 1 / r;
+  const outerSq = (r + 0.5) * (r + 0.5);
+  const minX = Math.max(0, Math.floor(cx - r - 1));
+  const maxX = Math.min(studio.width - 1, Math.ceil(cx + r + 1));
+  const minY = Math.max(0, Math.floor(cy - r - 1));
+  const maxY = Math.min(studio.height - 1, Math.ceil(cy + r + 1));
+  const swirlOffset = index * 1.7;
+
+  for (let py = minY; py <= maxY; py += 1) {
+    const wy = py + 0.5 - cy;
+    const wySq = wy * wy;
+    const rowOffset = py * studio.width;
+    for (let px = minX; px <= maxX; px += 1) {
+      const wx = px + 0.5 - cx;
+      const distSq = wx * wx + wySq;
+      if (distSq >= outerSq) {
+        continue;
+      }
+      const dist = Math.sqrt(distSq);
+      const cov = clamp01(r - dist + 0.5);
+      if (cov <= 0) {
+        continue;
+      }
+      const pIdx = rowOffset + px;
+      const scaleN = dist > r ? 1 / dist : invR;
+      const nx = wx * scaleN;
+      const ny = wy * scaleN;
+      const nz = Math.sqrt(Math.max(0, 1 - nx * nx - ny * ny));
+      const zWorld = cz + nz * r;
+      if (zWorld <= (studio.depth[pIdx] ?? Number.NEGATIVE_INFINITY)) {
+        continue;
+      }
+
+      // Each bubble gets its own swirl, like the marbled Bubbles of the Arena.
+      const swirl = marbleField(nx + swirlOffset, ny, nz, 1.5);
+      const patchedBase = mixRgb(base, milk, clamp01(swirl * 1.3 - 0.55) * 0.6);
+      const [sr, sg, sb] = shadeSurface3D(nx, ny, nz, nx, ny, nz, material, {
+        base: patchedBase,
+        deep,
+      });
+
+      const idx = pIdx * 4;
+      if (cov >= 1) {
+        studio.depth[pIdx] = zWorld;
+        studio.rgba[idx] = sr;
+        studio.rgba[idx + 1] = sg;
+        studio.rgba[idx + 2] = sb;
+        studio.rgba[idx + 3] = 1;
+      } else {
+        const inv = 1 - cov;
+        studio.rgba[idx] = sr * cov + (studio.rgba[idx] ?? 0) * inv;
+        studio.rgba[idx + 1] = sg * cov + (studio.rgba[idx + 1] ?? 0) * inv;
+        studio.rgba[idx + 2] = sb * cov + (studio.rgba[idx + 2] ?? 0) * inv;
+        studio.rgba[idx + 3] = cov + (studio.rgba[idx + 3] ?? 0) * inv;
+      }
     }
   }
 }
 
 /** See-through air bubbles that rest on the letters. */
 function paintGlassBubbles(studio: StudioCanvas, ss: number): void {
+  const letters = getTitleLetters();
   for (let i = 0; i < GLASS_BUBBLE_COUNT; i += 1) {
-    const letters = getTitleLetters();
     const letter = letters[i % letters.length];
     if (letter === undefined) continue;
     const roll = (salt: number): number => deterministicHash(i * 7 + salt);
     const cx = letter.minX - 6 + roll(901) * (letter.maxX - letter.minX + 12);
     const cy = letter.minY - 4 + roll(902) * (letter.maxY - letter.minY + 8);
     const radius = 4 + roll(903) ** 2 * 12;
-    const reach = Math.ceil(radius * ss);
+    const rPx = radius * ss;
+    const reach = Math.ceil(rPx);
+    const cxPx = Math.round(cx * ss);
+    const cyPx = Math.round(cy * ss);
     for (let oy = -reach; oy <= reach; oy += 1) {
+      const py = cyPx + oy;
+      if (py < 0 || py >= studio.height) continue;
+      const ny = oy / reach;
+      const rowOffset = py * studio.width;
       for (let ox = -reach; ox <= reach; ox += 1) {
-        const px = Math.round(cx * ss) + ox;
-        const py = Math.round(cy * ss) + oy;
-        const q = Math.hypot(ox, oy) / (radius * ss);
-        if (
-          q >= 1 ||
-          px < 0 ||
-          py < 0 ||
-          px >= studio.width ||
-          py >= studio.height
-        ) {
+        const px = cxPx + ox;
+        if (px < 0 || px >= studio.width) continue;
+        const q = Math.hypot(ox, oy) / rPx;
+        if (q >= 1) {
           continue;
         }
-        const idx = (py * studio.width + px) * 4;
-        if ((studio.rgba[idx + 3] ?? 0) <= 0) continue;
+        const idx = (rowOffset + px) * 4;
+        const underA = studio.rgba[idx + 3] ?? 0;
+        if (underA <= 0) continue;
         const nx = ox / reach;
-        const ny = oy / reach;
         const glint = clamp01(1.4 - Math.hypot(nx + 0.38, ny + 0.42) * 5.5);
-        const veil = 0.09 + 0.34 * q ** 5 + glint * 0.85;
+        const edgeFade = clamp01((1 - q) * rPx);
+        const veil = (0.09 + 0.34 * q ** 5 + glint * 0.85) * edgeFade;
         for (let c = 0; c < 3; c += 1) {
           const under = studio.rgba[idx + c] ?? 0;
-          studio.rgba[idx + c] = clamp01(under + (1 - under) * veil);
+          studio.rgba[idx + c] = clamp01(under + (underA - under) * veil);
         }
       }
     }
@@ -440,21 +562,68 @@ function paintGlassBubbles(studio: StudioCanvas, ss: number): void {
 
 /** Darken the foam where the letters stand in its light. */
 function shadeFoamUnderLetters(studio: StudioCanvas, ss: number): void {
+  const letters = getTitleLetters();
   const reach = STROKE_RADIUS + 4;
-  for (let py = 0; py < studio.height; py += 1) {
-    for (let px = 0; px < studio.width; px += 1) {
-      const idx = (py * studio.width + px) * 4;
+  const shiftX = SHADOW_OFFSET[0] * 0.8;
+  const shiftY = SHADOW_OFFSET[1] * 0.8;
+  let unionMinX = Number.POSITIVE_INFINITY;
+  let unionMaxX = Number.NEGATIVE_INFINITY;
+  let unionMinY = Number.POSITIVE_INFINITY;
+  let unionMaxY = Number.NEGATIVE_INFINITY;
+  for (const letter of letters) {
+    unionMinX = Math.min(unionMinX, letter.minX);
+    unionMaxX = Math.max(unionMaxX, letter.maxX);
+    unionMinY = Math.min(unionMinY, letter.minY);
+    unionMaxY = Math.max(unionMaxY, letter.maxY);
+  }
+  const x0 = Math.max(0, Math.floor((unionMinX + shiftX - reach) * ss));
+  const x1 = Math.min(
+    studio.width - 1,
+    Math.ceil((unionMaxX + shiftX + reach) * ss),
+  );
+  const y0 = Math.max(0, Math.floor((unionMinY + shiftY - reach) * ss));
+  const y1 = Math.min(
+    studio.height - 1,
+    Math.ceil((unionMaxY + shiftY + reach) * ss),
+  );
+
+  for (let py = y0; py <= y1; py += 1) {
+    const sy = (py + 0.5) / ss - shiftY;
+    const rowOffset = py * studio.width;
+    for (let px = x0; px <= x1; px += 1) {
+      const idx = (rowOffset + px) * 4;
       if ((studio.rgba[idx + 3] ?? 0) <= 0) {
         continue;
       }
-      const d = distanceToTitle(
-        (px + 0.5) / ss - SHADOW_OFFSET[0] * 0.8,
-        (py + 0.5) / ss - SHADOW_OFFSET[1] * 0.8,
-        reach,
-      );
-      const keep = 1 - 0.68 * clamp01((reach - d) / 8);
-      for (let c = 0; c < 3; c += 1) {
-        studio.rgba[idx + c] = (studio.rgba[idx + c] ?? 0) * keep;
+      const sx = (px + 0.5) / ss - shiftX;
+      let bestSq = reach * reach;
+      for (const letter of letters) {
+        const outsideX = Math.max(letter.minX - sx, sx - letter.maxX, 0);
+        const outsideY = Math.max(letter.minY - sy, sy - letter.maxY, 0);
+        if (outsideX * outsideX + outsideY * outsideY >= bestSq) {
+          continue;
+        }
+        for (const [p0, p1] of letter.segments) {
+          const dx = p1[0] - p0[0];
+          const dy = p1[1] - p0[1];
+          const lenSq = dx * dx + dy * dy;
+          const t =
+            lenSq > 0
+              ? clamp01(((sx - p0[0]) * dx + (sy - p0[1]) * dy) / lenSq)
+              : 0;
+          const ox = sx - (p0[0] + dx * t);
+          const oy = sy - (p0[1] + dy * t);
+          const sq = ox * ox + oy * oy;
+          if (sq < bestSq) {
+            bestSq = sq;
+          }
+        }
+      }
+      if (bestSq < reach * reach) {
+        const keep = 1 - 0.68 * clamp01((reach - Math.sqrt(bestSq)) / 8);
+        studio.rgba[idx] = (studio.rgba[idx] ?? 0) * keep;
+        studio.rgba[idx + 1] = (studio.rgba[idx + 1] ?? 0) * keep;
+        studio.rgba[idx + 2] = (studio.rgba[idx + 2] ?? 0) * keep;
       }
     }
   }
@@ -463,37 +632,105 @@ function shadeFoamUnderLetters(studio: StudioCanvas, ss: number): void {
 /** Put a soft shadow of the whole emblem behind it, so it sits on the seabed. */
 function addSeabedShadow(emblem: PixelBuffer, scale: number): void {
   const { width, height, data } = emblem;
-  const alphaAt = (x: number, y: number): number =>
-    x < 0 || y < 0 || x >= width || y >= height
-      ? 0
-      : (data[(y * width + x) * 4 + 3] ?? 0) / 255;
-  const shadow = new Float32Array(width * height);
+  const step = 2 * scale;
+  const shiftX = SHADOW_OFFSET[0] * scale;
+  const shiftY = SHADOW_OFFSET[1] * scale;
+  const horiz = new Float32Array(width * height);
+
+  // Separable 5-tap horizontal pass over source alpha.
   for (let y = 0; y < height; y += 1) {
+    const row = y * width;
     for (let x = 0; x < width; x += 1) {
+      const sx = x - shiftX;
       let sum = 0;
-      for (let oy = -4; oy <= 4; oy += 2) {
-        for (let ox = -4; ox <= 4; ox += 2) {
-          sum += alphaAt(
-            x + (ox - SHADOW_OFFSET[0]) * scale,
-            y + (oy - SHADOW_OFFSET[1]) * scale,
-          );
+      for (let k = -2; k <= 2; k += 1) {
+        const rx = sx + k * step;
+        if (rx >= 0 && rx < width) {
+          sum += data[(row + rx) * 4 + 3] ?? 0;
         }
       }
-      shadow[y * width + x] = (sum / 25) * 0.72;
+      horiz[row + x] = sum;
     }
   }
-  for (let i = 0; i < shadow.length; i += 1) {
-    const idx = i * 4;
-    const front = (data[idx + 3] ?? 0) / 255;
-    const total = front + (shadow[i] ?? 0) * (1 - front);
-    if (total <= 0) {
-      continue;
+
+  // Separable 5-tap vertical pass and composite behind the emblem.
+  const norm = 0.72 / (25 * 255);
+  for (let y = 0; y < height; y += 1) {
+    const sy = y - shiftY;
+    const row = y * width;
+    for (let x = 0; x < width; x += 1) {
+      let sum = 0;
+      for (let k = -2; k <= 2; k += 1) {
+        const ry = sy + k * step;
+        if (ry >= 0 && ry < height) {
+          sum += horiz[ry * width + x] ?? 0;
+        }
+      }
+      const sh = sum * norm;
+      if (sh <= 0) {
+        continue;
+      }
+      const idx = (row + x) * 4;
+      const front = (data[idx + 3] ?? 0) / 255;
+      const total = front + sh * (1 - front);
+      if (total <= 0) {
+        continue;
+      }
+      const scaleRgb = front / total;
+      data[idx] = clampByte((data[idx] ?? 0) * scaleRgb);
+      data[idx + 1] = clampByte((data[idx + 1] ?? 0) * scaleRgb);
+      data[idx + 2] = clampByte((data[idx + 2] ?? 0) * scaleRgb);
+      data[idx + 3] = clampByte(total * 255);
     }
-    for (let c = 0; c < 3; c += 1) {
-      data[idx + c] = clampByte(((data[idx + c] ?? 0) * front) / total);
-    }
-    data[idx + 3] = clampByte(total * 255);
   }
+}
+
+/** Rasterize the shared 2× emblem studio once (1160×430) with smooth analytic edges. */
+function renderEmblemStudio(): StudioCanvas {
+  studioRenderCount += 1;
+  const ss = 2;
+  const studio = createStudioCanvas(
+    TITLE_EMBLEM_WIDTH * ss,
+    TITLE_EMBLEM_HEIGHT * ss,
+  );
+
+  const foamColors: readonly (readonly [RgbFloat, RgbFloat])[] = [
+    [hexToRgbFloat("#6C66B4"), hexToRgbFloat("#17123A")],
+    [hexToRgbFloat("#4B4C9C"), hexToRgbFloat("#0E0C2C")],
+    [hexToRgbFloat("#8A7CC4"), hexToRgbFloat("#221A44")],
+  ];
+  const milk = hexToRgbFloat("#B4AEE8");
+  const foamRim = hexToRgbFloat("#B9B4F2");
+  const foamMaterials: readonly Material3D[] = foamColors.map(
+    ([base, deep]) => ({
+      base,
+      deep,
+      rim: foamRim,
+      rimPower: 3,
+      rimStrength: 0.3,
+      specular: 0.95,
+      shininess: 48,
+    }),
+  );
+
+  // Draw bubbles back-to-front so front anti-aliased rims composite cleanly over rear ones.
+  const sortedFoam = getTitleFoamClusterSpec()
+    .map((bubble, index) => ({ bubble, index }))
+    .sort(
+      (a, b) => a.bubble.cz + a.bubble.radius - (b.bubble.cz + b.bubble.radius),
+    );
+  for (const { bubble, index } of sortedFoam) {
+    const [base, deep] = foamColors[bubble.shadeVariant] ?? [milk, milk];
+    const material = foamMaterials[bubble.shadeVariant] ?? foamMaterials[0];
+    if (material === undefined) continue;
+    paintFoamBubble(studio, bubble, index, base, deep, milk, material, ss);
+  }
+  shadeFoamUnderLetters(studio, ss);
+  for (const letter of getTitleLetters()) {
+    paintLetter(studio, letter, ss);
+  }
+  paintGlassBubbles(studio, ss);
+  return studio;
 }
 
 /**
@@ -507,60 +744,60 @@ export function renderTitleEmblemBuffer(scale: 1 | 2 = 1): PixelBuffer {
     return cached;
   }
 
-  const ss = 2 * scale;
-  const studio = createStudioCanvas(
-    TITLE_EMBLEM_WIDTH * ss,
-    TITLE_EMBLEM_HEIGHT * ss,
-  );
+  if (scale === 1 && cachedLoResRaw !== null) {
+    const emblem = cachedLoResRaw;
+    cachedLoResRaw = null;
+    addSeabedShadow(emblem, 1);
+    emblemCache.set(1, emblem);
+    return emblem;
+  }
+  if (scale === 2 && cachedHiResRaw !== null) {
+    const emblem = cachedHiResRaw;
+    cachedHiResRaw = null;
+    addSeabedShadow(emblem, 2);
+    emblemCache.set(2, emblem);
+    return emblem;
+  }
 
-  const foamColors: readonly (readonly [RgbFloat, RgbFloat])[] = [
-    [hexToRgbFloat("#6C66B4"), hexToRgbFloat("#17123A")],
-    [hexToRgbFloat("#4B4C9C"), hexToRgbFloat("#0E0C2C")],
-    [hexToRgbFloat("#8A7CC4"), hexToRgbFloat("#221A44")],
-  ];
-  const milk = hexToRgbFloat("#B4AEE8");
-  for (const [i, bubble] of getTitleFoamClusterSpec().entries()) {
-    const [base, deep] = foamColors[bubble.shadeVariant] ?? [milk, milk];
-    const r = bubble.radius * ss;
-    drawEllipsoid3D(studio, {
-      cx: bubble.cx * ss,
-      cy: bubble.cy * ss,
-      cz: bubble.cz * ss,
-      rx: r,
-      ry: r,
-      rz: r,
-      material: {
-        base,
-        deep,
-        rim: hexToRgbFloat("#B9B4F2"),
-        rimPower: 3,
-        rimStrength: 0.3,
-        specular: 0.95,
-        shininess: 48,
-      },
-      surfaceModifier: (ctx) => {
-        // Each bubble gets its own swirl, like the marbled Bubbles of the Arena.
-        const swirl = marbleField(ctx.x + i * 1.7, ctx.y, ctx.z, 1.5);
-        return {
-          base: mixRgb(base, milk, clamp01(swirl * 1.3 - 0.55) * 0.6),
-        };
-      },
-    });
+  const studio = renderEmblemStudio();
+  if (scale === 1) {
+    const emblem = downsampleStudioCanvas(
+      studio,
+      TITLE_EMBLEM_WIDTH,
+      TITLE_EMBLEM_HEIGHT,
+      14 / 255,
+    );
+    addSeabedShadow(emblem, 1);
+    emblemCache.set(1, emblem);
+    // Keep the unshadowed 2× copy so switching to Modern skips re-rendering.
+    if (!emblemCache.has(2)) {
+      cachedHiResRaw = downsampleStudioCanvas(
+        studio,
+        TITLE_EMBLEM_WIDTH * 2,
+        TITLE_EMBLEM_HEIGHT * 2,
+        0,
+      );
+    }
+    return emblem;
   }
-  shadeFoamUnderLetters(studio, ss);
-  for (const letter of getTitleLetters()) {
-    paintLetter(studio, letter, ss);
-  }
-  paintGlassBubbles(studio, ss);
 
   const emblem = downsampleStudioCanvas(
     studio,
-    TITLE_EMBLEM_WIDTH * scale,
-    TITLE_EMBLEM_HEIGHT * scale,
-    scale === 1 ? 14 / 255 : 0,
+    TITLE_EMBLEM_WIDTH * 2,
+    TITLE_EMBLEM_HEIGHT * 2,
+    0,
   );
-  addSeabedShadow(emblem, scale);
-  emblemCache.set(scale, emblem);
+  addSeabedShadow(emblem, 2);
+  emblemCache.set(2, emblem);
+  // Keep the unshadowed 1× copy so switching to Retro skips re-rendering.
+  if (!emblemCache.has(1)) {
+    cachedLoResRaw = downsampleStudioCanvas(
+      studio,
+      TITLE_EMBLEM_WIDTH,
+      TITLE_EMBLEM_HEIGHT,
+      14 / 255,
+    );
+  }
   return emblem;
 }
 
