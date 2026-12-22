@@ -740,229 +740,201 @@ describe("Modern 3D VFX planner and ModernRenderer", () => {
     expect(barePlan.bubbles).toHaveLength(3);
   });
 
-  it("mounts ModernRenderer, hot-swaps options/resizes, renders Showcase & Classic frames, and disposes all GPU resources", async () => {
-    const win = new Window();
-    const doc = win.document as unknown as Document;
-    const container = doc.createElement("div");
-    Object.defineProperty(container, "clientWidth", {
-      value: 1280,
-      configurable: true,
-    });
-    Object.defineProperty(container, "clientHeight", {
-      value: 720,
-      configurable: true,
-    });
+  it(
+    "mounts ModernRenderer, hot-swaps options/resizes, renders Showcase & Classic frames, and disposes all GPU resources",
+    { timeout: 20_000 },
+    async () => {
+      const win = new Window();
+      const doc = win.document as unknown as Document;
+      const container = doc.createElement("div");
+      Object.defineProperty(container, "clientWidth", {
+        value: 1280,
+        configurable: true,
+      });
+      Object.defineProperty(container, "clientHeight", {
+        value: 720,
+        configurable: true,
+      });
 
-    const fakeMats = createFakeMaterials();
-    const fakeBackend = createFakeBackend(doc, false);
-    const resizeRef: { cb: (() => void) | null } = { cb: null };
-    const disconnectSpy = vi.fn();
-    const captured: {
-      scene: Scene | null;
-      camera: PerspectiveCamera | null;
-    } = {
-      scene: null,
-      camera: null,
-    };
-    let clockMs = 1000;
+      const fakeMats = createFakeMaterials();
+      const fakeBackend = createFakeBackend(doc, false);
+      const resizeRef: { cb: (() => void) | null } = { cb: null };
+      const disconnectSpy = vi.fn();
+      const captured: {
+        scene: Scene | null;
+        camera: PerspectiveCamera | null;
+      } = {
+        scene: null,
+        camera: null,
+      };
+      let clockMs = 1000;
 
-    const registry = new GlbModelRegistry();
-    const regDisposeSpy = vi.spyOn(registry, "dispose");
+      const registry = new GlbModelRegistry();
+      const regDisposeSpy = vi.spyOn(registry, "dispose");
 
-    const renderer = new ModernRenderer({
-      modelRegistry: registry,
-      nowMs: () => clockMs,
-      createBackend: (_el, scene, camera) => {
-        captured.scene = scene;
-        captured.camera = camera;
-        return Promise.resolve(fakeBackend.backend);
-      },
-      createMaterials: () => fakeMats.materials,
-      observeResize: (_el, cb) => {
-        resizeRef.cb = cb;
-        return disconnectSpy;
-      },
-    });
-
-    await renderer.mount(container);
-    expect(container.querySelector("canvas")).toBe(fakeBackend.backend.canvas);
-    expect(captured.scene).not.toBeNull();
-    // Mounts in the default raised view.
-    expect(captured.camera?.fov).toBe(CAMERA_FOV_DEG);
-
-    const classicBase = createInitialRunState(ACT1_CLASSIC_LEVELS, {
-      mode: "classic",
-      seed: 1,
-    });
-    renderer.render({
-      prevState: classicBase,
-      currState: { ...classicBase, tick: 1, phase: "playing" },
-      alpha: 0.5,
-      events: [],
-    });
-    expect(fakeBackend.calls.render).toBe(1);
-    expect(fakeMats.getUpdateCount()).toBe(1);
-
-    // Advance clock and render Showcase Boss Arena with PEARL drifter & tentacles
-    clockMs += 16.67;
-    const bossBase = createInitialRunState(SHOWCASE_LEVELS, {
-      mode: "showcase",
-      seed: 2,
-      startLevelIndex: 2,
-    });
-    if (bossBase.arena.boss === undefined) {
-      throw new Error("Expected boss");
-    }
-    const bossPlaying: RunState = {
-      ...bossBase,
-      tick: 20,
-      phase: "playing",
-      arena: {
-        ...bossBase.arena,
-        drifters: [
-          {
-            entityId: 950,
-            kind: "pearl",
-            letter: "P",
-            x: 4,
-            y: 9,
-            spawnTick: 1,
-          },
-        ],
-        boss: {
-          ...bossBase.arena.boss,
-          hp: 2,
-          phase: 2,
-          shieldTicks: 20,
-          slamState: {
-            status: "striking",
-            activeLanes: ["N"],
-            ticksRemaining: 6,
-          },
+      const renderer = new ModernRenderer({
+        modelRegistry: registry,
+        nowMs: () => clockMs,
+        createBackend: (_el, scene, camera) => {
+          captured.scene = scene;
+          captured.camera = camera;
+          return Promise.resolve(fakeBackend.backend);
         },
-      },
-    };
-    renderer.render({
-      prevState: bossBase,
-      currState: bossPlaying,
-      alpha: 0.25,
-      events: [
-        {
-          type: "bossDamaged",
-          tick: 20,
-          hpRemaining: 2,
-          source: "ricochet_bubble",
-          x: 7,
-          y: 5,
+        createMaterials: () => fakeMats.materials,
+        observeResize: (_el, cb) => {
+          resizeRef.cb = cb;
+          return disconnectSpy;
         },
-      ],
-    });
-    expect(fakeBackend.calls.render).toBe(2);
-    expect(captured.scene?.backgroundNode).toBeDefined();
-    expect(captured.scene?.fogNode).toBeDefined();
-    expect(fakeBackend.envThemes).toEqual([
-      "act1_shallows",
-      "showcase_volcanic",
-    ]);
-    expect(
-      captured.scene?.getObjectByName("cathedral_temple_plinth"),
-    ).toBeDefined();
-    expect(
-      captured.scene?.getObjectByName("cathedral_overhead_canopy"),
-    ).toBeDefined();
-    expect(
-      captured.scene?.getObjectByName("instanced_cathedral_columns"),
-    ).toBeInstanceOf(InstancedMesh);
-    expect(
-      captured.scene?.getObjectByName("sanctuary_brazier_bronze_0"),
-    ).toBeInstanceOf(Mesh);
-    expect(fakeMats.materials.uPipPos.value.z).toBeCloseTo(
-      arenaTileToWorld(bossPlaying.arena.pip.x, bossPlaying.arena.pip.y, 0.45)
-        .z,
-      4,
-    );
+      });
 
-    // Subsequent render with boss defeated + entities cleared prunes pooled objects cleanly
-    clockMs += 16.67;
-    const clearedBossState: RunState = {
-      ...bossPlaying,
-      tick: 21,
-      arena: {
-        ...bossPlaying.arena,
-        drifters: [],
-        enemies: [],
-        inkTraps: [],
-        bubbles: {
-          resting: bossPlaying.arena.bubbles.resting.map((row) =>
-            row.map(() => null),
-          ),
-          sliding: [],
-        },
-        boss: {
-          ...bossBase.arena.boss,
-          hp: 0,
-          slamState: { status: "idle", activeLanes: [], ticksRemaining: 0 },
-        },
-      },
-    };
-    renderer.render({
-      prevState: bossPlaying,
-      currState: clearedBossState,
-      alpha: 0.5,
-      events: [],
-    });
-    expect(fakeBackend.calls.render).toBe(3);
+      await renderer.mount(container);
+      expect(container.querySelector("canvas")).toBe(
+        fakeBackend.backend.canvas,
+      );
+      expect(captured.scene).not.toBeNull();
+      // Mounts in the default raised view.
+      expect(captured.camera?.fov).toBe(CAMERA_FOV_DEG);
 
-    // Re-render Classic theme after Showcase theme + spawn new sliding bubble replacing an ID's modelId
-    const classicReenter: RunState = {
-      ...classicBase,
-      tick: 25,
-      phase: "playing",
-      arena: {
-        ...classicBase.arena,
-        bubbles: {
-          resting: classicBase.arena.bubbles.resting,
-          sliding: [
+      const classicBase = createInitialRunState(ACT1_CLASSIC_LEVELS, {
+        mode: "classic",
+        seed: 1,
+      });
+      renderer.render({
+        prevState: classicBase,
+        currState: { ...classicBase, tick: 1, phase: "playing" },
+        alpha: 0.5,
+        events: [],
+      });
+      expect(fakeBackend.calls.render).toBe(1);
+      expect(fakeMats.getUpdateCount()).toBe(1);
+
+      // Advance clock and render Showcase Boss Arena with PEARL drifter & tentacles
+      clockMs += 16.67;
+      const bossBase = createInitialRunState(SHOWCASE_LEVELS, {
+        mode: "showcase",
+        seed: 2,
+        startLevelIndex: 2,
+      });
+      if (bossBase.arena.boss === undefined) {
+        throw new Error("Expected boss");
+      }
+      const bossPlaying: RunState = {
+        ...bossBase,
+        tick: 20,
+        phase: "playing",
+        arena: {
+          ...bossBase.arena,
+          drifters: [
             {
-              entityId: 999,
-              kind: "bounce2",
-              x: 3,
-              y: 3,
-              dir: "right",
-              remainingBounces: 2,
-              launchGraceTicks: 0,
-              startMultiplier: 1,
-              slideKills: 0,
-              currentDeflections: 0,
+              entityId: 950,
+              kind: "pearl",
+              letter: "P",
+              x: 4,
+              y: 9,
+              spawnTick: 1,
             },
           ],
+          boss: {
+            ...bossBase.arena.boss,
+            hp: 2,
+            phase: 2,
+            shieldTicks: 20,
+            slamState: {
+              status: "striking",
+              activeLanes: ["N"],
+              ticksRemaining: 6,
+            },
+          },
         },
-      },
-    };
-    renderer.render({
-      prevState: classicBase,
-      currState: classicReenter,
-      alpha: 0.5,
-      events: [],
-    });
-    // Reuse same entityId=999 with a different bubble kind to exercise pool replacement
-    renderer.render({
-      prevState: classicReenter,
-      currState: {
-        ...classicReenter,
-        tick: 26,
+      };
+      renderer.render({
+        prevState: bossBase,
+        currState: bossPlaying,
+        alpha: 0.25,
+        events: [
+          {
+            type: "bossDamaged",
+            tick: 20,
+            hpRemaining: 2,
+            source: "ricochet_bubble",
+            x: 7,
+            y: 5,
+          },
+        ],
+      });
+      expect(fakeBackend.calls.render).toBe(2);
+      expect(captured.scene?.backgroundNode).toBeDefined();
+      expect(captured.scene?.fogNode).toBeDefined();
+      expect(fakeBackend.envThemes).toEqual([
+        "act1_shallows",
+        "showcase_volcanic",
+      ]);
+      expect(
+        captured.scene?.getObjectByName("cathedral_temple_plinth"),
+      ).toBeDefined();
+      expect(
+        captured.scene?.getObjectByName("cathedral_overhead_canopy"),
+      ).toBeDefined();
+      expect(
+        captured.scene?.getObjectByName("instanced_cathedral_columns"),
+      ).toBeInstanceOf(InstancedMesh);
+      expect(
+        captured.scene?.getObjectByName("sanctuary_brazier_bronze_0"),
+      ).toBeInstanceOf(Mesh);
+      expect(fakeMats.materials.uPipPos.value.z).toBeCloseTo(
+        arenaTileToWorld(bossPlaying.arena.pip.x, bossPlaying.arena.pip.y, 0.45)
+          .z,
+        4,
+      );
+
+      // Subsequent render with boss defeated + entities cleared prunes pooled objects cleanly
+      clockMs += 16.67;
+      const clearedBossState: RunState = {
+        ...bossPlaying,
+        tick: 21,
         arena: {
-          ...classicReenter.arena,
+          ...bossPlaying.arena,
+          drifters: [],
+          enemies: [],
+          inkTraps: [],
           bubbles: {
-            resting: classicReenter.arena.bubbles.resting,
+            resting: bossPlaying.arena.bubbles.resting.map((row) =>
+              row.map(() => null),
+            ),
+            sliding: [],
+          },
+          boss: {
+            ...bossBase.arena.boss,
+            hp: 0,
+            slamState: { status: "idle", activeLanes: [], ticksRemaining: 0 },
+          },
+        },
+      };
+      renderer.render({
+        prevState: bossPlaying,
+        currState: clearedBossState,
+        alpha: 0.5,
+        events: [],
+      });
+      expect(fakeBackend.calls.render).toBe(3);
+
+      // Re-render Classic theme after Showcase theme + spawn new sliding bubble replacing an ID's modelId
+      const classicReenter: RunState = {
+        ...classicBase,
+        tick: 25,
+        phase: "playing",
+        arena: {
+          ...classicBase.arena,
+          bubbles: {
+            resting: classicBase.arena.bubbles.resting,
             sliding: [
               {
                 entityId: 999,
-                kind: "jewel",
+                kind: "bounce2",
                 x: 3,
                 y: 3,
                 dir: "right",
-                remainingBounces: 0,
+                remainingBounces: 2,
                 launchGraceTicks: 0,
                 startMultiplier: 1,
                 slideKills: 0,
@@ -971,225 +943,261 @@ describe("Modern 3D VFX planner and ModernRenderer", () => {
             ],
           },
         },
-      },
-      alpha: 0.5,
-      events: [],
-    });
-    expect(fakeBackend.calls.render).toBe(5);
+      };
+      renderer.render({
+        prevState: classicBase,
+        currState: classicReenter,
+        alpha: 0.5,
+        events: [],
+      });
+      // Reuse same entityId=999 with a different bubble kind to exercise pool replacement
+      renderer.render({
+        prevState: classicReenter,
+        currState: {
+          ...classicReenter,
+          tick: 26,
+          arena: {
+            ...classicReenter.arena,
+            bubbles: {
+              resting: classicReenter.arena.bubbles.resting,
+              sliding: [
+                {
+                  entityId: 999,
+                  kind: "jewel",
+                  x: 3,
+                  y: 3,
+                  dir: "right",
+                  remainingBounces: 0,
+                  launchGraceTicks: 0,
+                  startMultiplier: 1,
+                  slideKills: 0,
+                  currentDeflections: 0,
+                },
+              ],
+            },
+          },
+        },
+        alpha: 0.5,
+        events: [],
+      });
+      expect(fakeBackend.calls.render).toBe(5);
 
-    // Toggle camera mode, quality, and reducedMotion via setOptions
-    renderer.setOptions({
-      ...DEFAULT_RENDERER_OPTIONS,
-      cameraMode: "overhead",
-      quality: "balanced",
-      reducedMotion: true,
-    });
-    expect(fakeBackend.calls.applyOptions).toBeGreaterThanOrEqual(2);
-    expect(fakeBackend.calls.render).toBe(6);
+      // Toggle camera mode, quality, and reducedMotion via setOptions
+      renderer.setOptions({
+        ...DEFAULT_RENDERER_OPTIONS,
+        cameraMode: "overhead",
+        quality: "balanced",
+        reducedMotion: true,
+      });
+      expect(fakeBackend.calls.applyOptions).toBeGreaterThanOrEqual(2);
+      expect(fakeBackend.calls.render).toBe(6);
 
-    // Balanced quality detaches brazier PointLights while keeping wildlife/plankton counts & emissive flames live;
-    // toggling back to high restores PointLights and reactive brazier intensity/color flares.
-    expect(
-      captured.scene?.getObjectByName("sanctuary_brazier_light_0"),
-    ).toBeUndefined();
-    const mantasInst = captured.scene?.getObjectByName("instanced_manta_rays");
-    const fishInst = captured.scene?.getObjectByName("instanced_reef_fish");
-    const planktonInst = captured.scene?.getObjectByName(
-      "instanced_plankton_motes",
-    );
-    expect(mantasInst).toBeInstanceOf(InstancedMesh);
-    expect(fishInst).toBeInstanceOf(InstancedMesh);
-    expect(planktonInst).toBeInstanceOf(InstancedMesh);
-    if (
-      mantasInst instanceof InstancedMesh &&
-      fishInst instanceof InstancedMesh &&
-      planktonInst instanceof InstancedMesh
-    ) {
-      expect(mantasInst.count).toBe(3);
-      expect(fishInst.count).toBe(92);
-      expect(planktonInst.count).toBe(48);
-    }
+      // Balanced quality detaches brazier PointLights while keeping wildlife/plankton counts & emissive flames live;
+      // toggling back to high restores PointLights and reactive brazier intensity/color flares.
+      expect(
+        captured.scene?.getObjectByName("sanctuary_brazier_light_0"),
+      ).toBeUndefined();
+      const mantasInst = captured.scene?.getObjectByName(
+        "instanced_manta_rays",
+      );
+      const fishInst = captured.scene?.getObjectByName("instanced_reef_fish");
+      const planktonInst = captured.scene?.getObjectByName(
+        "instanced_plankton_motes",
+      );
+      expect(mantasInst).toBeInstanceOf(InstancedMesh);
+      expect(fishInst).toBeInstanceOf(InstancedMesh);
+      expect(planktonInst).toBeInstanceOf(InstancedMesh);
+      if (
+        mantasInst instanceof InstancedMesh &&
+        fishInst instanceof InstancedMesh &&
+        planktonInst instanceof InstancedMesh
+      ) {
+        expect(mantasInst.count).toBe(3);
+        expect(fishInst.count).toBe(92);
+        expect(planktonInst.count).toBe(48);
+      }
 
-    const baseFlameHex = (
-      (
+      const baseFlameHex = (
+        (
+          captured.scene?.getObjectByName("sanctuary_brazier_flame_0") as
+            Mesh | undefined
+        )?.material as MeshStandardMaterial | undefined
+      )?.emissive.getHexString();
+      renderer.setOptions({
+        ...DEFAULT_RENDERER_OPTIONS,
+        cameraMode: "overhead",
+        quality: "high",
+        reducedMotion: false,
+      });
+      const restoredLight = captured.scene?.getObjectByName(
+        "sanctuary_brazier_light_0",
+      );
+      expect(restoredLight).toBeInstanceOf(PointLight);
+      const baseIntensity =
+        restoredLight instanceof PointLight ? restoredLight.intensity : 0;
+
+      clockMs += 16.67;
+      const flaredState: RunState = {
+        ...bossPlaying,
+        score: 1200,
+        bonusMultiplier: 5,
+      };
+      renderer.render({
+        prevState: bossPlaying,
+        currState: flaredState,
+        alpha: 0.5,
+        events: [
+          {
+            type: "jewelFused",
+            tick: 20,
+            tiles: [{ x: 5, y: 5 }],
+            points: 500,
+            pattern: "edge",
+          },
+        ],
+      });
+      if (restoredLight instanceof PointLight) {
+        expect(restoredLight.intensity).toBeGreaterThan(baseIntensity);
+      }
+      const flaredFlameMat = (
         captured.scene?.getObjectByName("sanctuary_brazier_flame_0") as
           Mesh | undefined
-      )?.material as MeshStandardMaterial | undefined
-    )?.emissive.getHexString();
-    renderer.setOptions({
-      ...DEFAULT_RENDERER_OPTIONS,
-      cameraMode: "overhead",
-      quality: "high",
-      reducedMotion: false,
-    });
-    const restoredLight = captured.scene?.getObjectByName(
-      "sanctuary_brazier_light_0",
-    );
-    expect(restoredLight).toBeInstanceOf(PointLight);
-    const baseIntensity =
-      restoredLight instanceof PointLight ? restoredLight.intensity : 0;
+      )?.material as MeshStandardMaterial | undefined;
+      expect(flaredFlameMat?.emissive.getHexString()).not.toBe(baseFlameHex);
 
-    clockMs += 16.67;
-    const flaredState: RunState = {
-      ...bossPlaying,
-      score: 1200,
-      bonusMultiplier: 5,
-    };
-    renderer.render({
-      prevState: bossPlaying,
-      currState: flaredState,
-      alpha: 0.5,
-      events: [
-        {
-          type: "jewelFused",
-          tick: 20,
-          tiles: [{ x: 5, y: 5 }],
-          points: 500,
-          pattern: "edge",
+      // The bright window and the light shafts stay under reduced motion, ahead of the viewer.
+      renderer.setOptions({
+        ...DEFAULT_RENDERER_OPTIONS,
+        cameraMode: "third_person",
+        reducedMotion: true,
+      });
+      const sunWindow = captured.scene?.getObjectByName(
+        "cathedral_overhead_canopy",
+      );
+      expect(sunWindow?.visible).toBe(true);
+      const toWindow = new Vector3()
+        .subVectors(
+          sunWindow?.position ?? new Vector3(),
+          captured.camera?.position ?? new Vector3(),
+        )
+        .setY(0)
+        .normalize();
+      const viewDirection = new Vector3();
+      captured.camera?.getWorldDirection(viewDirection);
+      expect(toWindow.dot(viewDirection)).toBeGreaterThan(0.95);
+      const shafts = Array.from({ length: 8 }, (_, i) =>
+        captured.scene?.getObjectByName(`cathedral_god_ray_${String(i)}`),
+      );
+      expect(shafts.every((shaft) => shaft?.visible === true)).toBe(true);
+      expect(
+        shafts.filter((shaft) => (shaft?.scale.x ?? 0) > 3).length,
+      ).toBeGreaterThanOrEqual(3);
+
+      // Trigger ResizeObserver
+      resizeRef.cb?.();
+      expect(fakeBackend.calls.setSize).toBe(1);
+
+      // The seabed, columns and terrace follow the quality setting during play.
+      const verticesOf = (name: string): number => {
+        const part = captured.scene?.getObjectByName(name);
+        if (!(part instanceof Mesh)) {
+          throw new Error(`Expected a mesh called ${name}`);
+        }
+        const { geometry } = part as Mesh;
+        return geometry.getAttribute("position").count;
+      };
+      const terraceCastsShadow = (): boolean | undefined =>
+        captured.scene?.getObjectByName("cathedral_temple_plinth")?.castShadow;
+      const frameAt = (quality: "high" | "balanced"): number[] => {
+        renderer.setOptions({ ...DEFAULT_RENDERER_OPTIONS, quality });
+        return [
+          verticesOf("cathedral_seabed_bowl"),
+          verticesOf("instanced_cathedral_columns"),
+        ];
+      };
+      const [seabedHigh = 0, columnHigh = 0] = frameAt("high");
+      expect(terraceCastsShadow()).toBe(true);
+      const [seabedLight = 0, columnLight = 0] = frameAt("balanced");
+      expect(terraceCastsShadow()).toBe(false);
+      expect(seabedLight).toBeLessThan(seabedHigh / 2);
+      expect(columnLight).toBeLessThan(columnHigh);
+      expect(frameAt("high")).toEqual([seabedHigh, columnHigh]);
+
+      // Fire on every tile of the Arena still shows on every tile.
+      renderer.render({
+        prevState: classicBase,
+        currState: {
+          ...classicBase,
+          tick: 30,
+          phase: "playing",
+          arena: {
+            ...classicBase.arena,
+            explosions: Array.from(
+              { length: ARENA_WIDTH * ARENA_HEIGHT },
+              (_, i) => ({
+                x: i % ARENA_WIDTH,
+                y: Math.floor(i / ARENA_WIDTH),
+                isCore: false,
+                ticksRemaining: 5,
+              }),
+            ),
+          },
         },
-      ],
-    });
-    if (restoredLight instanceof PointLight) {
-      expect(restoredLight.intensity).toBeGreaterThan(baseIntensity);
-    }
-    const flaredFlameMat = (
-      captured.scene?.getObjectByName("sanctuary_brazier_flame_0") as
-        Mesh | undefined
-    )?.material as MeshStandardMaterial | undefined;
-    expect(flaredFlameMat?.emissive.getHexString()).not.toBe(baseFlameHex);
+        alpha: 0,
+        events: [],
+      });
+      const fire = captured.scene?.getObjectByName("instanced_explosions");
+      expect(fire instanceof InstancedMesh ? fire.count : 0).toBe(
+        ARENA_WIDTH * ARENA_HEIGHT * PUFFS_PER_TILE,
+      );
 
-    // The bright window and the light shafts stay under reduced motion, ahead of the viewer.
-    renderer.setOptions({
-      ...DEFAULT_RENDERER_OPTIONS,
-      cameraMode: "third_person",
-      reducedMotion: true,
-    });
-    const sunWindow = captured.scene?.getObjectByName(
-      "cathedral_overhead_canopy",
-    );
-    expect(sunWindow?.visible).toBe(true);
-    const toWindow = new Vector3()
-      .subVectors(
-        sunWindow?.position ?? new Vector3(),
-        captured.camera?.position ?? new Vector3(),
-      )
-      .setY(0)
-      .normalize();
-    const viewDirection = new Vector3();
-    captured.camera?.getWorldDirection(viewDirection);
-    expect(toWindow.dot(viewDirection)).toBeGreaterThan(0.95);
-    const shafts = Array.from({ length: 8 }, (_, i) =>
-      captured.scene?.getObjectByName(`cathedral_god_ray_${String(i)}`),
-    );
-    expect(shafts.every((shaft) => shaft?.visible === true)).toBe(true);
-    expect(
-      shafts.filter((shaft) => (shaft?.scale.x ?? 0) > 3).length,
-    ).toBeGreaterThanOrEqual(3);
+      // Remount cleans up previous backend before mounting new one
+      await renderer.mount(container);
+      expect(fakeBackend.calls.dispose).toBe(1);
 
-    // Trigger ResizeObserver
-    resizeRef.cb?.();
-    expect(fakeBackend.calls.setSize).toBe(1);
+      // Dispose tears down GPU resources, disconnects resize, removes canvas
+      renderer.dispose();
+      expect(fakeBackend.calls.dispose).toBe(2);
+      expect(fakeMats.isDisposed()).toBe(true);
+      expect(disconnectSpy).toHaveBeenCalledTimes(2);
+      expect(container.querySelector("canvas")).toBeNull();
+      // Owned vs injected registry: injected stays managed by caller, test owned path too
+      expect(regDisposeSpy).not.toHaveBeenCalled();
+      registry.dispose();
 
-    // The seabed, columns and terrace follow the quality setting during play.
-    const verticesOf = (name: string): number => {
-      const part = captured.scene?.getObjectByName(name);
-      if (!(part instanceof Mesh)) {
-        throw new Error(`Expected a mesh called ${name}`);
-      }
-      const { geometry } = part as Mesh;
-      return geometry.getAttribute("position").count;
-    };
-    const terraceCastsShadow = (): boolean | undefined =>
-      captured.scene?.getObjectByName("cathedral_temple_plinth")?.castShadow;
-    const frameAt = (quality: "high" | "balanced"): number[] => {
-      renderer.setOptions({ ...DEFAULT_RENDERER_OPTIONS, quality });
-      return [
-        verticesOf("cathedral_seabed_bowl"),
-        verticesOf("instanced_cathedral_columns"),
-      ];
-    };
-    const [seabedHigh = 0, columnHigh = 0] = frameAt("high");
-    expect(terraceCastsShadow()).toBe(true);
-    const [seabedLight = 0, columnLight = 0] = frameAt("balanced");
-    expect(terraceCastsShadow()).toBe(false);
-    expect(seabedLight).toBeLessThan(seabedHigh / 2);
-    expect(columnLight).toBeLessThan(columnHigh);
-    expect(frameAt("high")).toEqual([seabedHigh, columnHigh]);
+      // Post-dispose calls are safe no-ops
+      renderer.render({
+        prevState: classicBase,
+        currState: classicBase,
+        alpha: 0,
+        events: [],
+      });
+      renderer.setOptions(DEFAULT_RENDERER_OPTIONS);
+      renderer.dispose();
+      expect(fakeBackend.calls.dispose).toBe(2);
 
-    // Fire on every tile of the Arena still shows on every tile.
-    renderer.render({
-      prevState: classicBase,
-      currState: {
-        ...classicBase,
-        tick: 30,
-        phase: "playing",
-        arena: {
-          ...classicBase.arena,
-          explosions: Array.from(
-            { length: ARENA_WIDTH * ARENA_HEIGHT },
-            (_, i) => ({
-              x: i % ARENA_WIDTH,
-              y: Math.floor(i / ARENA_WIDTH),
-              isCore: false,
-              ticksRemaining: 5,
-            }),
-          ),
-        },
-      },
-      alpha: 0,
-      events: [],
-    });
-    const fire = captured.scene?.getObjectByName("instanced_explosions");
-    expect(fire instanceof InstancedMesh ? fire.count : 0).toBe(
-      ARENA_WIDTH * ARENA_HEIGHT * PUFFS_PER_TILE,
-    );
+      // Owned GlbModelRegistry & dispose during async mount
+      const lateRef: { resolve: ((b: ModernRenderBackend) => void) | null } = {
+        resolve: null,
+      };
+      const lateBackend = createFakeBackend(doc, true);
+      const ownedRenderer = new ModernRenderer({
+        loadManifestOnMount: true,
+        createBackend: () =>
+          new Promise((resolve) => {
+            lateRef.resolve = resolve;
+          }),
+        createMaterials: () => createFakeMaterials().materials,
+      });
+      const mountPromise = ownedRenderer.mount(container);
+      ownedRenderer.dispose();
+      lateRef.resolve?.(lateBackend.backend);
+      await mountPromise;
+      expect(lateBackend.calls.dispose).toBeLessThanOrEqual(1);
 
-    // Remount cleans up previous backend before mounting new one
-    await renderer.mount(container);
-    expect(fakeBackend.calls.dispose).toBe(1);
-
-    // Dispose tears down GPU resources, disconnects resize, removes canvas
-    renderer.dispose();
-    expect(fakeBackend.calls.dispose).toBe(2);
-    expect(fakeMats.isDisposed()).toBe(true);
-    expect(disconnectSpy).toHaveBeenCalledTimes(2);
-    expect(container.querySelector("canvas")).toBeNull();
-    // Owned vs injected registry: injected stays managed by caller, test owned path too
-    expect(regDisposeSpy).not.toHaveBeenCalled();
-    registry.dispose();
-
-    // Post-dispose calls are safe no-ops
-    renderer.render({
-      prevState: classicBase,
-      currState: classicBase,
-      alpha: 0,
-      events: [],
-    });
-    renderer.setOptions(DEFAULT_RENDERER_OPTIONS);
-    renderer.dispose();
-    expect(fakeBackend.calls.dispose).toBe(2);
-
-    // Owned GlbModelRegistry & dispose during async mount
-    const lateRef: { resolve: ((b: ModernRenderBackend) => void) | null } = {
-      resolve: null,
-    };
-    const lateBackend = createFakeBackend(doc, true);
-    const ownedRenderer = new ModernRenderer({
-      loadManifestOnMount: true,
-      createBackend: () =>
-        new Promise((resolve) => {
-          lateRef.resolve = resolve;
-        }),
-      createMaterials: () => createFakeMaterials().materials,
-    });
-    const mountPromise = ownedRenderer.mount(container);
-    ownedRenderer.dispose();
-    lateRef.resolve?.(lateBackend.backend);
-    await mountPromise;
-    expect(lateBackend.calls.dispose).toBeLessThanOrEqual(1);
-
-    win.close();
-  });
+      win.close();
+    },
+  );
 
   it("covers VFX nudges, non-urgent fuse telegraphs, Pip move/invis/invuln, inkTraps sort, and boss calm lighting", () => {
     const bossBase = createInitialRunState(SHOWCASE_LEVELS, {

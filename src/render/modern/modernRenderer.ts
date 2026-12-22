@@ -3723,6 +3723,7 @@ export class ModernRenderer implements Renderer {
     this.pedestalInstanced?.dispose();
     this.pedestalInstanced = null;
     this.reefInstanced = [];
+    this.reefLitBy = null;
     this.columnInstanced = new Map();
     this.activeCathedralQuality = null;
     this.lastStaticArenaKey = "";

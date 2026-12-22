@@ -33,7 +33,7 @@ export function planTilePuffs(
   if (cooling >= 1) {
     return [];
   }
-  const burn = Math.min(1, ageSec / Math.max(0.01, lethalSec));
+  const burn = Math.min(1, Math.max(0, ageSec) / Math.max(0.01, lethalSec));
   const swell = 1 - (1 - Math.min(1, burn * 1.9)) ** 3;
   return Array.from({ length: PUFFS_PER_TILE }, (_, i) => {
     const key = Math.round(tileX * 7 + tileZ * 131);
