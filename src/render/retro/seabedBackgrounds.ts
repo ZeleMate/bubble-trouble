@@ -334,242 +334,201 @@ function finalizeRgbToPixelBuffer(
   return out;
 }
 
-function stampStarfish3D(
+function stampNautilusShell3D(
   buf: Float32Array,
   size: number,
   cx: number,
   cy: number,
-  outerRadius: number,
+  radius: number,
   rotation: number,
-  rustColor: RgbFloat,
+  shellColor: RgbFloat,
   shadowColor: RgbFloat,
 ): void {
-  const bound = Math.ceil(outerRadius + 5);
-  const brightRust: RgbFloat = [
-    clamp01(rustColor[0] * 1.26),
-    clamp01(rustColor[1] * 1.24),
-    clamp01(rustColor[2] * 1.15),
+  const bound = Math.ceil(radius * 1.2 + 4);
+  const brightShell: RgbFloat = [
+    clamp01(shellColor[0] * 1.28),
+    clamp01(shellColor[1] * 1.24),
+    clamp01(shellColor[2] * 1.16),
   ];
-  const deepRust: RgbFloat = [
-    rustColor[0] * 0.48,
-    rustColor[1] * 0.44,
-    rustColor[2] * 0.44,
+  const deepShell: RgbFloat = [
+    shellColor[0] * 0.42,
+    shellColor[1] * 0.38,
+    shellColor[2] * 0.34,
   ];
+  const cos = Math.cos(rotation);
+  const sin = Math.sin(rotation);
 
-  // Soft toroidal contact shadow
   for (let dy = -bound; dy <= bound; dy += 1) {
     for (let dx = -bound; dx <= bound; dx += 1) {
-      const sx = dx - 2.5;
-      const sy = dy - 3;
+      const lx = dx * cos + dy * sin;
+      const ly = dy * cos - dx * sin;
+      const sx = lx + radius * 0.14;
+      const sy = ly - radius * 0.08;
       const r = Math.hypot(sx, sy);
-      if (r > outerRadius) {
+      const ang = Math.atan2(sy, sx);
+      const flare = radius * (0.78 + 0.26 * Math.cos(ang - 0.55));
+      if (r > flare + 2.5) {
         continue;
       }
-      const ang = Math.atan2(sy, sx) - rotation;
-      const armWave = Math.pow(0.5 + 0.5 * Math.cos(ang * 5), 1.65);
-      const armReach = outerRadius * (0.31 + 0.69 * armWave);
-      if (r < armReach * 1.05) {
-        const edge = smoothstep01(armReach * 1.05, armReach * 0.68, r);
-        blendRgbPixel(buf, size, cx + dx, cy + dy, shadowColor, edge * 0.45);
-      }
-    }
-  }
-
-  for (let dy = -bound; dy <= bound; dy += 1) {
-    for (let dx = -bound; dx <= bound; dx += 1) {
-      const r = Math.hypot(dx, dy);
-      if (r > outerRadius) {
-        continue;
-      }
-      const ang = Math.atan2(dy, dx) - rotation;
-      // Subtle bend on arms for organic 1996 3D sculpture feel
-      const bentAng = ang + 0.12 * (r / outerRadius);
-      const armWave = Math.pow(0.5 + 0.5 * Math.cos(bentAng * 5), 1.65);
-      const armReach = outerRadius * (0.31 + 0.69 * armWave);
-      if (r >= armReach) {
+      if (r > flare) {
+        const s = smoothstep01(flare + 2.5, flare - 0.5, r);
+        blendRgbPixel(buf, size, cx + dx, cy + dy, shadowColor, s * 0.45);
         continue;
       }
 
-      const normR = r / armReach;
-      const domeZ = Math.sqrt(Math.max(0.02, 1 - normR * normR));
-      // Dorsal ridge along each arm centerline
-      const ridge =
-        Math.pow(0.5 + 0.5 * Math.cos(bentAng * 5), 6) * (1 - normR * 0.55);
-      const u = wrapCoord(cx + dx, size) / size;
-      const v = wrapCoord(cy + dy, size) / size;
-      const bumps = periodicNoise2(u, v, 48, 48, 307) - 0.5;
+      const q = r / flare;
+      const domeZ = Math.sqrt(Math.max(0.04, 1 - q * q));
+      const spiral = Math.log(Math.max(0.1, q)) * 2.2 + ang / TAU;
+      const groove = 0.5 + 0.5 * Math.cos(spiral * TAU);
+      const bands = 0.5 + 0.5 * Math.cos((ang - q * 1.6) * 10);
 
-      const nxRaw = (dx / Math.max(1, armReach)) * 0.85 + bumps * 0.25;
-      const nyRaw = (dy / Math.max(1, armReach)) * 0.85 + bumps * 0.25;
-      const nzRaw = domeZ + ridge * 0.35;
+      const nxRaw = (dx / Math.max(1, flare)) * 0.85;
+      const nyRaw = (dy / Math.max(1, flare)) * 0.85;
+      const nzRaw = domeZ + groove * 0.28;
       const invL = 1 / Math.hypot(nxRaw, nyRaw, nzRaw);
       const nx = nxRaw * invL;
       const ny = nyRaw * invL;
       const nz = nzRaw * invL;
 
       const diff = Math.max(0, nx * LIGHT_X + ny * LIGHT_Y + nz * LIGHT_Z);
-      const rim = Math.pow(1 - nz, 2.2) * 0.18;
-      const specHalfZ = LIGHT_Z + 1;
-      const specDot = Math.max(
-        0,
-        (nx * LIGHT_X + ny * LIGHT_Y + nz * specHalfZ) /
-          Math.hypot(LIGHT_X, LIGHT_Y, specHalfZ),
-      );
-      const spec = Math.pow(specDot, 26) * 0.32;
-
-      const body = mixRgb(deepRust, rustColor, 0.35 + diff * 0.65);
-      const bumped = mixRgb(
+      const body = mixRgb(deepShell, shellColor, 0.3 + diff * 0.7);
+      const banded = mixRgb(
         body,
-        brightRust,
-        clamp01(ridge * 0.55 + bumps * 0.3),
+        brightShell,
+        clamp01(groove * 0.45 + bands * 0.25),
       );
-      const lit: RgbFloat = [
-        clamp01(bumped[0] + spec + rim * 0.4),
-        clamp01(bumped[1] + spec * 0.85 + rim * 0.25),
-        clamp01(bumped[2] + spec * 0.7 + rim * 0.2),
-      ];
-      const aa = smoothstep01(armReach, armReach - 1.3, r);
-      blendRgbPixel(buf, size, cx + dx, cy + dy, lit, aa);
+      const aa = smoothstep01(flare, flare - 1.2, r);
+      blendRgbPixel(buf, size, cx + dx, cy + dy, banded, aa);
     }
   }
 }
 
-function stampSeaSponge3D(
+function stampScallopShell3D(
   buf: Float32Array,
   size: number,
   cx: number,
   cy: number,
   radius: number,
-  seed: number,
-  oliveColor: RgbFloat,
+  rotation: number,
+  ivoryColor: RgbFloat,
   shadowColor: RgbFloat,
 ): void {
-  const bound = Math.ceil(radius + 4);
-  const darkOlive: RgbFloat = [
-    oliveColor[0] * 0.42,
-    oliveColor[1] * 0.42,
-    oliveColor[2] * 0.38,
+  const bound = Math.ceil(radius * 1.25 + 4);
+  const darkIvory: RgbFloat = [
+    ivoryColor[0] * 0.42,
+    ivoryColor[1] * 0.46,
+    ivoryColor[2] * 0.48,
   ];
-  const hiOlive: RgbFloat = [
-    clamp01(oliveColor[0] * 1.24),
-    clamp01(oliveColor[1] * 1.2),
-    clamp01(oliveColor[2] * 1.05),
+  const hiIvory: RgbFloat = [
+    clamp01(ivoryColor[0] * 1.24),
+    clamp01(ivoryColor[1] * 1.22),
+    clamp01(ivoryColor[2] * 1.18),
   ];
+  const cos = Math.cos(rotation);
+  const sin = Math.sin(rotation);
 
   for (let dy = -bound; dy <= bound; dy += 1) {
     for (let dx = -bound; dx <= bound; dx += 1) {
-      const ang = Math.atan2(dy, dx);
-      const lobe =
-        1 +
-        0.18 * Math.sin(ang * 3 + seed) +
-        0.12 * Math.cos(ang * 5 - seed * 1.7);
-      const effR = radius * lobe;
-      const dist = Math.hypot(dx, dy);
-      if (dist > effR + 2) {
+      const lx = dx * cos + dy * sin + radius * 0.34;
+      const ly = dy * cos - dx * sin;
+      const r = Math.hypot(lx, ly);
+      const ang = Math.atan2(ly, lx);
+      const halfSpan = 0.94;
+      if (Math.abs(ang) > halfSpan || r > radius * 1.18) {
+        continue;
+      }
+      const ribWave = Math.cos((ang / halfSpan) * Math.PI * 6);
+      const fanEdge =
+        radius * (0.96 + 0.08 * ribWave) * Math.cos((ang / halfSpan) * 0.38);
+      if (r > fanEdge + 2) {
+        continue;
+      }
+      if (r > fanEdge) {
+        const s = smoothstep01(fanEdge + 2, fanEdge - 0.5, r);
+        blendRgbPixel(buf, size, cx + dx, cy + dy, shadowColor, s * 0.42);
         continue;
       }
 
-      if (dist > effR) {
-        const s = smoothstep01(effR + 2, effR - 1, dist);
-        blendRgbPixel(buf, size, cx + dx, cy + dy, shadowColor, s * 0.38);
-        continue;
-      }
-
-      const nr = dist / effR;
-      const nz = Math.sqrt(Math.max(0.05, 1 - nr * nr));
-      const nx = (dx / effR) * 0.82;
-      const ny = (dy / effR) * 0.82;
+      const q = r / fanEdge;
+      const nz = Math.sqrt(Math.max(0.06, 1 - q * q));
+      const nx = (dx / Math.max(1, fanEdge)) * 0.8;
+      const ny = (dy / Math.max(1, fanEdge)) * 0.8;
       const invL = 1 / Math.hypot(nx, ny, nz);
       const diff = Math.max(
         0,
         (nx * LIGHT_X + ny * LIGHT_Y + nz * LIGHT_Z) * invL,
       );
-
-      const u = wrapCoord(cx + dx, size) / size;
-      const v = wrapCoord(cy + dy, size) / size;
-      const pores = periodicVoronoi(u, v, 36, 36, seed + 19, 0.78);
-      const isPore = pores.f1 < 0.23;
-
-      let col = mixRgb(darkOlive, oliveColor, 0.32 + diff * 0.68);
-      col = mixRgb(col, hiOlive, Math.pow(diff, 2.2) * 0.4);
-      if (isPore) {
-        const poreDepth = smoothstep01(0.23, 0.08, pores.f1);
-        col = mixRgb(col, shadowColor, poreDepth * 0.72);
-      }
-
-      const aa = smoothstep01(effR, effR - 1.2, dist);
+      const flute = 0.5 + 0.5 * ribWave;
+      let col = mixRgb(darkIvory, ivoryColor, 0.32 + diff * 0.68);
+      col = mixRgb(
+        col,
+        hiIvory,
+        clamp01(flute * 0.38 + Math.pow(diff, 2) * 0.3),
+      );
+      const aa = smoothstep01(fanEdge, fanEdge - 1.1, r);
       blendRgbPixel(buf, size, cx + dx, cy + dy, col, aa);
     }
   }
 }
 
-function stampMossyCoralTuft(
+function stampVentCluster3D(
   buf: Float32Array,
   size: number,
   cx: number,
   cy: number,
-  radius: number,
+  scale: number,
   seed: number,
-  mossColor: RgbFloat,
+  copperColor: RgbFloat,
   creviceColor: RgbFloat,
 ): void {
-  const bound = Math.ceil(radius + 4);
-  const darkMoss: RgbFloat = [
-    mossColor[0] * 0.42,
-    mossColor[1] * 0.46,
-    mossColor[2] * 0.36,
+  const rand = seededPrng(seed);
+  const darkCopper: RgbFloat = [
+    copperColor[0] * 0.42,
+    copperColor[1] * 0.34,
+    copperColor[2] * 0.28,
   ];
-  const brightMoss: RgbFloat = [
-    clamp01(mossColor[0] * 1.28),
-    clamp01(mossColor[1] * 1.22),
-    clamp01(mossColor[2] * 1.05),
+  const brightCopper: RgbFloat = [
+    clamp01(copperColor[0] * 1.32),
+    clamp01(copperColor[1] * 1.28),
+    clamp01(copperColor[2] * 1.12),
   ];
+  const tubes = 3 + (seed % 3);
+  for (let t = 0; t < tubes; t += 1) {
+    const a = (t / tubes) * TAU + rand() * 0.8;
+    const dist = t === 0 ? 0 : scale * (0.5 + rand() * 0.3);
+    const tx = Math.round(cx + Math.cos(a) * dist);
+    const ty = Math.round(cy + Math.sin(a) * dist);
+    const radius = scale * (t === 0 ? 0.56 : 0.36 + rand() * 0.14);
+    const bound = Math.ceil(radius + 3);
 
-  for (let dy = -bound; dy <= bound; dy += 1) {
-    for (let dx = -bound; dx <= bound; dx += 1) {
-      const r = Math.hypot(dx, dy);
-      if (r > radius + 3) {
-        continue;
+    for (let dy = -bound; dy <= bound; dy += 1) {
+      for (let dx = -bound; dx <= bound; dx += 1) {
+        const r = Math.hypot(dx, dy);
+        if (r > radius + 2) {
+          continue;
+        }
+        if (r > radius) {
+          const ao = smoothstep01(radius + 2, radius - 0.5, r);
+          blendRgbPixel(buf, size, tx + dx, ty + dy, creviceColor, ao * 0.5);
+          continue;
+        }
+        const q = r / radius;
+        const throat = smoothstep01(0.55, 0.22, q);
+        const lip = Math.exp(-(((q - 0.62) / 0.18) ** 2));
+        const nz = Math.sqrt(Math.max(0.08, 1 - q * q));
+        const nx = (dx / Math.max(1, radius)) * 0.85;
+        const ny = (dy / Math.max(1, radius)) * 0.85;
+        const invL = 1 / Math.hypot(nx, ny, nz);
+        const diff = Math.max(
+          0,
+          (nx * LIGHT_X + ny * LIGHT_Y + nz * LIGHT_Z) * invL,
+        );
+        let col = mixRgb(darkCopper, copperColor, 0.34 + diff * 0.66);
+        col = mixRgb(col, brightCopper, lip * (0.28 + diff * 0.45));
+        col = mixRgb(col, creviceColor, throat * 0.84);
+        const aa = smoothstep01(radius, radius - 1.1, r);
+        blendRgbPixel(buf, size, tx + dx, ty + dy, col, aa);
       }
-      const ang = Math.atan2(dy, dx);
-      // Feathered radial coral fronds
-      const frond =
-        0.5 +
-        0.5 *
-          Math.sin(ang * 13 + seed * 1.3 + r * 0.22) *
-          Math.cos(ang * 7 - seed * 0.7);
-      const reach = radius * (0.58 + 0.42 * frond);
-      if (r > reach + 2.2) {
-        continue;
-      }
-
-      if (r > reach) {
-        const ao = smoothstep01(reach + 2.2, reach - 0.5, r);
-        blendRgbPixel(buf, size, cx + dx, cy + dy, creviceColor, ao * 0.55);
-        continue;
-      }
-
-      const nr = r / reach;
-      const nz = Math.sqrt(Math.max(0.06, 1 - nr * nr));
-      const nx = (dx / reach) * 0.85;
-      const ny = (dy / reach) * 0.85;
-      const invL = 1 / Math.hypot(nx, ny, nz);
-      const diff = Math.max(
-        0,
-        (nx * LIGHT_X + ny * LIGHT_Y + nz * LIGHT_Z) * invL,
-      );
-
-      const u = wrapCoord(cx + dx, size) / size;
-      const v = wrapCoord(cy + dy, size) / size;
-      const tuftNoise = periodicNoise2(u, v, 56, 56, seed + 41);
-      const base = mixRgb(darkMoss, mossColor, 0.35 + diff * 0.65);
-      const lit = mixRgb(
-        base,
-        brightMoss,
-        clamp01(tuftNoise * 0.45 + Math.pow(diff, 2) * 0.4),
-      );
-      const aa = smoothstep01(reach, reach - 1.1, r);
-      blendRgbPixel(buf, size, cx + dx, cy + dy, lit, aa);
     }
   }
 }
@@ -773,8 +732,8 @@ function bakeAct1Shallows(ditherStrength: number): PixelBuffer {
   const base = hexToRgbFloat(pal.base);
   const mid = hexToRgbFloat(pal.mid);
   const hi = hexToRgbFloat(pal.highlight);
-  const rust = hexToRgbFloat(pal.accentPrimary);
-  const olive = hexToRgbFloat(pal.accentSecondary);
+  const ochre = hexToRgbFloat(pal.accentPrimary);
+  const ivory = hexToRgbFloat(pal.accentSecondary);
 
   const heights = new Float32Array(size * size);
   for (let y = 0; y < size; y += 1) {
@@ -796,29 +755,25 @@ function bakeAct1Shallows(ditherStrength: number): PixelBuffer {
   const rgb = createFloatRgbBuffer(size);
   shadeHeightfield(rgb, heights, size, 3.6, crevice, base, mid, hi, 0.14);
 
-  // Pale olive porous sea sponges tucked into reef shelves
-  const sponges: readonly (readonly [number, number, number, number])[] = [
-    [28, 42, 13, 41],
-    [146, 34, 15, 42],
-    [82, 128, 12, 43],
-    [214, 114, 14, 44],
-    [46, 206, 15, 45],
-    [186, 218, 13, 46],
+  // Fluted pearl-ivory scallop shells nestled in reef pockets
+  const scallops: readonly (readonly [number, number, number, number])[] = [
+    [142, 44, 16, -0.75],
+    [224, 204, 16, 2.45],
+    [34, 156, 15, 1.15],
+    [186, 218, 14, -2.1],
   ];
-  for (const [sx, sy, sr, sSeed] of sponges) {
-    stampSeaSponge3D(rgb, size, sx, sy, sr, sSeed, olive, crevice);
+  for (const [sx, sy, sr, rot] of scallops) {
+    stampScallopShell3D(rgb, size, sx, sy, sr, rot, ivory, crevice);
   }
 
-  // 3D-shaded rust-red 5-armed starfish resting across the reef
-  const starfish: readonly (readonly [number, number, number, number])[] = [
-    [66, 64, 21, 0.25],
-    [184, 76, 19, 1.15],
-    [122, 166, 22, 2.05],
-    [228, 186, 18, 0.85],
-    [22, 154, 17, 2.75],
+  // Coiled warm sandy-ochre nautilus shells resting across the reef
+  const shells: readonly (readonly [number, number, number, number])[] = [
+    [54, 52, 17, 0.45],
+    [178, 122, 16, 2.25],
+    [94, 212, 16, -1.05],
   ];
-  for (const [fx, fy, fr, rot] of starfish) {
-    stampStarfish3D(rgb, size, fx, fy, fr, rot, rust, crevice);
+  for (const [fx, fy, fr, rot] of shells) {
+    stampNautilusShell3D(rgb, size, fx, fy, fr, rot, ochre, crevice);
   }
 
   return finalizeRgbToPixelBuffer(rgb, size, ditherStrength);
@@ -831,7 +786,7 @@ function bakeAct2Coral(ditherStrength: number): PixelBuffer {
   const base = hexToRgbFloat(pal.base);
   const mid = hexToRgbFloat(pal.mid);
   const hi = hexToRgbFloat(pal.highlight);
-  const moss = hexToRgbFloat(pal.accentPrimary);
+  const copper = hexToRgbFloat(pal.accentPrimary);
   const ember = hexToRgbFloat(pal.accentSecondary);
 
   const heights = new Float32Array(size * size);
@@ -844,14 +799,12 @@ function bakeAct2Coral(ditherStrength: number): PixelBuffer {
       const wy = (periodicFbm(u + 0.43, v + 0.19, 3, 3, 439) - 0.5) * 0.22;
       const rock = periodicFbm(u + wx, v + wy, 5, 4, 463, 0.56);
       const grain = periodicNoise2(u, v, 32, 32, 487);
-      const starVor = periodicVoronoi(u + wx * 0.7, v + wy * 0.7, 5, 5, 509);
-      // Starburst velvety dark-maroon crevices along Voronoi ridge junctions
-      const fracture = 1 - smoothstep01(0.02, 0.16, starVor.edge);
-      const starPit = 1 - smoothstep01(0.05, 0.24, starVor.f1);
-      const pit = clamp01(fracture * 0.8 + starPit * 0.45);
-      creviceMask[y * size + x] = pit;
+      const plateVor = periodicVoronoi(u + wx * 0.7, v + wy * 0.7, 4, 4, 509);
+      // Basalt plate seams along Voronoi borders (no radial starburst pits)
+      const seam = 1 - smoothstep01(0.02, 0.14, plateVor.edge);
+      creviceMask[y * size + x] = seam;
       heights[y * size + x] = clamp01(
-        (rock * 0.78 + grain * 0.22) * (1 - pit * 0.72),
+        (rock * 0.78 + grain * 0.22) * (1 - seam * 0.58),
       );
     }
   }
@@ -859,18 +812,18 @@ function bakeAct2Coral(ditherStrength: number): PixelBuffer {
   const rgb = createFloatRgbBuffer(size);
   shadeHeightfield(rgb, heights, size, 4.2, crevice, base, mid, hi, 0.16);
 
-  // Subtle glowing volcanic ember veins inside turbulent ridges & deepen starburst crevices
+  // Glowing volcanic ember veins along ridges & deep basalt seams
   for (let i = 0; i < size * size; i += 1) {
     const h = heights[i] ?? 0;
-    const pit = creviceMask[i] ?? 0;
+    const seam = creviceMask[i] ?? 0;
     const idx3 = i * 3;
-    if (pit > 0.25) {
-      const k = clamp01((pit - 0.25) * 1.1);
-      rgb[idx3] = (rgb[idx3] ?? 0) * (1 - k * 0.7) + crevice[0] * k * 0.7;
+    if (seam > 0.25) {
+      const k = clamp01((seam - 0.25) * 1.05);
+      rgb[idx3] = (rgb[idx3] ?? 0) * (1 - k * 0.65) + crevice[0] * k * 0.65;
       rgb[idx3 + 1] =
-        (rgb[idx3 + 1] ?? 0) * (1 - k * 0.7) + crevice[1] * k * 0.7;
+        (rgb[idx3 + 1] ?? 0) * (1 - k * 0.65) + crevice[1] * k * 0.65;
       rgb[idx3 + 2] =
-        (rgb[idx3 + 2] ?? 0) * (1 - k * 0.7) + crevice[2] * k * 0.7;
+        (rgb[idx3 + 2] ?? 0) * (1 - k * 0.65) + crevice[2] * k * 0.65;
     } else if (h > 0.72) {
       const glow = smoothstep01(0.72, 0.96, h) * 0.35;
       rgb[idx3] = clamp01((rgb[idx3] ?? 0) + ember[0] * glow);
@@ -879,19 +832,18 @@ function bakeAct2Coral(ditherStrength: number): PixelBuffer {
     }
   }
 
-  // Feathered olive-green mossy coral tufts
-  const tufts: readonly (readonly [number, number, number, number])[] = [
-    [34, 46, 15, 71],
-    [118, 28, 17, 72],
-    [210, 58, 14, 73],
-    [74, 118, 16, 74],
-    [164, 134, 18, 75],
-    [234, 162, 14, 76],
-    [42, 204, 16, 77],
-    [136, 224, 15, 78],
+  // Clustered bronze-amber hydrothermal volcanic vent chimneys
+  const vents: readonly (readonly [number, number, number, number])[] = [
+    [40, 48, 12, 71],
+    [130, 32, 13, 72],
+    [214, 64, 11, 73],
+    [82, 126, 13, 74],
+    [176, 148, 12, 75],
+    [48, 212, 13, 76],
+    [152, 226, 11, 77],
   ];
-  for (const [tx, ty, tr, tSeed] of tufts) {
-    stampMossyCoralTuft(rgb, size, tx, ty, tr, tSeed, moss, crevice);
+  for (const [vx, vy, vs, vSeed] of vents) {
+    stampVentCluster3D(rgb, size, vx, vy, vs, vSeed, copper, crevice);
   }
 
   return finalizeRgbToPixelBuffer(rgb, size, ditherStrength);

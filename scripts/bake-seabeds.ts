@@ -1,8 +1,8 @@
 /**
- * `pnpm run seabeds:bake` draws the Retro seabeds of every theme except Act 1
- * and registers them in the sprite manifest. The same code always gives the
- * same files. It runs on demand, not in CI: use it after changing
- * scripts/seabeds/. `--out DIR` writes somewhere else.
+ * `pnpm run seabeds:bake` draws all six Retro seabeds and registers them in the
+ * sprite manifest. The same code always gives the same files. It runs on demand,
+ * not in CI: use it after changing scripts/seabeds/. `--out DIR` writes
+ * somewhere else.
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";

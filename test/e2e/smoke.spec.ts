@@ -289,6 +289,24 @@ test("Retro and Modern renderers swap live without resetting the Run", async ({
     .poll(() => countArenaColors(page), { timeout: 60_000 })
     .toBeGreaterThan(8);
 
+  // Verify V camera cycling (Raised -> Overhead -> 3rd-Person -> Raised), Q/E orbit, and Reef Radar toggle.
+  await page.getByTestId("btn-settings").click();
+  await expect(page.getByTestId("setting-camera")).toHaveValue("diorama");
+  await page.keyboard.press("v");
+  await expect(page.getByTestId("setting-camera")).toHaveValue("overhead");
+  await page.keyboard.press("v");
+  await expect(page.getByTestId("setting-camera")).toHaveValue("third_person");
+  await page.keyboard.press("q");
+  await page.keyboard.press("e");
+  await page.keyboard.press("v");
+  await expect(page.getByTestId("setting-camera")).toHaveValue("diorama");
+  await expect(page.getByTestId("modern-reef-radar")).toBeVisible();
+  await page.getByTestId("setting-radar").uncheck();
+  await expect(page.getByTestId("modern-reef-radar")).toBeHidden();
+  await page.getByTestId("setting-radar").check();
+  await expect(page.getByTestId("modern-reef-radar")).toBeVisible();
+  await page.getByTestId("btn-settings").click();
+
   // The Run is still playable in the Modern shell. The push takes about 20 frames,
   // and a slow runner needs well over a second to draw each one in software.
   await moveAndPushUntilScore(page, "ArrowRight", 120_000);
