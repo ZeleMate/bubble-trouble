@@ -167,18 +167,18 @@ describe("opening shot behind the Modern Title Screen", () => {
     );
   });
 
-  it("has an emblem with twice the pixels and the same outline, fast across both era switches", async () => {
+  it("has an emblem with twice the pixels and the same outline, reusing one studio across era switches", async () => {
     vi.resetModules();
     const firstSwitch =
       await import("../../src/render/retro/titleScreenArt.js");
+    expect(firstSwitch.getTitleEmblemStudioRenderCount()).toBe(0);
     const grainy = firstSwitch.renderTitleEmblemBuffer(1);
-    const t0 = performance.now();
+    expect(firstSwitch.getTitleEmblemStudioRenderCount()).toBe(1);
     const fine = firstSwitch.renderTitleEmblemBuffer(2);
-    const switchToModernMs = performance.now() - t0;
+    expect(firstSwitch.getTitleEmblemStudioRenderCount()).toBe(1);
     expect(fine.width).toBe(TITLE_EMBLEM_WIDTH * 2);
     expect(fine.height).toBe(TITLE_EMBLEM_HEIGHT * 2);
     expect(firstSwitch.renderTitleEmblemBuffer(2)).toBe(fine);
-    expect(switchToModernMs).toBeLessThan(150);
 
     const cover = (buf: typeof fine): number => {
       let solid = 0;
@@ -194,12 +194,11 @@ describe("opening shot behind the Modern Title Screen", () => {
     const reverseSwitch =
       await import("../../src/render/retro/titleScreenArt.js");
     const coldModern = reverseSwitch.renderTitleEmblemBuffer(2);
-    const t1 = performance.now();
+    expect(reverseSwitch.getTitleEmblemStudioRenderCount()).toBe(1);
     const retroAfterModern = reverseSwitch.renderTitleEmblemBuffer(1);
-    const switchToRetroMs = performance.now() - t1;
+    expect(reverseSwitch.getTitleEmblemStudioRenderCount()).toBe(1);
     expect(coldModern.width).toBe(TITLE_EMBLEM_WIDTH * 2);
     expect(retroAfterModern.width).toBe(TITLE_EMBLEM_WIDTH);
-    expect(switchToRetroMs).toBeLessThan(150);
     expect(renderTitleEmblemBuffer(2).width).toBe(TITLE_EMBLEM_WIDTH * 2);
   });
 });

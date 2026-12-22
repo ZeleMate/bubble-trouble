@@ -51,8 +51,14 @@ const emblemCache = new Map<1 | 2, PixelBuffer>();
 /** Pre-shadow emblems shared so switching Retro ↔ Modern skips re-rasterizing. */
 let cachedLoResRaw: PixelBuffer | null = null;
 let cachedHiResRaw: PixelBuffer | null = null;
+let studioRenderCount = 0;
 let cachedFoamSpec: readonly TitleFoamBubbleSpec[] | null = null;
 let cachedLetters: readonly TitleLetter[] | null = null;
+
+/** Number of times the shared emblem studio has been rasterized in this module instance. */
+export function getTitleEmblemStudioRenderCount(): number {
+  return studioRenderCount;
+}
 
 function clamp01(v: number): number {
   return v < 0 ? 0 : v > 1 ? 1 : v;
@@ -681,6 +687,7 @@ function addSeabedShadow(emblem: PixelBuffer, scale: number): void {
 
 /** Rasterize the shared 2× emblem studio once (1160×430) with smooth analytic edges. */
 function renderEmblemStudio(): StudioCanvas {
+  studioRenderCount += 1;
   const ss = 2;
   const studio = createStudioCanvas(
     TITLE_EMBLEM_WIDTH * ss,
@@ -706,11 +713,11 @@ function renderEmblemStudio(): StudioCanvas {
     }),
   );
 
-  // Draw bubbles front-to-back so occluded pixels skip shading via early Z rejection.
+  // Draw bubbles back-to-front so front anti-aliased rims composite cleanly over rear ones.
   const sortedFoam = getTitleFoamClusterSpec()
     .map((bubble, index) => ({ bubble, index }))
     .sort(
-      (a, b) => b.bubble.cz + b.bubble.radius - (a.bubble.cz + a.bubble.radius),
+      (a, b) => a.bubble.cz + a.bubble.radius - (b.bubble.cz + b.bubble.radius),
     );
   for (const { bubble, index } of sortedFoam) {
     const [base, deep] = foamColors[bubble.shadeVariant] ?? [milk, milk];
