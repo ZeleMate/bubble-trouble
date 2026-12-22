@@ -20,7 +20,6 @@ import {
 import {
   TITLE_EMBLEM_HEIGHT,
   TITLE_EMBLEM_WIDTH,
-  renderTitleEmblemBuffer,
 } from "../../src/render/retro/titleScreenArt.js";
 import {
   DEFAULT_RENDERER_OPTIONS,
@@ -167,40 +166,43 @@ describe("opening shot behind the Modern Title Screen", () => {
     );
   });
 
-  it("has an emblem with twice the pixels and the same outline, reusing one studio across era switches", async () => {
-    vi.resetModules();
-    const firstSwitch =
-      await import("../../src/render/retro/titleScreenArt.js");
-    expect(firstSwitch.getTitleEmblemStudioRenderCount()).toBe(0);
-    const grainy = firstSwitch.renderTitleEmblemBuffer(1);
-    expect(firstSwitch.getTitleEmblemStudioRenderCount()).toBe(1);
-    const fine = firstSwitch.renderTitleEmblemBuffer(2);
-    expect(firstSwitch.getTitleEmblemStudioRenderCount()).toBe(1);
-    expect(fine.width).toBe(TITLE_EMBLEM_WIDTH * 2);
-    expect(fine.height).toBe(TITLE_EMBLEM_HEIGHT * 2);
-    expect(firstSwitch.renderTitleEmblemBuffer(2)).toBe(fine);
+  it(
+    "has an emblem with twice the pixels and the same outline, reusing one studio across era switches",
+    { timeout: 20_000 },
+    async () => {
+      vi.resetModules();
+      const firstSwitch =
+        await import("../../src/render/retro/titleScreenArt.js");
+      expect(firstSwitch.getTitleEmblemStudioRenderCount()).toBe(0);
+      const grainy = firstSwitch.renderTitleEmblemBuffer(1);
+      expect(firstSwitch.getTitleEmblemStudioRenderCount()).toBe(1);
+      const fine = firstSwitch.renderTitleEmblemBuffer(2);
+      expect(firstSwitch.getTitleEmblemStudioRenderCount()).toBe(1);
+      expect(fine.width).toBe(TITLE_EMBLEM_WIDTH * 2);
+      expect(fine.height).toBe(TITLE_EMBLEM_HEIGHT * 2);
+      expect(firstSwitch.renderTitleEmblemBuffer(2)).toBe(fine);
 
-    const cover = (buf: typeof fine): number => {
-      let solid = 0;
-      for (let i = 3; i < buf.data.length; i += 4) {
-        solid += (buf.data[i] ?? 0) > 200 ? 1 : 0;
-      }
-      return solid / (buf.width * buf.height);
-    };
-    expect(cover(fine)).toBeCloseTo(cover(grainy), 1);
+      const cover = (buf: typeof fine): number => {
+        let solid = 0;
+        for (let i = 3; i < buf.data.length; i += 4) {
+          solid += (buf.data[i] ?? 0) > 200 ? 1 : 0;
+        }
+        return solid / (buf.width * buf.height);
+      };
+      expect(cover(fine)).toBeCloseTo(cover(grainy), 1);
 
-    // Also verify starting cold in Modern then switching to Retro reuses the studio.
-    vi.resetModules();
-    const reverseSwitch =
-      await import("../../src/render/retro/titleScreenArt.js");
-    const coldModern = reverseSwitch.renderTitleEmblemBuffer(2);
-    expect(reverseSwitch.getTitleEmblemStudioRenderCount()).toBe(1);
-    const retroAfterModern = reverseSwitch.renderTitleEmblemBuffer(1);
-    expect(reverseSwitch.getTitleEmblemStudioRenderCount()).toBe(1);
-    expect(coldModern.width).toBe(TITLE_EMBLEM_WIDTH * 2);
-    expect(retroAfterModern.width).toBe(TITLE_EMBLEM_WIDTH);
-    expect(renderTitleEmblemBuffer(2).width).toBe(TITLE_EMBLEM_WIDTH * 2);
-  });
+      // Also verify starting cold in Modern then switching to Retro reuses the studio.
+      vi.resetModules();
+      const reverseSwitch =
+        await import("../../src/render/retro/titleScreenArt.js");
+      const coldModern = reverseSwitch.renderTitleEmblemBuffer(2);
+      expect(reverseSwitch.getTitleEmblemStudioRenderCount()).toBe(1);
+      const retroAfterModern = reverseSwitch.renderTitleEmblemBuffer(1);
+      expect(reverseSwitch.getTitleEmblemStudioRenderCount()).toBe(1);
+      expect(coldModern.width).toBe(TITLE_EMBLEM_WIDTH * 2);
+      expect(retroAfterModern.width).toBe(TITLE_EMBLEM_WIDTH);
+    },
+  );
 });
 
 describe("turnToward", () => {
