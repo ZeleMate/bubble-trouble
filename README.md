@@ -6,7 +6,7 @@ You play **Pip**, a pufferfish navigating `16 × 11` underwater **Arenas**, slid
 
 ## Visual Showcase
 
-Switch between **Retro** (borderless `640 × 480` 1996 pre-rendered pixel-arcade canvas) and **Modern** (lazy-loaded Three.js WebGPU 3D reef renderer with WebGL2 fallback, a raised view and a low 3rd-person follow-cam) at any time mid-**Run** without resetting the **Arena**.
+Switch between **Retro** (borderless `640 × 480` 1996 pre-rendered pixel-arcade canvas) and **Modern** (lazy-loaded Three.js WebGPU 3D reef renderer with WebGL2 fallback, a raised `40°` default camera, and optional overhead and `18°` 3rd-person cameras) at any time mid-**Run** without resetting the **Arena**.
 
 | Classic Campaign (`classic-01` — *Tidepool Warmup*) | Showcase Boss (`showcase-03` — *Caldera of the Abyssal Kraken*) |
 |---|---|
@@ -100,7 +100,7 @@ The local BFF (`POST /api/agent/act`) enforces a strict 4-model allowlist and re
 
 - **Spend caps**: `$0.25` default per **Run** (HUD-adjustable up to the `$1.00` local BFF session cap, configurable via `AGENT_SESSION_CAP_USD`), backed by a recommended `$5.00/day` OpenRouter per-key cap (`GET /api/v1/key` pre-flight check).
 - **Resilience**: `15 s` HTTP `AbortController` timeout, serialized upstream requests, non-retryable halt on `401`/`402`/`403`/spend-`429`/missing cost metadata, and a 5-strike consecutive failure circuit breaker.
-- **Current capability baseline**: Don't expect the agent to clear full **Levels** reliably yet—the default model cleared `0` of `5` **Levels** in the [first recorded benchmark](docs/slo.md) (before the `16 × 11` **Arena** update).
+- **Current capability baseline**: Don't expect the agent to clear full **Levels** reliably yet—the default model cleared `1` of `5` **Levels** (`classic-05`) in the [latest green `16 × 11` benchmark](docs/slo.md) (`0`–`1` of `5` across five recent nightly runs, at `~$0.04` per full eval suite).
 
 See [docs/agent-policy.md](docs/agent-policy.md) and [docs/secrets.md](docs/secrets.md) for the full runtime policy and key-rotation details.
 
@@ -119,7 +119,7 @@ The codebase separates pure deterministic simulation from controllers, presentat
 | `src/eval/` | Headless Node JSON-lines stdio eval bridge (`dist/eval/bridge.js`) |
 | `evals/` | [Inspect AI](https://inspect.aisi.org.uk/) `red_team`, `golden`, and `benchmark` eval suite (`run.py`, `tasks.py`, `suite_runtime.py`) |
 | `test/` | Vitest unit/property (`fast-check`)/DOM (`happy-dom`) tests, golden **Replay** fixtures, and Playwright Chromium E2E smoke suite (`test/e2e/`) |
-| `scripts/` | Golden **Replay** recorder/rehasher (`record-replays.ts`, `rehash-replays.ts`), Retro sprite bake (`bake-sprites.ts`) and GitHub repo/template checks (`bootstrap-github.sh`, `template-update-check.sh`) |
+| `scripts/` | Golden **Replay** recorder/rehasher (`record-replays.ts`, `rehash-replays.ts`), Retro sprite & seabed bakes (`bake-sprites.ts`, `bake-seabeds.ts`), and GitHub repo/template checks (`bootstrap-github.sh`, `template-update-check.sh`) |
 | `docs/` | Canonical spec (`docs/spec/`), MADR ADRs (`docs/decisions/`), threat model, agent policy, secrets, SLOs, and setup checklist |
 
 ## Development, Testing & Evals

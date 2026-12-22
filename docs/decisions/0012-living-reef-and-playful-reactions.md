@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 ---
 
 # Living Reef and Playful Reactions: Scenery and Fun in Presentation Only

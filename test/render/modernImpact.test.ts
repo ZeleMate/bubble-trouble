@@ -40,6 +40,7 @@ import {
 } from "../../src/render/renderer.js";
 import {
   ACT1_CLASSIC_LEVELS,
+  SHOWCASE_LEVELS,
   createInitialRunState,
   type EnemyState,
   type RunState,
@@ -247,7 +248,11 @@ describe("knocked out Enemies", () => {
 });
 
 describe("Enemies that see a Bubble coming", () => {
-  function facing(enemyX: number, blocked: boolean): number {
+  function facing(
+    enemyX: number,
+    blocked: boolean,
+    around: Partial<RunState["arena"]> = {},
+  ): number {
     const base = playing();
     const enemy: EnemyState = {
       entityId: 50,
@@ -269,6 +274,7 @@ describe("Enemies that see a Bubble coming", () => {
       ...base,
       arena: {
         ...base.arena,
+        ...around,
         enemies: [enemy],
         bubbles: {
           resting,
@@ -295,6 +301,28 @@ describe("Enemies that see a Bubble coming", () => {
     expect(facing(8, true)).toBe(0);
     expect(facing(1, false)).toBe(0);
     expect(facing(12, false)).toBe(0);
+  });
+
+  it("stay calm when a wall or the Kraken stops the Bubble first", () => {
+    const base = playing();
+    const boss = SHOWCASE_LEVELS.map((_, i) =>
+      createInitialRunState(SHOWCASE_LEVELS, {
+        mode: "showcase",
+        seed: 1,
+        startLevelIndex: i,
+      }),
+    ).find((state) => state.arena.boss !== undefined)?.arena.boss;
+    if (boss === undefined) {
+      throw new Error("Expected a Level with the Kraken");
+    }
+    const walls = base.arena.walls.map((row, y) =>
+      row.map((wall, x) => (x === 5 && y === 5 ? true : wall)),
+    );
+    expect(facing(8, false)).toBeGreaterThan(0);
+    expect(facing(8, false, { walls })).toBe(0);
+    const kraken = { ...boss, anchorX: 5, anchorY: 4 };
+    expect(facing(8, false, { boss: kraken })).toBe(0);
+    expect(facing(8, false, { boss: { ...kraken, hp: 0 } })).toBeGreaterThan(0);
   });
 });
 

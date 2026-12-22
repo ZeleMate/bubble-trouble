@@ -2341,10 +2341,12 @@ describe("createClassicMacGameHost", () => {
     host.stepFrame(20);
     expect(openingFrames()).toBe(0);
 
+    // The very first Modern frame is already the opening shot.
     await host.setRenderer("modern");
+    expect(fake.frames.at(-1)?.openingShot).toBe(true);
     host.stepFrame(40);
     host.stepFrame(60);
-    expect(openingFrames()).toBe(2);
+    expect(openingFrames()).toBe(3);
     expect(host.getState().tick).toBe(0);
     expect(
       container.querySelector('[data-testid="title-btn-classic"] svg'),
@@ -2353,7 +2355,7 @@ describe("createClassicMacGameHost", () => {
     mustButton(container, '[data-testid="title-btn-classic"]').click();
     host.stepFrame(80);
     host.stepFrame(100);
-    expect(openingFrames()).toBe(2);
+    expect(openingFrames()).toBe(3);
     host.dispose();
   });
 

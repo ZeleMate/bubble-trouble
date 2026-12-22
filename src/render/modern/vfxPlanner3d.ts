@@ -2036,6 +2036,10 @@ const DREAD_TILES = 7;
 /** 0 to 1: how sure an Enemy is that a Bubble is about to flatten it. */
 function dreadOf(enemy: EnemyState, state: Readonly<RunState>): number {
   let dread = 0;
+  const boss =
+    state.arena.boss !== undefined && state.arena.boss.hp > 0
+      ? state.arena.boss
+      : undefined;
   for (const bubble of state.arena.bubbles.sliding) {
     const step = DIR_DELTA[bubble.dir];
     const dx = enemy.x - bubble.x;
@@ -2049,9 +2053,13 @@ function dreadOf(enemy: EnemyState, state: Readonly<RunState>): number {
     for (let i = 1; i < Math.round(ahead) && !blocked; i += 1) {
       const x = Math.round(bubble.x + step.x * i);
       const y = Math.round(bubble.y + step.y * i);
-      blocked =
-        !inBounds(x, y) ||
-        (state.arena.bubbles.resting[y]?.[x] ?? null) !== null;
+      blocked = !isWalkableCell(
+        state.arena.walls,
+        state.arena.bubbles.resting,
+        x,
+        y,
+        boss,
+      );
     }
     if (!blocked) {
       dread = Math.max(dread, 1 - (ahead - 1) / DREAD_TILES);

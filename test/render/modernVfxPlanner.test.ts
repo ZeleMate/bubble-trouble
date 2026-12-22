@@ -26,6 +26,7 @@ import {
   arenaTileToWorld,
   CAMERA_FOV_DEG,
 } from "../../src/render/modern/cameraPlanner.js";
+import { PUFFS_PER_TILE } from "../../src/render/modern/blastPuffs.js";
 import { ModernRenderer } from "../../src/render/modern/modernRenderer.js";
 import { GlbModelRegistry } from "../../src/render/modern/modelRegistry.js";
 import {
@@ -1088,6 +1089,60 @@ describe("Modern 3D VFX planner and ModernRenderer", () => {
     // Trigger ResizeObserver
     resizeRef.cb?.();
     expect(fakeBackend.calls.setSize).toBe(1);
+
+    // The seabed, columns and terrace follow the quality setting during play.
+    const verticesOf = (name: string): number => {
+      const part = captured.scene?.getObjectByName(name);
+      if (!(part instanceof Mesh)) {
+        throw new Error(`Expected a mesh called ${name}`);
+      }
+      const { geometry } = part as Mesh;
+      return geometry.getAttribute("position").count;
+    };
+    const terraceCastsShadow = (): boolean | undefined =>
+      captured.scene?.getObjectByName("cathedral_temple_plinth")?.castShadow;
+    const frameAt = (quality: "high" | "balanced"): number[] => {
+      renderer.setOptions({ ...DEFAULT_RENDERER_OPTIONS, quality });
+      return [
+        verticesOf("cathedral_seabed_bowl"),
+        verticesOf("instanced_cathedral_columns"),
+      ];
+    };
+    const [seabedHigh = 0, columnHigh = 0] = frameAt("high");
+    expect(terraceCastsShadow()).toBe(true);
+    const [seabedLight = 0, columnLight = 0] = frameAt("balanced");
+    expect(terraceCastsShadow()).toBe(false);
+    expect(seabedLight).toBeLessThan(seabedHigh / 2);
+    expect(columnLight).toBeLessThan(columnHigh);
+    expect(frameAt("high")).toEqual([seabedHigh, columnHigh]);
+
+    // Fire on every tile of the Arena still shows on every tile.
+    renderer.render({
+      prevState: classicBase,
+      currState: {
+        ...classicBase,
+        tick: 30,
+        phase: "playing",
+        arena: {
+          ...classicBase.arena,
+          explosions: Array.from(
+            { length: ARENA_WIDTH * ARENA_HEIGHT },
+            (_, i) => ({
+              x: i % ARENA_WIDTH,
+              y: Math.floor(i / ARENA_WIDTH),
+              isCore: false,
+              ticksRemaining: 5,
+            }),
+          ),
+        },
+      },
+      alpha: 0,
+      events: [],
+    });
+    const fire = captured.scene?.getObjectByName("instanced_explosions");
+    expect(fire instanceof InstancedMesh ? fire.count : 0).toBe(
+      ARENA_WIDTH * ARENA_HEIGHT * PUFFS_PER_TILE,
+    );
 
     // Remount cleans up previous backend before mounting new one
     await renderer.mount(container);

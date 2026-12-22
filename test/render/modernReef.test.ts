@@ -94,6 +94,31 @@ describe("reef props", () => {
   );
 });
 
+describe("giant clam", () => {
+  it("shows the outside of both shells and keeps the mantle inside", () => {
+    const geometry = createReefPropGeometry("clam", "light");
+    const position = geometry.getAttribute("position");
+    const index = geometry.getIndex();
+    // Two shells of an outer sheet and a mantle, 18 by 4 quads each.
+    const perSheet = 18 * 4 * 2;
+    const facesUp = [0, 1, 2, 3].map((sheet) => {
+      let area = 0;
+      for (let t = sheet * perSheet; t < (sheet + 1) * perSheet; t += 1) {
+        const [a, b, c] = [0, 1, 2].map((corner) =>
+          new Vector3().fromBufferAttribute(
+            position,
+            index?.getX(t * 3 + corner) ?? t * 3 + corner,
+          ),
+        );
+        if (a === undefined || b === undefined || c === undefined) continue;
+        area += b.sub(a).cross(c.sub(a)).y;
+      }
+      return area > 0;
+    });
+    expect(facesUp).toEqual([true, false, false, true]);
+  });
+});
+
 describe("reef planner", () => {
   it.each(ALL_LEVEL_THEMES)("plants a rich reef around %s", (theme) => {
     const reef = planReef(theme);

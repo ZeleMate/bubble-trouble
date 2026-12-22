@@ -37,7 +37,13 @@ import {
   MeshStandardNodeMaterial,
   type Node as ShaderNode,
 } from "three/webgpu";
-import type { LevelTheme, PearlLetter } from "../../sim/index.js";
+import {
+  ARENA_HEIGHT,
+  ARENA_WIDTH,
+  type LevelTheme,
+  type PearlLetter,
+} from "../../sim/index.js";
+import { PUFFS_PER_TILE } from "./blastPuffs.js";
 import {
   createKrakenShieldModel,
   type CastMaterialFactory,
@@ -168,7 +174,8 @@ const MAX_WALL_INSTANCES = 260;
 const MAX_BUBBLE_INSTANCES = 195;
 const MAX_ACTOR_SHADOWS = 64;
 const MAX_TELEGRAPH_INSTANCES = 195;
-const MAX_EXPLOSION_INSTANCES = 160;
+/** Fire on every tile at once, and as much smoke again. Fire comes first in the plan. */
+const MAX_EXPLOSION_INSTANCES = ARENA_WIDTH * ARENA_HEIGHT * PUFFS_PER_TILE * 2;
 const MAX_PARTICLE_INSTANCES = 448;
 const MAX_TOY_INSTANCES = 192;
 const PARTICLE_SHAPES = ["bead", "ember", "star", "shard"] as const;
@@ -419,6 +426,7 @@ export class ModernRenderer implements Renderer {
   /** The sun that `lightsNode` of the reef materials holds. */
   private reefLitBy: DirectionalLight | null = null;
   private archesMesh: Mesh | null = null;
+  private seabedMesh: Mesh | null = null;
   private terraceInstanced: InstancedMesh | null = null;
   private pedestalInstanced: InstancedMesh | null = null;
   private reefInstanced: InstancedMesh[] = [];
@@ -651,6 +659,9 @@ export class ModernRenderer implements Renderer {
     this.disposed = true;
     this.mountVersion += 1;
     this.teardownSceneAndBackend();
+    for (const texture of Object.values(this.impactTextures)) {
+      texture.dispose();
+    }
     if (this.ownsRegistry) {
       this.modelRegistry.dispose();
     }
@@ -976,22 +987,19 @@ export class ModernRenderer implements Renderer {
     // 360° Flooded Sunken Cathedral Dais, Colonnades, Sanctuary Braziers & Living Reef Biomes
     const tex = this.proceduralTextures;
     const isHigh = preset.quality === "high";
-    const detail: ReefDetail = isHigh ? "full" : "light";
     this.terraceInstanced = mkInstanced(
       createTerraceGeometry(),
       mats.reefSolid,
       1,
-      isHigh,
+      false,
       true,
       "cathedral_temple_plinth",
     );
-    const seabedMesh = new Mesh(
-      createSeabedGeometry(isHigh ? 150 : 72),
-      mats.seabedSand,
-    );
+    const seabedMesh = new Mesh(new BufferGeometry(), mats.seabedSand);
     seabedMesh.name = "cathedral_seabed_bowl";
     seabedMesh.receiveShadow = true;
     scene.add(seabedMesh);
+    this.seabedMesh = seabedMesh;
 
     // 4 Corner Sanctuary Braziers (carved stone chalice + tarnished bronze collar + crystal flame)
     const brazierGeos = createShrineLampGeometries();
@@ -1037,17 +1045,11 @@ export class ModernRenderer implements Renderer {
       return { bronzeRingMesh, flameMesh, light };
     });
 
-    const columnGeometries: Readonly<Record<ColumnPart, BufferGeometry>> = {
-      base: createColumnBaseGeometry(detail),
-      shaft: createColumnShaftGeometry(detail),
-      capital: createColumnCapitalGeometry(detail),
-      stump: createColumnStumpGeometry(detail),
-    };
     this.columnInstanced = new Map(
       COLUMN_PARTS.map((part) => [
         part,
         mkInstanced(
-          columnGeometries[part],
+          new BufferGeometry(),
           mats.reefSolid,
           MAX_COLONNADE_COLUMNS,
           false,
@@ -1534,12 +1536,37 @@ export class ModernRenderer implements Renderer {
     }
   }
 
+  /** Seabed and columns in the detail of the quality preset. */
+  private buildScenery(isHigh: boolean): void {
+    const detail: ReefDetail = isHigh ? "full" : "light";
+    if (this.seabedMesh !== null) {
+      this.seabedMesh.geometry.dispose();
+      this.seabedMesh.geometry = createSeabedGeometry(isHigh ? 150 : 72);
+    }
+    const columns: Readonly<Record<ColumnPart, BufferGeometry>> = {
+      base: createColumnBaseGeometry(detail),
+      shaft: createColumnShaftGeometry(detail),
+      capital: createColumnCapitalGeometry(detail),
+      stump: createColumnStumpGeometry(detail),
+    };
+    for (const [part, inst] of this.columnInstanced) {
+      inst.geometry.dispose();
+      inst.geometry = columns[part];
+    }
+    if (this.terraceInstanced !== null) {
+      this.terraceInstanced.castShadow = isHigh;
+    }
+  }
+
   private syncCathedralBiome(
     palette: ModernThemePalette,
     preset: ReturnType<typeof resolveQualityPreset>,
   ): void {
-    this.activeCathedralQuality = preset.quality;
     const isHigh = preset.quality === "high";
+    if (this.activeCathedralQuality !== preset.quality) {
+      this.buildScenery(isHigh);
+    }
+    this.activeCathedralQuality = preset.quality;
     const layout = planCathedralEnvironment(palette.theme);
 
     const columns = layout.columns
@@ -3621,11 +3648,9 @@ export class ModernRenderer implements Renderer {
     this.captureRingGeo?.dispose();
     this.captureRingGeo = null;
 
-    for (const mesh of this.captureBurstPool) {
-      if (mesh.material instanceof MeshBasicMaterial) {
-        mesh.material.dispose();
-      }
-      mesh.removeFromParent();
+    for (const sprite of this.captureBurstPool) {
+      sprite.material.dispose();
+      sprite.removeFromParent();
     }
     this.captureBurstPool = [];
 
@@ -3692,6 +3717,7 @@ export class ModernRenderer implements Renderer {
     this.godRayMeshes = [];
     this.canopyMesh = null;
     this.archesMesh = null;
+    this.seabedMesh = null;
     this.terraceInstanced?.dispose();
     this.terraceInstanced = null;
     this.pedestalInstanced?.dispose();

@@ -16,7 +16,7 @@ export interface PlannedPuff3d {
 /** How long the smoke stays after the blast has stopped being deadly. */
 export const BLAST_SMOKE_SEC = 0.45;
 
-const PUFFS_PER_TILE = 3;
+export const PUFFS_PER_TILE = 3;
 
 /**
  * The billows over one blast tile. `ageSec` runs on after `lethalSec`: until then the fire

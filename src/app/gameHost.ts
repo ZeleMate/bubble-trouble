@@ -974,6 +974,7 @@ export function createClassicMacGameHost(
       alpha: 0,
       events: [],
       simSpeedMultiplier: getActiveSpeedMultiplier(),
+      ...(kind === "modern" && titleScreenVisible ? { openingShot: true } : {}),
     });
     mountedShell.updateSettings(uiSettings);
   };

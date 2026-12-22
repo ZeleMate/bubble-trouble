@@ -558,7 +558,8 @@ function createClam(detail: ReefDetail): BufferGeometry {
       v: number,
       inset: number,
     ): [number, number, number] => {
-      const angle = (u - 0.5) * Math.PI * 1.05;
+      // Triangles face down when `u` runs to the right, so the upper shell runs to the left.
+      const angle = (upper ? 0.5 - u : u - 0.5) * Math.PI * 1.05;
       const fan = Math.sin((v * Math.PI) / 2);
       const r = (0.86 - inset) * fan * (1 + 0.04 * wave(u) * v);
       return [
@@ -606,7 +607,6 @@ function createClam(detail: ReefDetail): BufferGeometry {
     });
   };
   shell(true);
-  // The lower shell is the upper one mirrored, which turns its triangles inside out.
   shell(false);
   const pearlFrom = sketch.vertexCount;
   sketch.sheet(
