@@ -139,18 +139,21 @@ describe("256x256 seamless Retro seabed backgrounds", () => {
       return hits;
     };
 
-    // act1_shallows: dark teal reef + rust-red starfish + olive sponge pixels
+    // act1_shallows: dark teal reef + coiled ochre nautilus & pearl-ivory scallop shells (no red starfish)
     expect(
       countMatchingPixels(
         "act1_shallows",
-        (r, g, b) => r > g + 35 && r > b + 45,
+        (r, g, b) => r > 110 && g > 80 && r > b + 40 && g > b + 20,
       ),
     ).toBeGreaterThan(250);
     expect(
-      countMatchingPixels("act1_shallows", (r, g, b) => g > r && r > b + 15),
+      countMatchingPixels(
+        "act1_shallows",
+        (r, g, b) => r > 120 && g > 130 && b > 120,
+      ),
     ).toBeGreaterThan(200);
 
-    // act2_coral: crimson/ember rock + olive coral tufts + dark maroon crevices
+    // act2_coral: crimson/ember basalt rock + warm copper-amber vents (zero olive tufts)
     expect(
       countMatchingPixels(
         "act2_coral",
@@ -159,7 +162,7 @@ describe("256x256 seamless Retro seabed backgrounds", () => {
     ).toBeGreaterThan(5000);
     expect(
       countMatchingPixels("act2_coral", (r, g, b) => g > r + 10 && g > b + 20),
-    ).toBeGreaterThan(400);
+    ).toBe(0);
 
     // act3_kelp: magenta/purple waves + dark maroon reef silhouettes
     expect(

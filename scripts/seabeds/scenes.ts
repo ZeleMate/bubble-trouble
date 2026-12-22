@@ -1,6 +1,6 @@
 /**
- * The seabeds of every theme except Act 1, whose picture the owner approved as
- * it is. All shapes are original.
+ * All six Retro seabeds. Every surface and underwater motif is an original
+ * clean-room procedural design.
  */
 import type { LevelTheme } from "../../src/sim/index.js";
 import {
@@ -97,57 +97,198 @@ function createCaustics(
   );
 }
 
-/** A cushion of small round coral knobs. */
-function addCoral(
+/** Local peak height around (x, y) so seafloor props rest on top of rock shelves. */
+function shelfHeight(
   relief: Relief,
   x: number,
   y: number,
-  size: number,
+  reach: number,
+): number {
+  let peak = heightAt(relief, x, y);
+  for (let i = 0; i < 8; i += 1) {
+    const a = (i / 8) * TAU;
+    peak = Math.max(
+      peak,
+      heightAt(
+        relief,
+        x + Math.cos(a) * reach * 0.65,
+        y + Math.sin(a) * reach * 0.65,
+      ),
+    );
+  }
+  return peak;
+}
+
+/** A coiled nautilus shell with a flaring curved aperture and ribbed whorl. */
+function addNautilusShell(
+  relief: Relief,
+  x: number,
+  y: number,
+  radius: number,
+  rotation: number,
+  material: number,
+): void {
+  const ground = shelfHeight(relief, x, y, radius) - 1.5;
+  const cos = Math.cos(rotation);
+  const sin = Math.sin(rotation);
+  stamp(relief, x, y, radius * 1.15, material, (dx, dy) => {
+    const lx = dx * cos + dy * sin;
+    const ly = dy * cos - dx * sin;
+    // Offset spire center so the outer chamber flares asymmetrically like a real nautilus
+    const sx = lx + radius * 0.14;
+    const sy = ly - radius * 0.08;
+    const r = Math.hypot(sx, sy);
+    const ang = Math.atan2(sy, sx);
+    // Asymmetric flaring nautilus silhouette (wider on +x/+y aperture side)
+    const flare =
+      radius * (0.78 + 0.28 * Math.cos(ang - 0.55) + 0.08 * Math.cos(2 * ang));
+    if (r >= flare) return null;
+    const q = r / flare;
+    // Deep logarithmic coil groove spiraling inward 2.2 turns
+    const spiral = Math.log(Math.max(0.1, q)) * 2.2 + ang / TAU;
+    const seam = 0.5 + 0.5 * Math.cos(spiral * TAU);
+    // Curved growth-band stripes across the shell chambers
+    const bands = 0.5 + 0.5 * Math.cos((ang - q * 1.6) * 10);
+    const dome = Math.sqrt(Math.max(0.04, 1 - q * q));
+    const groove = 0.48 + 0.52 * smoothstep(0.12, 0.78, seam);
+    return {
+      height: ground + 2.4 + radius * 0.44 * dome * groove + bands * 0.4,
+      tint: 0.7 + 0.34 * groove + 0.18 * bands,
+    };
+  });
+}
+
+/** A fan-ribbed giant scallop shell resting cleanly on a reef shelf. */
+function addScallopShell(
+  relief: Relief,
+  x: number,
+  y: number,
+  radius: number,
+  rotation: number,
+  material: number,
+): void {
+  const ground = shelfHeight(relief, x, y, radius) - 1.5;
+  const cos = Math.cos(rotation);
+  const sin = Math.sin(rotation);
+  stamp(relief, x, y, radius * 1.2, material, (dx, dy) => {
+    const lx = dx * cos + dy * sin + radius * 0.36;
+    const ly = dy * cos - dx * sin;
+    const r = Math.hypot(lx, ly);
+    if (r > radius * 1.18) return null;
+    const ang = Math.atan2(ly, lx);
+    const halfSpan = 0.96;
+    // Small triangular hinge ears near the umbo
+    const inEar =
+      r < radius * 0.32 && Math.abs(ang) < 1.35 && lx > -radius * 0.08;
+    if (!inEar && Math.abs(ang) > halfSpan) return null;
+    const ribWave = Math.cos((ang / halfSpan) * Math.PI * 7);
+    const fanEdge = inEar
+      ? radius * 0.32
+      : radius * (0.98 + 0.09 * ribWave) * Math.cos((ang / halfSpan) * 0.36);
+    if (r >= fanEdge) return null;
+    const q = r / fanEdge;
+    const radialArch = Math.sin(q * Math.PI * 0.86);
+    const flute = 0.5 + 0.5 * ribWave;
+    const growthRing = 0.5 + 0.5 * Math.cos(q * Math.PI * 4);
+    return {
+      height:
+        ground +
+        2.2 +
+        radius * 0.38 * radialArch * (0.64 + 0.36 * flute) +
+        growthRing * 0.45,
+      tint: 0.78 + 0.32 * flute - 0.08 * (1 - growthRing),
+    };
+  });
+}
+
+/** Grainy teal limestone reef with coiled nautilus & fluted scallop shells. */
+function act1Shallows(): SeabedScene {
+  const relief = createRelief(
+    createRock(4, 107, { depth: 15, rough: 0.65 }),
+    createStoneTint(113, 0.22, 4),
+  );
+  // Coiled warm sandy-amber nautilus shells nestled on reef shelves
+  for (const [x, y, radius, rot] of [
+    [54, 52, 16, 0.45],
+    [178, 122, 15, 2.25],
+    [94, 212, 14, -1.05],
+  ] as const) {
+    addNautilusShell(relief, x, y, radius, rot, 1);
+  }
+  // Fluted pearl-ivory scallop shells resting in rock pockets
+  for (const [x, y, radius, rot] of [
+    [142, 44, 15, -0.75],
+    [224, 204, 16, 2.45],
+    [34, 156, 14, 1.15],
+  ] as const) {
+    addScallopShell(relief, x, y, radius, rot, 2);
+  }
+  return {
+    relief,
+    ramps: [
+      // Deep oceanic teal limestone rock with shimmering aqua caustic highlights
+      ramp("#04151d", "#0b2c39", "#154a5a", "#246c7c", "#4296a4", "#8ce2e6"),
+      // Warm sandy-ochre & cream nautilus shell
+      ramp("#1a120a", "#523b20", "#966f3e", "#cca062", "#ecd09c", "#faf0d8"),
+      // Pearl-ivory & soft sand-slate fluted scallop shell
+      ramp("#101e24", "#32525a", "#668b90", "#9ebcb8", "#cfe0da", "#f0f6f2"),
+    ],
+    caustics: createCaustics(4, 131, 2.2, 0.048),
+    tones: [0.08, 0.2, 0.36],
+    shoulder: 0.27,
+    grain: 0.16,
+  };
+}
+
+/** A cluster of round hydrothermal basalt chimney tubes with recessed dark vents. */
+function addVentCluster(
+  relief: Relief,
+  x: number,
+  y: number,
+  scale: number,
   material: number,
   seed: number,
 ): void {
   const random = createRandom(seed);
-  const ground = heightAt(relief, x, y);
-  const knobs = Math.round(size * 2.2);
-  for (let k = 0; k < knobs; k += 1) {
-    const out = Math.sqrt((k + 0.5) / knobs);
-    const angle = k * 2.39996 + random() * 0.5;
-    const radius = size * (0.2 + random() * 0.1) * (1.15 - out * 0.35);
-    const base = ground + 3 + (1 - out * out) * size * 0.42;
-    const tint = 0.82 + random() * 0.4;
-    stamp(
-      relief,
-      x + Math.cos(angle) * out * size,
-      y + Math.sin(angle) * out * size * 0.82,
-      radius,
-      material,
-      (dx, dy) => {
-        const q = Math.hypot(dx, dy) / radius;
-        if (q >= 1) return null;
-        const dimple = Math.exp(-((q / 0.3) ** 2));
-        return {
-          height: base + radius * (Math.sqrt(1 - q * q) - dimple * 0.4),
-          tint: tint * (1 - dimple * 0.45),
-        };
-      },
-    );
+  const ground = shelfHeight(relief, x, y, scale * 1.1) - 2;
+  const tubes = 3 + (seed % 3);
+  for (let t = 0; t < tubes; t += 1) {
+    const a = (t / tubes) * TAU + random() * 0.9;
+    const dist = t === 0 ? 0 : scale * (0.5 + random() * 0.32);
+    const tx = x + Math.cos(a) * dist;
+    const ty = y + Math.sin(a) * dist;
+    const radius = scale * (t === 0 ? 0.56 : 0.36 + random() * 0.14);
+    const tall = scale * (t === 0 ? 0.62 : 0.42 + random() * 0.18);
+    stamp(relief, tx, ty, radius * 1.1, material, (dx, dy) => {
+      const r = Math.hypot(dx, dy) / radius;
+      if (r >= 1) return null;
+      // Round cylindrical mineral chimney wall with recessed circular vent pore
+      const wall = smoothstep(1, 0.62, r);
+      const throat = smoothstep(0.56, 0.24, r);
+      const lip = Math.exp(-(((r - 0.62) / 0.16) ** 2));
+      const height = ground + 2 + tall * wall * (1 - throat * 0.82) + lip * 0.9;
+      const tint =
+        throat > 0.35 ? 0.22 + (1 - throat) * 0.4 : 0.85 + 0.32 * lip;
+      return { height, tint };
+    });
   }
 }
 
-/** Scarlet volcanic reef with olive corals in maroon gaps. */
+/** Scarlet volcanic basalt reef with clustered bronze-amber hydrothermal vents. */
 function act2Coral(): SeabedScene {
   const relief = createRelief(
     createRock(3, 211, { depth: 15, rough: 0.5 }),
     createStoneTint(219, 0.25, 3),
   );
-  scatter(9, 58, 23).forEach(({ x, y }, i) => {
-    addCoral(relief, x, y, 8 + (i % 3) * 2.4, 1, 230 + i);
+  scatter(7, 66, 29).forEach(({ x, y }, i) => {
+    addVentCluster(relief, x, y, 10 + (i % 3) * 2.2, 1, 230 + i);
   });
   return {
     relief,
     ramps: [
       ramp("#1c010a", "#66020c", "#d2060e", "#fc2414", "#ff7450", "#ffb48c"),
-      ramp("#140f04", "#4a4410", "#857a1e", "#b8ab45", "#ddd27c"),
+      // Warm volcanic bronze-amber & obsidian chimney ramp (zero olive)
+      ramp("#180305", "#561208", "#a42c0c", "#e05c18", "#ff9e3e", "#ffda84"),
     ],
     caustics: createCaustics(4, 241, 1.7, 0.06),
     tones: [0.125, 0.175, 0.45],
@@ -463,6 +604,7 @@ export const SEABED_SCENES: readonly {
   readonly name: string;
   readonly create: () => SeabedScene;
 }[] = [
+  { theme: "act1_shallows", name: "act1", create: act1Shallows },
   { theme: "act2_coral", name: "act2", create: act2Coral },
   { theme: "act3_kelp", name: "act3", create: act3Kelp },
   { theme: "act4_abyss", name: "act4", create: act4Abyss },
