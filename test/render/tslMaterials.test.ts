@@ -1,4 +1,4 @@
-import { Color, FrontSide, Vector3 } from "three";
+import { Color, FrontSide, Vector3, Vector4 } from "three";
 import {
   instanceIndex,
   normalView,
@@ -57,6 +57,7 @@ const FUNCTIONS: Readonly<Record<string, (...args: number[]) => number>> = {
   sin: (a = NaN) => Math.sin(a),
   cos: (a = NaN) => Math.cos(a),
   abs: (a = NaN) => Math.abs(a),
+  exp: (a = NaN) => Math.exp(a),
   oneMinus: (a = NaN) => 1 - a,
   negate: (a = NaN) => -a,
   pow: (a = NaN, b = NaN) => Math.pow(a, b),
@@ -90,18 +91,18 @@ function evaluate(raw: unknown, inputs: Inputs): Value {
     if (node.value instanceof Color) {
       return node.value.toArray();
     }
-    if (node.value instanceof Vector3) {
-      return [node.value.x, node.value.y, node.value.z];
+    if (node.value instanceof Vector3 || node.value instanceof Vector4) {
+      return node.value.toArray();
     }
   }
-  if (node.type === "SplitNode" && node.components?.length === 1) {
+  if (node.type === "SplitNode" && node.components !== undefined) {
     const source = evaluate(node.node, inputs);
-    const component =
-      typeof source === "number"
-        ? undefined
-        : source["xyz".indexOf(node.components)];
-    if (component !== undefined) {
-      return component;
+    if (typeof source !== "number") {
+      const parts = Array.from(node.components).map(
+        (name) => source["xyzw".indexOf(name)] ?? NaN,
+      );
+      const [only] = parts;
+      return parts.length === 1 && only !== undefined ? only : parts;
     }
   }
   if (node.type === "JoinNode" && node.nodes !== undefined) {
@@ -120,7 +121,9 @@ function evaluate(raw: unknown, inputs: Inputs): Value {
         }
         return a.map((component) => apply(component, b));
       }
-      return apply(a, scalar(b));
+      return typeof b === "number"
+        ? apply(a, b)
+        : b.map((component) => apply(a, component));
     }
   }
   if (node.type === "MathNode") {
@@ -310,20 +313,18 @@ describe("createSharedTslMaterials Bubble opacity & camera-ray proximity fade", 
   });
 });
 
-describe("createSharedTslMaterials chromatic Voronoi caustics and PBR map binding", () => {
+describe("createSharedTslMaterials stone, reef and effects", () => {
   it.each([
     "reefCausticsFloor",
     "reefCausticsWall",
     "reefCausticsInnerWall",
   ] as const)(
-    "wires chromatic voronoi2d caustics and keeps white base tint on %s",
+    "keeps a white base tint on %s and lets waves light it",
     (name) => {
       const materials = createSharedTslMaterials(PALETTE, HIGH);
       const mat = materials[name];
       expect(mat.color.getHexString()).toBe("ffffff");
       expect(mat.emissiveNode).not.toBeNull();
-      // 3 chromatic RGB channels × 2 Voronoi scales = 6 voronoi2d shader calls (+ inner hash2d)
-      expect(countShaderCallNodes(mat.emissiveNode)).toBeGreaterThanOrEqual(6);
       if (name === "reefCausticsInnerWall") {
         expect(mat.transparent).toBe(true);
         expect(mat.opacityNode).toBe(materials.cameraRayFadeNode);
@@ -332,11 +333,35 @@ describe("createSharedTslMaterials chromatic Voronoi caustics and PBR map bindin
     },
   );
 
-  it("constructs MeshSSSNodeMaterial corals & swaying kelp, Snell's canopy, and god-rays", () => {
+  it("lights the Arena stone only where a wave is", () => {
     const materials = createSharedTslMaterials(PALETTE, HIGH);
-    expect(materials.coralSss).toBeInstanceOf(MeshSSSNodeMaterial);
-    expect(materials.kelpSway).toBeInstanceOf(MeshSSSNodeMaterial);
-    expect(materials.kelpSway.positionNode).not.toBeNull();
+    const glowAt = (x: number): number => {
+      const glow = evaluate(
+        materials.reefCausticsFloor.emissiveNode,
+        new Map<unknown, Value>([[positionWorld, [x, 0, 0]]]),
+      );
+      return typeof glow === "number" ? glow : Math.max(...glow);
+    };
+    materials.setReefPulses([]);
+    expect(glowAt(4)).toBe(0);
+    materials.setReefPulses([
+      { x: 0, z: 0, radius: 4, strength: 1, color: "#ffffff" },
+    ]);
+    expect(glowAt(4)).toBeGreaterThan(0.1);
+    expect(glowAt(0)).toBeLessThan(0.001);
+    materials.setReefPulses([]);
+    expect(glowAt(4)).toBe(0);
+    materials.dispose();
+  });
+
+  it("builds a swaying reef, effects, Snell's canopy, and god-rays", () => {
+    const materials = createSharedTslMaterials(PALETTE, HIGH);
+    expect(materials.reefFlora.positionNode).not.toBeNull();
+    expect(materials.reefSolid.positionNode).toBeNull();
+    expect(materials.fireball.positionNode).not.toBeNull();
+    expect(materials.fireball.alphaTest).toBeGreaterThan(0);
+    expect(materials.airBead.transparent).toBe(true);
+    expect(materials.toyGlow.emissiveNode).not.toBeNull();
     expect(materials.snellsWindowCanopy.transparent).toBe(true);
     expect(materials.godRayCurtain.transparent).toBe(true);
     expect(materials.finGossamerSss).toBeInstanceOf(MeshSSSNodeMaterial);
@@ -352,13 +377,8 @@ describe("createSharedTslMaterials chromatic Voronoi caustics and PBR map bindin
       countShaderCallNodes(materials.magmaCaldera.colorNode),
     ).toBeGreaterThanOrEqual(2);
 
-    // Balanced preset uses lightweight single-layer caustics and standard node materials
+    // Balanced preset uses standard node materials
     const balancedMats = createSharedTslMaterials(PALETTE, BALANCED);
-    expect(balancedMats.coralSss).toBeInstanceOf(MeshStandardNodeMaterial);
-    expect(balancedMats.coralSss).not.toBeInstanceOf(MeshSSSNodeMaterial);
-    expect(balancedMats.kelpSway).toBeInstanceOf(MeshStandardNodeMaterial);
-    expect(balancedMats.kelpSway).not.toBeInstanceOf(MeshSSSNodeMaterial);
-    expect(balancedMats.kelpSway.positionNode).not.toBeNull();
     expect(balancedMats.finGossamerSss).toBeInstanceOf(
       MeshStandardNodeMaterial,
     );
@@ -370,10 +390,6 @@ describe("createSharedTslMaterials chromatic Voronoi caustics and PBR map bindin
     expect(
       countShaderCallNodes(balancedMats.magmaCaldera.colorNode),
     ).toBeLessThan(countShaderCallNodes(materials.magmaCaldera.colorNode));
-    // Single caustic layer × 3 chromatic channels (+ shared inner hash2d) = 4 shader calls
-    expect(
-      countShaderCallNodes(balancedMats.reefCausticsFloor.emissiveNode),
-    ).toBe(4);
     balancedMats.dispose();
 
     // Updating across all canopy modes & reducedMotion freezes motion safely
@@ -387,7 +403,7 @@ describe("createSharedTslMaterials chromatic Voronoi caustics and PBR map bindin
     materials.dispose();
   });
 
-  it("binds procedural PBR maps and swaps volcanicBasalt on showcase_volcanic", () => {
+  it("binds the same cut stone in every biome", () => {
     const textures = createProceduralPbrTextureSet(4);
     const materials = createSharedTslMaterials(PALETTE, HIGH, textures);
 
@@ -402,9 +418,8 @@ describe("createSharedTslMaterials chromatic Voronoi caustics and PBR map bindin
 
     const volcanic = getModernThemePalette("showcase_volcanic");
     materials.update(1.2, volcanic, HIGH);
-    // The floor stays plain cut stone, without the lava cracks.
     expect(materials.reefCausticsFloor.map).toBe(textures.flagstone.map);
-    expect(materials.reefCausticsWall.map).toBe(textures.volcanicBasalt.map);
+    expect(materials.reefCausticsWall.map).toBe(textures.coralStone.map);
 
     materials.update(2.4, PALETTE, BALANCED);
     expect(materials.reefCausticsFloor.map).toBe(textures.flagstone.map);

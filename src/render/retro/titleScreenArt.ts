@@ -3,10 +3,8 @@ import {
   createStudioCanvas,
   downsampleStudioCanvas,
   drawEllipsoid3D,
-  fbm3,
   hexToRgbFloat,
   marbleField,
-  marbleGradient,
   mixRgb,
   shadeSurface3D,
   type Material3D,
@@ -44,11 +42,13 @@ interface TitleLetter {
 const STROKE_RADIUS = 12.4;
 /** How far the foam reaches past the letter strokes. */
 const FOAM_REACH = 17;
+/** Clear air bubbles in front of the letters. */
+const GLASS_BUBBLE_COUNT = 64;
 /** Offset of the shadow that the letters cast on the foam, and both on the seabed. */
 const SHADOW_OFFSET: Point = [5, 7];
 
 const backdropCache = new Map<string, PixelBuffer>();
-let cachedEmblem: PixelBuffer | null = null;
+const emblemCache = new Map<1 | 2, PixelBuffer>();
 let cachedFoamSpec: readonly TitleFoamBubbleSpec[] | null = null;
 let cachedLetters: readonly TitleLetter[] | null = null;
 
@@ -203,7 +203,8 @@ function getTitleLetters(): readonly TitleLetter[] {
 
 /** Vector from the nearest point on a letter's centre line to (x, y). */
 function offsetFromStroke(letter: TitleLetter, x: number, y: number): Point {
-  let best: Point = [Number.POSITIVE_INFINITY, 0];
+  let bestX = Number.POSITIVE_INFINITY;
+  let bestY = 0;
   let bestSq = Number.POSITIVE_INFINITY;
   for (const [[x0, y0], [x1, y1]] of letter.segments) {
     const dx = x1 - x0;
@@ -215,10 +216,11 @@ function offsetFromStroke(letter: TitleLetter, x: number, y: number): Point {
     const sq = ox * ox + oy * oy;
     if (sq < bestSq) {
       bestSq = sq;
-      best = [ox, oy];
+      bestX = ox;
+      bestY = oy;
     }
   }
-  return best;
+  return [bestX, bestY];
 }
 
 /** Distance from (x, y) to the nearest letter stroke's centre line, or `limit` if farther. */
@@ -278,7 +280,7 @@ export function getTitleFoamClusterSpec(): readonly TitleFoamBubbleSpec[] {
 export const TITLE_FOAM_BUBBLE_COUNT = getTitleFoamClusterSpec().length;
 
 /**
- * Render and cache the full-bleed Act 1 coral/starfish repeating seabed backdrop
+ * Render and cache the full-bleed Act 1 limestone and seashell repeating seabed backdrop
  * overlaid with a soft radial + bottom-menu vignette.
  */
 export function renderTitleBackdropBuffer(
@@ -325,8 +327,8 @@ export function renderTitleBackdropBuffer(
   return out;
 }
 
-const GOLD: RgbFloat = hexToRgbFloat("#FFC928");
-const ORANGE: RgbFloat = hexToRgbFloat("#FF8A0C");
+const GOLD: RgbFloat = hexToRgbFloat("#FFD824");
+const ORANGE: RgbFloat = hexToRgbFloat("#FF8E08");
 const VEIN: RgbFloat = hexToRgbFloat("#C94A06");
 const RUST: RgbFloat = hexToRgbFloat("#6A1602");
 
@@ -340,7 +342,7 @@ const LETTER_MATERIAL: Material3D = {
   shininess: 60,
 };
 
-/** Paint one letter as a round, marbled tube with the pitted skin of the baked sprites. */
+/** Paint one letter as a smooth, glossy balloon that runs from gold at the top to orange below. */
 function paintLetter(
   studio: StudioCanvas,
   letter: TitleLetter,
@@ -363,13 +365,18 @@ function paintLetter(
       if (flat >= 1) {
         continue;
       }
-      const u = x * 0.05;
-      const v = y * 0.05;
-      const marble = marbleField(u, v, 0.4, 1.7);
-      const [gx, gy] = marbleGradient(u, v, 0.4, 1.7);
-      const pits = fbm3(x * 0.42, y * 0.42, 3.1, 2) - 0.5;
-      const light = mixRgb(ORANGE, GOLD, clamp01(marble * 1.1 - ny * 0.25));
-      const base = mixRgb(light, VEIN, clamp01((0.16 - marble) * 4) * 0.7);
+      const u = x * 0.03;
+      const v = y * 0.03;
+      const marble = marbleField(u, v, 0.4, 1.2);
+      const down = clamp01(
+        (y - letter.minY) / Math.max(1, letter.maxY - letter.minY),
+      );
+      const light = mixRgb(
+        GOLD,
+        ORANGE,
+        clamp01(0.12 + down * 0.72 + ny * 0.2 + (marble - 0.5) * 0.35),
+      );
+      const base = mixRgb(light, VEIN, clamp01((down - 0.75) * 1.6) * 0.45);
       const [r, g, b] = shadeSurface3D(
         nx,
         ny,
@@ -378,19 +385,55 @@ function paintLetter(
         ny,
         0,
         LETTER_MATERIAL,
-        {
-          base,
-          bumpDx: gx * 0.05 + pits * 0.34,
-          bumpDy: gy * 0.05 + pits * 0.34,
-        },
+        { base },
       );
       // The side facing away from the light falls into real shadow, as on Pip.
-      const shade = 1 - clamp01((nx + ny) * 0.75 - 0.2) * 0.62 + pits * 0.16;
+      const shade = 1 - clamp01((nx + ny) * 0.75 - 0.2) * 0.55;
       const idx = (py * studio.width + px) * 4;
       studio.rgba[idx] = clamp01(r * shade);
       studio.rgba[idx + 1] = clamp01(g * shade);
       studio.rgba[idx + 2] = clamp01(b * shade);
       studio.rgba[idx + 3] = 1;
+    }
+  }
+}
+
+/** See-through air bubbles that rest on the letters. */
+function paintGlassBubbles(studio: StudioCanvas, ss: number): void {
+  for (let i = 0; i < GLASS_BUBBLE_COUNT; i += 1) {
+    const letters = getTitleLetters();
+    const letter = letters[i % letters.length];
+    if (letter === undefined) continue;
+    const roll = (salt: number): number => deterministicHash(i * 7 + salt);
+    const cx = letter.minX - 6 + roll(901) * (letter.maxX - letter.minX + 12);
+    const cy = letter.minY - 4 + roll(902) * (letter.maxY - letter.minY + 8);
+    const radius = 4 + roll(903) ** 2 * 12;
+    const reach = Math.ceil(radius * ss);
+    for (let oy = -reach; oy <= reach; oy += 1) {
+      for (let ox = -reach; ox <= reach; ox += 1) {
+        const px = Math.round(cx * ss) + ox;
+        const py = Math.round(cy * ss) + oy;
+        const q = Math.hypot(ox, oy) / (radius * ss);
+        if (
+          q >= 1 ||
+          px < 0 ||
+          py < 0 ||
+          px >= studio.width ||
+          py >= studio.height
+        ) {
+          continue;
+        }
+        const idx = (py * studio.width + px) * 4;
+        if ((studio.rgba[idx + 3] ?? 0) <= 0) continue;
+        const nx = ox / reach;
+        const ny = oy / reach;
+        const glint = clamp01(1.4 - Math.hypot(nx + 0.38, ny + 0.42) * 5.5);
+        const veil = 0.09 + 0.34 * q ** 5 + glint * 0.85;
+        for (let c = 0; c < 3; c += 1) {
+          const under = studio.rgba[idx + c] ?? 0;
+          studio.rgba[idx + c] = clamp01(under + (1 - under) * veil);
+        }
+      }
     }
   }
 }
@@ -418,7 +461,7 @@ function shadeFoamUnderLetters(studio: StudioCanvas, ss: number): void {
 }
 
 /** Put a soft shadow of the whole emblem behind it, so it sits on the seabed. */
-function addSeabedShadow(emblem: PixelBuffer): void {
+function addSeabedShadow(emblem: PixelBuffer, scale: number): void {
   const { width, height, data } = emblem;
   const alphaAt = (x: number, y: number): number =>
     x < 0 || y < 0 || x >= width || y >= height
@@ -430,7 +473,10 @@ function addSeabedShadow(emblem: PixelBuffer): void {
       let sum = 0;
       for (let oy = -4; oy <= 4; oy += 2) {
         for (let ox = -4; ox <= 4; ox += 2) {
-          sum += alphaAt(x - SHADOW_OFFSET[0] + ox, y - SHADOW_OFFSET[1] + oy);
+          sum += alphaAt(
+            x + (ox - SHADOW_OFFSET[0]) * scale,
+            y + (oy - SHADOW_OFFSET[1]) * scale,
+          );
         }
       }
       shadow[y * width + x] = (sum / 25) * 0.72;
@@ -451,27 +497,28 @@ function addSeabedShadow(emblem: PixelBuffer): void {
 }
 
 /**
- * Render and cache the 580×215 TIDE POPPERS emblem: marbled orange-gold bubble letters on a
- * dense foam of dark-purple/indigo micro-bubbles, with the grain, dark shadows and small
- * highlights of the baked sprites.
+ * Render and cache the 580×215 TIDE POPPERS emblem: glossy gold balloon letters on a dense
+ * foam of slate-violet micro-bubbles, with clear air bubbles in front. With `scale` 2 it has
+ * twice the pixels and no grain, for Modern, where nothing else on screen is pixelated.
  */
-export function renderTitleEmblemBuffer(): PixelBuffer {
-  if (cachedEmblem !== null) {
-    return cachedEmblem;
+export function renderTitleEmblemBuffer(scale: 1 | 2 = 1): PixelBuffer {
+  const cached = emblemCache.get(scale);
+  if (cached !== undefined) {
+    return cached;
   }
 
-  const ss = 2;
+  const ss = 2 * scale;
   const studio = createStudioCanvas(
     TITLE_EMBLEM_WIDTH * ss,
     TITLE_EMBLEM_HEIGHT * ss,
   );
 
   const foamColors: readonly (readonly [RgbFloat, RgbFloat])[] = [
-    [hexToRgbFloat("#4C2A94"), hexToRgbFloat("#120626")],
-    [hexToRgbFloat("#33228A"), hexToRgbFloat("#0B0522")],
-    [hexToRgbFloat("#6A34A6"), hexToRgbFloat("#1A0832")],
+    [hexToRgbFloat("#6C66B4"), hexToRgbFloat("#17123A")],
+    [hexToRgbFloat("#4B4C9C"), hexToRgbFloat("#0E0C2C")],
+    [hexToRgbFloat("#8A7CC4"), hexToRgbFloat("#221A44")],
   ];
-  const milk = hexToRgbFloat("#9A7BD6");
+  const milk = hexToRgbFloat("#B4AEE8");
   for (const [i, bubble] of getTitleFoamClusterSpec().entries()) {
     const [base, deep] = foamColors[bubble.shadeVariant] ?? [milk, milk];
     const r = bubble.radius * ss;
@@ -485,7 +532,7 @@ export function renderTitleEmblemBuffer(): PixelBuffer {
       material: {
         base,
         deep,
-        rim: hexToRgbFloat("#8E6AE0"),
+        rim: hexToRgbFloat("#B9B4F2"),
         rimPower: 3,
         rimStrength: 0.3,
         specular: 0.95,
@@ -494,11 +541,8 @@ export function renderTitleEmblemBuffer(): PixelBuffer {
       surfaceModifier: (ctx) => {
         // Each bubble gets its own swirl, like the marbled Bubbles of the Arena.
         const swirl = marbleField(ctx.x + i * 1.7, ctx.y, ctx.z, 1.5);
-        const pits = fbm3(ctx.x * 5 + i, ctx.y * 5, ctx.z * 5, 2) - 0.5;
         return {
           base: mixRgb(base, milk, clamp01(swirl * 1.3 - 0.55) * 0.6),
-          bumpDx: pits * 0.3,
-          bumpDy: pits * 0.3,
         };
       },
     });
@@ -507,15 +551,17 @@ export function renderTitleEmblemBuffer(): PixelBuffer {
   for (const letter of getTitleLetters()) {
     paintLetter(studio, letter, ss);
   }
+  paintGlassBubbles(studio, ss);
 
-  cachedEmblem = downsampleStudioCanvas(
+  const emblem = downsampleStudioCanvas(
     studio,
-    TITLE_EMBLEM_WIDTH,
-    TITLE_EMBLEM_HEIGHT,
-    14 / 255,
+    TITLE_EMBLEM_WIDTH * scale,
+    TITLE_EMBLEM_HEIGHT * scale,
+    scale === 1 ? 14 / 255 : 0,
   );
-  addSeabedShadow(cachedEmblem);
-  return cachedEmblem;
+  addSeabedShadow(emblem, scale);
+  emblemCache.set(scale, emblem);
+  return emblem;
 }
 
 /**

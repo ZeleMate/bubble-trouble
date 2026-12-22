@@ -15,6 +15,8 @@ Switch between **Retro** (borderless `640 × 480` 1996 pre-rendered pixel-arcade
 | ![Modern Classic](docs/screenshots/modern-classic.jpg) | ![Modern Kraken](docs/screenshots/modern-kraken.jpg) |
 | **Modern (3D Raised View)** | **Modern (3D Showcase Boss)** |
 
+![A Dynamite blast in Modern: a fireball, a crushed Enemy and a score popup](docs/screenshots/modern-action.jpg)
+
 <details>
 <summary>Retro Acts & Showcase Gallery</summary>
 
@@ -43,7 +45,8 @@ Switch between **Retro** (borderless `640 × 480` 1996 pre-rendered pixel-arcade
 
 - **12-Level Classic Campaign (4 Acts)**: Dense `16 × 11` **Bubble** mazes across 4 themed **Acts** (`act1_shallows`, `act2_coral`, `act3_kelp`, `act4_abyss`), 4 **Enemy** archetypes (**Drift Urchin**, **Pinch Crab**, **Ink Squid**, **Volt Jelly**), 4 **Bounce Tiers** (Clear `0`, Blue `1`, Purple `2`, Gold `3`), **Dynamite** (Standard and Super) cascades, **Jewel Fusion**, rising **Drifters** (Freeze, Invisibility, and **PEARL** 1-Up letters), and multi-kill **Bonus Multiplier** (`×1`–`×5`).
 - **3 Showcase Levels**: Opt-in modernized **Arenas** adding directional **Currents** (drifting swimmers and deflecting perpendicular sliding **Bubbles**) and a 3-phase **Abyssal Kraken** boss encounter, playable under either renderer.
-- **Dual Renderers & Frameless Editorial HUD**: Live **Retro** ↔ **Modern** switching. **Retro** pairs Ray Dream-style `40 × 40` supersampled sprites with seamless `256 × 256` seabed tiles, in-canvas rainbow marker HUD, and 1996 starburst/star-scatter VFX. **Modern** brings WebGPU/TSL sunlit water, procedural PMREM IBL & Voronoi caustics, sunken cathedral colossi & living reef biomes, solid pearl **Bubbles**, sculpted bio-luminous actors animated with `AnimationMixer`, a raised `40°` default camera, a panoramic `18°` 3rd-person camera with `Q`/`E` orbit, kinetic shockwaves/scorch/cavitation VFX, a frameless editorial HUD, and an Astrolabe Reef Radar with viewport edge threat flares.
+- **Dual Renderers & Frameless Editorial HUD**: Live **Retro** ↔ **Modern** switching. **Retro** pairs Ray Dream-style `40 × 40` supersampled sprites with seamless `256 × 256` seabed tiles, in-canvas rainbow marker HUD, and 1996 starburst/star-scatter VFX. **Modern** brings WebGPU/TSL sunlit water with traced caustics, sunken ruins in a dense coral reef that sways with every big hit, solid pearl **Bubbles**, sculpted bio-luminous actors animated with `AnimationMixer`, a raised `40°` default camera, a panoramic `18°` 3rd-person camera with `Q`/`E` orbit, kinetic shockwaves/scorch/cavitation VFX, a frameless editorial HUD, and an Astrolabe Reef Radar with viewport edge threat flares.
+- **Made to Be Fun**: crushed **Enemies** go flat and tumble away, doomed ones panic, **Pip** hops and grins after a good hit, **Dynamite** rolls out real fireballs, and every cleared **Level** ends in a party. All of it is presentation, so **Replays** stay deterministic.
 - **Dual Procedural Web Audio**: Swaps `RetroSoundBank` (chiptune motifs + SFX) ↔ `ModernSoundBank` (camera-relative stereo panning, procedural `ConvolverNode` reverb, reactive stingers, and `~300 ms` crossfades).
 - **Deterministic Simulation & Replays**: Pure 60 Hz simulation core (`src/sim/`, zero DOM or Node imports), synchronous 64-bit FNV-1a state hashing, and exportable/importable RLE **Replays** with `1×` / `2×` / `4×` playback.
 - **OpenRouter Agent Run**: Prompt-driven LLM gameplay behind a localhost-only Vite BFF proxy (`src/server/agentProxy.ts`), offering **Tactical** (pause-on-think) and **Arcade Live** pacing, editable **Strategy Prompts**, `reasoning_effort` selection, USD spend caps, and instant mid-**Run** **Take Over (Human)**.

@@ -7,6 +7,23 @@ import type {
 } from "./vfxPlanner3d.js";
 
 const TAU = Math.PI * 2;
+/** A quarter turn is all but done after three of these, well within one tile of swimming. */
+const TURN_TAU_SEC = 0.04;
+
+/** Turn the short way round from one heading toward another. */
+export function turnToward(
+  current: number,
+  target: number,
+  dtSec: number,
+): number {
+  const gap = Math.atan2(
+    Math.sin(target - current),
+    Math.cos(target - current),
+  );
+  // Straight behind, both ways are equally short. Always take the same one.
+  const delta = gap < -Math.PI + 1e-6 ? Math.PI : gap;
+  return current + delta * (1 - Math.exp(-Math.max(0, dtSec) / TURN_TAU_SEC));
+}
 
 /** Periodic natural blink (returns eyelid opening multiplier in [0.06, 1]). */
 function blinkOpening(
@@ -29,6 +46,31 @@ function blinkOpening(
  * glances, puffed-cheek push, swim banking, and celebratory barrel roll.
  */
 export function planPipCastPose(
+  pip: PlannedPip3d,
+  elapsedSec: number,
+  suppressMotion: boolean,
+): Partial<CastPose> {
+  const pose = planPipMood(pip, elapsedSec, suppressMotion);
+  if (pip.cheer <= 0 || suppressMotion || pip.animState === "dying") {
+    return pose;
+  }
+  // A big open grin and wide eyes, mixed over whatever Pip is doing.
+  const cheer = pip.cheer;
+  const toward = (from: number | undefined, to: number): number =>
+    (from ?? 0) + (to - (from ?? 0)) * cheer;
+  return {
+    ...pose,
+    amplitude: toward(pose.amplitude, 1.3),
+    lid: toward(pose.lid, 1),
+    lidTilt: toward(pose.lidTilt, 0.3),
+    mouth: toward(pose.mouth, 1),
+    puff: toward(pose.puff, 0.2),
+    gazeY: toward(pose.gazeY, 0.2),
+    squash: toward(pose.squash, 0.1 * Math.sin(elapsedSec * 21)),
+  };
+}
+
+function planPipMood(
   pip: PlannedPip3d,
   elapsedSec: number,
   suppressMotion: boolean,
@@ -149,6 +191,19 @@ export function planEnemyCastPose(
 ): Partial<CastPose> {
   const t = enemy.animPhase;
 
+  if (enemy.lifecycle === "eliminated") {
+    return {
+      heading: 0,
+      phase: (t * 3) % 1,
+      amplitude: 1.2,
+      lid: 1,
+      lidTilt: 0.5,
+      mouth: 1,
+      raise: 0.9,
+      scale: 1,
+    };
+  }
+
   if (enemy.lifecycle === "trapped") {
     const panic = enemy.trappedWarning ? 1.5 : 1;
     return {
@@ -183,6 +238,22 @@ export function planEnemyCastPose(
   const telegraph = enemy.telegraphKind;
   const intensity = enemy.telegraphIntensity;
   const activeAmp = suppressMotion ? 0 : 1;
+
+  if (enemy.dread > 0 && telegraph === null && !suppressMotion) {
+    // Wide eyes, open mouth, trembling: it sees the Bubble coming.
+    return {
+      heading: 0,
+      phase: (t * (1.6 + enemy.dread * 1.6)) % 1,
+      amplitude: 1.1,
+      lid: 1,
+      lidTilt: 0.45,
+      mouth: 0.6 + 0.4 * enemy.dread,
+      raise: 0.5 * enemy.dread,
+      squash: -0.12 * enemy.dread,
+      roll: Math.sin(t * 46) * 0.1 * enemy.dread,
+      scale: 1,
+    };
+  }
 
   switch (enemy.archetype) {
     case "urchin":

@@ -1,6 +1,6 @@
 import type { LevelTheme } from "../../sim/index.js";
-import { isWithinThirdPersonReach } from "./cameraPlanner.js";
-import { getModernThemePalette, type ModernThemePalette } from "./palette3d.js";
+import type { ModernThemePalette } from "./palette3d.js";
+import { seabedHeight } from "./seabedTerrain.js";
 
 export interface FlagstoneVariation {
   readonly dy: number;
@@ -40,34 +40,6 @@ export interface PlannedArch3d {
   readonly height: number;
 }
 
-export interface PlannedStrataLedge3d {
-  readonly x: number;
-  readonly yTop: number;
-  readonly z: number;
-  readonly scaleXZ: number;
-  readonly scaleY: number;
-  readonly yaw: number;
-}
-
-export interface PlannedReefProp3d {
-  readonly x: number;
-  readonly y: number;
-  readonly z: number;
-  readonly scale: number;
-  readonly yaw: number;
-  readonly tint: string;
-}
-
-export interface PlannedKelp3d {
-  readonly x: number;
-  readonly y: number;
-  readonly z: number;
-  readonly height: number;
-  readonly widthScale: number;
-  readonly yaw: number;
-  readonly tint: string;
-}
-
 export interface PlannedGodRay3d {
   readonly x: number;
   readonly y: number;
@@ -80,12 +52,6 @@ export interface CathedralEnvironmentLayout {
   readonly theme: LevelTheme;
   readonly columns: readonly PlannedColumn3d[];
   readonly arches: readonly PlannedArch3d[];
-  readonly strataLedges: readonly PlannedStrataLedge3d[];
-  readonly staghornCorals: readonly PlannedReefProp3d[];
-  readonly tableCorals: readonly PlannedReefProp3d[];
-  readonly anemones: readonly PlannedReefProp3d[];
-  readonly pearlClams: readonly PlannedReefProp3d[];
-  readonly kelpCurtains: readonly PlannedKelp3d[];
   readonly godRays: readonly PlannedGodRay3d[];
 }
 
@@ -98,9 +64,14 @@ export interface PlannedWildlifeActor3d {
   readonly scale: number;
 }
 
+export interface PlannedReefFish3d extends PlannedWildlifeActor3d {
+  /** Fish of one school share a colour. */
+  readonly school: number;
+}
+
 export interface PlannedDistantWildlife3d {
   readonly mantas: readonly PlannedWildlifeActor3d[];
-  readonly reefFish: readonly PlannedWildlifeActor3d[];
+  readonly reefFish: readonly PlannedReefFish3d[];
 }
 
 export interface PlannedPlanktonMote3d {
@@ -128,34 +99,6 @@ export const SANCTUARY_BRAZIER_COORDS: readonly {
   { x: -8.85, y: 0.24, z: 6.35 },
   { x: 8.85, y: 0.24, z: 6.35 },
 ]);
-
-/** Room between the third-person camera and anything tall enough to hide Pip. */
-const LENS_CLEARANCE = 1.2;
-/** Scenery the camera can pass over stays below this height. */
-const LOW_SCENERY_TOP = 0.2;
-/** Heights of the reef models at scale 1. */
-const STAGHORN_HEIGHT = 1.45;
-const TABLE_CORAL_HEIGHT = 1.05;
-const ANEMONE_HEIGHT = 0.75;
-const CLAM_HEIGHT = 0.95;
-
-/** Shrink a reef model that the third-person camera can pass over. */
-function clearOfLens(
-  x: number,
-  yBase: number,
-  z: number,
-  modelHeight: number,
-  scale: number,
-): number {
-  return isWithinThirdPersonReach(x, z, LENS_CLEARANCE)
-    ? Math.min(scale, (LOW_SCENERY_TOP - yBase) / modelHeight)
-    : scale;
-}
-
-/** The corner of the seabed behind the Reef Radar in the raised view. */
-function isBehindRadar(x: number, z: number): boolean {
-  return x > 5 && z > 4;
-}
 
 function hashUnit(a: number, b: number, seed: number): number {
   let h =
@@ -292,12 +235,14 @@ export function planSanctuaryBraziers(
   });
 }
 
+/** How deep a column has sunk into the sand. */
+const COLUMN_SINK = 0.35;
+
 const layoutCache = new Map<LevelTheme, CathedralEnvironmentLayout>();
 
 /**
- * Deterministically plan the 360° sunken cathedral colonnades, broken arches,
- * tiered reef strata ledges, seated biome flora, swaying kelp curtains, and angled
- * god-ray curtains surrounding all 4 sides of the 16 × 11 dais.
+ * Deterministically plan the ruins on all 4 sides of the 16 × 11 dais: colonnades, arches
+ * between them, and shafts of sunlight. `planReef` plans what lives among them.
  */
 export function planCathedralEnvironment(
   theme: LevelTheme,
@@ -307,17 +252,10 @@ export function planCathedralEnvironment(
     return cached;
   }
 
-  const palette = getModernThemePalette(theme);
   const seed = themeSeedOffset(theme);
 
   const columns: PlannedColumn3d[] = [];
   const arches: PlannedArch3d[] = [];
-  const strataLedges: PlannedStrataLedge3d[] = [];
-  const staghornCorals: PlannedReefProp3d[] = [];
-  const tableCorals: PlannedReefProp3d[] = [];
-  const anemones: PlannedReefProp3d[] = [];
-  const pearlClams: PlannedReefProp3d[] = [];
-  const kelpCurtains: PlannedKelp3d[] = [];
   const godRays: PlannedGodRay3d[] = [];
 
   // 1. Inner colonnade ring (14 soaring/broken columns surrounding all 4 sides)
@@ -344,7 +282,7 @@ export function planCathedralEnvironment(
         : 12.2 + hashUnit(i, 4, seed) * 4.2;
     const col: PlannedColumn3d = {
       x,
-      yBase: -4.2,
+      yBase: seabedHeight(x, z) - COLUMN_SINK,
       z,
       radius: 0.72 + hashUnit(i, 5, seed) * 0.24,
       height,
@@ -374,7 +312,7 @@ export function planCathedralEnvironment(
           : 16.5 + hashUnit(i, 13, seed) * 5.8;
     columns.push({
       x,
-      yBase: -4.4,
+      yBase: seabedHeight(x, z) - COLUMN_SINK,
       z,
       radius: 0.92 + hashUnit(i, 14, seed) * 0.34,
       height,
@@ -402,154 +340,7 @@ export function planCathedralEnvironment(
     }
   }
 
-  // 4. Tiered reef/basalt strata ledges encircling all 4 sides outside the dais
-  const ledgeCount = 22;
-  for (let i = 0; i < ledgeCount; i += 1) {
-    const angle = (i / ledgeCount) * Math.PI * 2 + 0.08;
-    const ring = i % 2 === 0 ? 0 : 1;
-    const rx = ring === 0 ? 11.4 : 18.8;
-    const rz = ring === 0 ? 8.4 : 15.2;
-    const jitter = 0.92 + hashUnit(i, 31, seed) * 0.2;
-    const x = Math.cos(angle) * rx * jitter;
-    const z = Math.sin(angle) * rz * jitter;
-    const yTop =
-      ring === 0
-        ? -1.35 + hashUnit(i, 32, seed) * 0.45
-        : -2.45 + hashUnit(i, 33, seed) * 1.1;
-    const scaleXZ = 1.85 + hashUnit(i, 34, seed) * 1.35;
-    const scaleY = 1.2 + hashUnit(i, 35, seed) * 0.9;
-    strataLedges.push({
-      x,
-      yTop,
-      z,
-      scaleXZ,
-      scaleY,
-      yaw: hashUnit(i, 36, seed) * Math.PI * 2,
-    });
-  }
-
-  // 5. Biome-specific living reef flora seated cleanly on ledge top crests (y = ledge.yTop)
-  const isVolcanic = theme === "showcase_volcanic";
-  const isKelpHeavy = theme === "act3_kelp";
-  const isCoralGarden = theme === "act1_shallows" || theme === "act2_coral";
-  const isAbyssOrBiolum = theme === "act4_abyss" || theme === "showcase_biolum";
-
-  for (let i = 0; i < strataLedges.length; i += 1) {
-    const ledge = strataLedges[i];
-    if (ledge === undefined || isBehindRadar(ledge.x, ledge.z)) continue;
-
-    const r1 = hashUnit(i, 41, seed);
-    const r2 = hashUnit(i, 42, seed);
-    const ox = Math.cos(r1 * Math.PI * 2) * ledge.scaleXZ * 0.24;
-    const oz = Math.sin(r1 * Math.PI * 2) * ledge.scaleXZ * 0.24;
-
-    if (!isVolcanic && (isCoralGarden || i % 2 === 0)) {
-      staghornCorals.push({
-        x: ledge.x + ox,
-        y: ledge.yTop,
-        z: ledge.z + oz,
-        scale: clearOfLens(
-          ledge.x + ox,
-          ledge.yTop,
-          ledge.z + oz,
-          STAGHORN_HEIGHT,
-          (isCoralGarden ? 0.95 : 0.72) + r2 * 0.65,
-        ),
-        yaw: r1 * Math.PI * 2,
-        tint: lerpHex(
-          palette.colonnadeColor,
-          palette.coralPrimary,
-          0.72 + r2 * 0.2,
-        ),
-      });
-    }
-
-    if (!isVolcanic && (isCoralGarden || i % 3 === 1)) {
-      tableCorals.push({
-        x: ledge.x - ox * 0.85,
-        y: ledge.yTop,
-        z: ledge.z - oz * 0.85,
-        scale: clearOfLens(
-          ledge.x - ox * 0.85,
-          ledge.yTop,
-          ledge.z - oz * 0.85,
-          TABLE_CORAL_HEIGHT,
-          0.5 + hashUnit(i, 43, seed) * 0.36,
-        ),
-        yaw: hashUnit(i, 44, seed) * Math.PI * 2,
-        tint: lerpHex(
-          palette.colonnadeColor,
-          palette.coralPrimary,
-          0.58 + r1 * 0.16,
-        ),
-      });
-    }
-
-    if (isAbyssOrBiolum || i % 2 === 1 || (isVolcanic && i % 4 === 0)) {
-      anemones.push({
-        x: ledge.x + ox * 0.5,
-        y: ledge.yTop,
-        z: ledge.z - oz * 0.5,
-        scale: clearOfLens(
-          ledge.x + ox * 0.5,
-          ledge.yTop,
-          ledge.z - oz * 0.5,
-          ANEMONE_HEIGHT,
-          (isAbyssOrBiolum ? 0.9 : 0.68) + r2 * 0.55,
-        ),
-        yaw: r2 * Math.PI * 2,
-        tint: palette.coralAccent,
-      });
-    }
-
-    if (
-      (theme === "act1_shallows" ||
-        theme === "showcase_biolum" ||
-        theme === "act2_coral") &&
-      i % 4 === 0
-    ) {
-      pearlClams.push({
-        x: ledge.x - ox * 0.4,
-        y: ledge.yTop,
-        z: ledge.z + oz * 0.4,
-        scale: clearOfLens(
-          ledge.x - ox * 0.4,
-          ledge.yTop,
-          ledge.z + oz * 0.4,
-          CLAM_HEIGHT,
-          0.8 + r1 * 0.45,
-        ),
-        yaw: Math.atan2(-ledge.z, -ledge.x) + (r2 - 0.5) * 0.5,
-        tint: lerpHex(palette.colonnadeColor, palette.coralAccent, 0.35),
-      });
-    }
-
-    // Kelp is too tall for the camera's path, so it only grows on the outer ledges.
-    const kelpCopies =
-      isVolcanic || ledge.z > 6 ? 0 : isKelpHeavy ? 3 : i % 4 === 1 ? 2 : 1;
-    for (let k = 0; k < kelpCopies; k += 1) {
-      const kAngle = hashUnit(i, 51 + k, seed) * Math.PI * 2;
-      const kRad = ledge.scaleXZ * (0.28 + k * 0.16);
-      const x = ledge.x + Math.cos(kAngle) * kRad;
-      const z = ledge.z + Math.sin(kAngle) * kRad;
-      if (isWithinThirdPersonReach(x, z, LENS_CLEARANCE)) continue;
-      kelpCurtains.push({
-        x,
-        y: ledge.yTop,
-        z,
-        height: (isKelpHeavy ? 5.2 : 3.4) + hashUnit(i, 61 + k, seed) * 3.2,
-        widthScale: 0.85 + hashUnit(i, 71 + k, seed) * 0.55,
-        yaw: kAngle,
-        tint: lerpHex(
-          palette.kelpColor,
-          palette.coralAccent,
-          hashUnit(i, 81 + k, seed) * 0.25,
-        ),
-      });
-    }
-  }
-
-  // 6. Shafts of sunlight around all four sides. They fan out from the bright window
+  // 4. Shafts of sunlight around all four sides. They fan out from the bright window
   // overhead, and turn to face the camera (see `aimGodRay`).
   for (let i = 0; i < 8; i += 1) {
     const angle = (i / 8) * Math.PI * 2 + 0.35;
@@ -567,12 +358,6 @@ export function planCathedralEnvironment(
     theme,
     columns,
     arches,
-    strataLedges,
-    staghornCorals,
-    tableCorals,
-    anemones,
-    pearlClams,
-    kelpCurtains,
     godRays,
   };
   layoutCache.set(theme, layout);
@@ -619,6 +404,14 @@ export function aimGodRay(
     opening: Math.min(1, Math.max(0, (beyondMiddle + 0.25) / 0.4)),
   };
 }
+
+/** Schools of fish, spread around the lane. The small ones swim closest to the reef. */
+const SCHOOLS = Object.freeze([
+  { count: 26, pace: 0.13, height: 2.1, size: 1.05 },
+  { count: 20, pace: 0.105, height: 3.7, size: 1.5 },
+  { count: 30, pace: 0.15, height: 1.5, size: 0.8 },
+  { count: 16, pace: 0.12, height: 5.2, size: 1.25 },
+]);
 
 const WILDLIFE_SCARE_SEC = 2.5;
 /** Shapes the scare: a quick start and a slow return. */
@@ -673,28 +466,35 @@ export function planDistantWildlife(
     });
   }
 
-  const reefFish: PlannedWildlifeActor3d[] = [];
-  for (let i = 0; i < 24; i += 1) {
-    const school = i < 12 ? 0 : 1;
-    const member = i % 12;
-    // A loose, tapered school: ranks behind the leader, wider in the middle.
-    const rank = Math.floor((member + 1) / 3);
-    const side = ((member + 1) % 3) - 1;
-    const angle = t * (0.13 + school * 0.03) - rank * 0.055 + school * Math.PI;
-    const spread =
-      side * (0.55 + (hashUnit(member, school, 211) - 0.5) * 0.5) +
-      safeScare * side * 1.4;
-    const lift =
-      (hashUnit(member, school, 223) - 0.5) * 1.3 +
-      Math.sin(t * 1.3 + member * 0.7) * 0.12;
-    reefFish.push({
-      x: Math.cos(angle) * (WILDLIFE_LANE_X - 0.6 + spread),
-      y: 2.3 + school * 1.5 + lift,
-      z: Math.sin(angle) * (WILDLIFE_LANE_Z - 0.6 + spread),
-      yaw: laneHeading(angle),
-      roll: 0,
-      scale: 0.95 + hashUnit(member, school, 227) * 0.5,
-    });
+  const reefFish: PlannedReefFish3d[] = [];
+  for (const [school, { count, pace, height, size }] of SCHOOLS.entries()) {
+    for (let member = 0; member < count; member += 1) {
+      // A loose, tapered school: ranks behind the leader, wider in the middle.
+      const rank = Math.floor((member + 2) / 4);
+      const side = ((member + 2) % 4) - 1.5;
+      const angle =
+        t * pace -
+        rank * 0.042 -
+        hashUnit(member, school, 241) * 0.02 +
+        (school / SCHOOLS.length) * Math.PI * 2;
+      const taper = Math.sin((Math.PI * (rank + 1)) / (count / 4 + 2));
+      const spread =
+        side *
+          (0.34 + 0.3 * taper + (hashUnit(member, school, 211) - 0.5) * 0.3) +
+        safeScare * side * 0.9;
+      const lift =
+        (hashUnit(member, school, 223) - 0.5) * (0.7 + 1.5 * taper) +
+        Math.sin(t * 1.3 + member * 0.7) * 0.12;
+      reefFish.push({
+        school,
+        x: Math.cos(angle) * (WILDLIFE_LANE_X - 0.6 + spread),
+        y: height + lift + safeScare * 0.6,
+        z: Math.sin(angle) * (WILDLIFE_LANE_Z - 0.6 + spread),
+        yaw: laneHeading(angle),
+        roll: 0,
+        scale: size * (0.8 + hashUnit(member, school, 227) * 0.45),
+      });
+    }
   }
 
   return { mantas, reefFish };

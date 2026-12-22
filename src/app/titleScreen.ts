@@ -19,6 +19,7 @@ import {
   renderTitleBackdropBuffer,
   renderTitleEmblemBuffer,
 } from "../render/retro/titleScreenArt.js";
+import { canLetter, createMarkerLettering } from "./markerLettering.js";
 
 export type TitleMenuActionId =
   "classic" | "showcase" | "replay" | "agent" | "settings" | "controls";
@@ -249,6 +250,9 @@ export function mountTitleScreen(
 ): TitleScreenHandle {
   const doc = container.ownerDocument;
   const callbacks = options.callbacks ?? {};
+  // In Modern the live reef shows behind the title, so nothing is painted over it.
+  const showsReef = options.variant === "modern";
+  const emblemScale = showsReef ? 2 : 1;
   let visible = false;
   let reducedMotion = options.reducedMotion ?? false;
   let controlsOpen = false;
@@ -279,8 +283,8 @@ export function mountTitleScreen(
 
   const overlay = createTitleEl(doc, "div", "title-overlay");
   const emblemCanvas = createTitleEl(doc, "canvas", "title-emblem-canvas");
-  emblemCanvas.width = TITLE_EMBLEM_WIDTH;
-  emblemCanvas.height = TITLE_EMBLEM_HEIGHT;
+  emblemCanvas.width = TITLE_EMBLEM_WIDTH * emblemScale;
+  emblemCanvas.height = TITLE_EMBLEM_HEIGHT * emblemScale;
   emblemCanvas.setAttribute("data-testid", "title-emblem");
   emblemCanvas.setAttribute("aria-label", "Tide Poppers");
 
@@ -308,6 +312,11 @@ export function mountTitleScreen(
     star.setAttribute("aria-hidden", "true");
     const label = createTitleEl(doc, "span", "title-menu-label", item.label);
     btn.append(star, label);
+    if (canLetter(item.label)) {
+      // The drawing replaces the text on screen; the text stays for screen readers.
+      label.classList.add("title-menu-label--read-only");
+      btn.append(createMarkerLettering(doc, item.label));
+    }
     buttons.push(btn);
     if (item.column === 0) {
       leftCol.append(btn);
@@ -377,7 +386,7 @@ export function mountTitleScreen(
   let seabedBackdropCanvas: HTMLCanvasElement | null = null;
   let disposed = false;
 
-  if (typeof Image !== "undefined") {
+  if (!showsReef && typeof Image !== "undefined") {
     void loadSeabedTile("act1_shallows", {
       onWarning: (message) => {
         if (!disposed) {
@@ -474,10 +483,10 @@ export function mountTitleScreen(
   const drawCanvas = (): void => {
     needsRedraw = false;
     if (!emblemPainted && emblemCtx !== null) {
-      const emblem = resolveBufferCanvas(renderTitleEmblemBuffer());
+      const emblem = resolveBufferCanvas(renderTitleEmblemBuffer(emblemScale));
       if (emblem !== null) {
         emblemCtx.imageSmoothingEnabled = false;
-        emblemCtx.clearRect(0, 0, TITLE_EMBLEM_WIDTH, TITLE_EMBLEM_HEIGHT);
+        emblemCtx.clearRect(0, 0, emblemCanvas.width, emblemCanvas.height);
         emblemCtx.drawImage(emblem, 0, 0);
         emblemPainted = true;
       }
@@ -488,20 +497,24 @@ export function mountTitleScreen(
     ctx.imageSmoothingEnabled = false;
     ctx.clearRect(0, 0, LOGICAL_CANVAS_WIDTH, LOGICAL_CANVAS_HEIGHT);
 
-    const backdrop =
-      getCustomSeabedBackdrop() ??
-      resolveBufferCanvas(
-        renderTitleBackdropBuffer(LOGICAL_CANVAS_WIDTH, LOGICAL_CANVAS_HEIGHT),
-      );
+    const backdrop = showsReef
+      ? null
+      : (getCustomSeabedBackdrop() ??
+        resolveBufferCanvas(
+          renderTitleBackdropBuffer(
+            LOGICAL_CANVAS_WIDTH,
+            LOGICAL_CANVAS_HEIGHT,
+          ),
+        ));
     if (backdrop !== null) {
       ctx.drawImage(backdrop, 0, 0);
     }
 
     if (!reducedMotion) {
-      for (const air of planRisingAirBubbles(
-        ambientFrames,
-        LOGICAL_CANVAS_HEIGHT,
-      )) {
+      const airBubbles = showsReef
+        ? []
+        : planRisingAirBubbles(ambientFrames, LOGICAL_CANVAS_HEIGHT);
+      for (const air of airBubbles) {
         const airImg = resolveBufferCanvas(
           getAmbientBubbleBuffer(air.diameterPx, air.wobbleStep),
         );

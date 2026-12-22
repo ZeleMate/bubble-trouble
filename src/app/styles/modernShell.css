@@ -975,16 +975,27 @@
   position: absolute;
   inset: 0;
   z-index: 2;
+  /* The reef shows through. The shade keeps the yellow menu readable over it. */
+  background:
+    linear-gradient(180deg, rgba(3, 20, 42, 0.6), transparent) top / 100% 96px
+      no-repeat,
+    radial-gradient(
+      ellipse 46% 27% at 50% 64%,
+      rgba(2, 22, 46, 0.66),
+      rgba(2, 22, 46, 0.5) 50%,
+      transparent 100%
+    );
 }
 
 .title-screen--modern .title-overlay {
-  padding: clamp(64px, 11vh, 96px) clamp(24px, 5vw, 64px) 24px;
+  padding: clamp(48px, 7vh, 72px) clamp(24px, 5vw, 64px) 17vh;
   justify-content: center;
   gap: clamp(18px, 3.2vh, 34px);
 }
 
 .title-screen--modern .title-emblem-canvas {
-  width: min(86vw, 640px);
+  width: min(86vw, 92vh, 860px);
+  image-rendering: auto;
 }
 
 .title-screen--modern .title-menu-grid {
@@ -992,14 +1003,19 @@
   gap: clamp(10px, 2vh, 18px) clamp(28px, 6vw, 64px);
 }
 
-.title-screen--modern .title-menu-btn {
-  font-size: clamp(19px, 2.8vw, 28px);
+.title-screen--modern .marker-lettering {
+  height: clamp(26px, 6.4vh, 58px);
 }
 
 .title-screen--modern .title-plaque {
+  /* At the bottom edge, so that Pip can be seen under the menu. */
+  position: absolute;
+  bottom: clamp(8px, 1.8vh, 18px);
   border-radius: 999px;
-  padding: 7px 20px;
+  padding: 8px 22px;
+  font-family: inherit;
   font-size: 11px;
+  font-weight: 600;
 }
 
 .modern-shell--title-open .modern-stats-editorial,

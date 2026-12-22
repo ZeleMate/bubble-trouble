@@ -153,7 +153,7 @@ function addNautilusShell(
     const groove = 0.48 + 0.52 * smoothstep(0.12, 0.78, seam);
     return {
       height: ground + 2.4 + radius * 0.44 * dome * groove + bands * 0.4,
-      tint: 0.7 + 0.34 * groove + 0.18 * bands,
+      tint: 0.85 + 0.42 * groove + 0.2 * bands,
     };
   });
 }
@@ -196,7 +196,7 @@ function addScallopShell(
         2.2 +
         radius * 0.38 * radialArch * (0.64 + 0.36 * flute) +
         growthRing * 0.45,
-      tint: 0.78 + 0.32 * flute - 0.08 * (1 - growthRing),
+      tint: 1.25 + 0.5 * flute - 0.1 * (1 - growthRing),
     };
   });
 }
@@ -204,7 +204,7 @@ function addScallopShell(
 /** Grainy teal limestone reef with coiled nautilus & fluted scallop shells. */
 function act1Shallows(): SeabedScene {
   const relief = createRelief(
-    createRock(4, 107, { depth: 15, rough: 0.65 }),
+    createRock(3, 107, { depth: 15, rough: 1.3 }),
     createStoneTint(113, 0.22, 4),
   );
   // Coiled warm sandy-amber nautilus shells nestled on reef shelves
@@ -227,15 +227,26 @@ function act1Shallows(): SeabedScene {
     relief,
     ramps: [
       // Deep oceanic teal limestone rock with shimmering aqua caustic highlights
-      ramp("#04151d", "#0b2c39", "#154a5a", "#246c7c", "#4296a4", "#8ce2e6"),
+      ramp(
+        "#08131a",
+        "#162a31",
+        "#26444c",
+        "#3a606a",
+        "#4b828c",
+        "#5cb4bc",
+        "#9aeef0",
+      ),
       // Warm sandy-ochre & cream nautilus shell
       ramp("#1a120a", "#523b20", "#966f3e", "#cca062", "#ecd09c", "#faf0d8"),
       // Pearl-ivory & soft sand-slate fluted scallop shell
       ramp("#101e24", "#32525a", "#668b90", "#9ebcb8", "#cfe0da", "#f0f6f2"),
     ],
-    caustics: createCaustics(4, 131, 2.2, 0.048),
-    tones: [0.08, 0.2, 0.36],
-    shoulder: 0.27,
+    caustics: createCaustics(4, 131, 1.2, 0.024),
+    // Thin bright lines, as sunlight draws them through moving water
+    glow: createCaustics(4, 131, 0.36, 0.015),
+    glowColor: hex("#74e4e8"),
+    tones: [0.085, 0.215, 0.33],
+    shoulder: 0.275,
     grain: 0.16,
   };
 }
@@ -277,7 +288,7 @@ function addVentCluster(
 /** Scarlet volcanic basalt reef with clustered bronze-amber hydrothermal vents. */
 function act2Coral(): SeabedScene {
   const relief = createRelief(
-    createRock(3, 211, { depth: 15, rough: 0.5 }),
+    createRock(4, 211, { depth: 8, rough: 0.42 }),
     createStoneTint(219, 0.25, 3),
   );
   scatter(7, 66, 29).forEach(({ x, y }, i) => {
@@ -286,13 +297,13 @@ function act2Coral(): SeabedScene {
   return {
     relief,
     ramps: [
-      ramp("#1c010a", "#66020c", "#d2060e", "#fc2414", "#ff7450", "#ffb48c"),
+      ramp("#1c0006", "#6a0406", "#b80a08", "#e01606", "#f6300c", "#ff7a4c"),
       // Warm volcanic bronze-amber & obsidian chimney ramp (zero olive)
       ramp("#180305", "#561208", "#a42c0c", "#e05c18", "#ff9e3e", "#ffda84"),
     ],
-    caustics: createCaustics(4, 241, 1.7, 0.06),
-    tones: [0.125, 0.175, 0.45],
-    shoulder: 0.25,
+    caustics: createCaustics(5, 241, 0.7, 0.05),
+    tones: [0.108, 0.2, 0.452],
+    shoulder: 0.265,
     grain: 0.16,
   };
 }

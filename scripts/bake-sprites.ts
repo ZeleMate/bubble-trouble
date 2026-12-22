@@ -1,9 +1,10 @@
 /**
  * `pnpm run sprites:bake` poses the shared 3D cast (src/render/cast/), draws
  * every frame in headless Chromium and writes the Retro sprite sheets and their
- * manifest. It runs on demand, not in CI: use it after changing a cast model or
+ * manifest, together with the painted Bubbles. It runs on demand, not in CI: use it after changing a cast model or
  * scripts/sprites/castFrames.ts. `--out DIR` writes somewhere else, and
  * `--contact-sheet FILE` also writes an enlarged overview for review.
+ * `--sheets pip,items` bakes only those sheets.
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -13,7 +14,12 @@ import { chromium } from "@playwright/test";
 import { createServer } from "vite";
 import { RETRO_TILE_SIZE } from "../src/render/retro/spriteManifest.js";
 import type { BakeRequest } from "./sprites/bakePage.js";
-import { CAST_SPRITES, SHEET_NAMES } from "./sprites/castFrames.js";
+import { packBubbles } from "./sprites/bubbles.js";
+import {
+  CAST_SPRITES,
+  SHEET_NAMES,
+  type SheetName,
+} from "./sprites/castFrames.js";
 import {
   createContactSheet,
   mergeManifest,
@@ -27,7 +33,9 @@ import { encodePng } from "./sprites/png.js";
 const SUPERSAMPLING = 8;
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 
-async function bakeCast(): Promise<BakedSprite[]> {
+async function bakeCast(
+  sheetNames: readonly SheetName[],
+): Promise<BakedSprite[]> {
   const server = await createServer({
     root: ROOT,
     configFile: false,
@@ -66,6 +74,7 @@ async function bakeCast(): Promise<BakedSprite[]> {
 
       const baked: BakedSprite[] = [];
       for (const sprite of CAST_SPRITES) {
+        if (!sheetNames.includes(sprite.sheet)) continue;
         const frameSize = RETRO_TILE_SIZE * sprite.tiles;
         const renderSize = frameSize * SUPERSAMPLING;
         const requests: BakeRequest[] = sprite.poses.map((pose, i) => ({
@@ -109,6 +118,7 @@ const { values } = parseArgs({
   options: {
     out: { type: "string", default: join(ROOT, "public/assets/sprites") },
     "contact-sheet": { type: "string" },
+    sheets: { type: "string", default: SHEET_NAMES.join(",") },
   },
 });
 const outDir = resolve(values.out);
@@ -117,8 +127,20 @@ const existing: unknown = existsSync(manifestPath)
   ? JSON.parse(readFileSync(manifestPath, "utf8"))
   : undefined;
 
-const baked = await bakeCast();
-const sheets = SHEET_NAMES.map((name) => packSheet(name, baked));
+const sheetNames = values.sheets.split(",").map((wanted) => {
+  const name = SHEET_NAMES.find((known) => known === wanted);
+  if (name === undefined) {
+    throw new Error(
+      `Unknown sheet "${wanted}". Choose from ${SHEET_NAMES.join(", ")}.`,
+    );
+  }
+  return name;
+});
+const baked = await bakeCast(sheetNames);
+const sheets = [
+  packBubbles(),
+  ...sheetNames.map((name) => packSheet(name, baked)),
+];
 const manifest = mergeManifest(existing, sheets);
 
 mkdirSync(outDir, { recursive: true });

@@ -122,10 +122,10 @@ describe("committed Retro seabeds", () => {
     }
   });
 
-  // Acts 2–4 match the 1996 targets from #120; Act 1 pins our brighter oceanic
-  // teal harmony with clean-room nautilus and scallop shells (#123).
+  // Acts 2–4 match the 1996 targets from #120; Act 1 keeps the
+  // colours of the picture the owner approved, with the clean-room shells of #123.
   it.each([
-    ["act1_shallows", 0.08, 0.2, 0.36, 0.78, 193],
+    ["act1_shallows", 0.09, 0.23, 0.34, 0.51, 192],
     ["act2_coral", 0.15, 0.21, 0.48, 0.99, 5],
     ["act3_kelp", 0.13, 0.34, 0.58, 0.7, 335],
     ["act4_abyss", 0.08, 0.25, 0.47, 0.98, 227],

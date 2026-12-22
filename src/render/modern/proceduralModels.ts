@@ -1,6 +1,5 @@
 import {
   Box3,
-  BoxGeometry,
   BufferAttribute,
   BufferGeometry,
   CanvasTexture,
@@ -48,6 +47,11 @@ import {
   MODERN_ENTITY_COLORS,
   PEARL_GLOW,
 } from "./palette3d.js";
+import {
+  createFloorSlabGeometry,
+  createInnerWallGeometry,
+  createKerbGeometry,
+} from "./ruinGeometry.js";
 
 /** Named procedural/override sub-groups driven per frame by ModernRenderer. */
 export interface ModelSubGroups {
@@ -408,13 +412,13 @@ const SHARED_CAST_MOUNT_CONFIG: Readonly<
   Record<SharedCastModelId, SharedCastMountConfig>
 > = Object.freeze({
   pip: {
-    scale: [0.31, 0.31, 0.31],
+    scale: [0.306, 0.306, 0.306],
     yOffset: 0.4,
     telegraphRadius: 0.38,
     telegraphColor: MODERN_ENTITY_COLORS.pipBody,
   },
   drift_urchin: {
-    scale: [0.31, 0.31, 0.31],
+    scale: [0.306, 0.306, 0.306],
     yOffset: 0.44,
     telegraphRadius: 0.4,
     telegraphColor: MODERN_ENTITY_COLORS.urchinBody,
@@ -594,7 +598,7 @@ function buildBubbleTemplate(
     metalness: 0,
   });
   // The rings orbit outside the solid shell, so a Bounce Bubble's shell is smaller.
-  const shellGeo = new SphereGeometry(isClear ? 0.44 : 0.4, 20, 12);
+  const shellGeo = new SphereGeometry(isClear ? 0.44 : 0.4, 36, 24);
   const shell = addMesh(
     body,
     shellGeo,
@@ -1113,76 +1117,26 @@ function buildTileFloor(): Group {
   const body = makeSubGroup("body", root);
   const floorMat = stdMat("#132A38", { roughness: 0.28 });
 
-  // Chamfered beveled carved dais flagstone (0.90 × 0.08 × 0.90, top flush at y = 0)
-  const lower = new BoxGeometry(0.9, 0.05, 0.9);
-  lower.translate(0, -0.055, 0);
-  const upper = new BoxGeometry(0.84, 0.03, 0.84);
-  upper.translate(0, -0.015, 0);
-  const merged = mergeGeometries([lower, upper], false);
-  lower.dispose();
-  upper.dispose();
-
-  addMesh(body, merged, floorMat, [0, 0, 0], [0, 0, 0], false, true);
+  addMesh(
+    body,
+    createFloorSlabGeometry(),
+    floorMat,
+    [0, 0, 0],
+    [0, 0, 0],
+    false,
+    true,
+  );
   return root;
 }
 
-function buildTileWall(
-  id: "tile_wall_outer" | "tile_wall_inner",
-  height: number,
-  footprint: number,
-): Group {
+function buildTileWall(id: "tile_wall_outer" | "tile_wall_inner"): Group {
   const root = new Group();
   root.name = id;
   const body = makeSubGroup("body", root);
   const wallMat = stdMat("#1E5B61", { roughness: 0.82 });
-
-  if (id === "tile_wall_outer") {
-    // Low-profile stepped carved curb coping (y <= 0.24, zero low-angle camera clipping)
-    const lowerCurb = new BoxGeometry(footprint, height * 0.58, footprint);
-    lowerCurb.translate(0, height * 0.29, 0);
-    const upperCurb = new BoxGeometry(
-      footprint * 0.88,
-      height * 0.42,
-      footprint * 0.88,
-    );
-    upperCurb.translate(0, height * 0.79, 0);
-    const merged = mergeGeometries([lowerCurb, upperCurb], false);
-    lowerCurb.dispose();
-    upperCurb.dispose();
-    addMesh(body, merged, wallMat, [0, 0, 0]);
-    return root;
-  }
-
-  // Sculpted stratified reef/obsidian interior outcrop (3 stepped organic strata tiers)
-  const tier1 = new CylinderGeometry(
-    footprint * 0.46,
-    footprint * 0.5,
-    height * 0.38,
-    7,
-  );
-  tier1.translate(0, height * 0.19, 0);
-  const tier2 = new CylinderGeometry(
-    footprint * 0.38,
-    footprint * 0.45,
-    height * 0.36,
-    7,
-  );
-  tier2.rotateY(0.45);
-  tier2.translate(0.02, height * 0.54, -0.02);
-  const tier3 = new CylinderGeometry(
-    footprint * 0.24,
-    footprint * 0.36,
-    height * 0.3,
-    6,
-  );
-  tier3.rotateY(-0.32);
-  tier3.translate(-0.02, height * 0.85, 0.02);
-
-  const merged = mergeGeometries([tier1, tier2, tier3], false);
-  tier1.dispose();
-  tier2.dispose();
-  tier3.dispose();
-  addMesh(body, merged, wallMat, [0, 0, 0]);
+  const geometry =
+    id === "tile_wall_outer" ? createKerbGeometry() : createInnerWallGeometry();
+  addMesh(body, geometry, wallMat, [0, 0, 0]);
   return root;
 }
 
@@ -1266,9 +1220,9 @@ export function buildProceduralModelTemplate(modelId: ModelId): Group {
     case "tile_floor":
       return buildTileFloor();
     case "tile_wall_outer":
-      return buildTileWall("tile_wall_outer", 0.24, 0.9);
+      return buildTileWall("tile_wall_outer");
     case "tile_wall_inner":
-      return buildTileWall("tile_wall_inner", 0.68, 0.86);
+      return buildTileWall("tile_wall_inner");
     case "current_ribbon":
       return buildCurrentRibbon();
     case "ammo_spawner":

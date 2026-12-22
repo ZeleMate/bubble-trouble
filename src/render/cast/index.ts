@@ -5,6 +5,7 @@ export {
   createBubbleShell,
   createHatchingShell,
   createPearlShell,
+  pearlCloud,
   type HatchingShell,
 } from "./bubbleShell.js";
 export { createPipModel } from "./pip.js";

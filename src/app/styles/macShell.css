@@ -752,6 +752,39 @@
     filter 120ms ease;
 }
 
+/* The marker drawing is what shows; the text is only there for screen readers. */
+.title-menu-label--read-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.marker-lettering {
+  height: clamp(24px, 7cqw, 84px);
+  width: auto;
+  display: block;
+  overflow: visible;
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.marker-lettering__outline {
+  stroke: #0a0806;
+  stroke-width: 13;
+}
+
+.marker-lettering__ink {
+  stroke: currentColor;
+  stroke-width: 6.5;
+}
+
+.title-menu-btn:has(.marker-lettering) {
+  transform: none;
+}
+
 .title-menu-btn:hover,
 .title-menu-btn:focus-visible,
 .title-menu-btn--active {

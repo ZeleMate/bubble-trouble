@@ -974,6 +974,7 @@ export function createClassicMacGameHost(
       alpha: 0,
       events: [],
       simSpeedMultiplier: getActiveSpeedMultiplier(),
+      ...(kind === "modern" && titleScreenVisible ? { openingShot: true } : {}),
     });
     mountedShell.updateSettings(uiSettings);
   };
@@ -1478,6 +1479,16 @@ export function createClassicMacGameHost(
       lastTimestampMs = null;
       accumulatorMs = 0;
       mountedShell.stepTitleAnimation();
+      if (currentRendererKind === "modern") {
+        // The reef lives on behind the menu. The simulation stays where it is.
+        activeRenderer?.render({
+          prevState: currState,
+          currState,
+          alpha: 1,
+          events: [],
+          openingShot: true,
+        });
+      }
       return;
     }
 

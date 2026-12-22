@@ -8,14 +8,17 @@ export const MAX_ACTOR_TRIANGLES = 2500;
 export const MAX_CAST_TRIANGLES = 15_000;
 export const MAX_KRAKEN_TRIANGLES = 40_000;
 export const MAX_PROP_TRIANGLES = 500;
-/** Bubbles are the walls of the maze, so their outline has to look round. */
-export const MAX_BUBBLE_TRIANGLES = 1000;
+/** Bubbles are the walls of the maze, so their outline has to look round, also close by. */
+export const MAX_BUBBLE_TRIANGLES = 2400;
 
 export const STANDARD_BOUNDING_ENVELOPE = Object.freeze({
   x: 0.9,
   y: 1.1,
   z: 0.9,
 });
+
+/** Stone tiles meet their neighbours. */
+export const TILE_BOUNDING_ENVELOPE = Object.freeze({ x: 1, y: 1.1, z: 1 });
 
 export const KRAKEN_BOUNDING_ENVELOPE = Object.freeze({
   x: 2.8,
@@ -131,16 +134,23 @@ export const MODEL_BUDGETS: Readonly<Record<ModelId, ModelBudgetSpec>> =
     ),
     drifter_invis: makeBudget("drifter_invis", "drifter", MAX_ACTOR_TRIANGLES),
 
-    tile_floor: makeBudget("tile_floor", "environment", MAX_PROP_TRIANGLES),
+    tile_floor: makeBudget(
+      "tile_floor",
+      "environment",
+      MAX_PROP_TRIANGLES,
+      TILE_BOUNDING_ENVELOPE,
+    ),
     tile_wall_outer: makeBudget(
       "tile_wall_outer",
       "environment",
       MAX_PROP_TRIANGLES,
+      TILE_BOUNDING_ENVELOPE,
     ),
     tile_wall_inner: makeBudget(
       "tile_wall_inner",
       "environment",
       MAX_PROP_TRIANGLES,
+      TILE_BOUNDING_ENVELOPE,
     ),
     current_ribbon: makeBudget(
       "current_ribbon",

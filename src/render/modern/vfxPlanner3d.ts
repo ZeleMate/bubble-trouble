@@ -14,17 +14,38 @@ import {
   type EnemyLifecycleState,
   type EnemyState,
   type EnemyTelegraphKind,
+  type GridCoord,
   type LevelTheme,
   type PearlLetter,
   type RestingBubble,
   type RunState,
+  type SimEvent,
   type SlidingBubble,
 } from "../../sim/index.js";
 import { canInterpolateStates, clampAlpha } from "../retro/layoutPlanner.js";
 import { SCATTER_STAR_COLORS } from "../retro/retroVfx.js";
 import type { RenderFrame, ResolvedRendererOptions } from "../renderer.js";
 import { arenaTileToWorld, yawForCardinalDir } from "./cameraPlanner.js";
-import { startleWildlife } from "./environmentPlanner.js";
+import {
+  SANCTUARY_BRAZIER_COORDS,
+  startleWildlife,
+} from "./environmentPlanner.js";
+import {
+  BLAST_SMOKE_SEC,
+  planTilePuffs,
+  type PlannedPuff3d,
+} from "./blastPuffs.js";
+import {
+  burstParticleAt,
+  scatterBurst,
+  type BurstSeed,
+  type ParticleShape,
+} from "./burstPlanner.js";
+import {
+  advanceKnockouts,
+  planKnockout,
+  type ActiveKnockout,
+} from "./knockouts.js";
 import type { ModelId } from "./modelManifest.js";
 import {
   MODERN_ENTITY_COLORS,
@@ -32,9 +53,22 @@ import {
   getModernThemePalette,
   resolveQualityPreset,
 } from "./palette3d.js";
+import {
+  MAX_REEF_PULSES,
+  advanceReefPulses,
+  partyPulse,
+  PARTY_BEAT_SEC,
+  planReefPulses,
+  pulseHop,
+  type ActiveReefPulse,
+  type PlannedReefPulse,
+} from "./reefPulse.js";
 
 const DYNAMITE_TELEGRAPH_TICKS = 30;
 const PUSH_NUDGE_SEC = 0.16;
+const GREETING_FIRST_SEC = 1.2;
+const GREETING_EVERY_SEC = 4.5;
+const GREETING_SEC = 0.9;
 const BUBBLE_BOUNCE_DEFORM_SEC = 0.26;
 const BUBBLE_BLOCKED_DEFORM_SEC = 0.2;
 const BOSS_HURT_FLASH_SEC = 0.24;
@@ -57,14 +91,6 @@ export interface ActiveBubbleDeform3d {
   readonly intensity: number;
 }
 
-export interface ActiveBurstParticleSeed {
-  readonly vx: number;
-  readonly vy: number;
-  readonly vz: number;
-  readonly scale: number;
-  readonly color: string;
-}
-
 export interface ActiveVfxBurst3d {
   readonly kind: "pop" | "blast" | "fusion" | "glint" | "boss_hit";
   readonly x: number;
@@ -72,7 +98,23 @@ export interface ActiveVfxBurst3d {
   readonly z: number;
   readonly ageSec: number;
   readonly durationSec: number;
-  readonly seeds: readonly ActiveBurstParticleSeed[];
+  readonly seeds: readonly BurstSeed[];
+}
+
+/** A blast that goes on as smoke after the simulation has dropped its deadly tiles. */
+export interface ActiveBlast3d {
+  readonly x: number;
+  readonly z: number;
+  readonly tiles: readonly GridCoord[];
+  readonly ageSec: number;
+}
+
+/** Pip's joy over a hit. */
+export interface ActiveCheer3d {
+  readonly ageSec: number;
+  readonly durationSec: number;
+  /** Pip spins around for the really good ones. */
+  readonly spins: number;
 }
 
 export type CaptureFlashKind =
@@ -86,6 +128,8 @@ export interface ActiveCaptureFlash3d {
   readonly ageSec: number;
   readonly durationSec: number;
   readonly color: string;
+  /** Times the normal size of its kind. */
+  readonly size?: number;
 }
 
 export type ScorePopupEmphasis = "normal" | "combo" | "mega";
@@ -115,6 +159,12 @@ export interface ModernVfxState {
   readonly bossHurtFlashSec: number;
   readonly brazierCelebrationSec: number;
   readonly wildlifeScareSec: number;
+  readonly reefPulses: readonly ActiveReefPulse[];
+  readonly blasts: readonly ActiveBlast3d[];
+  readonly knockouts: readonly ActiveKnockout[];
+  readonly cheer: ActiveCheer3d | null;
+  /** How long the party after a win has been going, or null. */
+  readonly partySec: number | null;
 }
 
 export const INITIAL_MODERN_VFX_STATE: ModernVfxState = Object.freeze({
@@ -129,6 +179,11 @@ export const INITIAL_MODERN_VFX_STATE: ModernVfxState = Object.freeze({
   bossHurtFlashSec: 0,
   brazierCelebrationSec: 0,
   wildlifeScareSec: 0,
+  reefPulses: [],
+  blasts: [],
+  knockouts: [],
+  cheer: null,
+  partySec: null,
 });
 
 export interface PlannedTile3d {
@@ -206,13 +261,16 @@ export interface PlannedPip3d {
   readonly statusColor: string | null;
   readonly isInvisible: boolean;
   readonly celebrating: boolean;
+  /** 0 to 1: how much Pip enjoys what just happened. */
+  readonly cheer: number;
 }
 
 export interface PlannedEnemy3d {
   readonly entityId: number;
   readonly archetype: EnemyArchetype;
   readonly modelId: "drift_urchin" | "pinch_crab" | "ink_squid" | "volt_jelly";
-  readonly lifecycle: Exclude<EnemyLifecycleState, "eliminated">;
+  /** An eliminated Enemy is only here while it flies off. */
+  readonly lifecycle: EnemyLifecycleState;
   readonly x: number;
   readonly y: number;
   readonly z: number;
@@ -222,6 +280,10 @@ export interface PlannedEnemy3d {
   readonly trappedWarning: boolean;
   readonly telegraphKind: EnemyTelegraphKind | null;
   readonly telegraphIntensity: number;
+  /** 0 to 1: a Bubble is on its way, and this Enemy knows it. */
+  readonly dread: number;
+  /** Set while a crushed Enemy flies off. */
+  readonly knockout?: { readonly squash: number; readonly tumble: number };
 }
 
 export interface PlannedInkTrap3d {
@@ -289,11 +351,15 @@ export interface PlannedExplosion3d {
 }
 
 export interface PlannedParticle3d {
+  /** A small air bubble if left out. */
+  readonly shape?: ParticleShape;
   readonly x: number;
   readonly y: number;
   readonly z: number;
   readonly scale: number;
   readonly color: string;
+  /** Tumble angle of stars and shards. */
+  readonly turn?: number;
 }
 
 export interface PlannedScorePopup3d {
@@ -305,6 +371,8 @@ export interface PlannedScorePopup3d {
   readonly emphasis: ScorePopupEmphasis;
   readonly color: string;
   readonly progress: number;
+  /** Size of the moment: it starts too big and settles at 1. */
+  readonly pop: number;
 }
 
 export interface PlannedCaptureFlash3d {
@@ -315,6 +383,8 @@ export interface PlannedCaptureFlash3d {
   readonly scale: number;
   readonly opacity: number;
   readonly color: string;
+  /** 1 shows the full colour, 0 leaves only soot. */
+  readonly glow: number;
 }
 
 export interface PlannedAmbientBubble3d {
@@ -359,33 +429,118 @@ export interface ModernScenePlan {
   readonly boss: PlannedBoss3d | null;
   readonly tentacles: readonly PlannedTentacle3d[];
   readonly explosions: readonly PlannedExplosion3d[];
+  /** Fire and smoke of the blasts. */
+  readonly puffs: readonly PlannedPuff3d[];
   readonly particles: readonly PlannedParticle3d[];
   readonly scorePopups: readonly PlannedScorePopup3d[];
   readonly captureFlashes: readonly PlannedCaptureFlash3d[];
   readonly ambientBubbles: readonly PlannedAmbientBubble3d[];
   readonly dynamicLights: readonly PlannedDynamicLight3d[];
+  /** Waves of light that big moments send over the Arena and through the reef. */
+  readonly reefPulses: readonly PlannedReefPulse[];
 }
 
+/** How long each kind of burst lives. Water carries small things for a while. */
+const BURST_SEC: Readonly<Record<ActiveVfxBurst3d["kind"], number>> = {
+  pop: 0.8,
+  blast: 1.25,
+  fusion: 1.1,
+  glint: 0.45,
+  boss_hit: 1.1,
+};
+
+const AIR_COLORS = ["#E8FBFF", "#BDEFFF", "#FFFFFF"] as const;
+const SHELL_COLORS = ["#F4ECFF", "#CFE6FF", "#FFE3F2"] as const;
+
+/** Toy stars, shell and air: what flies around depends on what broke. */
 function buildBurstSeeds(
   kind: ActiveVfxBurst3d["kind"],
   color: string,
   count: number,
   speed: number,
-  palette?: readonly string[],
-): ActiveBurstParticleSeed[] {
-  const seeds: ActiveBurstParticleSeed[] = [];
-  for (let i = 0; i < count; i += 1) {
-    const angle = (i / count) * Math.PI * 2;
-    const elev = kind === "blast" ? 1.8 + (i % 3) * 0.7 : 1.2 + (i % 2) * 0.6;
-    seeds.push({
-      vx: Math.cos(angle) * speed,
-      vy: elev,
-      vz: Math.sin(angle) * speed,
-      scale: kind === "blast" ? 0.16 : 0.11,
-      color: palette?.[i % palette.length] ?? color,
-    });
+  seed: number,
+  palette?: readonly [string, ...string[]],
+): BurstSeed[] {
+  const air = scatterBurst({
+    shape: "bead",
+    count,
+    speed: speed * 0.8,
+    colors: AIR_COLORS,
+    scale: kind === "blast" ? 0.24 : 0.15,
+    seed: seed + 1,
+  });
+  switch (kind) {
+    case "glint":
+      return scatterBurst({
+        shape: "bead",
+        count,
+        speed,
+        colors: [color],
+        scale: 0.12,
+        seed,
+      });
+    case "pop":
+      return [
+        ...air,
+        ...scatterBurst({
+          shape: palette === undefined ? "shard" : "star",
+          count,
+          speed: speed * 1.5,
+          colors: palette ?? SHELL_COLORS,
+          scale: palette === undefined ? 0.3 : 0.4,
+          seed,
+        }),
+      ];
+    case "blast":
+      return [
+        ...air,
+        ...scatterBurst({
+          shape: "ember",
+          count,
+          speed: speed * 1.9,
+          colors: [color, MODERN_ENTITY_COLORS.pearlGold, "#FF8A3C"],
+          scale: 0.13,
+          seed,
+        }),
+      ];
+    case "fusion":
+    case "boss_hit":
+      return [
+        ...air,
+        ...scatterBurst({
+          shape: kind === "fusion" ? "star" : "shard",
+          count,
+          speed: speed * 1.6,
+          colors: palette ?? [color, MODERN_ENTITY_COLORS.pearlGold, "#FFFFFF"],
+          scale: 0.4,
+          seed,
+        }),
+      ];
   }
-  return seeds;
+}
+
+/** The best cheer wins when several things happen at once. */
+function cheerFor(event: SimEvent): ActiveCheer3d | null {
+  switch (event.type) {
+    case "enemyCrushed":
+      return {
+        ageSec: 0,
+        durationSec: 0.5 + Math.min(4, event.comboCount) * 0.18,
+        spins: event.comboCount >= 4 ? 2 : event.comboCount >= 2 ? 1 : 0,
+      };
+    case "jewelFused":
+      return { ageSec: 0, durationSec: 1.4, spins: 2 };
+    case "bossDamaged":
+      return { ageSec: 0, durationSec: 0.9, spins: 1 };
+    case "drifterCollected":
+      return {
+        ageSec: 0,
+        durationSec: event.pearlCompleted === true ? 1.4 : 0.6,
+        spins: event.pearlCompleted === true ? 2 : 1,
+      };
+    default:
+      return null;
+  }
 }
 
 /** Advance pure 3D VFX bursts, blocked-push nudges, and clock state for one frame. */
@@ -446,6 +601,39 @@ export function advanceModernVfxState(
   let wildlifeScareSec =
     reset || suppressMotion ? 0 : Math.max(0, prev.wildlifeScareSec - safeDt);
 
+  let scattered = 0;
+  const scatter = (
+    kind: ActiveVfxBurst3d["kind"],
+    color: string,
+    count: number,
+    speed: number,
+    palette?: readonly [string, ...string[]],
+  ): BurstSeed[] => {
+    scattered += 1;
+    return buildBurstSeeds(
+      kind,
+      color,
+      count,
+      speed,
+      currState.tick * 13 + scattered,
+      palette,
+    );
+  };
+
+  const blasts =
+    reset || suppressMotion
+      ? []
+      : prev.blasts
+          .map((b) => ({ ...b, ageSec: b.ageSec + safeDt }))
+          .filter(
+            (b) => b.ageSec < blastLethalSec(currState) + BLAST_SMOKE_SEC,
+          );
+  let cheer: ActiveCheer3d | null = null;
+  if (!reset && !suppressMotion && prev.cheer !== null) {
+    const ageSec = prev.cheer.ageSec + safeDt;
+    cheer = ageSec < prev.cheer.durationSec ? { ...prev.cheer, ageSec } : null;
+  }
+
   for (const event of events) {
     if (suppressMotion) {
       if (event.type === "bossDamaged" && !fastForward) {
@@ -454,7 +642,52 @@ export function advanceModernVfxState(
       continue;
     }
 
+    const newCheer = cheerFor(event);
+    if (
+      newCheer !== null &&
+      (cheer === null ||
+        newCheer.durationSec >= cheer.durationSec - cheer.ageSec)
+    ) {
+      cheer = newCheer;
+    }
+
     switch (event.type) {
+      case "bubbleStopped": {
+        // It lands with a wobble, and gives the Bubbles beside it a shove.
+        agedBubbleDeforms.push({
+          entityId: event.entityId,
+          kind: "bounce",
+          dir: "left",
+          ageSec: 0,
+          durationSec: 0.34,
+          intensity: 1,
+        });
+        const pt = arenaTileToWorld(event.x, event.y, 0.16);
+        agedBursts.push({
+          kind: "glint",
+          x: pt.x,
+          y: pt.y,
+          z: pt.z,
+          ageSec: 0,
+          durationSec: BURST_SEC.glint,
+          seeds: scatter("glint", "#D8F6FF", 5, 1.3),
+        });
+        for (const dir of ["up", "down", "left", "right"] as const) {
+          const next =
+            currState.arena.bubbles.resting[event.y + DIR_DELTA[dir].y]?.[
+              event.x + DIR_DELTA[dir].x
+            ];
+          if (next !== undefined && next !== null) {
+            agedNudges.push({
+              entityId: next.entityId,
+              dir,
+              ageSec: 0,
+              durationSec: PUSH_NUDGE_SEC,
+            });
+          }
+        }
+        break;
+      }
       case "bubblePopped": {
         const pt = arenaTileToWorld(event.x, event.y, 0.42);
         agedCaptureFlashes.push({
@@ -472,13 +705,8 @@ export function advanceModernVfxState(
           y: pt.y,
           z: pt.z,
           ageSec: 0,
-          durationSec: 0.35,
-          seeds: buildBurstSeeds(
-            "pop",
-            MODERN_ENTITY_COLORS.bubbleClear,
-            8,
-            2.2,
-          ),
+          durationSec: BURST_SEC.pop,
+          seeds: scatter("pop", MODERN_ENTITY_COLORS.bubbleClear, 8, 2.2),
         });
         if (event.points > 0) {
           agedScorePopups.push({
@@ -496,7 +724,7 @@ export function advanceModernVfxState(
       }
       case "enemyCrushed": {
         const pt = arenaTileToWorld(event.x, event.y, 0.45);
-        const scatterCount = Math.min(6, Math.max(3, 2 + event.comboCount));
+        const starCount = 6 + Math.min(6, event.comboCount) * 2;
         if (event.comboCount >= 3) {
           brazierCelebrationSec = 2.4;
         }
@@ -506,22 +734,14 @@ export function advanceModernVfxState(
           y: pt.y,
           z: pt.z,
           ageSec: 0,
-          durationSec: 0.42,
-          seeds: [
-            ...buildBurstSeeds(
-              "pop",
-              MODERN_ENTITY_COLORS.telegraphWarn,
-              4,
-              1.6,
-            ),
-            ...buildBurstSeeds(
-              "pop",
-              MODERN_ENTITY_COLORS.telegraphWarn,
-              scatterCount,
-              2.8,
-              SCATTER_STAR_COLORS,
-            ),
-          ],
+          durationSec: BURST_SEC.pop,
+          seeds: scatter(
+            "pop",
+            MODERN_ENTITY_COLORS.telegraphWarn,
+            starCount,
+            2.6 + Math.min(5, event.comboCount) * 0.4,
+            SCATTER_STAR_COLORS,
+          ),
         });
         agedCaptureFlashes.push(
           {
@@ -539,7 +759,8 @@ export function advanceModernVfxState(
             y: 0.16,
             z: pt.z,
             ageSec: 0,
-            durationSec: 0.42,
+            durationSec: 0.5,
+            size: 1 + Math.min(5, event.comboCount) * 0.18,
             color:
               event.comboCount >= 3
                 ? MODERN_ENTITY_COLORS.pearlGold
@@ -593,13 +814,8 @@ export function advanceModernVfxState(
           y: pt.y,
           z: pt.z,
           ageSec: 0,
-          durationSec: 0.26,
-          seeds: buildBurstSeeds(
-            "glint",
-            MODERN_ENTITY_COLORS.trappedShell,
-            6,
-            1.8,
-          ),
+          durationSec: BURST_SEC.glint,
+          seeds: scatter("glint", MODERN_ENTITY_COLORS.trappedShell, 6, 1.8),
         });
         break;
       }
@@ -632,8 +848,8 @@ export function advanceModernVfxState(
           y: pt.y,
           z: pt.z,
           ageSec: 0,
-          durationSec: 0.24,
-          seeds: buildBurstSeeds("glint", bounceColor, 6, 1.9),
+          durationSec: BURST_SEC.glint,
+          seeds: scatter("glint", bounceColor, 6, 1.9),
         });
         break;
       }
@@ -659,13 +875,8 @@ export function advanceModernVfxState(
           y: pt.y,
           z: pt.z,
           ageSec: 0,
-          durationSec: 0.22,
-          seeds: buildBurstSeeds(
-            "glint",
-            MODERN_ENTITY_COLORS.telegraphWarn,
-            6,
-            1.6,
-          ),
+          durationSec: BURST_SEC.glint,
+          seeds: scatter("glint", MODERN_ENTITY_COLORS.telegraphWarn, 6, 1.6),
         });
         break;
       }
@@ -678,29 +889,35 @@ export function advanceModernVfxState(
           y: 0.16,
           z: pt.z,
           ageSec: 0,
-          durationSec: event.kind === "dynamite_super" ? 0.52 : 0.38,
+          durationSec: event.kind === "dynamite_super" ? 0.7 : 0.55,
+          size: event.kind === "dynamite_super" ? 2.3 : 1.7,
           color: MODERN_ENTITY_COLORS.blastCore,
         });
-        for (const tile of event.blastTiles.slice(0, 4)) {
-          const scorchPt = arenaTileToWorld(tile.x, tile.y, 0.03);
-          agedCaptureFlashes.push({
-            kind: "scorch",
-            x: scorchPt.x,
-            y: scorchPt.y,
-            z: scorchPt.z,
-            ageSec: 0,
-            durationSec: 2.2,
-            color: "#FF6A1A",
-          });
-        }
+        blasts.push({ x: pt.x, z: pt.z, tiles: event.blastTiles, ageSec: 0 });
+        agedCaptureFlashes.push({
+          kind: "scorch",
+          x: pt.x,
+          y: 0.03,
+          z: pt.z,
+          ageSec: 0,
+          durationSec: 2.6,
+          color: "#FF6A1A",
+          size:
+            0.75 +
+            event.blastTiles.reduce(
+              (far, tile) =>
+                Math.max(far, Math.hypot(tile.x - event.x, tile.y - event.y)),
+              0,
+            ),
+        });
         agedBursts.push({
           kind: "blast",
           x: pt.x,
           y: pt.y,
           z: pt.z,
           ageSec: 0,
-          durationSec: event.kind === "dynamite_super" ? 0.55 : 0.4,
-          seeds: buildBurstSeeds(
+          durationSec: BURST_SEC.blast,
+          seeds: scatter(
             "blast",
             MODERN_ENTITY_COLORS.blastCore,
             event.kind === "dynamite_super" ? 14 : 10,
@@ -723,13 +940,8 @@ export function advanceModernVfxState(
             y: pt.y,
             z: pt.z,
             ageSec: 0,
-            durationSec: 0.5,
-            seeds: buildBurstSeeds(
-              "fusion",
-              MODERN_ENTITY_COLORS.jewel,
-              8,
-              2.4,
-            ),
+            durationSec: BURST_SEC.fusion,
+            seeds: scatter("fusion", MODERN_ENTITY_COLORS.jewel, 8, 2.4),
           });
         }
         if (event.tiles.length > 0) {
@@ -821,8 +1033,8 @@ export function advanceModernVfxState(
           y: pt.y,
           z: pt.z,
           ageSec: 0,
-          durationSec: 0.4,
-          seeds: buildBurstSeeds(
+          durationSec: BURST_SEC.pop,
+          seeds: scatter(
             "pop",
             MODERN_ENTITY_COLORS.telegraphWarn,
             6,
@@ -840,13 +1052,8 @@ export function advanceModernVfxState(
           y: pt.y,
           z: pt.z,
           ageSec: 0,
-          durationSec: 0.22,
-          seeds: buildBurstSeeds(
-            "glint",
-            MODERN_ENTITY_COLORS.freezeCyan,
-            5,
-            1.7,
-          ),
+          durationSec: BURST_SEC.glint,
+          seeds: scatter("glint", MODERN_ENTITY_COLORS.freezeCyan, 5, 1.7),
         });
         break;
       }
@@ -879,13 +1086,8 @@ export function advanceModernVfxState(
           y: pt.y,
           z: pt.z,
           ageSec: 0,
-          durationSec: 0.48,
-          seeds: buildBurstSeeds(
-            "boss_hit",
-            MODERN_ENTITY_COLORS.krakenGlow,
-            12,
-            3.4,
-          ),
+          durationSec: BURST_SEC.boss_hit,
+          seeds: scatter("boss_hit", MODERN_ENTITY_COLORS.krakenGlow, 12, 3.4),
         });
         agedScorePopups.push({
           x: pt.x,
@@ -923,8 +1125,8 @@ export function advanceModernVfxState(
             y: pt.y,
             z: pt.z,
             ageSec: 0,
-            durationSec: 0.58,
-            seeds: buildBurstSeeds(
+            durationSec: BURST_SEC.boss_hit,
+            seeds: scatter(
               "boss_hit",
               MODERN_ENTITY_COLORS.krakenGlow,
               14,
@@ -959,13 +1161,8 @@ export function advanceModernVfxState(
             y: pt.y,
             z: pt.z,
             ageSec: 0,
-            durationSec: 0.65,
-            seeds: buildBurstSeeds(
-              "blast",
-              MODERN_ENTITY_COLORS.krakenGlow,
-              18,
-              4.6,
-            ),
+            durationSec: BURST_SEC.blast,
+            seeds: scatter("blast", MODERN_ENTITY_COLORS.krakenGlow, 18, 4.6),
           });
           agedScorePopups.push({
             x: pt.x,
@@ -1007,6 +1204,43 @@ export function advanceModernVfxState(
     }
   }
 
+  let reefPulses = suppressMotion
+    ? []
+    : advanceReefPulses(reset ? [] : prev.reefPulses, events, safeDt);
+  let partySec: number | null = null;
+  if (
+    !suppressMotion &&
+    (currState.phase === "level_clear" || currState.phase === "run_won")
+  ) {
+    const before = reset ? null : prev.partySec;
+    partySec = before === null ? 0 : before + safeDt;
+    const beat = Math.floor(partySec / PARTY_BEAT_SEC);
+    if (before === null || Math.floor(before / PARTY_BEAT_SEC) !== beat) {
+      const { pip } = currState.arena;
+      const at = arenaTileToWorld(pip.x, pip.y, 0.5);
+      reefPulses = [partyPulse(at.x, at.z, beat), ...reefPulses].slice(
+        0,
+        MAX_REEF_PULSES,
+      );
+      const colors = SCATTER_STAR_COLORS;
+      // The lamps take turns, so the sky over the Arena is never empty.
+      const lamps = SANCTUARY_BRAZIER_COORDS.filter(
+        (_, i) => i % 2 === beat % 2,
+      );
+      for (const lamp of [...lamps, { x: at.x, z: at.z }]) {
+        agedBursts.push({
+          kind: "fusion",
+          x: lamp.x,
+          y: 0.9,
+          z: lamp.z,
+          ageSec: 0,
+          durationSec: 1.5,
+          seeds: scatter("fusion", colors[0], 12, 3.2, colors),
+        });
+      }
+    }
+  }
+
   return {
     levelId: currState.levelId,
     lastTick: currState.tick,
@@ -1019,6 +1253,13 @@ export function advanceModernVfxState(
     bossHurtFlashSec,
     brazierCelebrationSec,
     wildlifeScareSec,
+    reefPulses,
+    partySec,
+    blasts,
+    knockouts: suppressMotion
+      ? []
+      : advanceKnockouts(reset ? [] : prev.knockouts, events, safeDt),
+    cheer,
   };
 }
 
@@ -1667,6 +1908,19 @@ function planBubbles3d(
   return bubbles;
 }
 
+/** Pip's hop behind the Title Screen. Every third one comes with a spin. */
+function greetingAt(elapsedSec: number): ActiveCheer3d | null {
+  const since = elapsedSec - GREETING_FIRST_SEC;
+  if (since < 0) {
+    return null;
+  }
+  const ageSec = since % GREETING_EVERY_SEC;
+  const turn = Math.floor(since / GREETING_EVERY_SEC);
+  return ageSec < GREETING_SEC
+    ? { ageSec, durationSec: GREETING_SEC, spins: turn % 3 === 2 ? 1 : 0 }
+    : null;
+}
+
 function planPip3d(
   frame: RenderFrame,
   vfx: ModernVfxState,
@@ -1707,6 +1961,7 @@ function planPip3d(
       statusColor: null,
       isInvisible: false,
       celebrating: false,
+      cheer: 0,
     };
   }
 
@@ -1743,11 +1998,26 @@ function planPip3d(
         : 1;
   }
 
+  // On the Title Screen, Pip looks out at the player and hops now and then.
+  const greets = frame.openingShot === true;
+  const act = greets ? greetingAt(vfx.elapsedSec) : vfx.cheer;
+  const cheerAge = act === null ? 0 : act.ageSec;
+  const cheerPart =
+    act === null || options.reducedMotion ? 1 : cheerAge / act.durationSec;
+  const cheer = Math.min(1, (1 - cheerPart) * 2.5);
+  // Two quick hops and a spin, but never away from the tile that Pip stands on.
+  const hop =
+    cheer *
+    Math.abs(Math.sin(cheerAge * 10.5)) *
+    (animState === "idle" ? 0.34 : 0.16);
+  const spin =
+    act === null ? 0 : act.spins * Math.PI * 2 * (1 - (1 - cheerPart) ** 2);
+
   return {
     x: world.x,
-    y: world.y,
+    y: world.y + hop,
     z: world.z,
-    yaw: yawForCardinalDir(pip.facing),
+    yaw: yawForCardinalDir(greets ? "down" : pip.facing) + spin,
     animState,
     animPhase: options.reducedMotion ? 0 : vfx.elapsedSec,
     scale: pushedRecently && !options.reducedMotion ? 1.08 : 1,
@@ -1756,7 +2026,46 @@ function planPip3d(
     isInvisible: pip.invisTicks > 0,
     celebrating:
       currState.phase === "level_clear" || currState.phase === "run_won",
+    cheer,
   };
+}
+
+/** How many tiles away an Enemy sees a Bubble coming. */
+const DREAD_TILES = 7;
+
+/** 0 to 1: how sure an Enemy is that a Bubble is about to flatten it. */
+function dreadOf(enemy: EnemyState, state: Readonly<RunState>): number {
+  let dread = 0;
+  const boss =
+    state.arena.boss !== undefined && state.arena.boss.hp > 0
+      ? state.arena.boss
+      : undefined;
+  for (const bubble of state.arena.bubbles.sliding) {
+    const step = DIR_DELTA[bubble.dir];
+    const dx = enemy.x - bubble.x;
+    const dy = enemy.y - bubble.y;
+    const ahead = dx * step.x + dy * step.y;
+    const aside = Math.abs(dx * step.y) + Math.abs(dy * step.x);
+    if (ahead <= 0 || ahead > DREAD_TILES || aside > 0.6) {
+      continue;
+    }
+    let blocked = false;
+    for (let i = 1; i < Math.round(ahead) && !blocked; i += 1) {
+      const x = Math.round(bubble.x + step.x * i);
+      const y = Math.round(bubble.y + step.y * i);
+      blocked = !isWalkableCell(
+        state.arena.walls,
+        state.arena.bubbles.resting,
+        x,
+        y,
+        boss,
+      );
+    }
+    if (!blocked) {
+      dread = Math.max(dread, 1 - (ahead - 1) / DREAD_TILES);
+    }
+  }
+  return dread;
 }
 
 function planEnemies3d(
@@ -1824,6 +2133,34 @@ function planEnemies3d(
             ? 0.85
             : 0.65 + 0.35 * Math.sin(vfx.elapsedSec * 14)
           : 0,
+      dread:
+        enemy.state === "active" && !options.reducedMotion
+          ? dreadOf(enemy, currState)
+          : 0,
+    };
+  });
+}
+
+/** Crushed Enemies leave with style. They are only for show. */
+function planKnockedOutEnemies3d(vfx: ModernVfxState): PlannedEnemy3d[] {
+  return vfx.knockouts.map((knockout) => {
+    const pose = planKnockout(knockout);
+    return {
+      entityId: knockout.entityId,
+      archetype: knockout.archetype,
+      modelId: enemyArchetypeToModelId(knockout.archetype),
+      lifecycle: "eliminated",
+      x: pose.x,
+      y: pose.y,
+      z: pose.z,
+      yaw: 0,
+      scale: pose.scale,
+      animPhase: vfx.elapsedSec,
+      trappedWarning: false,
+      telegraphKind: null,
+      telegraphIntensity: 0,
+      dread: 1,
+      knockout: { squash: pose.squash, tumble: pose.tumble },
     };
   });
 }
@@ -1989,6 +2326,47 @@ function planExplosions3d(state: Readonly<RunState>): PlannedExplosion3d[] {
   });
 }
 
+/** Seconds that a blast kills for. */
+function blastLethalSec(state: Readonly<RunState>): number {
+  return Math.max(1, state.rules.blastLethalTicks) / 60;
+}
+
+function planPuffs3d(
+  state: Readonly<RunState>,
+  vfx: ModernVfxState,
+): PlannedPuff3d[] {
+  const lethalSec = blastLethalSec(state);
+  const cores = state.arena.explosions.filter((tile) => tile.isCore);
+  const fire = state.arena.explosions.flatMap((tile) => {
+    const at = arenaTileToWorld(tile.x, tile.y);
+    const distance = cores.reduce(
+      (near, core) =>
+        Math.min(near, Math.hypot(core.x - tile.x, core.y - tile.y)),
+      cores.length > 0 ? Infinity : 1,
+    );
+    const ageSec = lethalSec - tile.ticksRemaining / 60;
+    return planTilePuffs(at.x, at.z, distance, ageSec, lethalSec);
+  });
+  const burning = new Set(
+    state.arena.explosions.map((t) => t.y * ARENA_WIDTH + t.x),
+  );
+  const smoke = vfx.blasts.flatMap((blast) =>
+    blast.tiles
+      .filter((tile) => !burning.has(tile.y * ARENA_WIDTH + tile.x))
+      .flatMap((tile) => {
+        const at = arenaTileToWorld(tile.x, tile.y);
+        return planTilePuffs(
+          at.x,
+          at.z,
+          Math.hypot(at.x - blast.x, at.z - blast.z),
+          Math.max(lethalSec, blast.ageSec),
+          lethalSec,
+        );
+      }),
+  );
+  return [...fire, ...smoke];
+}
+
 function planParticles3d(
   vfx: ModernVfxState,
   particleScale: number,
@@ -1998,22 +2376,42 @@ function planParticles3d(
     return [];
   }
   const particles: PlannedParticle3d[] = [];
+  const stride = particleScale < 0.8 ? 2 : 1;
   for (const burst of vfx.bursts) {
-    const t = burst.ageSec;
-    const lifeRatio = Math.max(0, 1 - t / Math.max(0.01, burst.durationSec));
-    const stepStride = particleScale < 0.8 ? 2 : 1;
-    for (let i = 0; i < burst.seeds.length; i += stepStride) {
+    for (let i = 0; i < burst.seeds.length; i += stride) {
       const seed = burst.seeds[i];
-      if (seed === undefined) {
+      const at =
+        seed === undefined
+          ? null
+          : burstParticleAt(seed, burst.ageSec, burst.durationSec);
+      if (seed === undefined || at === null) {
         continue;
       }
       particles.push({
-        x: burst.x + seed.vx * t,
-        y: Math.max(0.05, burst.y + seed.vy * t - 4.2 * t * t),
-        z: burst.z + seed.vz * t,
-        scale: seed.scale * lifeRatio,
+        shape: seed.shape,
+        x: burst.x + at.dx,
+        y: Math.max(0.06, burst.y + at.dy),
+        z: burst.z + at.dz,
+        scale: at.scale,
         color: seed.color,
+        turn: at.turn,
       });
+    }
+  }
+  // Flying Enemies leave a trail of air.
+  for (const knockout of vfx.knockouts) {
+    for (let i = 1; i <= 5; i += stride) {
+      const then = knockout.ageSec - i * 0.045;
+      if (then > 0.12) {
+        const at = planKnockout(knockout, then);
+        particles.push({
+          x: at.x + Math.sin(i * 2.4 + then * 9) * 0.08,
+          y: at.y + 0.4,
+          z: at.z,
+          scale: 0.16 - i * 0.022,
+          color: "#E8FBFF",
+        });
+      }
     }
   }
   return particles;
@@ -2172,6 +2570,9 @@ function planScorePopups3d(
       emphasis,
       color: p.color,
       progress,
+      pop:
+        Math.min(1, 0.3 + p.ageSec * 14) +
+        0.55 * Math.exp(-p.ageSec * 11) * Math.sin(p.ageSec * 26),
     };
   });
 }
@@ -2185,16 +2586,17 @@ function planCaptureFlashes3d(
   }
   return vfx.captureFlashes.map((f) => {
     const progress = Math.min(1, f.ageSec / Math.max(0.01, f.durationSec));
-    let scale = 0.65 - progress * 0.35;
+    // An impact star: it snaps open and is gone before it can hide anything.
+    let scale = 0.9 + Math.min(1, progress * 3.2) * 0.75;
     let opacity = Math.max(0.1, 1 - progress);
     if (f.kind === "capture_ring") {
-      scale = 0.35 + progress * 0.75;
+      scale = 0.35 + (1 - (1 - progress) ** 2.4) * 0.95;
     } else if (f.kind === "shockwave") {
-      scale = 0.55 + progress * 2.4;
-      opacity = Math.max(0.05, (1 - progress) * 0.85);
+      scale = 0.4 + (1 - (1 - progress) ** 2.6) * 2.3;
+      opacity = Math.max(0.03, (1 - progress) ** 1.4);
     } else if (f.kind === "scorch") {
-      scale = 0.88 + Math.sin(progress * Math.PI) * 0.14;
-      opacity = Math.max(0.04, (1 - progress) * 0.68);
+      scale = 1;
+      opacity = Math.max(0.03, Math.min(1, (1 - progress) * 1.7) * 0.62);
     } else if (f.kind === "frost_sweep") {
       scale = 0.8 + progress * 6.5;
       opacity = Math.max(0.04, (1 - progress) * 0.72);
@@ -2204,9 +2606,10 @@ function planCaptureFlashes3d(
       y: f.y,
       z: f.z,
       kind: f.kind,
-      scale,
+      scale: scale * (f.size ?? 1),
       opacity,
       color: f.color,
+      glow: f.kind === "scorch" ? Math.max(0, 1 - progress * 3.5) ** 2 : 1,
     };
   });
 }
@@ -2356,9 +2759,17 @@ export function planModernScene(
   const preset = resolveQualityPreset(options.quality, isWebGLFallback);
   const { floorTiles, outerWalls, innerWalls, calderaCenter } =
     planArenaTilesAndWalls(frame.currState);
-  const bubbles = planBubbles3d(frame, vfx, options, interpolate);
+  const reefPulses = planReefPulses(vfx.reefPulses);
+  // Bubbles hop as a wave passes under them. Sliding ones stay down, where they threaten.
+  const bubbles = planBubbles3d(frame, vfx, options, interpolate).map((b) => {
+    const hop = b.isSliding ? 0 : pulseHop(reefPulses, b.x, b.z);
+    return hop > 0.002 ? { ...b, y: b.y + hop } : b;
+  });
   const pip = planPip3d(frame, vfx, options, interpolate);
-  const enemies = planEnemies3d(frame, vfx, options, interpolate);
+  const enemies = [
+    ...planEnemies3d(frame, vfx, options, interpolate),
+    ...planKnockedOutEnemies3d(vfx),
+  ];
   const drifters = planDrifters3d(frame, vfx, options, interpolate);
   const boss = planBoss3d(frame.currState, vfx, options);
   const explosions = planExplosions3d(frame.currState);
@@ -2395,6 +2806,7 @@ export function planModernScene(
     boss,
     tentacles: planTentacles3d(frame.currState),
     explosions,
+    puffs: planPuffs3d(frame.currState, vfx),
     particles: [
       ...planParticles3d(vfx, preset.particleScale, suppressMotion),
       ...planPropVfxParticles3d(
@@ -2419,6 +2831,7 @@ export function planModernScene(
       explosions,
       preset.maxDynamicLights,
     ),
+    reefPulses,
   };
 }
 

@@ -115,7 +115,9 @@ export function createEyeRig(
     new SphereGeometry(radius * 0.17, 8, 6),
     material({ role: "glint", color: "#ffffff", gloss: 1 }),
   );
-  glint.position.set(radius * 1.06, radius * 0.3, -radius * 0.22);
+  // Flat against the pupil, so it never shows as a bead from the side.
+  glint.position.set(radius * 1.08, radius * 0.24, -radius * 0.2);
+  glint.scale.x = 0.3;
   gaze.add(pupil, glint);
 
   const lidMaterial = material({ role: "skin", color: lidColor, gloss: 0.35 });
