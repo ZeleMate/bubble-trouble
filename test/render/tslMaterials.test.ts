@@ -340,8 +340,14 @@ describe("createSharedTslMaterials chromatic Voronoi caustics and PBR map bindin
     expect(materials.snellsWindowCanopy.transparent).toBe(true);
     expect(materials.godRayCurtain.transparent).toBe(true);
     expect(materials.finGossamerSss).toBeInstanceOf(MeshSSSNodeMaterial);
+    expect(materials.finGossamerSss.vertexColors).toBe(true);
     expect(materials.urchinSpineSss).toBeInstanceOf(MeshSSSNodeMaterial);
     expect(materials.urchinSpineSss.emissiveNode).not.toBeNull();
+    expect(materials.krakenVolcanicMantle).toBeInstanceOf(
+      MeshStandardNodeMaterial,
+    );
+    expect(materials.krakenVolcanicMantle.vertexColors).toBe(true);
+    expect(materials.krakenVolcanicMantle.emissiveNode).not.toBeNull();
     expect(
       countShaderCallNodes(materials.magmaCaldera.colorNode),
     ).toBeGreaterThanOrEqual(2);

@@ -4,10 +4,14 @@ import {
   ConeGeometry,
   CylinderGeometry,
   DodecahedronGeometry,
+  Euler,
   Float32BufferAttribute,
   Group,
   IcosahedronGeometry,
+  InstancedMesh,
+  Matrix4,
   Mesh,
+  Quaternion,
   SphereGeometry,
   Vector3,
 } from "three";
@@ -146,6 +150,11 @@ export function createKrakenShieldModel(
 
 const HOLE_Y = -0.4;
 
+export interface KrakenTentacleModelOptions {
+  /** Batch rubble and suckers into InstancedMeshes for low draw-call live 3D rendering. */
+  readonly instanced?: boolean;
+}
+
 /**
  * Build one erupting arm: a glowing crack in the seabed with an arm inside.
  * `raise` pushes the arm out, `mouth` bends it down into the slam, `glow` heats
@@ -153,7 +162,9 @@ const HOLE_Y = -0.4;
  */
 export function createKrakenTentacleModel(
   material: CastMaterialFactory = createPhongCastMaterial,
+  options: KrakenTentacleModelOptions = {},
 ): CastModel {
+  const useInstanced = options.instanced === true;
   const root = new Group();
   root.name = "cast_kraken_tentacle";
   const body = new Group();
@@ -163,28 +174,47 @@ export function createKrakenTentacleModel(
   hole.reshape((x, y, z, out) =>
     out.set(x * 0.82, HOLE_Y + y * 0.05, z * 0.82),
   );
-  body.add(
-    new Mesh(
-      hole.geometry,
-      material({
-        role: "glow",
-        color: "#ffffff",
-        gloss: 0,
-        vertexColors: true,
-      }),
-    ),
+  const holeMesh = new Mesh(
+    hole.geometry,
+    material({
+      role: "glow",
+      color: "#ffffff",
+      gloss: 0,
+      vertexColors: true,
+    }),
   );
+  holeMesh.name = "tentacle_fissure";
+  body.add(holeMesh);
 
   const rock = new DodecahedronGeometry(1);
-  const rocks = ["#4a4468", "#6a5a78"].map((color) =>
-    material({ role: "shell", color, gloss: 0.35 }),
-  );
-  const rubble = Array.from({ length: 11 }, (_, i) => {
-    const mesh = new Mesh(rock, rocks[i % 2]);
-    body.add(mesh);
+  const rockPrimary = material({
+    role: "shell",
+    color: "#4a4468",
+    gloss: 0.35,
+  });
+  const rockAlt = useInstanced
+    ? rockPrimary
+    : material({ role: "shell", color: "#6a5a78", gloss: 0.35 });
+  const RUBBLE_COUNT = 11;
+  const rubbleInst = useInstanced
+    ? new InstancedMesh(rock, rockPrimary, RUBBLE_COUNT)
+    : null;
+  if (rubbleInst !== null) {
+    rubbleInst.name = "tentacle_rubble";
+    rubbleInst.frustumCulled = false;
+    body.add(rubbleInst);
+  }
+  const rubble = Array.from({ length: RUBBLE_COUNT }, (_, i) => {
+    const mesh = useInstanced
+      ? null
+      : new Mesh(rock, i % 2 === 0 ? rockPrimary : rockAlt);
+    if (mesh !== null) {
+      body.add(mesh);
+    }
     return {
       mesh,
-      angle: (i / 11) * Math.PI * 2,
+      instIndex: i,
+      angle: (i / RUBBLE_COUNT) * Math.PI * 2,
       size: 0.15 + 0.04 * ((i * 5) % 3),
       jump: 0.5 + 0.5 * Math.sin(i * 4.1),
     };
@@ -194,24 +224,36 @@ export function createKrakenTentacleModel(
     {
       rootRadius: 0.44,
       tipRadius: 0.15,
-      rootColor: "#5a3068",
-      tipColor: "#d8487e",
+      rootColor: useInstanced ? "#2b1222" : "#5a3068",
+      tipColor: useInstanced ? "#7a203e" : "#d8487e",
       segments: 24,
       sides: 12,
       gloss: 0.85,
     },
     material,
   );
+  limb.mesh.name = "slam_tentacle";
   const suckerMaterial = material({
-    role: "skin",
-    color: "#ffc0c4",
-    gloss: 0.5,
+    role: useInstanced ? "glow" : "skin",
+    color: useInstanced ? "#ff882c" : "#ffc0c4",
+    gloss: useInstanced ? 0.9 : 0.5,
   });
   const sucker = new SphereGeometry(1, 10, 8);
-  const suckers = Array.from({ length: 7 }, (_, i) => {
-    const mesh = new Mesh(sucker, suckerMaterial);
-    body.add(mesh);
-    return { mesh, t: 0.24 + i * 0.105 };
+  const SUCKER_COUNT = 7;
+  const suckerInst = useInstanced
+    ? new InstancedMesh(sucker, suckerMaterial, SUCKER_COUNT)
+    : null;
+  if (suckerInst !== null) {
+    suckerInst.name = "tentacle_suckers";
+    suckerInst.frustumCulled = false;
+    body.add(suckerInst);
+  }
+  const suckers = Array.from({ length: SUCKER_COUNT }, (_, i) => {
+    const mesh = useInstanced ? null : new Mesh(sucker, suckerMaterial);
+    if (mesh !== null) {
+      body.add(mesh);
+    }
+    return { mesh, instIndex: i, t: 0.24 + i * 0.105 };
   });
   body.add(limb.mesh);
 
@@ -219,6 +261,11 @@ export function createKrakenTentacleModel(
   const lava = new Color("#ff6a18");
   const dark = new Color("#2a0a18");
   const at = new Vector3();
+  const instPos = new Vector3();
+  const instEuler = new Euler();
+  const instQuat = new Quaternion();
+  const instScale = new Vector3();
+  const instMatrix = new Matrix4();
   const model: CastModel = {
     root,
     pose(partial) {
@@ -232,19 +279,33 @@ export function createKrakenTentacleModel(
           .lerp(lava, pose.glow * smoothstep(1.05, 0.7, reach + flicker))
           .lerp(core, pose.glow * smoothstep(0.75, 0.3, reach + flicker));
       });
-      for (const { mesh, angle, size, jump } of rubble) {
+      for (const { mesh, instIndex, angle, size, jump } of rubble) {
         const burst = pose.puff;
         const reach = 0.86 + burst * (0.1 + 0.18 * jump);
-        mesh.position.set(
-          Math.cos(angle) * reach,
+        const rx = Math.cos(angle) * reach;
+        const ry =
           HOLE_Y +
-            0.05 +
-            Math.sin(burst * Math.PI) * (0.25 + 0.65 * jump) +
-            0.03 * pose.glow * Math.sin(cycle + angle * 3),
-          Math.sin(angle) * reach,
-        );
-        mesh.rotation.set(angle + burst * 3, angle * 2, burst * 2);
-        mesh.scale.setScalar(size * (1 - 0.35 * burst));
+          0.05 +
+          Math.sin(burst * Math.PI) * (0.25 + 0.65 * jump) +
+          0.03 * pose.glow * Math.sin(cycle + angle * 3);
+        const rz = Math.sin(angle) * reach;
+        const sc = size * (1 - 0.35 * burst);
+        if (mesh !== null) {
+          mesh.position.set(rx, ry, rz);
+          mesh.rotation.set(angle + burst * 3, angle * 2, burst * 2);
+          mesh.scale.setScalar(sc);
+        } else if (rubbleInst !== null) {
+          instPos.set(rx, ry, rz);
+          instQuat.setFromEuler(
+            instEuler.set(angle + burst * 3, angle * 2, burst * 2),
+          );
+          instScale.setScalar(sc);
+          instMatrix.compose(instPos, instQuat, instScale);
+          rubbleInst.setMatrixAt(instIndex, instMatrix);
+        }
+      }
+      if (rubbleInst !== null) {
+        rubbleInst.instanceMatrix.needsUpdate = true;
       }
 
       const height = 0.25 + pose.raise * 1.4;
@@ -264,12 +325,27 @@ export function createKrakenTentacleModel(
         );
       };
       limb.bend(curve);
-      for (const { mesh, t } of suckers) {
+      const showSuckers = pose.raise > 0.3;
+      if (suckerInst !== null) {
+        suckerInst.visible = showSuckers;
+      }
+      for (const { mesh, instIndex, t } of suckers) {
         curve(t, at);
         const width = 0.44 - 0.29 * t;
-        mesh.position.set(at.x - width * 0.35, at.y, at.z + width * 0.82);
-        mesh.scale.set(width * 0.42, width * 0.42, width * 0.3);
-        mesh.visible = pose.raise > 0.3;
+        if (mesh !== null) {
+          mesh.position.set(at.x - width * 0.35, at.y, at.z + width * 0.82);
+          mesh.scale.set(width * 0.42, width * 0.42, width * 0.3);
+          mesh.visible = showSuckers;
+        } else if (suckerInst !== null) {
+          instPos.set(at.x - width * 0.35, at.y, at.z + width * 0.82);
+          instQuat.identity();
+          instScale.set(width * 0.42, width * 0.42, width * 0.3);
+          instMatrix.compose(instPos, instQuat, instScale);
+          suckerInst.setMatrixAt(instIndex, instMatrix);
+        }
+      }
+      if (suckerInst !== null) {
+        suckerInst.instanceMatrix.needsUpdate = true;
       }
       placeBody(root, body, pose);
     },

@@ -8,7 +8,10 @@ export {
   type HatchingShell,
 } from "./bubbleShell.js";
 export { createPipModel } from "./pip.js";
-export { createDriftUrchinModel } from "./driftUrchin.js";
+export {
+  createDriftUrchinModel,
+  type DriftUrchinModelOptions,
+} from "./driftUrchin.js";
 export { createPinchCrabModel } from "./pinchCrab.js";
 export { createInkSquidModel } from "./inkSquid.js";
 export { createVoltJellyModel } from "./voltJelly.js";
@@ -20,8 +23,9 @@ export {
 } from "./items.js";
 export { createDrifterModel, type DrifterGlyph } from "./drifters.js";
 export { createAmmoSpawnerModel, createCurrentModel } from "./seabedProps.js";
-export { createKrakenModel } from "./kraken.js";
+export { createKrakenModel, type KrakenModelOptions } from "./kraken.js";
 export {
   createKrakenShieldModel,
   createKrakenTentacleModel,
+  type KrakenTentacleModelOptions,
 } from "./krakenProps.js";

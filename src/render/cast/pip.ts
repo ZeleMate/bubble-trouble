@@ -72,12 +72,12 @@ export function createPipModel(
     }
   }
   hull.setAttribute("color", new BufferAttribute(colors, 3));
-  body.add(
-    new Mesh(
-      hull,
-      material({ role: "skin", color: SKIN, gloss: 0.45, vertexColors: true }),
-    ),
+  const hullMesh = new Mesh(
+    hull,
+    material({ role: "skin", color: SKIN, gloss: 0.45, vertexColors: true }),
   );
+  hullMesh.name = "pip_hull";
+  body.add(hullMesh);
 
   const rightEye = createEyeRig(0.4, LID, material);
   const leftEye = createEyeRig(0.4, LID, material);
@@ -122,13 +122,18 @@ export function createPipModel(
       }),
     );
   const tail = fin(5, 0.74, 2.2);
+  tail.name = "pip_tail_fin";
   const crest = new Group();
   const crestFin = fin(5, 0.66, 1.7, 0.26);
+  crestFin.name = "pip_dorsal_fin";
   crestFin.rotation.z = -Math.PI / 2 - 0.25;
   crest.add(crestFin);
   const rightFin = fin(4, 0.58, 1.7);
+  rightFin.name = "pip_fin_right";
   const leftFin = fin(4, 0.58, 1.7);
+  leftFin.name = "pip_fin_left";
   const analFin = fin(3, 0.34, 1);
+  analFin.name = "pip_anal_fin";
   analFin.rotation.z = 0.95;
   body.add(
     rightEye.root,
@@ -140,6 +145,10 @@ export function createPipModel(
     leftFin,
     analFin,
   );
+
+  let lastHullPhase = Number.NaN;
+  let lastHullAmp = Number.NaN;
+  let lastHullPuff = Number.NaN;
 
   const model: CastModel = {
     root,
@@ -154,28 +163,37 @@ export function createPipModel(
         amplitude *
         smoothstep(0.5, -1, x);
 
-      for (let i = 0; i < position.count; i += 1) {
-        const x = unit[i * 3] ?? 0;
-        const y = unit[i * 3 + 1] ?? 0;
-        const z = unit[i * 3 + 2] ?? 0;
-        const cheek =
-          puff *
-          0.24 *
-          Math.exp(
-            -5 *
-              ((x - 0.55) ** 2 + (y + 0.12) ** 2 + (Math.abs(z) - 0.62) ** 2),
+      if (
+        pose.phase !== lastHullPhase ||
+        amplitude !== lastHullAmp ||
+        puff !== lastHullPuff
+      ) {
+        lastHullPhase = pose.phase;
+        lastHullAmp = amplitude;
+        lastHullPuff = puff;
+        for (let i = 0; i < position.count; i += 1) {
+          const x = unit[i * 3] ?? 0;
+          const y = unit[i * 3 + 1] ?? 0;
+          const z = unit[i * 3 + 2] ?? 0;
+          const cheek =
+            puff *
+            0.24 *
+            Math.exp(
+              -5 *
+                ((x - 0.55) ** 2 + (y + 0.12) ** 2 + (Math.abs(z) - 0.62) ** 2),
+            );
+          const radius = 1 + (bumps[i] ?? 0) + cheek + puff * 0.06;
+          const taper = radius * (1 - 0.36 * smoothstep(0, -1, x));
+          position.setXYZ(
+            i,
+            x * 1.06 * radius,
+            y * 0.96 * taper,
+            z * 0.98 * taper + bend(x),
           );
-        const radius = 1 + (bumps[i] ?? 0) + cheek + puff * 0.06;
-        const taper = radius * (1 - 0.36 * smoothstep(0, -1, x));
-        position.setXYZ(
-          i,
-          x * 1.06 * radius,
-          y * 0.96 * taper,
-          z * 0.98 * taper + bend(x),
-        );
+        }
+        position.needsUpdate = true;
+        hull.computeVertexNormals();
       }
-      position.needsUpdate = true;
-      hull.computeVertexNormals();
 
       rightEye.set(pose, 1);
       leftEye.set(pose, -1);

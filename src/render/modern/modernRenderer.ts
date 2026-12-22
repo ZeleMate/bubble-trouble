@@ -34,6 +34,11 @@ import {
 import { MeshStandardNodeMaterial } from "three/webgpu";
 import type { LevelTheme, PearlLetter } from "../../sim/index.js";
 import {
+  createKrakenShieldModel,
+  type CastMaterialFactory,
+  type CastModel,
+} from "../cast/index.js";
+import {
   DEFAULT_RENDERER_OPTIONS,
   resolveRendererOptions,
   type RenderFrame,
@@ -41,6 +46,12 @@ import {
   type RendererOptions,
   type ResolvedRendererOptions,
 } from "../renderer.js";
+import {
+  planEnemyCastPose,
+  planKrakenCastPose,
+  planKrakenTentacleCastPose,
+  planPipCastPose,
+} from "./castPosePlanner.js";
 import {
   ARENA_WORLD_DEPTH,
   ARENA_WORLD_WIDTH,
@@ -226,6 +237,7 @@ interface PooledEnemyRefs {
   readonly gossamerFins: readonly Object3D[];
   readonly urchinSpines: Mesh | null;
   readonly chromatophoreMaterials: readonly MeshStandardMaterial[];
+  readonly squidMantleMaterials: readonly MeshStandardMaterial[];
   readonly bronzeMaterials: readonly MeshStandardMaterial[];
   readonly coralMaterials: readonly MeshStandardMaterial[];
   readonly volcanicMaterials: readonly MeshStandardMaterial[];
@@ -262,6 +274,7 @@ interface PipRigRefs {
 interface BossRigRefs {
   readonly volcanicMaterials: readonly MeshStandardMaterial[];
   readonly bronzeMaterials: readonly MeshStandardMaterial[];
+  readonly plateCrackMaterials: readonly MeshStandardMaterial[];
   readonly armorPlates: readonly (Object3D | undefined)[];
   readonly crownGem: Mesh | null;
   appliedBronze: boolean | null;
@@ -379,7 +392,7 @@ export class ModernRenderer implements Renderer {
   private pipRefs: PipRigRefs | null = null;
   private bossInstance: ModelInstance | null = null;
   private bossRefs: BossRigRefs | null = null;
-  private bossShieldMesh: Mesh | null = null;
+  private bossShieldModel: CastModel | null = null;
   private tentaclePool: ModelInstance[] = [];
   private bubblePool = new Map<number, PooledEntityEntry>();
   private enemyPool = new Map<number, PooledEntityEntry>();
@@ -811,7 +824,8 @@ export class ModernRenderer implements Renderer {
     calderaRiftGeo.rotateX(-Math.PI / 2);
     const calderaRiftMesh = new Mesh(calderaRiftGeo, mats.magmaCaldera);
     calderaRiftMesh.name = "kraken_caldera_rift";
-    calderaRiftMesh.position.set(0, -0.22, 0);
+    // Seat cleanly above seabed_slab (top y = -0.04) and sunken just below y = 0 flagstones.
+    calderaRiftMesh.position.set(0, -0.032, 0);
     calderaRiftMesh.visible = false;
     scene.add(calderaRiftMesh);
     this.calderaRiftMesh = calderaRiftMesh;
@@ -819,12 +833,13 @@ export class ModernRenderer implements Renderer {
     const texCaldera = this.proceduralTextures;
     const calderaMat = new MeshStandardMaterial({
       color: "#1B131D",
-      roughness: 0.65,
+      roughness: 0.6,
       metalness: 0.25,
       normalMap: texCaldera?.volcanicBasalt.normalMap ?? null,
       roughnessMap: texCaldera?.volcanicBasalt.roughnessMap ?? null,
-      emissive: "#FF420E",
-      emissiveIntensity: 0.14,
+      emissiveMap: texCaldera?.volcanicBasalt.emissiveMap ?? null,
+      emissive: "#FF5A18",
+      emissiveIntensity: 0.85,
     });
     this.calderaMat = calderaMat;
     const calderaRimMesh = new Mesh(createCalderaRimGeometry(), calderaMat);
@@ -1952,6 +1967,7 @@ export class ModernRenderer implements Renderer {
       const coralMaterialSet = new Set<MeshStandardMaterial>();
       const volcanicMaterialSet = new Set<MeshStandardMaterial>();
       const chromatophoreMaterialSet = new Set<MeshStandardMaterial>();
+      const squidMantleMaterialSet = new Set<MeshStandardMaterial>();
       const gossamerFins: Object3D[] = [];
       const clonedMatBySource = new Map<
         MeshStandardMaterial,
@@ -1983,6 +1999,7 @@ export class ModernRenderer implements Renderer {
             obj.userData.coralNormalMap === true ||
             obj.userData.volcanicMap === true ||
             obj.userData.chromatophore === true ||
+            obj.userData.squidMantle === true ||
             obj.name === "jewel_aura" ||
             obj.name === "mine_ember_vents";
           const mat = needsClone ? cloneEntryMat(obj.material) : obj.material;
@@ -2001,8 +2018,33 @@ export class ModernRenderer implements Renderer {
           if (obj.userData.chromatophore === true) {
             chromatophoreMaterialSet.add(mat);
           }
+          if (obj.userData.squidMantle === true) {
+            squidMantleMaterialSet.add(mat);
+          }
         }
       });
+
+      const clonedFinMat =
+        mode === "enemy" && gossamerFins.length > 0 && this.materials !== null
+          ? this.materials.finGossamerSss.clone()
+          : null;
+      if (clonedFinMat !== null) {
+        clonedMaterials.push(clonedFinMat);
+        const detachedFins = new Set<Material>();
+        for (const fin of gossamerFins) {
+          if (fin instanceof Mesh) {
+            for (const m of [fin.material as Material | Material[]].flat()) {
+              if (m !== clonedFinMat) {
+                detachedFins.add(m);
+              }
+            }
+            fin.material = clonedFinMat;
+          }
+        }
+        for (const m of detachedFins) {
+          m.dispose();
+        }
+      }
 
       if (mode === "bubble") {
         const shellObj = instance.root.getObjectByName("bubble_shell");
@@ -2044,6 +2086,7 @@ export class ModernRenderer implements Renderer {
           gossamerFins,
           urchinSpines: spinesObj instanceof Mesh ? spinesObj : null,
           chromatophoreMaterials: [...chromatophoreMaterialSet],
+          squidMantleMaterials: [...squidMantleMaterialSet],
           bronzeMaterials: [...bronzeMaterialSet],
           coralMaterials: [...coralMaterialSet],
           volcanicMaterials: [...volcanicMaterialSet],
@@ -2371,7 +2414,7 @@ export class ModernRenderer implements Renderer {
     if (this.calderaRiftMesh !== null) {
       this.calderaRiftMesh.visible = active;
       if (center !== null) {
-        this.calderaRiftMesh.position.set(center.x, -0.22, center.z);
+        this.calderaRiftMesh.position.set(center.x, -0.032, center.z);
       }
     }
     if (this.calderaRimMesh !== null) {
@@ -2389,21 +2432,22 @@ export class ModernRenderer implements Renderer {
       const basalt = this.proceduralTextures.volcanicBasalt;
       this.calderaMat.normalMap = isHigh ? basalt.normalMap : null;
       this.calderaMat.roughnessMap = isHigh ? basalt.roughnessMap : null;
+      this.calderaMat.emissiveMap = basalt.emissiveMap;
       this.calderaMat.needsUpdate = true;
     }
 
     if (center !== null && isHigh) {
       if (this.calderaUnderLight === null) {
-        const light = new PointLight("#FF5A1F", 3.2, 8.5, 1.8);
+        const light = new PointLight("#FF5A1F", 4.2, 9.5, 1.7);
         light.name = "kraken_caldera_underlight";
         scene.add(light);
         this.calderaUnderLight = light;
       }
       const pulse = plan.suppressMotion
-        ? 3.2
-        : 2.9 + 0.55 * Math.sin(plan.elapsedSec * 4.2);
+        ? 4.2
+        : 3.9 + 0.65 * Math.sin(plan.elapsedSec * 4.2);
       this.calderaUnderLight.intensity = pulse;
-      this.calderaUnderLight.position.set(center.x, 0.32, center.z);
+      this.calderaUnderLight.position.set(center.x, 0.42, center.z);
     } else if (this.calderaUnderLight !== null) {
       this.calderaUnderLight.removeFromParent();
       this.calderaUnderLight.dispose();
@@ -2493,11 +2537,17 @@ export class ModernRenderer implements Renderer {
         return copy;
       };
 
+      const detachedSet = new Set<Material>();
       inst.root.traverse((obj) => {
         if (!(obj instanceof Mesh)) {
           return;
         }
         if (obj.userData.gossamerFin === true && pipFinMaterial !== null) {
+          for (const m of [obj.material as Material | Material[]].flat()) {
+            if (m !== pipFinMaterial) {
+              detachedSet.add(m);
+            }
+          }
           obj.material = pipFinMaterial;
         }
         const rawMat: unknown = obj.material;
@@ -2505,6 +2555,9 @@ export class ModernRenderer implements Renderer {
           null;
         if (rawMat instanceof MeshStandardMaterial) {
           alphaMat = clonePipStdMat(rawMat);
+          if (alphaMat !== rawMat) {
+            detachedSet.add(rawMat);
+          }
           obj.material = alphaMat;
           if (obj.userData.bronzeMap === true) {
             bronzeSet.add(alphaMat);
@@ -2522,6 +2575,9 @@ export class ModernRenderer implements Renderer {
           });
         }
       });
+      for (const m of detachedSet) {
+        m.dispose();
+      }
       this.pipRefs = {
         tailFin: inst.root.getObjectByName("pip_tail_fin"),
         finLeft: inst.root.getObjectByName("pip_fin_left"),
@@ -2538,28 +2594,36 @@ export class ModernRenderer implements Renderer {
       };
     }
 
-    const { root, subGroups } = this.pipInstance;
+    const { root, subGroups, castModel } = this.pipInstance;
     const refs = this.pipRefs;
     const isHigh = preset.quality === "high";
     const tex = this.proceduralTextures;
 
     root.position.set(pip.x, pip.y, pip.z);
-    if (pip.celebrating && !plan.suppressMotion) {
-      root.rotation.set(
-        Math.sin(plan.elapsedSec * 5) * 0.14,
-        pip.yaw,
-        plan.elapsedSec * Math.PI * 2.2,
-      );
-    } else if (pip.animState === "push" && !plan.suppressMotion) {
-      root.rotation.set(0.14, pip.yaw, 0);
-    } else {
+    if (castModel !== undefined) {
       root.rotation.set(0, pip.yaw, 0);
-    }
-
-    if (pip.animState === "push" && !plan.suppressMotion) {
-      root.scale.set(pip.scale * 1.1, pip.scale * 1.04, pip.scale * 0.94);
-    } else {
       root.scale.setScalar(pip.scale);
+      castModel.pose(
+        planPipCastPose(pip, plan.elapsedSec, plan.suppressMotion),
+      );
+    } else {
+      if (pip.celebrating && !plan.suppressMotion) {
+        root.rotation.set(
+          Math.sin(plan.elapsedSec * 5) * 0.14,
+          pip.yaw,
+          plan.elapsedSec * Math.PI * 2.2,
+        );
+      } else if (pip.animState === "push" && !plan.suppressMotion) {
+        root.rotation.set(0.14, pip.yaw, 0);
+      } else {
+        root.rotation.set(0, pip.yaw, 0);
+      }
+
+      if (pip.animState === "push" && !plan.suppressMotion) {
+        root.scale.set(pip.scale * 1.1, pip.scale * 1.04, pip.scale * 0.94);
+      } else {
+        root.scale.setScalar(pip.scale);
+      }
     }
 
     if (tex !== null && refs !== null && refs.appliedBronze !== isHigh) {
@@ -2573,33 +2637,35 @@ export class ModernRenderer implements Renderer {
     }
 
     if (refs !== null) {
-      const finFreq = pip.celebrating
-        ? 18
-        : pip.animState === "move"
-          ? 13
-          : 3.5;
-      const finAmp = pip.celebrating
-        ? 0.42
-        : pip.animState === "move"
-          ? 0.32
-          : 0.1;
-      const wave = plan.suppressMotion
-        ? 0
-        : Math.sin(pip.animPhase * finFreq) * finAmp;
-      if (refs.tailFin !== undefined) {
-        refs.tailFin.rotation.y = wave * 1.25;
-      }
-      if (refs.finLeft !== undefined) {
-        refs.finLeft.rotation.z = wave;
-      }
-      if (refs.finRight !== undefined) {
-        refs.finRight.rotation.z = -wave;
-      }
-      if (refs.dorsalFin !== undefined) {
-        refs.dorsalFin.rotation.z = wave * 0.45;
-      }
-      if (subGroups.limbs !== null) {
-        subGroups.limbs.rotation.z = pip.animState === "push" ? 0.18 : 0;
+      if (castModel === undefined) {
+        const finFreq = pip.celebrating
+          ? 18
+          : pip.animState === "move"
+            ? 13
+            : 3.5;
+        const finAmp = pip.celebrating
+          ? 0.42
+          : pip.animState === "move"
+            ? 0.32
+            : 0.1;
+        const wave = plan.suppressMotion
+          ? 0
+          : Math.sin(pip.animPhase * finFreq) * finAmp;
+        if (refs.tailFin !== undefined) {
+          refs.tailFin.rotation.y = wave * 1.25;
+        }
+        if (refs.finLeft !== undefined) {
+          refs.finLeft.rotation.z = wave;
+        }
+        if (refs.finRight !== undefined) {
+          refs.finRight.rotation.z = -wave;
+        }
+        if (refs.dorsalFin !== undefined) {
+          refs.dorsalFin.rotation.z = wave * 0.45;
+        }
+        if (subGroups.limbs !== null) {
+          subGroups.limbs.rotation.z = pip.animState === "push" ? 0.18 : 0;
+        }
       }
       for (const state of refs.alphaMaterials) {
         const targetOpacity = state.baseOpacity * pip.alpha;
@@ -2659,13 +2725,13 @@ export class ModernRenderer implements Renderer {
         enemy.modelId,
         "enemy",
       );
-      const { root, subGroups } = entry.instance;
+      const { root, subGroups, castModel } = entry.instance;
       const refs = entry.enemyRefs;
       root.position.set(enemy.x, enemy.y, enemy.z);
       root.rotation.set(0, enemy.yaw, 0);
       root.scale.setScalar(enemy.scale);
 
-      if (mats !== null && refs !== null) {
+      if (mats !== null && refs !== null && castModel === undefined) {
         if (
           refs.urchinSpines !== null &&
           refs.urchinSpines.material !== mats.urchinSpineSss
@@ -2727,43 +2793,57 @@ export class ModernRenderer implements Renderer {
               ? 1.15 + enemy.telegraphIntensity * 1.45
               : 0.55;
         }
-        if (
-          enemy.archetype === "crab" &&
-          refs.crabClawLeft !== undefined &&
-          refs.crabClawRight !== undefined
-        ) {
-          const pinch =
-            enemy.telegraphKind === "push"
-              ? -0.35 - Math.sin(enemy.animPhase * 22) * 0.25
-              : Math.sin(enemy.animPhase * 6) * 0.12;
-          refs.crabClawLeft.rotation.x = pinch;
-          refs.crabClawRight.rotation.x = pinch;
-        }
-        if (enemy.archetype === "jelly") {
-          const bellPulse = plan.suppressMotion
-            ? 1
-            : 1 + Math.sin(enemy.animPhase * 5.2) * 0.12;
-          if (refs.jellyBell !== null) {
-            refs.jellyBell.scale.set(
-              bellPulse,
-              1 / Math.max(0.85, bellPulse),
-              bellPulse,
-            );
-          }
-          if (refs.jellyNucleus !== null && !plan.suppressMotion) {
-            refs.jellyNucleus.rotation.y = enemy.animPhase * 1.8;
-          }
+        for (const mat of refs.squidMantleMaterials) {
+          mat.emissiveIntensity =
+            enemy.telegraphKind === "spit"
+              ? 0.95 + enemy.telegraphIntensity * 1.35
+              : 0.18;
         }
       }
 
-      if (subGroups.limbs !== null) {
-        subGroups.limbs.rotation.y =
-          enemy.archetype === "urchin"
-            ? enemy.animPhase * (enemy.telegraphKind !== null ? 2.6 : 1.4)
-            : Math.sin(enemy.animPhase * 8) * 0.22;
-      }
-      if (subGroups.tentacles !== null) {
-        subGroups.tentacles.rotation.y = Math.sin(enemy.animPhase * 6) * 0.25;
+      if (castModel !== undefined) {
+        castModel.pose(
+          planEnemyCastPose(enemy, plan.elapsedSec, plan.suppressMotion),
+        );
+      } else {
+        if (refs !== null) {
+          if (
+            enemy.archetype === "crab" &&
+            refs.crabClawLeft !== undefined &&
+            refs.crabClawRight !== undefined
+          ) {
+            const pinch =
+              enemy.telegraphKind === "push"
+                ? -0.35 - Math.sin(enemy.animPhase * 22) * 0.25
+                : Math.sin(enemy.animPhase * 6) * 0.12;
+            refs.crabClawLeft.rotation.x = pinch;
+            refs.crabClawRight.rotation.x = pinch;
+          }
+          if (enemy.archetype === "jelly") {
+            const bellPulse = plan.suppressMotion
+              ? 1
+              : 1 + Math.sin(enemy.animPhase * 5.2) * 0.12;
+            if (refs.jellyBell !== null) {
+              refs.jellyBell.scale.set(
+                bellPulse,
+                1 / Math.max(0.85, bellPulse),
+                bellPulse,
+              );
+            }
+            if (refs.jellyNucleus !== null && !plan.suppressMotion) {
+              refs.jellyNucleus.rotation.y = enemy.animPhase * 1.8;
+            }
+          }
+        }
+        if (subGroups.limbs !== null) {
+          subGroups.limbs.rotation.y =
+            enemy.archetype === "urchin"
+              ? enemy.animPhase * (enemy.telegraphKind !== null ? 2.6 : 1.4)
+              : Math.sin(enemy.animPhase * 8) * 0.22;
+        }
+        if (subGroups.tentacles !== null) {
+          subGroups.tentacles.rotation.y = Math.sin(enemy.animPhase * 6) * 0.25;
+        }
       }
       if (subGroups.telegraph !== null) {
         subGroups.telegraph.visible = enemy.telegraphKind !== null;
@@ -2897,42 +2977,86 @@ export class ModernRenderer implements Renderer {
     } else {
       if (this.bossInstance === null && this.scene !== null) {
         const inst = this.modelRegistry.createInstance("abyssal_kraken");
-        const shieldGeo = new SphereGeometry(1.42, 16, 12);
-        const shieldMat = new MeshBasicMaterial({
-          color: MODERN_ENTITY_COLORS.krakenShield,
-          transparent: true,
-          opacity: 0.28,
-          wireframe: true,
-        });
-        this.bossShieldMesh = new Mesh(shieldGeo, shieldMat);
-        this.bossShieldMesh.position.y = 1.15;
-        inst.root.add(this.bossShieldMesh);
+        const shieldFactory: CastMaterialFactory = (surface) => {
+          if (surface.role === "glint") {
+            return new MeshBasicMaterial({
+              color: surface.color,
+              transparent: true,
+              opacity: 0.72,
+              depthWrite: false,
+            });
+          }
+          return new MeshStandardMaterial({
+            color: surface.vertexColors === true ? "#ffffff" : surface.color,
+            vertexColors: surface.vertexColors === true,
+            roughness: 0.12,
+            metalness: 0.1,
+            emissive: MODERN_ENTITY_COLORS.krakenShield,
+            emissiveIntensity: surface.role === "spine" ? 0.95 : 0.45,
+            transparent: true,
+            opacity: surface.role === "spine" ? 0.65 : 0.26,
+            depthWrite: false,
+            side: DoubleSide,
+          });
+        };
+        const shieldModel = createKrakenShieldModel(shieldFactory);
+        shieldModel.root.position.y = 1.2;
+        shieldModel.root.scale.setScalar(1.06);
+        shieldModel.root.visible = false;
+        inst.root.add(shieldModel.root);
+        this.bossShieldModel = shieldModel;
         this.scene.add(inst.root);
         this.bossInstance = inst;
 
         const volcanicSet = new Set<MeshStandardMaterial>();
         const bronzeSet = new Set<MeshStandardMaterial>();
+        const plateCrackSet = new Set<MeshStandardMaterial>();
+        const krakenMantleClone =
+          this.materials !== null
+            ? this.materials.krakenVolcanicMantle.clone()
+            : null;
+        const detachedBossMats = new Set<Material>();
         inst.root.traverse((obj) => {
+          if (!(obj instanceof Mesh)) {
+            return;
+          }
           if (
-            obj instanceof Mesh &&
-            obj.material instanceof MeshStandardMaterial
+            obj.userData.krakenMantle === true &&
+            krakenMantleClone !== null
           ) {
+            for (const m of [obj.material as Material | Material[]].flat()) {
+              if (m !== krakenMantleClone) {
+                detachedBossMats.add(m);
+              }
+            }
+            obj.material = krakenMantleClone;
+            return;
+          }
+          if (obj.material instanceof MeshStandardMaterial) {
             if (obj.userData.volcanicMap === true) {
               volcanicSet.add(obj.material);
             }
             if (obj.userData.bronzeMap === true) {
               bronzeSet.add(obj.material);
             }
+            if (obj.name.startsWith("armor_plate_crack_")) {
+              plateCrackSet.add(obj.material);
+            }
           }
         });
+        for (const m of detachedBossMats) {
+          m.dispose();
+        }
+        if (krakenMantleClone !== null && detachedBossMats.size === 0) {
+          krakenMantleClone.dispose();
+        }
         const gemObj = inst.root.getObjectByName("kraken_crown_gem");
         this.bossRefs = {
           volcanicMaterials: [...volcanicSet],
           bronzeMaterials: [...bronzeSet],
+          plateCrackMaterials: [...plateCrackSet],
           armorPlates: [1, 2, 3].map((i) =>
-            inst.subGroups.armorPlates?.getObjectByName(
-              `armor_plate_${String(i)}`,
-            ),
+            inst.root.getObjectByName(`armor_plate_${String(i)}`),
           ),
           crownGem: gemObj instanceof Mesh ? gemObj : null,
           appliedBronze: null,
@@ -2945,11 +3069,21 @@ export class ModernRenderer implements Renderer {
       }
       if (this.bossInstance !== null) {
         const b = plan.boss;
-        const { root, subGroups } = this.bossInstance;
+        const { root, subGroups, castModel } = this.bossInstance;
         const refs = this.bossRefs;
         root.visible = true;
         root.position.set(b.x, b.y, b.z);
         root.rotation.y = Math.sin(b.animPhase * 1.4) * 0.08;
+
+        if (castModel !== undefined) {
+          castModel.pose(
+            planKrakenCastPose(
+              b,
+              plan.tentacles.length > 0,
+              plan.suppressMotion,
+            ),
+          );
+        }
 
         if (tex !== null && refs !== null) {
           if (refs.appliedVolcanic !== isHigh) {
@@ -2984,7 +3118,16 @@ export class ModernRenderer implements Renderer {
               ? 1.95
               : 0.12 + (b.phase - 1) * 0.18;
           }
-          if (refs.crownGem !== null && !plan.suppressMotion) {
+          for (const mat of refs.plateCrackMaterials) {
+            mat.emissiveIntensity = b.hurtFlash
+              ? 2.6
+              : 0.9 + (b.phase - 1) * 0.65;
+          }
+          if (
+            castModel === undefined &&
+            refs.crownGem !== null &&
+            !plan.suppressMotion
+          ) {
             refs.crownGem.rotation.y = plan.elapsedSec * 2.1;
           }
           if (refs.mixer !== null) {
@@ -2997,17 +3140,21 @@ export class ModernRenderer implements Renderer {
           }
         }
 
-        if (subGroups.tentacles !== null) {
+        if (castModel === undefined && subGroups.tentacles !== null) {
           subGroups.tentacles.rotation.y = Math.sin(b.animPhase * 2.1) * 0.14;
         }
         if (subGroups.telegraph !== null) {
           subGroups.telegraph.visible =
             b.hurtFlash || plan.tentacles.length > 0;
         }
-        if (this.bossShieldMesh !== null) {
-          this.bossShieldMesh.visible = b.shielded;
-          if (this.bossShieldMesh.material instanceof MeshBasicMaterial) {
-            this.bossShieldMesh.material.opacity = 0.22 * b.shieldPulse;
+        if (this.bossShieldModel !== null) {
+          this.bossShieldModel.root.visible = b.shielded;
+          if (b.shielded) {
+            this.bossShieldModel.pose({
+              heading: 0,
+              phase: plan.suppressMotion ? 0 : (plan.elapsedSec * 0.45) % 1,
+              scale: 0.96 + b.shieldPulse * 0.08,
+            });
           }
         }
       }
@@ -3031,7 +3178,19 @@ export class ModernRenderer implements Renderer {
       }
       inst.root.visible = true;
       inst.root.position.set(spec.x, spec.y, spec.z);
-      inst.root.scale.set(1, spec.scaleY, 1);
+      if (inst.castModel !== undefined) {
+        inst.root.scale.set(1, 1, 1);
+        inst.castModel.pose(
+          planKrakenTentacleCastPose(
+            spec,
+            plan.elapsedSec,
+            i,
+            plan.suppressMotion,
+          ),
+        );
+      } else {
+        inst.root.scale.set(1, spec.scaleY, 1);
+      }
       if (inst.subGroups.telegraph !== null) {
         inst.subGroups.telegraph.visible = spec.status === "telegraphing";
       }
@@ -3330,10 +3489,10 @@ export class ModernRenderer implements Renderer {
     this.pipInstance?.dispose();
     this.pipInstance = null;
 
-    if (this.bossShieldMesh !== null) {
-      disposeObject3DResources(this.bossShieldMesh);
-      this.bossShieldMesh.removeFromParent();
-      this.bossShieldMesh = null;
+    if (this.bossShieldModel !== null) {
+      this.bossShieldModel.root.removeFromParent();
+      this.bossShieldModel.dispose();
+      this.bossShieldModel = null;
     }
     this.bossRefs?.mixer?.dispose();
     this.bossRefs = null;

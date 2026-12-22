@@ -38,33 +38,37 @@ export function createVoltJellyModel(
     out.set("#1a2fb8").lerp(new Color("#5a18c8"), smoothstep(0.4, -0.3, y));
   });
   const bell = createSoftBody(64, 32);
-  body.add(
-    new Mesh(
-      inner.geometry,
-      material({
-        role: "skin",
-        color: "#1a2fb8",
-        gloss: 0.3,
-        vertexColors: true,
-      }),
-    ),
-    new Mesh(
-      bell.geometry,
-      material({
-        role: "skin",
-        color: "#0cb0ff",
-        gloss: 1,
-        vertexColors: true,
-        opacity: 0.72,
-      }),
-    ),
+  const innerMesh = new Mesh(
+    inner.geometry,
+    material({
+      role: "skin",
+      color: "#1a2fb8",
+      gloss: 0.3,
+      vertexColors: true,
+    }),
   );
+  innerMesh.name = "jelly_inner_bell";
+  const bellMesh = new Mesh(
+    bell.geometry,
+    material({
+      role: "skin",
+      color: "#0cb0ff",
+      gloss: 1,
+      vertexColors: true,
+      opacity: 0.72,
+    }),
+  );
+  bellMesh.name = "jelly_bell";
+  body.add(innerMesh, bellMesh);
   // Four lit loops show through the top of the bell.
+  const nucleusGroup = new Group();
+  nucleusGroup.name = "jelly_nucleus";
+  body.add(nucleusGroup);
   const coreGeometry = new SphereGeometry(0.17, 14, 10);
   const coreMaterial = material({ role: "glow", color: "#ff9cf0", gloss: 1 });
   const cores = [0, 1, 2, 3].map((i) => {
     const mesh = new Mesh(coreGeometry, coreMaterial);
-    body.add(mesh);
+    nucleusGroup.add(mesh);
     return { mesh, angle: (i + 0.5) * (Math.PI / 2) };
   });
 
@@ -75,6 +79,9 @@ export function createVoltJellyModel(
     return { side, rig };
   });
 
+  const feelersGroup = new Group();
+  feelersGroup.name = "jelly_tentacles";
+  body.add(feelersGroup);
   const feelers = Array.from({ length: FEELER_COUNT }, (_, i) => {
     const angle = (i / FEELER_COUNT) * Math.PI * 2;
     const thick = i % 3 === 0;
@@ -88,7 +95,7 @@ export function createVoltJellyModel(
       },
       material,
     );
-    body.add(feeler.mesh);
+    feelersGroup.add(feeler.mesh);
     return {
       feeler,
       x: Math.cos(angle),
@@ -115,6 +122,11 @@ export function createVoltJellyModel(
     return { bolt, angle: (i / BOLT_COUNT) * Math.PI * 2 };
   });
 
+  let lastBellPhase = Number.NaN;
+  let lastBellAmp = Number.NaN;
+  let lastBellPuff = Number.NaN;
+  let lastBellGlow = Number.NaN;
+
   const model: CastModel = {
     root,
     pose(partial) {
@@ -127,34 +139,46 @@ export function createVoltJellyModel(
       const width = 0.98 - squeeze * 0.24 + puff * 0.1;
       const height = 0.74 + squeeze * 0.2 + puff * 0.06;
 
-      const shape =
-        (size: number) =>
-        (x: number, y: number, z: number, out: Vector3): void => {
-          const angle = Math.atan2(z, x);
-          const lobe = Math.abs(Math.cos((angle * LOBES) / 2));
-          const skirt = smoothstep(0.25, -0.35, y);
-          // Below the rim the surface folds back up inside the bell.
-          const drop = y > -0.35 ? y : -0.7 - y;
-          const flare =
-            1 + skirt * (0.14 - squeeze * 0.3) + skirt * lobe * 0.08;
-          out.set(
-            x * width * flare * size,
-            drop * height * size - skirt * lobe * 0.12 + 0.28,
-            z * width * flare * size,
-          );
-        };
-      bell.reshape(shape(1));
-      inner.reshape(shape(0.9));
-      bell.paint((x, y, z, out) => {
-        const lobe = Math.abs(Math.cos((Math.atan2(z, x) * LOBES) / 2));
-        out
-          .copy(BELL)
-          .lerp(BELL_TOP, smoothstep(0.5, 1, y) * 0.7)
-          .lerp(BELL_RIM, smoothstep(0.25, -0.3, y))
-          .lerp(BELL_TOP, smoothstep(0.9, 1, lobe) * 0.35)
-          .lerp(CHARGED, glow * 0.6)
-          .multiplyScalar(1 + glow * 0.6);
-      });
+      if (
+        pose.phase !== lastBellPhase ||
+        amplitude !== lastBellAmp ||
+        puff !== lastBellPuff
+      ) {
+        lastBellPhase = pose.phase;
+        lastBellAmp = amplitude;
+        lastBellPuff = puff;
+        const shape =
+          (size: number) =>
+          (x: number, y: number, z: number, out: Vector3): void => {
+            const angle = Math.atan2(z, x);
+            const lobe = Math.abs(Math.cos((angle * LOBES) / 2));
+            const skirt = smoothstep(0.25, -0.35, y);
+            // Below the rim the surface folds back up inside the bell.
+            const drop = y > -0.35 ? y : -0.7 - y;
+            const flare =
+              1 + skirt * (0.14 - squeeze * 0.3) + skirt * lobe * 0.08;
+            out.set(
+              x * width * flare * size,
+              drop * height * size - skirt * lobe * 0.12 + 0.28,
+              z * width * flare * size,
+            );
+          };
+        bell.reshape(shape(1));
+        inner.reshape(shape(0.9));
+      }
+      if (glow !== lastBellGlow) {
+        lastBellGlow = glow;
+        bell.paint((x, y, z, out) => {
+          const lobe = Math.abs(Math.cos((Math.atan2(z, x) * LOBES) / 2));
+          out
+            .copy(BELL)
+            .lerp(BELL_TOP, smoothstep(0.5, 1, y) * 0.7)
+            .lerp(BELL_RIM, smoothstep(0.25, -0.3, y))
+            .lerp(BELL_TOP, smoothstep(0.9, 1, lobe) * 0.35)
+            .lerp(CHARGED, glow * 0.6)
+            .multiplyScalar(1 + glow * 0.6);
+        });
+      }
 
       for (const { mesh, angle } of cores) {
         mesh.position.set(

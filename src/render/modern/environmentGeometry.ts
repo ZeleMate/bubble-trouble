@@ -593,20 +593,25 @@ export function createReefFishGeometry(): BufferGeometry {
  */
 export function createCalderaRimGeometry(): BufferGeometry {
   const parts: BufferGeometry[] = [];
-  const columnCount = 16;
+  const columnCount = 20;
   for (let i = 0; i < columnCount; i += 1) {
-    const a = (i / columnCount) * Math.PI * 2 + 0.12;
+    const a = (i / columnCount) * Math.PI * 2 + 0.08;
     const isCorner = Math.abs(Math.sin(a * 2)) > 0.55;
-    const rimDist = isCorner ? 1.66 : 1.48;
-    const topRadius = 0.24 + (i % 3) * 0.04;
-    const height = 0.62 + (i % 4) * 0.08;
-    const col = new CylinderGeometry(topRadius, topRadius * 1.18, height, 6);
+    const rimDist = isCorner ? 1.56 : 1.44;
+    const topRadius = 0.22 + (i % 3) * 0.045;
+    const height = 0.42 + (i % 4) * 0.08;
+    const col = new CylinderGeometry(
+      topRadius * 0.86,
+      topRadius * 1.16,
+      height,
+      6,
+    );
     col.rotateY((i * Math.PI) / 5);
-    col.rotateZ(Math.sin(a * 3) * 0.1);
-    col.rotateX(Math.cos(a * 2) * 0.1);
+    col.rotateZ(Math.sin(a * 3) * 0.14);
+    col.rotateX(Math.cos(a * 2) * 0.14);
     col.translate(
       Math.cos(a) * rimDist,
-      -0.24 + (i % 3) * 0.07,
+      -0.06 + (i % 3) * 0.065,
       Math.sin(a) * rimDist,
     );
     parts.push(col);

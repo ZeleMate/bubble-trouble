@@ -1,6 +1,7 @@
 import {
   Color,
   DoubleSide,
+  InstancedMesh,
   Material,
   Mesh,
   MeshBasicMaterial,
@@ -122,6 +123,9 @@ export function smoothstep(a: number, b: number, x: number): number {
 export function disposeCastObject(root: Object3D): void {
   const seen = new Set<{ dispose(): void }>();
   root.traverse((object) => {
+    if (object instanceof InstancedMesh) {
+      object.dispose();
+    }
     if (object instanceof Mesh) {
       const mesh = object as Mesh;
       seen.add(mesh.geometry);

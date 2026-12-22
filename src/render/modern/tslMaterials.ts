@@ -9,6 +9,7 @@ import {
 import { voronoi2d } from "three/addons/tsl/math/voronoiNoise.js";
 import {
   abs,
+  attribute,
   clamp,
   cos,
   dot,
@@ -86,6 +87,7 @@ export interface SharedTslMaterials {
   readonly telegraphFissure: MeshBasicNodeMaterial;
   readonly finGossamerSss: MeshStandardNodeMaterial;
   readonly urchinSpineSss: MeshStandardNodeMaterial;
+  readonly krakenVolcanicMantle: MeshStandardNodeMaterial;
   readonly magmaCaldera: MeshBasicNodeMaterial;
   readonly currentFlow: MeshBasicNodeMaterial;
   readonly biolumEmissive: MeshStandardNodeMaterial;
@@ -677,36 +679,38 @@ export function createSharedTslMaterials(
     .add(tfInnerGlow)
     .clamp(0.0, 0.92);
 
-  // 11. Translucent Backlit Coral-Gold Gossamer Veil Fins (Pip & Ink Squid spear fins)
+  // 11. Translucent Backlit Coral-Gold Gossamer Veil Fins (Pip & Ink Squid ray-ribbed fins)
   let finGossamerSss: MeshStandardNodeMaterial;
   if (initialPreset.quality === "high") {
     const sss = new MeshSSSNodeMaterial({
-      color: "#FFD280",
-      emissive: "#FF8C42",
-      emissiveIntensity: 0.42,
-      roughness: 0.28,
+      color: "#ffffff",
+      vertexColors: true,
+      emissive: "#FF8432",
+      emissiveIntensity: 0.34,
+      roughness: 0.26,
       metalness: 0.04,
       side: DoubleSide,
       transparent: true,
-      opacity: 0.78,
+      opacity: 0.84,
       depthWrite: false,
     });
-    sss.thicknessColorNode = vec3(1.0, 0.62, 0.34);
-    sss.thicknessDistortionNode = float(0.2);
-    sss.thicknessAttenuationNode = float(0.55);
-    sss.thicknessPowerNode = float(2.4);
-    sss.thicknessScaleNode = float(0.45);
+    sss.thicknessColorNode = vec3(1.0, 0.56, 0.24);
+    sss.thicknessDistortionNode = float(0.22);
+    sss.thicknessAttenuationNode = float(0.5);
+    sss.thicknessPowerNode = float(2.2);
+    sss.thicknessScaleNode = float(0.55);
     finGossamerSss = sss;
   } else {
     finGossamerSss = new MeshStandardNodeMaterial({
-      color: "#FFD280",
-      emissive: "#FF8C42",
-      emissiveIntensity: 0.42,
-      roughness: 0.32,
+      color: "#ffffff",
+      vertexColors: true,
+      emissive: "#FF8432",
+      emissiveIntensity: 0.34,
+      roughness: 0.3,
       metalness: 0.04,
       side: DoubleSide,
       transparent: true,
-      opacity: 0.78,
+      opacity: 0.84,
       depthWrite: false,
     });
   }
@@ -741,44 +745,65 @@ export function createSharedTslMaterials(
     spineTipGlow,
   ).mul(spineTipGlow.mul(1.45).add(0.15));
 
+  // 12b. Abyssal Kraken Crimson-Obsidian Volcanic Mantle with HDR Magma Fissure Glow
+  const krakenVolcanicMantle = new MeshStandardNodeMaterial({
+    color: "#ffffff",
+    vertexColors: true,
+    roughness: 0.38,
+    metalness: 0.24,
+  });
+  krakenVolcanicMantle.name = "KrakenVolcanicMantleMaterial";
+  const vCol = attribute("color", "vec3");
+  const magmaPulse = sin(uTime.mul(3.1).mul(uMotionEnabled)).mul(0.14).add(1.0);
+  krakenVolcanicMantle.colorNode = clamp(vCol, vec3(0.0), vec3(1.0));
+  krakenVolcanicMantle.emissiveNode = max(
+    vCol.sub(vec3(0.75, 0.6, 0.55)),
+    vec3(0.0),
+  ).mul(magmaPulse.mul(1.25));
+
   // 13. Animated Voronoi Molten Magma Caldera Rift (showcase-03 3x3 central fissure pit)
   const magmaCaldera = new MeshBasicNodeMaterial({
     color: "#ffffff",
   });
   magmaCaldera.name = "MagmaCalderaRiftMaterial";
   const magmaTime = uTime.mul(0.55).mul(uMotionEnabled);
-  const magmaUv1 = vec2(positionWorld.x, positionWorld.z).mul(1.45);
+  const magmaUv1 = vec2(positionWorld.x, positionWorld.z).mul(1.35);
   const magmaNoise1 = voronoi2d(magmaUv1, magmaTime);
   const magmaNoise =
     initialPreset.causticLayers >= 2
       ? mix(
           magmaNoise1,
           magmaNoise1
-            .mul(0.65)
+            .mul(0.68)
             .add(
               voronoi2d(
-                vec2(positionWorld.x, positionWorld.z).mul(2.8),
-                magmaTime.mul(-0.7),
+                vec2(positionWorld.x, positionWorld.z).mul(2.7),
+                magmaTime.mul(-0.65),
               ).mul(0.45),
             ),
           smoothstep(1.2, 1.8, uCausticLayers),
         )
       : magmaNoise1;
   const magmaCentered = uv().sub(vec2(0.5, 0.5)).mul(2.0);
-  const magmaRadFade = smoothstep(1.08, 0.25, length(magmaCentered));
-  const crackHeat = pow(clamp(magmaNoise.mul(1.28), 0.0, 1.0), 2.2).mul(
-    magmaRadFade.mul(0.7).add(0.3),
+  const magmaRad = length(magmaCentered);
+  const magmaRadFade = smoothstep(1.18, 0.25, magmaRad);
+  const crackHeat = pow(clamp(magmaNoise.mul(1.45), 0.0, 1.0), 1.65).mul(
+    magmaRadFade.mul(0.55).add(0.45),
   );
+  const rimRingHeat = smoothstep(1.04, 0.78, magmaRad)
+    .mul(smoothstep(0.42, 0.78, magmaRad))
+    .mul(0.68);
+  const totalHeat = clamp(crackHeat.add(rimRingHeat), 0.0, 1.0);
   const calderaColor = mix(
-    vec3(0.11, 0.03, 0.05),
-    vec3(0.88, 0.18, 0.04),
-    smoothstep(0.12, 0.55, crackHeat),
+    vec3(0.09, 0.03, 0.05),
+    vec3(1.2, 0.26, 0.04),
+    smoothstep(0.12, 0.48, totalHeat),
   );
   magmaCaldera.colorNode = mix(
     calderaColor,
-    vec3(1.0, 0.78, 0.24),
-    smoothstep(0.52, 0.92, crackHeat),
-  ).mul(magmaRadFade.mul(0.65).add(0.65));
+    vec3(1.75, 1.15, 0.36),
+    smoothstep(0.46, 0.85, totalHeat),
+  ).mul(magmaRadFade.mul(0.5).add(0.85));
 
   let currentBubbleMode = initialPreset.bubbleMaterialMode;
 
@@ -809,6 +834,7 @@ export function createSharedTslMaterials(
     telegraphFissure,
     finGossamerSss,
     urchinSpineSss,
+    krakenVolcanicMantle,
     magmaCaldera,
     currentFlow,
     biolumEmissive,
@@ -864,6 +890,7 @@ export function createSharedTslMaterials(
       telegraphFissure.dispose();
       finGossamerSss.dispose();
       urchinSpineSss.dispose();
+      krakenVolcanicMantle.dispose();
       magmaCaldera.dispose();
       currentFlow.dispose();
       biolumEmissive.dispose();

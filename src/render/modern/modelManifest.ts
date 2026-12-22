@@ -4,7 +4,9 @@ export const MAX_GLB_BYTES = 2 * 1024 * 1024; // 2 MB
 export const MAX_MODEL_TEXTURE_DIM = 1024;
 
 export const MAX_ACTOR_TRIANGLES = 2500;
-export const MAX_KRAKEN_TRIANGLES = 8000;
+/** Shared posable cast creatures (`pip`, enemies, and `kraken_tentacle`). */
+export const MAX_CAST_TRIANGLES = 15_000;
+export const MAX_KRAKEN_TRIANGLES = 40_000;
 export const MAX_PROP_TRIANGLES = 500;
 /** Bubbles are the walls of the maze, so their outline has to look round. */
 export const MAX_BUBBLE_TRIANGLES = 1000;
@@ -17,7 +19,7 @@ export const STANDARD_BOUNDING_ENVELOPE = Object.freeze({
 
 export const KRAKEN_BOUNDING_ENVELOPE = Object.freeze({
   x: 2.8,
-  y: 2.4,
+  y: 2.8,
   z: 2.8,
 });
 
@@ -83,22 +85,18 @@ function makeBudget(
 /** Triangle and bounding envelope budgets for all 23 canonical ModelIds. */
 export const MODEL_BUDGETS: Readonly<Record<ModelId, ModelBudgetSpec>> =
   Object.freeze({
-    pip: makeBudget("pip", "actor", MAX_ACTOR_TRIANGLES),
-    drift_urchin: makeBudget("drift_urchin", "actor", MAX_ACTOR_TRIANGLES),
-    pinch_crab: makeBudget("pinch_crab", "actor", MAX_ACTOR_TRIANGLES),
-    ink_squid: makeBudget("ink_squid", "actor", MAX_ACTOR_TRIANGLES),
-    volt_jelly: makeBudget("volt_jelly", "actor", MAX_ACTOR_TRIANGLES),
+    pip: makeBudget("pip", "actor", MAX_CAST_TRIANGLES),
+    drift_urchin: makeBudget("drift_urchin", "actor", MAX_CAST_TRIANGLES),
+    pinch_crab: makeBudget("pinch_crab", "actor", MAX_CAST_TRIANGLES),
+    ink_squid: makeBudget("ink_squid", "actor", MAX_CAST_TRIANGLES),
+    volt_jelly: makeBudget("volt_jelly", "actor", MAX_CAST_TRIANGLES),
     abyssal_kraken: makeBudget(
       "abyssal_kraken",
       "actor",
       MAX_KRAKEN_TRIANGLES,
       KRAKEN_BOUNDING_ENVELOPE,
     ),
-    kraken_tentacle: makeBudget(
-      "kraken_tentacle",
-      "actor",
-      MAX_ACTOR_TRIANGLES,
-    ),
+    kraken_tentacle: makeBudget("kraken_tentacle", "actor", MAX_CAST_TRIANGLES),
     ink_trap: makeBudget("ink_trap", "actor", MAX_ACTOR_TRIANGLES),
 
     bubble_clear: makeBudget("bubble_clear", "bubble", MAX_BUBBLE_TRIANGLES),

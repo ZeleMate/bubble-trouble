@@ -68,17 +68,17 @@ export function createPinchCrabModel(
         0.9 * smoothstep(0.8, 0.97, edge) * smoothstep(-0.3, 0, y),
       );
   });
-  body.add(
-    new Mesh(
-      shell.geometry,
-      material({
-        role: "shell",
-        color: "#d3121f",
-        gloss: 0.9,
-        vertexColors: true,
-      }),
-    ),
+  const shellMesh = new Mesh(
+    shell.geometry,
+    material({
+      role: "shell",
+      color: "#d3121f",
+      gloss: 0.9,
+      vertexColors: true,
+    }),
   );
+  shellMesh.name = "crab_carapace";
+  body.add(shellMesh);
 
   const mouth = new Mesh(
     new SphereGeometry(0.16, 14, 8),
@@ -102,14 +102,23 @@ export function createPinchCrabModel(
     return { side, rig, stalk: limb() };
   });
 
+  const legsGroup = new Group();
+  legsGroup.name = "crab_legs";
+  body.add(legsGroup);
+  const legLimb = (geometry = limbGeometry): Mesh => {
+    const mesh = new Mesh(geometry, legMaterial);
+    legsGroup.add(mesh);
+    return mesh;
+  };
+
   const legs = SIDES.flatMap((side) =>
     [0.34, 0, -0.34].map((x, i) => ({
       side,
       x,
       // Neighbouring legs, and legs across the body, move in turn.
       offset: (i + (side === 1 ? 0 : 1)) * Math.PI,
-      thigh: limb(),
-      shin: limb(footGeometry),
+      thigh: legLimb(),
+      shin: legLimb(footGeometry),
     })),
   );
 
@@ -117,6 +126,7 @@ export function createPinchCrabModel(
   const clawMaterial = material({ role: "shell", color: CLAW, gloss: 0.9 });
   const claws = SIDES.map((side) => {
     const claw = new Group();
+    claw.name = side === 1 ? "crab_claw_right" : "crab_claw_left";
     // Turns the pincers about the arm, so they open sideways when raised.
     const twist = new Group();
     claw.add(twist);
