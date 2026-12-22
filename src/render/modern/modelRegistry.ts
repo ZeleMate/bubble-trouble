@@ -8,6 +8,7 @@ import {
 } from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import * as SkeletonUtils from "three/addons/utils/SkeletonUtils.js";
+import type { CastModel } from "../cast/index.js";
 import {
   inspectGlbBuffer,
   parseModelManifest,
@@ -16,8 +17,10 @@ import {
 } from "./modelManifest.js";
 import {
   buildProceduralModelTemplate,
+  buildSharedCastActor,
   disposeObject3DResources,
   findModelSubGroups,
+  isSharedCastModelId,
   measureObject3DMetrics,
   type ModelSubGroups,
 } from "./proceduralModels.js";
@@ -37,6 +40,8 @@ export interface ModelInstance {
   readonly isOverride: boolean;
   readonly clips: readonly AnimationClip[];
   readonly subGroups: ModelSubGroups;
+  /** Shared posable cast controller when backed by `src/render/cast/` (undefined for .glb overrides or static props). */
+  readonly castModel?: CastModel;
   dispose(): void;
 }
 
@@ -252,6 +257,20 @@ export class GlbModelRegistry implements ModelRegistry {
 
   createInstance(modelId: ModelId): ModelInstance {
     let template = this.overrideCache.get(modelId);
+    if (template === undefined && isSharedCastModelId(modelId)) {
+      const actor = buildSharedCastActor(modelId);
+      return {
+        modelId,
+        root: actor.root,
+        isOverride: false,
+        clips: [],
+        subGroups: findModelSubGroups(actor.root),
+        castModel: actor.castModel,
+        dispose: () => {
+          actor.dispose();
+        },
+      };
+    }
     if (template === undefined) {
       template = this.proceduralCache.get(modelId);
       if (template === undefined) {

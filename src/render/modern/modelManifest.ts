@@ -3,8 +3,8 @@ import { z } from "zod";
 export const MAX_GLB_BYTES = 2 * 1024 * 1024; // 2 MB
 export const MAX_MODEL_TEXTURE_DIM = 1024;
 
-export const MAX_ACTOR_TRIANGLES = 2500;
-export const MAX_KRAKEN_TRIANGLES = 8000;
+export const MAX_ACTOR_TRIANGLES = 15_000;
+export const MAX_KRAKEN_TRIANGLES = 40_000;
 export const MAX_PROP_TRIANGLES = 500;
 /** Bubbles are the walls of the maze, so their outline has to look round. */
 export const MAX_BUBBLE_TRIANGLES = 1000;
@@ -17,7 +17,7 @@ export const STANDARD_BOUNDING_ENVELOPE = Object.freeze({
 
 export const KRAKEN_BOUNDING_ENVELOPE = Object.freeze({
   x: 2.8,
-  y: 2.4,
+  y: 2.8,
   z: 2.8,
 });
 

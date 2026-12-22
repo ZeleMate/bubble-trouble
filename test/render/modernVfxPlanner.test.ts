@@ -101,6 +101,10 @@ function createFakeMaterials(): {
   const urchinSpineSss = new MeshStandardMaterial({
     color: "#22192E",
   }) as never;
+  const krakenVolcanicMantle = new MeshStandardMaterial({
+    color: "#ffffff",
+    vertexColors: true,
+  }) as never;
   const magmaCaldera = new MeshBasicMaterial({ color: "#FF5A1F" }) as never;
 
   const uCamPos = uniform(new Vector3(0, 24, 24));
@@ -133,6 +137,7 @@ function createFakeMaterials(): {
     telegraphFissure,
     finGossamerSss,
     urchinSpineSss,
+    krakenVolcanicMantle,
     magmaCaldera,
     currentFlow: current,
     biolumEmissive: biolum,
@@ -161,6 +166,7 @@ function createFakeMaterials(): {
       (telegraphFissure as unknown as MeshBasicMaterial).dispose();
       (finGossamerSss as unknown as MeshStandardMaterial).dispose();
       (urchinSpineSss as unknown as MeshStandardMaterial).dispose();
+      (krakenVolcanicMantle as unknown as MeshStandardMaterial).dispose();
       (magmaCaldera as unknown as MeshBasicMaterial).dispose();
       (current as unknown as MeshBasicMaterial).dispose();
       (biolum as unknown as MeshStandardMaterial).dispose();
@@ -1612,15 +1618,17 @@ describe("Modern 3D VFX planner and ModernRenderer", () => {
       // Verify bossShieldMesh geometry and material are explicitly disposed on teardown
       const bossRoot = scene.getObjectByName("abyssal_kraken");
       expect(bossRoot).toBeDefined();
+      const shieldGroup = bossRoot?.getObjectByName("cast_kraken_shield");
+      expect(shieldGroup).toBeDefined();
       const shieldMeshes: {
         readonly geometry: BufferGeometry;
-        readonly material: MeshBasicMaterial;
+        readonly material: MeshBasicMaterial | MeshStandardMaterial;
       }[] = [];
-      bossRoot?.traverse((obj) => {
+      shieldGroup?.traverse((obj) => {
         if (
           obj instanceof Mesh &&
-          obj.material instanceof MeshBasicMaterial &&
-          obj.material.wireframe
+          (obj.material instanceof MeshBasicMaterial ||
+            obj.material instanceof MeshStandardMaterial)
         ) {
           shieldMeshes.push({
             geometry: obj.geometry as BufferGeometry,
@@ -1631,7 +1639,7 @@ describe("Modern 3D VFX planner and ModernRenderer", () => {
       const shieldMesh = shieldMeshes[0];
       expect(shieldMesh).toBeDefined();
       if (shieldMesh === undefined) {
-        throw new Error("Expected bossShieldMesh");
+        throw new Error("Expected cast_kraken_shield mesh");
       }
       const shieldGeoDisposeSpy = vi.spyOn(shieldMesh.geometry, "dispose");
       const shieldMatDisposeSpy = vi.spyOn(shieldMesh.material, "dispose");
@@ -2677,8 +2685,8 @@ describe("Modern 3D VFX planner and ModernRenderer", () => {
       ) {
         throw new Error("Expected squid_mantle MeshStandardMaterial");
       }
-      expect(squidMantle.material.map).not.toBeNull();
-      expect(squidMantle.material.emissiveMap).not.toBeNull();
+      expect(squidMantle.material.vertexColors).toBe(true);
+      expect(squidMantle.material.emissiveIntensity).toBeGreaterThan(0.9);
       expect(visibleTrappedBubbles).toBe(1);
 
       // Switching to balanced detaches calderaUnderLight
@@ -2808,8 +2816,8 @@ describe("Modern 3D VFX planner and ModernRenderer", () => {
       const intensities = [matA.emissiveIntensity, matB.emissiveIntensity].sort(
         (a, b) => a - b,
       );
-      expect(intensities[0]).toBeCloseTo(0.55, 2);
-      expect(intensities[1]).toBeGreaterThan(1.1);
+      expect(intensities[0]).toBeCloseTo(0.18, 2);
+      expect(intensities[1]).toBeGreaterThan(0.95);
 
       const pipTail = scene.getObjectByName("pip_tail_fin");
       expect(pipTail).toBeInstanceOf(Mesh);

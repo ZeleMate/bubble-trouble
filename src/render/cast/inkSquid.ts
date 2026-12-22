@@ -38,25 +38,32 @@ export function createInkSquidModel(
 
   const mantle = createSoftBody(48, 36);
   const spots = fibonacciDirections(34);
-  const spotAt = (x: number, y: number, z: number): number =>
-    y < 0.05
-      ? 0
-      : spots.reduce(
-          (most, [sx, sy, sz]) =>
-            Math.max(most, smoothstep(0.972, 0.99, x * sx + y * sy + z * sz)),
-          0,
-        );
-  body.add(
-    new Mesh(
-      mantle.geometry,
-      material({
-        role: "skin",
-        color: "#6a3cf0",
-        gloss: 1,
-        vertexColors: true,
-      }),
-    ),
+  const posAttr = mantle.geometry.getAttribute("position");
+  const spotWeights = new Float32Array(posAttr.count);
+  for (let i = 0; i < posAttr.count; i += 1) {
+    const x = posAttr.getX(i);
+    const y = posAttr.getY(i);
+    const z = posAttr.getZ(i);
+    spotWeights[i] =
+      y < 0.05
+        ? 0
+        : spots.reduce(
+            (most, [sx, sy, sz]) =>
+              Math.max(most, smoothstep(0.972, 0.99, x * sx + y * sy + z * sz)),
+            0,
+          );
+  }
+  const mantleMesh = new Mesh(
+    mantle.geometry,
+    material({
+      role: "skin",
+      color: "#6a3cf0",
+      gloss: 1,
+      vertexColors: true,
+    }),
   );
+  mantleMesh.name = "squid_mantle";
+  body.add(mantleMesh);
 
   const eyes = ([1, -1] as const).map((side) => {
     const rig = createEyeRig(0.4, LID, material);
@@ -81,11 +88,16 @@ export function createInkSquidModel(
   });
   const fins = ([1, -1] as const).map((side) => {
     const hinge = new Group();
-    hinge.add(new Mesh(finGeometry, finMaterial));
+    const finMesh = new Mesh(finGeometry, finMaterial);
+    finMesh.name = side === 1 ? "squid_fin_right" : "squid_fin_left";
+    hinge.add(finMesh);
     body.add(hinge);
     return { side, hinge };
   });
 
+  const tentaclesGroup = new Group();
+  tentaclesGroup.name = "squid_tentacles";
+  body.add(tentaclesGroup);
   const arms = Array.from({ length: ARM_COUNT }, (_, i) => {
     const angle = ((i + 0.5) / ARM_COUNT) * Math.PI * 2;
     const arm = createTentacle(
@@ -97,7 +109,7 @@ export function createInkSquidModel(
       },
       material,
     );
-    body.add(arm.mesh);
+    tentaclesGroup.add(arm.mesh);
     return { arm, x: Math.cos(angle), z: Math.sin(angle), offset: i * 2.2 };
   });
 
@@ -112,6 +124,11 @@ export function createInkSquidModel(
   );
   body.add(halo, charge);
 
+  let lastMantlePhase = Number.NaN;
+  let lastMantleAmp = Number.NaN;
+  let lastMantlePuff = Number.NaN;
+  let lastMantleGlow = Number.NaN;
+
   const model: CastModel = {
     root,
     pose(partial) {
@@ -123,30 +140,46 @@ export function createInkSquidModel(
       const girth = 0.68 * (1 - squeeze * 0.09 + puff * 0.2);
       const height = 1 + squeeze * 0.1 - puff * 0.08;
 
-      mantle.reshape((x, y, z, out) => {
-        const tip = smoothstep(0.15, 1, y);
-        const taper = girth * (1 - 0.42 * tip);
-        const tall = y > 0 ? y * 1.02 * height : y * 0.56;
-        out.set(
-          x * taper -
-            0.34 * tip +
-            Math.sin(cycle - 1.2) * 0.08 * tip * amplitude,
-          tall + 0.12,
-          z * taper * 1.04,
-        );
-      });
-      mantle.paint((x, y, z, out) => {
-        const spot = spotAt(x, y, z);
-        out
-          .copy(SKIN)
-          .lerp(SKIN_TOP, smoothstep(0.25, 1, y))
-          .lerp(FACE, smoothstep(0.3, 0.95, x) * smoothstep(0.5, -0.2, y) * 0.8)
-          .lerp(SPOT, spot * 0.75);
-        // The charge climbs the body from cyan at the funnel to gold spots.
-        out.lerp(CHARGE_LOW, glow * 0.6 * smoothstep(0.7, -0.6, y));
-        out.lerp(CHARGE_HIGH, glow * spot);
-        out.multiplyScalar(1 + glow * 0.35);
-      });
+      if (
+        pose.phase !== lastMantlePhase ||
+        amplitude !== lastMantleAmp ||
+        puff !== lastMantlePuff
+      ) {
+        lastMantlePhase = pose.phase;
+        lastMantleAmp = amplitude;
+        lastMantlePuff = puff;
+        mantle.reshape((x, y, z, out) => {
+          const tip = smoothstep(0.15, 1, y);
+          const taper = girth * (1 - 0.42 * tip);
+          const tall = y > 0 ? y * 1.02 * height : y * 0.56;
+          out.set(
+            x * taper -
+              0.34 * tip +
+              Math.sin(cycle - 1.2) * 0.08 * tip * amplitude,
+            tall + 0.12,
+            z * taper * 1.04,
+          );
+        });
+      }
+      if (glow !== lastMantleGlow) {
+        lastMantleGlow = glow;
+        let idx = 0;
+        mantle.paint((x, y, _z, out) => {
+          const spot = spotWeights[idx++] ?? 0;
+          out
+            .copy(SKIN)
+            .lerp(SKIN_TOP, smoothstep(0.25, 1, y))
+            .lerp(
+              FACE,
+              smoothstep(0.3, 0.95, x) * smoothstep(0.5, -0.2, y) * 0.8,
+            )
+            .lerp(SPOT, spot * 0.75);
+          // The charge climbs the body from cyan at the funnel to gold spots.
+          out.lerp(CHARGE_LOW, glow * 0.6 * smoothstep(0.7, -0.6, y));
+          out.lerp(CHARGE_HIGH, glow * spot);
+          out.multiplyScalar(1 + glow * 0.35);
+        });
+      }
 
       for (const { side, rig } of eyes) {
         rig.root.position.set(

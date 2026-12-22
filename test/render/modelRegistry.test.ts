@@ -194,9 +194,9 @@ describe("ModelManifest, 23 procedural sculpts, and GlbModelRegistry", () => {
     expect(pearl.getObjectByName("pearl_bezel")).toBeDefined();
     disposeObject3DResources(pearl);
 
-    // Verify upgraded #96 bio-luminous sculpted cast & towering Abyssal Kraken
+    // Verify upgraded #121 shared posable cast & colossal gilded-obsidian Abyssal Kraken
     const pip = buildProceduralModelTemplate("pip");
-    expect(pip.getObjectByName("pip_compass")).toBeDefined();
+    expect(pip.getObjectByName("pip_hull")).toBeDefined();
     expect(pip.getObjectByName("pip_tail_fin")).toBeDefined();
     expect(pip.getObjectByName("pip_fin_left")).toBeDefined();
     expect(pip.getObjectByName("pip_dorsal_fin")).toBeDefined();
@@ -224,9 +224,11 @@ describe("ModelManifest, 23 procedural sculpts, and GlbModelRegistry", () => {
 
     const kraken = buildProceduralModelTemplate("abyssal_kraken");
     const krakenMetrics = measureObject3DMetrics(kraken);
-    expect(krakenMetrics.bounds.y).toBeGreaterThanOrEqual(2.1);
+    expect(krakenMetrics.bounds.y).toBeGreaterThanOrEqual(2.3);
+    expect(kraken.getObjectByName("kraken_mantle")).toBeDefined();
     expect(kraken.getObjectByName("kraken_crown_gem")).toBeDefined();
     expect(kraken.getObjectByName("armor_plate_1")).toBeDefined();
+    expect(kraken.getObjectByName("armor_plate_2")).toBeDefined();
     expect(kraken.getObjectByName("armor_plate_3")).toBeDefined();
     disposeObject3DResources(kraken);
 
