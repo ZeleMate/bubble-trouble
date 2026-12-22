@@ -14,9 +14,12 @@ import {
   type RetroVfxState,
 } from "../../src/render/retro/animationPlanner.js";
 import { HUD_DIVIDER_Y } from "../../src/render/retro/layoutPlanner.js";
-import { ProceduralSpriteAtlas } from "../../src/render/retro/proceduralAtlas.js";
 import { RetroRenderer } from "../../src/render/retro/retroRenderer.js";
 import { getPanicBadgeBuffer } from "../../src/render/retro/retroVfx.js";
+import {
+  RETRO_TILE_SIZE,
+  type SpriteAtlas,
+} from "../../src/render/retro/spriteManifest.js";
 import {
   ACT1_CLASSIC_LEVELS,
   SHOWCASE_LEVELS,
@@ -372,9 +375,27 @@ describe("Retro playful reactions", () => {
         putImageData: vi.fn(),
       } as unknown as CanvasRenderingContext2D;
 
+      const blankTile = {
+        kind: "pixel_buffer" as const,
+        width: RETRO_TILE_SIZE,
+        height: RETRO_TILE_SIZE,
+        data: new Uint8ClampedArray(RETRO_TILE_SIZE * RETRO_TILE_SIZE * 4),
+      };
+      const stubAtlas: SpriteAtlas = {
+        tileSize: RETRO_TILE_SIZE,
+        getFrame: () => ({
+          source: blankTile,
+          sx: 0,
+          sy: 0,
+          sw: RETRO_TILE_SIZE,
+          sh: RETRO_TILE_SIZE,
+        }),
+        getFrameCount: () => 4,
+        getSeabedTile: () => blankTile,
+      };
       let nowMs = 0;
       const renderer = new RetroRenderer({
-        atlas: new ProceduralSpriteAtlas(),
+        atlas: stubAtlas,
         createCanvas: () => {
           const canvas = doc.createElement(
             "canvas",
