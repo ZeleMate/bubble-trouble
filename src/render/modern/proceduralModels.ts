@@ -190,7 +190,7 @@ export function createSculptedSphereGeometry(
       const b = (i + 1) * stride + j;
       const c = (i + 1) * stride + (j + 1);
       const d = i * stride + (j + 1);
-      indices.push(a, d, b, b, d, c);
+      indices.push(a, b, d, b, c, d);
     }
   }
 
@@ -1413,13 +1413,17 @@ export function measureObject3DMetrics(root: Object3D): ModelAssetMetrics {
   };
 }
 
-/** Dispose every BufferGeometry, Material, and Texture owned by a Three.js Object3D subtree. */
+/** Dispose every InstancedMesh, BufferGeometry, Material, and Texture owned by a Three.js Object3D subtree. */
 export function disposeObject3DResources(root: Object3D): void {
+  const instancedMeshes = new Set<{ dispose(): void }>();
   const geometries = new Set<BufferGeometry>();
   const materials = new Set<Material>();
   const textures = new Set<Texture>();
 
   root.traverse((obj) => {
+    if (obj instanceof InstancedMesh) {
+      instancedMeshes.add(obj);
+    }
     if (!(obj instanceof Mesh)) {
       return;
     }
@@ -1442,6 +1446,9 @@ export function disposeObject3DResources(root: Object3D): void {
     }
   });
 
+  for (const inst of instancedMeshes) {
+    inst.dispose();
+  }
   for (const tex of textures) {
     tex.dispose();
   }

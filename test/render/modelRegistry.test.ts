@@ -1,6 +1,7 @@
 import {
   AnimationClip,
   Group,
+  InstancedMesh,
   Mesh,
   NumberKeyframeTrack,
   Skeleton,
@@ -204,7 +205,23 @@ describe("ModelManifest, 23 procedural sculpts, and GlbModelRegistry", () => {
 
     const urchin = buildProceduralModelTemplate("drift_urchin");
     expect(urchin.getObjectByName("urchin_spines")).toBeDefined();
+    const instSpies: ReturnType<typeof vi.spyOn>[] = [];
+    urchin.traverse((obj) => {
+      if (obj instanceof InstancedMesh) {
+        instSpies.push(vi.spyOn(obj, "dispose"));
+      }
+    });
+    expect(instSpies.length).toBeGreaterThan(0);
     disposeObject3DResources(urchin);
+    for (const spy of instSpies) {
+      expect(spy).toHaveBeenCalledTimes(1);
+    }
+
+    // Keep tight 2,500-triangle override cap on non-cast actors (ink_trap, drifters)
+    expect(MODEL_BUDGETS.ink_trap.maxTriangles).toBe(2500);
+    expect(MODEL_BUDGETS.drifter_pearl.maxTriangles).toBe(2500);
+    expect(MODEL_BUDGETS.pip.maxTriangles).toBe(15_000);
+    expect(MODEL_BUDGETS.abyssal_kraken.maxTriangles).toBe(40_000);
 
     const crab = buildProceduralModelTemplate("pinch_crab");
     expect(crab.getObjectByName("crab_claw_left")).toBeDefined();
