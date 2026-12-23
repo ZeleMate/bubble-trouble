@@ -1,3 +1,4 @@
+import { pairWithPrevious } from "../../interpolation.js";
 import type {
   CardinalDir,
   EnemyArchetype,
@@ -19,7 +20,6 @@ import type {
 } from "./plannedDraws.js";
 import {
   loopFrame,
-  pairWithPrevious,
   placeMoving,
   plainSprite,
   playOnceFrame,

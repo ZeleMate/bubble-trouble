@@ -1,3 +1,4 @@
+import type { RunState } from "../../sim/index.js";
 import { hashUnit } from "./meshSketch.js";
 
 /** One billow of a fireball. Billows overlap, so that a blast reads as a single cloud. */
@@ -26,6 +27,11 @@ export const BLAST_VAPOUR_SEC = 0.38;
 
 /** How long after the blast has stopped being deadly the last air has risen away. */
 export const BLAST_AIR_SEC = 1.7;
+
+/** How long a blast kills for. */
+export function blastLethalSec({ rules }: Readonly<RunState>): number {
+  return Math.max(1, rules.blastLethalTicks) / 60;
+}
 
 /** How long the first flash lasts. */
 const FLASH_SEC = 0.06;

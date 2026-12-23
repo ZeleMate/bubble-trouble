@@ -41,12 +41,6 @@ export function createSceneContext(
   };
 }
 
-interface Entity {
-  readonly entityId: number;
-  readonly x: number;
-  readonly y: number;
-}
-
 /** Whole-pixel position of something that moves, between its last two Ticks. */
 export function placeMoving(
   ctx: SceneContext,
@@ -62,17 +56,6 @@ export function placeMoving(
     ctx.frame.alpha,
     interpolate,
   );
-}
-
-/** Entities in a stable draw order, each with where it was one Tick ago. */
-export function pairWithPrevious<T extends Entity>(
-  prev: readonly T[],
-  curr: readonly T[],
-): { readonly prev: T | undefined; readonly curr: T }[] {
-  const prevById = new Map(prev.map((entity) => [entity.entityId, entity]));
-  return [...curr]
-    .sort((a, b) => a.entityId - b.entityId)
-    .map((entity) => ({ prev: prevById.get(entity.entityId), curr: entity }));
 }
 
 /** Frame of a loop that takes `cycleTicks`, spread evenly over all its frames. */
