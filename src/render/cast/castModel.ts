@@ -113,12 +113,6 @@ export const createPhongCastMaterial: CastMaterialFactory = (surface) => {
   });
 };
 
-/** Hermite step from 0 at `a` to 1 at `b`; `a` may be greater than `b`. */
-export function smoothstep(a: number, b: number, x: number): number {
-  const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
-  return t * t * (3 - 2 * t);
-}
-
 /** Release every geometry and material under `root` once. */
 export function disposeCastObject(root: Object3D): void {
   const seen = new Set<{ dispose(): void }>();

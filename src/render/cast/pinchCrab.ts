@@ -10,10 +10,10 @@ import {
   NEUTRAL_CAST_POSE,
   createPhongCastMaterial,
   disposeCastObject,
-  smoothstep,
   type CastMaterialFactory,
   type CastModel,
 } from "./castModel.js";
+import { smoothstep } from "../scalar.js";
 import {
   createEyeRig,
   createSoftBody,

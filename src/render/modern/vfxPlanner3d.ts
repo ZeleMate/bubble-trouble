@@ -22,9 +22,16 @@ import {
   type SimEvent,
   type SlidingBubble,
 } from "../../sim/index.js";
-import { canInterpolateStates, clampAlpha } from "../retro/layoutPlanner.js";
-import { SCATTER_STAR_COLORS } from "../retro/retroVfx.js";
-import { cheerSpecForEvent, enemyDread } from "../reactions.js";
+import {
+  canInterpolateStates,
+  clampAlpha,
+  collectBubblePositions,
+} from "../interpolation.js";
+import {
+  SCATTER_STAR_COLORS,
+  cheerSpecForEvent,
+  enemyDread,
+} from "../reactions.js";
 import type { RenderFrame, ResolvedRendererOptions } from "../renderer.js";
 import { arenaTileToWorld, yawForCardinalDir } from "./cameraPlanner.js";
 import {
@@ -1402,23 +1409,6 @@ function enemyArchetypeToModelId(
   }
 }
 
-function collectPrevBubbles(
-  state: Readonly<RunState>,
-): ReadonlyMap<number, { readonly x: number; readonly y: number }> {
-  const map = new Map<number, { readonly x: number; readonly y: number }>();
-  for (const row of state.arena.bubbles.resting) {
-    for (const b of row) {
-      if (b !== null) {
-        map.set(b.entityId, { x: b.x, y: b.y });
-      }
-    }
-  }
-  for (const s of state.arena.bubbles.sliding) {
-    map.set(s.entityId, { x: s.x, y: s.y });
-  }
-  return map;
-}
-
 interface ArenaTilesAndWalls {
   readonly floorTiles: readonly PlannedTile3d[];
   readonly outerWalls: readonly PlannedTile3d[];
@@ -1785,7 +1775,7 @@ function planBubbles3d(
   interpolate: boolean,
 ): PlannedBubble3d[] {
   const { prevState, currState, alpha } = frame;
-  const prevPositions = collectPrevBubbles(prevState);
+  const prevPositions = collectBubblePositions(prevState);
   const fastForward = (frame.simSpeedMultiplier ?? 1) > 1;
   const suppressMotion = options.reducedMotion || fastForward;
 

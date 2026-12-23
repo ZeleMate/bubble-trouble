@@ -41,7 +41,6 @@ import {
 import {
   HUD_DIVIDER_Y,
   RETRO_PLAYFIELD_WIDTH,
-  canInterpolateStates,
   dirOffsetPixels,
   interiorCellToLogicalPixels,
   snapTilePositionToLogicalPixels,
@@ -66,6 +65,10 @@ import {
   getThemeTileSpriteId,
   type SpriteId,
 } from "./spriteManifest.js";
+import {
+  canInterpolateStates,
+  collectBubblePositions,
+} from "../interpolation.js";
 
 const DYNAMITE_TELEGRAPH_TICKS = 30;
 const PUSH_NUDGE_FRAMES = 8;
@@ -1151,23 +1154,6 @@ function getBouncePipOverlay(
   };
 }
 
-function collectPrevBubblePositions(
-  state: Readonly<RunState>,
-): ReadonlyMap<number, { readonly x: number; readonly y: number }> {
-  const map = new Map<number, { readonly x: number; readonly y: number }>();
-  for (const row of state.arena.bubbles.resting) {
-    for (const b of row) {
-      if (b !== null) {
-        map.set(b.entityId, { x: b.x, y: b.y });
-      }
-    }
-  }
-  for (const s of state.arena.bubbles.sliding) {
-    map.set(s.entityId, { x: s.x, y: s.y });
-  }
-  return map;
-}
-
 function planTiles(state: Readonly<RunState>): PlannedSpriteDraw[] {
   const { arena } = state;
   const floorId = getThemeTileSpriteId(arena.theme, "floor");
@@ -1453,7 +1439,7 @@ function planBubbles(
 ): PlannedBubbleDraw[] {
   const { prevState, currState, alpha } = frame;
   const { arena, tick } = currState;
-  const prevPositions = collectPrevBubblePositions(prevState);
+  const prevPositions = collectBubblePositions(prevState);
   const nudgesById = new Map<number, ActiveBubbleNudge>();
   for (const nudge of vfxState.nudges) {
     nudgesById.set(nudge.entityId, nudge);

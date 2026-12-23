@@ -1,9 +1,9 @@
 import { BackSide, Color, Group, Mesh, SphereGeometry } from "three";
 import {
   createPhongCastMaterial,
-  smoothstep,
   type CastMaterialFactory,
 } from "./castModel.js";
+import { smoothstep } from "../scalar.js";
 import { createSoftBody, fibonacciDirections } from "./castParts.js";
 
 /** Radius that nearly fills a tile when the creature inside is drawn at `TRAPPED_CAST_SCALE`. */
