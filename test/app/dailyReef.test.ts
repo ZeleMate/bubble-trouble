@@ -75,6 +75,8 @@ describe("createDailyReef", () => {
     expect(reefDateOf("daily-2026-12-23-2")).toBe("2026-12-23");
     expect(reefDateOf("daily-2026-12-23-4")).toBeNull();
     expect(reefDateOf("daily-2026-99-99-1")).toBeNull();
+    expect(reefDateOf("daily-2026-02-31-1")).toBeNull();
+    expect(reefDateOf("daily-2028-02-29-1")).toBe("2028-02-29");
     expect(reefDateOf("classic-01")).toBeNull();
   });
 });

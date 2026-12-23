@@ -1,3 +1,5 @@
+import { z } from "zod";
+
 import {
   ARENA_HEIGHT,
   ARENA_WIDTH,
@@ -10,13 +12,14 @@ import {
 
 /** A day as `YYYY-MM-DD`. */
 export type ReefDate = string;
+export const reefDateSchema = z.iso.date();
 
 const LEVEL_ID = /^daily-(\d{4}-\d{2}-\d{2})-[1-3]$/;
 
 /** The day of a Daily Reef Level, or null for any other Level. */
 export function reefDateOf(levelId: string): ReefDate | null {
-  const date = LEVEL_ID.exec(levelId)?.[1];
-  return date === undefined || Number.isNaN(Date.parse(date)) ? null : date;
+  // Date.parse takes 31 February for 3 March in some browsers.
+  return reefDateSchema.safeParse(LEVEL_ID.exec(levelId)?.[1]).data ?? null;
 }
 
 const DAY_MS = 24 * 60 * 60 * 1000;

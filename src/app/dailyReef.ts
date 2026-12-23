@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { reefDateOf, type ReefDate } from "./dailyLevels.js";
+import { reefDateOf, reefDateSchema, type ReefDate } from "./dailyLevels.js";
 import type { StorageLike } from "./hudState.js";
 
 export const DAILY_REEF_STORAGE_KEY = "tide_poppers_daily_v1";
@@ -41,12 +41,11 @@ export function withoutOldReefs<T>(
   );
 }
 
-const dateSchema = z.iso.date();
 const recordSchema = z.object({
-  date: dateSchema,
+  date: reefDateSchema,
   bestScore: z.number().int().nonnegative(),
   /** The last day with a cleared reef, and how many there were in a row. */
-  clearedOn: dateSchema.nullable(),
+  clearedOn: reefDateSchema.nullable(),
   streak: z.number().int().nonnegative(),
 });
 type DailyRecord = z.infer<typeof recordSchema>;
