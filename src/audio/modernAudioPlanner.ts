@@ -1074,7 +1074,12 @@ export function planModernMusicStep(
     });
   }
 
-  const extra = planMultiplierLayers(motif, wrapped, state.bonusMultiplier);
+  const extra = planMultiplierLayers(
+    motif,
+    wrapped,
+    state.bonusMultiplier,
+    state.freezeTimbre,
+  );
   const side = wrapped % 4 === 1 ? -1 : 1;
   if (extra.shaker !== null) {
     noises.push({

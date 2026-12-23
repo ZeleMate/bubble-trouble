@@ -27,21 +27,26 @@ export interface MultiplierLayers {
 
 /**
  * Plan the layers that the multiplier adds. Every note comes from the motif itself, so the
- * layers fit each of the tracks.
+ * layers fit each of the tracks. A Freeze lifts the melody by an octave and filters the low
+ * notes away, so the layers make room above it.
  */
 export function planMultiplierLayers(
   motif: readonly MotifStep[],
   stepIndex: number,
   multiplier: BonusMultiplier,
+  frozen: boolean,
 ): MultiplierLayers {
   const step = motif[stepIndex];
   const before = motif[(stepIndex + motif.length - 1) % motif.length];
+  const lift = frozen ? 4 : 2;
   const between = stepIndex % 2 === 1;
   return {
     shaker: multiplier >= 2 && between ? (stepIndex % 4 === 3 ? 1 : 0.6) : null,
     bassHz:
-      multiplier >= 3 && between && before?.bassHz ? before.bassHz * 2 : null,
+      multiplier >= 3 && between && before?.bassHz
+        ? before.bassHz * lift
+        : null,
     echoHz: multiplier >= 4 && between ? (before?.leadHz ?? null) : null,
-    sparkleHz: multiplier >= 5 && step?.leadHz ? step.leadHz * 2 : null,
+    sparkleHz: multiplier >= 5 && step?.leadHz ? step.leadHz * lift : null,
   };
 }

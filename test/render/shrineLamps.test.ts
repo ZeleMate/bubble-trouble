@@ -82,6 +82,22 @@ describe("the pearls that show the multiplier", () => {
     expect(planLampSparks(restingLamps(2), 1.3)).toHaveLength(5);
     expect(planLampSparks(restingLamps(5), 1.3)).toHaveLength(20);
     expect(top(5)).toBeGreaterThan(top(4) + 0.5);
+    expect(planLampSparks(restingLamps(5), 1.3, 2)).toHaveLength(12);
+  });
+
+  it("never lets a spark jump while the pearls fade", () => {
+    let lamps = restingLamps(5);
+    let before = planLampSparks(lamps, 1);
+    // The clock stands still, so only the fade itself can move them.
+    for (let i = 0; i < 90; i += 1) {
+      lamps = advanceShrineLamps(lamps, 1, DT).lamps;
+      const now = planLampSparks(lamps, 1);
+      now.forEach((spark, n) => {
+        expect(Math.abs(spark.y - (before[n]?.y ?? NaN))).toBeLessThan(0.05);
+      });
+      before = now;
+    }
+    expect(before).toEqual([]);
   });
 
   it("keeps an awake pearl apart from a sleeping one, also in a celebration", () => {

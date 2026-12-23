@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   INITIAL_AUDIO_PLANNER_STATE,
+  MAX_SFX_VOICES,
   planAudioStep,
   type AudioPlannerState,
   type PlannedMusicState,
@@ -83,7 +84,7 @@ describe("the bonus multiplier in the music", () => {
       const layers = MULTIPLIERS.map((multiplier) => {
         const used = new Set<string>();
         for (let i = 0; i < motif.length; i += 1) {
-          const plan = planMultiplierLayers(motif, i, multiplier);
+          const plan = planMultiplierLayers(motif, i, multiplier, false);
           for (const [name, value] of Object.entries(plan)) {
             if (value !== null) {
               used.add(name);
@@ -107,12 +108,20 @@ describe("the bonus multiplier in the music", () => {
       const motif = getMotifForTrack(track);
       motif.forEach((step, i) => {
         const before = motif.at(i - 1);
-        const plan = planMultiplierLayers(motif, i, 5);
+        const plan = planMultiplierLayers(motif, i, 5, false);
         expect([null, (before?.bassHz ?? 0) * 2]).toContain(plan.bassHz);
         expect([null, before?.leadHz]).toContain(plan.echoHz);
         expect([null, (step.leadHz ?? 0) * 2]).toContain(plan.sparkleHz);
       });
     }
+  });
+
+  it("moves out of the way of the melody that a Freeze lifts", () => {
+    const motif = getMotifForTrack("act1");
+    const lead = motif[0]?.leadHz ?? NaN;
+    const bass = motif[0]?.bassHz ?? NaN;
+    expect(planMultiplierLayers(motif, 0, 5, true).sparkleHz).toBe(lead * 4);
+    expect(planMultiplierLayers(motif, 1, 5, true).bassHz).toBe(bass * 4);
   });
 
   it("makes the Modern music busier with every step", () => {
@@ -165,6 +174,48 @@ describe("the sounds of a rising and a lost multiplier", () => {
       hear(INITIAL_AUDIO_PLANNER_STATE, sync(1), [crushed(3), died]).cues,
     ).toEqual(["multiplier_lost 3"]);
     expect(hear(INITIAL_AUDIO_PLANNER_STATE, sync(1), [died]).cues).toEqual([]);
+  });
+
+  it("leaves the last free voice to the death itself", () => {
+    const { state } = hear(INITIAL_AUDIO_PLANNER_STATE, sync(4), []);
+    const plan = planAudioStep(
+      {
+        ...state,
+        activeVoices: Array.from({ length: MAX_SFX_VOICES - 1 }, (_, id) => ({
+          id,
+          kind: "enemy_crushed" as const,
+          priority: "high" as const,
+          endsAtMs: 9000,
+        })),
+      },
+      sync(1),
+      [died],
+      2000,
+      DEFAULT_AUDIO_SETTINGS,
+    );
+    expect(plan.cues.map((cue) => cue.kind)).toEqual(["pip_died"]);
+  });
+
+  it("holds its voice until the last note has faded", () => {
+    for (const events of [[crushed(5)], [crushed(5), died]]) {
+      const plan = planAudioStep(
+        INITIAL_AUDIO_PLANNER_STATE,
+        sync(5),
+        events,
+        1000,
+        DEFAULT_AUDIO_SETTINGS,
+      );
+      const cue = plan.cues.find((c) => c.kind.startsWith("multiplier"));
+      if (cue === undefined) {
+        throw new Error("Expected a multiplier cue");
+      }
+      const ends = planModernCueRecipe(cue).tones.map(
+        (t) => t.delaySec + t.durationSec,
+      );
+      expect(cue.durationMs).toBeGreaterThanOrEqual(
+        Math.floor(Math.max(...ends) * 1000),
+      );
+    }
   });
 
   it("stays silent when another Run begins or an old one is loaded", () => {

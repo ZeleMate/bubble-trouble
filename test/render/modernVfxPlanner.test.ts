@@ -1209,6 +1209,32 @@ describe("Modern 3D VFX planner and ModernRenderer", () => {
       )?.material as MeshStandardMaterial | undefined;
       expect(flaredFlameMat?.emissive.getHexString()).not.toBe(baseFlameHex);
 
+      // Each pearl shines on its own: at x3 two are awake and two asleep.
+      clockMs += 16.67;
+      const pearlsAtThree: RunState = {
+        ...bossPlaying,
+        tick: bossPlaying.tick - 1,
+        bonusMultiplier: 3,
+      };
+      renderer.render({
+        prevState: pearlsAtThree,
+        currState: pearlsAtThree,
+        alpha: 1,
+        events: [],
+      });
+      const glows = [0, 1, 2, 3].map((i) => {
+        const pearl = captured.scene?.getObjectByName(
+          `sanctuary_brazier_flame_${String(i)}`,
+        );
+        return pearl instanceof Mesh &&
+          pearl.material instanceof MeshStandardMaterial
+          ? pearl.material.emissiveIntensity
+          : NaN;
+      });
+      expect(Math.min(...glows.slice(0, 2))).toBeGreaterThan(
+        Math.max(...glows.slice(2)) + 1,
+      );
+
       // The bright window and the light shafts stay under reduced motion, ahead of the viewer.
       renderer.setOptions({
         ...DEFAULT_RENDERER_OPTIONS,

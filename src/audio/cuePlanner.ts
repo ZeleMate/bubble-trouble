@@ -812,8 +812,10 @@ function planMultiplierCue(
   }
   return {
     kind: died ? "multiplier_lost" : "multiplier_up",
-    priority: "high",
-    durationMs: died ? 700 : 520,
+    // The hit or the death itself goes first when voices are short.
+    priority: "normal",
+    // Until the last of its `peak + 1` notes has faded.
+    durationMs: died ? 540 + peak * 75 : 520 + peak * 55,
     cooldownMs: DEFAULT_SFX_COOLDOWN_MS,
     pan: 0,
     step: peak,

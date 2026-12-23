@@ -887,7 +887,12 @@ export class RetroSoundBank implements SoundBank {
       this.playMusicNoiseTick(startTime, 0.025, gain, targetBus);
     }
 
-    const extra = planMultiplierLayers(motif, wrapped, state.bonusMultiplier);
+    const extra = planMultiplierLayers(
+      motif,
+      wrapped,
+      state.bonusMultiplier,
+      state.freezeTimbre,
+    );
     if (extra.shaker !== null) {
       // Loud, because the low-pass on the music takes most of it away.
       this.playMusicNoiseTick(startTime, 0.05, 0.16 * extra.shaker, targetBus);

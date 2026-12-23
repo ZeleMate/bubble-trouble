@@ -455,7 +455,7 @@ describe("pure audio cue, stinger, voice-cap, tempo, and ducking planners", () =
           y: 5,
           points: 200,
           comboCount: 2,
-          multiplier: 1,
+          multiplier: 2,
         },
       ],
       2000,

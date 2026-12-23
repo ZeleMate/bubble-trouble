@@ -2454,7 +2454,7 @@ function planParticles3d(
   }
   const stride = particleScale < 0.8 ? 2 : 1;
   const particles = planBlastAir3d(state, vfx, stride);
-  particles.push(...planLampSparks(vfx.lamps, vfx.elapsedSec));
+  particles.push(...planLampSparks(vfx.lamps, vfx.elapsedSec, stride));
   for (const burst of vfx.bursts) {
     for (let i = 0; i < burst.seeds.length; i += stride) {
       const seed = burst.seeds[i];
