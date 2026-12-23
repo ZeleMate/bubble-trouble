@@ -51,6 +51,7 @@ import {
   planRippleMovers,
   planRippleSplashes,
 } from "./rippleField.js";
+import { mineSparkPoint, type ToyMaterial } from "./toyModels.js";
 import { planWaterBends } from "./waterBend.js";
 import {
   createKrakenShieldModel,
@@ -254,6 +255,10 @@ const CLOSE_REEF = 4.5;
 /** Radius of a Bubble, and the height of its middle above the floor. */
 const BUBBLE_RADIUS = 0.44;
 
+/** How long a ring takes to fly off a Bounce Bubble, and how much it grows on the way. */
+const RING_FLIGHT_SEC = 0.34;
+const RING_FLIGHT = 1.1;
+
 /** Height of the water surface. */
 const SURFACE_HEIGHT = 22.5;
 /**
@@ -295,9 +300,11 @@ interface PooledBubbleRefs {
   readonly jewelCore: Mesh | null;
   readonly jewelFiligree: Object3D | undefined;
   readonly jewelAura: Mesh | null;
-  readonly mineVents: Mesh | null;
+  readonly mineHull: Object3D | undefined;
   readonly mineSpark: Object3D | undefined;
   readonly mineSuperRing: Object3D | undefined;
+  /** Whose rings these were in the last picture. */
+  readonly rings: { entityId: number | null };
   appliedBronze: boolean | null;
 }
 
@@ -1277,7 +1284,7 @@ export class ModernRenderer implements Renderer {
     this.syncEnvironmentInstances(plan, palette, braziers);
     this.syncCathedralReactivity(scene, plan, palette, preset, braziers);
     this.syncCaldera(scene, plan, preset);
-    this.syncBubbles(plan, preset);
+    this.syncBubbles(plan, preset, dtSec);
     // Nobody aims in a shot.
     this.syncPushAimLane(
       frame.actionShot === undefined ? plan.pushAimLane : null,
@@ -2259,6 +2266,11 @@ export class ModernRenderer implements Renderer {
         if (obj.userData.gossamerFin === true) {
           gossamerFins.push(obj);
         }
+        const toy = obj.userData.toyMaterial as ToyMaterial | undefined;
+        if (toy !== undefined && this.materials !== null) {
+          obj.material = this.materials[toy];
+          return;
+        }
         if (obj.material instanceof MeshStandardMaterial) {
           const needsClone =
             obj.userData.bronzeMap === true ||
@@ -2266,8 +2278,7 @@ export class ModernRenderer implements Renderer {
             obj.userData.volcanicMap === true ||
             obj.userData.chromatophore === true ||
             obj.userData.squidMantle === true ||
-            obj.name === "jewel_aura" ||
-            obj.name === "mine_ember_vents";
+            obj.name === "jewel_aura";
           const mat = needsClone ? cloneEntryMat(obj.material) : obj.material;
           if (mat !== obj.material) {
             obj.material = mat;
@@ -2317,7 +2328,6 @@ export class ModernRenderer implements Renderer {
         const shellObj = instance.root.getObjectByName("bubble_shell");
         const jewelCoreObj = instance.root.getObjectByName("jewel_core");
         const jewelAuraObj = instance.root.getObjectByName("jewel_aura");
-        const mineVentsObj = instance.root.getObjectByName("mine_ember_vents");
         const { limbs } = instance.subGroups;
         bubbleRefs = {
           shell: shellObj instanceof Mesh ? shellObj : null,
@@ -2328,9 +2338,10 @@ export class ModernRenderer implements Renderer {
           jewelCore: jewelCoreObj instanceof Mesh ? jewelCoreObj : null,
           jewelFiligree: instance.root.getObjectByName("jewel_filigree"),
           jewelAura: jewelAuraObj instanceof Mesh ? jewelAuraObj : null,
-          mineVents: mineVentsObj instanceof Mesh ? mineVentsObj : null,
+          mineHull: instance.root.getObjectByName("mine_hull"),
           mineSpark: instance.root.getObjectByName("mine_spark"),
           mineSuperRing: instance.root.getObjectByName("mine_super_ring"),
+          rings: { entityId: null },
           appliedBronze: null,
         };
       } else {
@@ -2439,6 +2450,71 @@ export class ModernRenderer implements Renderer {
     }
   }
 
+  private burnFuse(
+    b: PlannedBubble3d,
+    { mineHull, mineSpark, mineSuperRing }: PooledBubbleRefs,
+    plan: ModernScenePlan,
+  ): void {
+    if (b.modelId !== "dynamite_std" && b.modelId !== "dynamite_super") {
+      return;
+    }
+    const seconds = plan.suppressMotion ? 0 : plan.elapsedSec;
+    if (mineHull !== undefined) {
+      mineHull.userData.burnt = b.fuseUrgency;
+    }
+    if (mineSpark !== undefined) {
+      mineSpark.visible = b.fuseLit;
+      mineSparkPoint(b.modelId, b.fuseUrgency, mineSpark.position);
+      // Uneven steps make it crackle instead of spin.
+      const crackle = Math.floor(seconds * 24);
+      mineSpark.rotation.set(crackle * 1.7, crackle * 2.3, 0);
+      mineSpark.scale.setScalar(
+        0.9 +
+          b.fuseFinalUrgency * 0.5 +
+          (plan.suppressMotion ? 0 : 0.28 * Math.sin(crackle * 2.6)),
+      );
+    }
+    if (mineSuperRing !== undefined) {
+      mineSuperRing.rotation.set(
+        Math.sin(seconds * 1.3) * 0.22,
+        0,
+        Math.cos(seconds * 1.3) * 0.22,
+      );
+    }
+  }
+
+  /** A ring flies off with each bounce, and comes back once the Bubble rests. */
+  private turnBounceRings(
+    b: PlannedBubble3d,
+    { bouncePips, rings }: PooledBubbleRefs,
+    limbs: Object3D | null,
+    plan: ModernScenePlan,
+    dtSec: number,
+  ): void {
+    const isNew = rings.entityId !== b.entityId;
+    rings.entityId = b.entityId;
+    for (const [i, ring] of bouncePips.entries()) {
+      if (ring === undefined) {
+        continue;
+      }
+      const goal = i < b.bouncePipCount ? 0 : 1;
+      const was: unknown = ring.userData.loose;
+      const step = dtSec / RING_FLIGHT_SEC;
+      const loose =
+        isNew || plan.suppressMotion || typeof was !== "number"
+          ? goal
+          : was + Math.max(-step, Math.min(step, goal - was));
+      ring.userData.loose = loose;
+      // One that flies off keeps the colour it had.
+      ring.userData.tier = goal === 0 ? b.bouncePipCount : i + 1;
+      ring.visible = loose < 1;
+      ring.scale.setScalar(1 + loose * RING_FLIGHT);
+    }
+    if (limbs !== null && b.bouncePipCount !== 0 && !plan.suppressMotion) {
+      limbs.rotation.y += dtSec * (b.isSliding ? 4.2 : 0.7);
+    }
+  }
+
   private syncPushAimLane(aim: PlannedPushAimLane3d | null): void {
     const mats = this.materials;
     if (mats !== null && aim !== null) {
@@ -2478,6 +2554,7 @@ export class ModernRenderer implements Renderer {
   private syncBubbles(
     plan: ModernScenePlan,
     preset: ReturnType<typeof resolveQualityPreset>,
+    dtSec: number,
   ): void {
     const activeIds = new Set<number>();
     const seenIds = new Set<number>();
@@ -2567,10 +2644,8 @@ export class ModernRenderer implements Renderer {
         }
       }
 
-      const isMine =
-        b.modelId === "dynamite_std" || b.modelId === "dynamite_super";
       if (tex !== null && refs !== null && refs.bronzeMaterials.length > 0) {
-        const wantBronze = isHigh || isMine;
+        const wantBronze = isHigh;
         if (refs.appliedBronze !== wantBronze) {
           refs.appliedBronze = wantBronze;
           const targetNormal = wantBronze ? tex.bronze.normalMap : null;
@@ -2618,61 +2693,9 @@ export class ModernRenderer implements Renderer {
         }
       }
 
-      if (isMine && refs !== null) {
-        if (
-          refs.mineVents !== null &&
-          refs.mineVents.material instanceof MeshStandardMaterial
-        ) {
-          const throb =
-            b.fuseLit && !plan.suppressMotion
-              ? 0.5 +
-                0.5 *
-                  Math.sin(
-                    plan.elapsedSec *
-                      (12 + b.fuseUrgency * 16 + b.fuseFinalUrgency * 16),
-                  )
-              : b.fuseLit
-                ? 0.75
-                : 0.25;
-          refs.mineVents.material.emissiveIntensity =
-            0.85 +
-            throb * (0.9 + b.fuseUrgency * 1.2 + b.fuseFinalUrgency * 2.2);
-        }
-        if (refs.mineSpark !== undefined) {
-          refs.mineSpark.visible = b.fuseLit;
-          if (b.fuseLit && !plan.suppressMotion) {
-            const sparkScale =
-              1 +
-              b.fuseUrgency * 0.35 +
-              b.fuseFinalUrgency * 0.85 +
-              Math.sin(plan.elapsedSec * 28) * 0.25;
-            refs.mineSpark.scale.setScalar(sparkScale);
-            refs.mineSpark.rotation.y = plan.elapsedSec * 9.5;
-            refs.mineSpark.rotation.x = plan.elapsedSec * 7.2;
-          }
-        }
-        if (refs.mineSuperRing !== undefined && !plan.suppressMotion) {
-          refs.mineSuperRing.rotation.z =
-            plan.elapsedSec * (b.fuseLit ? 2.4 : 0.6);
-        }
-      }
-
       if (refs !== null) {
-        for (let i = 0; i < 3; i += 1) {
-          const pipObj = refs.bouncePips[i];
-          if (pipObj !== undefined) {
-            pipObj.visible = i + 1 <= Math.max(0, b.bouncePipCount);
-            if (pipObj.visible && !plan.suppressMotion) {
-              const tierIdx = i + 1;
-              const speed =
-                (b.isSliding ? 2.8 : 1.15) * (tierIdx % 2 === 0 ? -1 : 1);
-              pipObj.rotation.y = plan.elapsedSec * speed + tierIdx * 0.9;
-              pipObj.rotation.x =
-                (tierIdx === 1 ? 0.68 : tierIdx === 2 ? -0.64 : 0.22) +
-                Math.sin(plan.elapsedSec * 1.4 + tierIdx) * 0.14;
-            }
-          }
-        }
+        this.burnFuse(b, refs, plan);
+        this.turnBounceRings(b, refs, subGroups.limbs, plan, dtSec);
       }
 
       if (subGroups.telegraph !== null) {
@@ -3947,8 +3970,9 @@ export class ModernRenderer implements Renderer {
       pool: Map<number, PooledEntityEntry>,
       id: number,
       modelId: ModelId,
+      mode: "none" | "bubble" = "none",
     ): PooledEntityEntry => {
-      const entry = this.acquirePoolEntry(pool, id, modelId);
+      const entry = this.acquirePoolEntry(pool, id, modelId, mode);
       entry.instance.root.position.set(0, -50, 0);
       entry.instance.root.scale.setScalar(0.0001);
       entry.instance.root.visible = true;
@@ -3971,6 +3995,9 @@ export class ModernRenderer implements Renderer {
     }
     stageWarmEntity(this.drifterPool, -3, "drifter_freeze");
     stageWarmEntity(this.drifterPool, -4, "drifter_invis");
+    // Both can turn up in the middle of a Level, as new ammo.
+    stageWarmEntity(this.bubblePool, -5, "dynamite_super", "bubble");
+    stageWarmEntity(this.bubblePool, -6, "bubble_bounce_3", "bubble");
 
     backend.warmUp();
 
@@ -3995,6 +4022,7 @@ export class ModernRenderer implements Renderer {
     }
     this.pruneUnusedPool(this.inkTrapPool, new Set());
     this.pruneUnusedPool(this.drifterPool, new Set());
+    this.pruneUnusedPool(this.bubblePool, new Set());
   }
 
   private syncArcadeVfx(plan: ModernScenePlan): void {
