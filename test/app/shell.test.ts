@@ -952,7 +952,7 @@ describe("Borderless Retro shell and slim outer utility bar", () => {
         // Reduced motion draws the still picture: the emblem and the backdrop.
         title.setReducedMotion(true);
         title.setVisible(true);
-        title.focusDefault();
+        title.root.dispatchEvent(new KeyboardEvent("keydown", { key: "Home" }));
         expect(document.activeElement).toBe(
           mustButton(container, '[data-testid="title-btn-classic"]'),
         );
@@ -981,21 +981,33 @@ describe("Borderless Retro shell and slim outer utility bar", () => {
         showcaseBtn.dispatchEvent(new Event("pointerenter"));
 
         // Pointer movement spawns star trail and draws star PixelBuffer
+        const lastSprite = (): unknown => drawImageSpy.mock.lastCall?.[0];
+        const lastAirBubble = lastSprite();
         title.root.dispatchEvent(
           new PointerEvent("pointermove", { clientX: 120, clientY: 160 }),
         );
         title.root.dispatchEvent(
           new PointerEvent("pointermove", { clientX: 160, clientY: 200 }),
         );
-        expect(title.getTrailLength()).toBe(2);
+        expect(lastSprite()).not.toBe(lastAirBubble);
         title.stepAnimation();
-        title.setControlsOpen(true);
-        expect(title.isControlsOpen()).toBe(true);
+        const controls = mustEl(
+          container,
+          '[data-testid="title-controls-panel"]',
+        );
+        mustButton(container, '[data-testid="title-btn-controls"]').click();
+        expect(controls.hidden).toBe(false);
         mustButton(container, '[data-testid="title-controls-close"]').click();
-        expect(title.isControlsOpen()).toBe(false);
+        expect(controls.hidden).toBe(true);
 
+        // Reduced motion takes the stars away again.
         title.setReducedMotion(true);
-        expect(title.getTrailLength()).toBe(0);
+        const stillDraws = drawImageSpy.mock.calls.length;
+        title.root.dispatchEvent(
+          new PointerEvent("pointermove", { clientX: 300, clientY: 300 }),
+        );
+        title.stepAnimation();
+        expect(drawImageSpy).toHaveBeenCalledTimes(stillDraws);
         title.dispose();
 
         // Once the manifest's Act 1 seabed has loaded, it is tiled over the backdrop.

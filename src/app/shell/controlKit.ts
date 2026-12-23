@@ -1,4 +1,4 @@
-import { createEl } from "./dom.js";
+import { createEl } from "../dom.js";
 
 /** Class name prefix of a shell: `mac` in Retro, `modern` in Modern. */
 export type ShellPrefix = "mac" | "modern";
@@ -22,7 +22,8 @@ export function blurFocusedElement(doc: Document): void {
  * while a player who tabs through the shell keeps theirs.
  */
 export class ControlKit {
-  private readonly cleanups: (() => void)[] = [];
+  /** Ends every listener at once. */
+  private readonly lifetime = new AbortController();
   /** The slider that the pointer is dragging. */
   private draggedRange: HTMLInputElement | null = null;
 
@@ -69,10 +70,7 @@ export class ControlKit {
     type: string,
     handler: (event: Event) => void,
   ): void {
-    target.addEventListener(type, handler);
-    this.cleanups.push(() => {
-      target.removeEventListener(type, handler);
-    });
+    target.addEventListener(type, handler, { signal: this.lifetime.signal });
   }
 
   button(
@@ -180,9 +178,7 @@ export class ControlKit {
   }
 
   dispose(): void {
-    for (const cleanup of this.cleanups) {
-      cleanup();
-    }
+    this.lifetime.abort();
   }
 
   private blurAfterClick(control: HTMLElement): void {

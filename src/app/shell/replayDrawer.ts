@@ -8,7 +8,7 @@ import type {
   ReplayUiState,
 } from "./contract.js";
 import type { ControlKit } from "./controlKit.js";
-import { setFlag, setHidden, setText } from "./dom.js";
+import { setFlag, setHidden, setText } from "../dom.js";
 import { Drawer } from "./drawer.js";
 
 const REPLAY_SPEEDS: readonly ReplaySpeed[] = [1, 2, 4];

@@ -1,11 +1,10 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  StarTrail,
   TITLE_TRAIL_MAX_STARS,
-  advanceTrailStars,
-  nextTitleFocusIndex,
-  spawnTrailStar,
-} from "../../src/app/titleScreen.js";
+} from "../../src/app/title/starTrail.js";
+import { nextTitleFocusIndex } from "../../src/app/title/titleMenu.js";
 import {
   TITLE_EMBLEM_HEIGHT,
   TITLE_EMBLEM_WIDTH,
@@ -86,7 +85,7 @@ describe("1996 Title Screen 3D artwork and star cursor trail", () => {
     expect(getTitleStarBuffer(20).width).toBe(20);
   });
 
-  it("navigates the 2-column Title menu and steps/suppresses the star cursor trail cleanly", () => {
+  it("navigates the 2-column Title menu and steps the star cursor trail cleanly", () => {
     expect(nextTitleFocusIndex(0, "ArrowDown")).toBe(1);
     expect(nextTitleFocusIndex(2, "ArrowDown")).toBe(0);
     expect(nextTitleFocusIndex(0, "ArrowUp")).toBe(2);
@@ -97,33 +96,28 @@ describe("1996 Title Screen 3D artwork and star cursor trail", () => {
     expect(nextTitleFocusIndex(0, "Space")).toBeNull();
 
     // Pointer movement spawns stars every >= 10 px, capped at TITLE_TRAIL_MAX_STARS
-    const trail = spawnTrailStar([], 100, 100, null, false);
-    expect(trail.spawned).toBe(true);
-    expect(trail.trail).toHaveLength(1);
-
-    // Too close -> ignored
-    const close = spawnTrailStar(trail.trail, 103, 104, trail.lastSpawn, false);
-    expect(close.spawned).toBe(false);
-    expect(close.trail).toHaveLength(1);
-
-    // Spawn beyond cap
-    let currentTrail = trail.trail;
-    let last = trail.lastSpawn;
+    const trail = new StarTrail();
+    expect(trail.follow(100, 100)).toBe(true);
+    expect(trail.follow(103, 104)).toBe(false);
+    expect(trail.follow(Number.NaN, 300)).toBe(false);
+    expect(trail.stars).toHaveLength(1);
     for (let i = 1; i <= TITLE_TRAIL_MAX_STARS + 5; i += 1) {
-      const res = spawnTrailStar(currentTrail, 100 + i * 16, 100, last, false);
-      currentTrail = res.trail;
-      last = res.lastSpawn;
+      expect(trail.follow(100 + i * 16, 100)).toBe(true);
     }
-    expect(currentTrail.length).toBe(TITLE_TRAIL_MAX_STARS);
+    expect(trail.stars).toHaveLength(TITLE_TRAIL_MAX_STARS);
 
-    const stepped = advanceTrailStars(currentTrail, false);
-    expect(stepped).toHaveLength(TITLE_TRAIL_MAX_STARS);
-    expect(stepped[0]?.ageFrames).toBe(1);
+    trail.step();
+    expect(trail.stars).toHaveLength(TITLE_TRAIL_MAX_STARS);
+    expect(trail.stars[0]?.ageFrames).toBe(1);
+    for (let i = 0; i < 30; i += 1) {
+      trail.step();
+    }
+    expect(trail.stars).toEqual([]);
 
-    // Reduced motion suppresses spawning and clears active trail
-    expect(spawnTrailStar(currentTrail, 300, 300, last, true).trail).toEqual(
-      [],
-    );
-    expect(advanceTrailStars(currentTrail, true)).toEqual([]);
+    // After a clear the next star may start anywhere
+    trail.follow(700, 100);
+    trail.clear();
+    expect(trail.stars).toEqual([]);
+    expect(trail.follow(700, 100)).toBe(true);
   });
 });

@@ -12,7 +12,7 @@ export function createEl<K extends keyof HTMLElementTagNameMap>(
   return el;
 }
 
-// The shell is updated on every Frame, so each setter below leaves the DOM alone when
+// The HUD is updated on every Frame, so each setter below leaves the DOM alone when
 // nothing changed. Text only ever goes in as `textContent`, which keeps agent output and
 // loaded files from becoming markup (LLM10).
 

@@ -10,7 +10,7 @@ import {
   setHidden,
   setText,
   setValue,
-} from "./dom.js";
+} from "../dom.js";
 
 const LIFE_PIPS = 3;
 const BOSS_PIPS = 3;

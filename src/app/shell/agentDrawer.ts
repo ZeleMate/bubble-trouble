@@ -18,7 +18,7 @@ import {
   setHidden,
   setText,
   setValue,
-} from "./dom.js";
+} from "../dom.js";
 import { Drawer } from "./drawer.js";
 
 type PlanSteps = AgentHudSnapshot["planSteps"];

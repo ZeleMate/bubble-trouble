@@ -4,7 +4,7 @@ import {
   type ReefRadarSnapshot,
 } from "../reefRadar.js";
 import type { ControlKit } from "./controlKit.js";
-import { setAttr, setHidden } from "./dom.js";
+import { setAttr, setHidden } from "../dom.js";
 
 const SIDES: readonly EdgeFlareSide[] = ["top", "bottom", "left", "right"];
 const RADAR_SIZE_PX = 156;

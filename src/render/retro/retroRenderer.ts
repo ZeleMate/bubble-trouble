@@ -29,6 +29,7 @@ import {
   advanceVfxState,
   type RetroVfxState,
 } from "./retroEffects.js";
+import { BufferCanvases } from "./bufferCanvases.js";
 import {
   HUD_DIVIDER_Y,
   LOGICAL_CANVAS_HEIGHT,
@@ -124,10 +125,7 @@ export class RetroRenderer implements Renderer {
     onResize: () => void,
   ) => () => void;
   private readonly now: () => number;
-  private readonly pixelBufferCache = new WeakMap<
-    PixelBuffer,
-    CanvasImageSource
-  >();
+  private readonly bufferCanvases: BufferCanvases;
 
   private options: ResolvedRendererOptions;
   private container: HTMLElement | null = null;
@@ -146,6 +144,7 @@ export class RetroRenderer implements Renderer {
       config?.options ?? DEFAULT_RENDERER_OPTIONS,
     );
     this.createCanvas = config?.createCanvas ?? defaultCreateCanvas;
+    this.bufferCanvases = new BufferCanvases(this.createCanvas);
     this.observeResize = config?.observeResize ?? defaultObserveResize;
     this.now = config?.now ?? (() => performance.now());
   }
@@ -272,31 +271,11 @@ export class RetroRenderer implements Renderer {
     if (!isPixelBuffer(source)) {
       return source;
     }
-    const cached = this.pixelBufferCache.get(source);
-    if (cached !== undefined) {
-      return cached;
-    }
-
-    const offscreen = this.createCanvas();
-    offscreen.width = source.width;
-    offscreen.height = source.height;
-    const offCtx = offscreen.getContext("2d");
-    if (
-      offCtx !== null &&
-      typeof offCtx.createImageData === "function" &&
-      typeof offCtx.putImageData === "function"
-    ) {
-      const imgData = offCtx.createImageData(source.width, source.height);
-      imgData.data.set(source.data);
-      offCtx.putImageData(imgData, 0, 0);
-      this.pixelBufferCache.set(source, offscreen);
-      return offscreen;
-    }
-
-    // Fallback when running under a non-browser mock 2D context without ImageData.
-    const fallback = source as unknown as CanvasImageSource;
-    this.pixelBufferCache.set(source, fallback);
-    return fallback;
+    // The fallback is for test doubles of the 2D context that cannot take pixels.
+    return (
+      this.bufferCanvases.resolve(source) ??
+      (source as unknown as CanvasImageSource)
+    );
   }
 
   private drawSeabedBackground(
