@@ -66,6 +66,10 @@ _Avoid_: Spit, Trap Shot
 A short cheer for a moment that the rules don't score: a close call, when **Pip** leaves the lane of a **Bubble** or **Ink Trap** just before it passes, and friendly fire, when a rebounding **Ink Trap** catches an **Enemy** (an own goal if it catches the **Ink Squid** that fired it).
 _Avoid_: Achievement, Bonus, Toast
 
+**Medal**:
+One of three goals of a **Level** that the player keeps once won: Swift (cleared with half of the time left), Safe (no life lost) and Double (two **Enemies** in one push or blast). It gives no points, and **Agent Runs** and **Replays** win none.
+_Avoid_: Star, Trophy, Achievement
+
 **Bubble**:
 A pushable grid object in the **Arena**—standard, bounce, **Dynamite**, or **Jewel**—that slides in a cardinal line when launched and crushes **Enemies** and **Pip** alike.
 _Avoid_: Block, Ice Block, Tile

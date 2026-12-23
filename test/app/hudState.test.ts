@@ -51,6 +51,25 @@ describe("HUD state helpers and high-score persistence", () => {
     expect(writeHighScore(Number.NaN, null)).toBe(0);
   });
 
+  it("shows the Medals of a Level at its start, at its end and while paused", () => {
+    const medals = [
+      { kind: "safe", label: "NO LIFE LOST", status: "new" },
+    ] as const;
+    const base = createInitialRunState(ACT1_CLASSIC_LEVELS, {
+      mode: "classic",
+      seed: 1,
+    });
+    const shown = (phase: RunState["phase"], paused = false): number =>
+      deriveHudSnapshot({ ...base, phase }, 0, { paused, muted: false, medals })
+        .banner.medals.length;
+    expect(shown("ready")).toBe(1);
+    expect(shown("level_clear")).toBe(1);
+    expect(shown("playing", true)).toBe(1);
+    expect(shown("playing")).toBe(0);
+    expect(shown("game_over")).toBe(0);
+    expect(shown("run_won")).toBe(0);
+  });
+
   it("derives HUD counters, P-E-A-R-L progress, low-time flag, and non-obscuring vs modal banners", () => {
     const base = createInitialRunState(ACT1_CLASSIC_LEVELS, {
       mode: "classic",
@@ -74,6 +93,7 @@ describe("HUD state helpers and high-score persistence", () => {
       subtitle: "READY!",
       showAction: false,
       actionLabel: "",
+      medals: [],
     });
 
     const playingLow: RunState = {

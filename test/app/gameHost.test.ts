@@ -6,6 +6,7 @@ import { createGameHost } from "../../src/app/gameHost.js";
 import type { HostWindowTarget } from "../../src/app/host/browserEnvironment.js";
 import { FIXED_TICK_MS } from "../../src/app/host/tickClock.js";
 import type { StorageLike } from "../../src/app/hudState.js";
+import { MEDALS_STORAGE_KEY } from "../../src/app/medals.js";
 import {
   DEFAULT_AUDIO_SETTINGS,
   INITIAL_AUDIO_PLANNER_STATE,
@@ -2410,6 +2411,7 @@ describe("createGameHost", () => {
     async function setUp(
       renderer: "retro" | "modern" = "modern",
       levels = LEVELS,
+      storage: StorageLike | null = null,
     ) {
       const container = document.createElement("div");
       const fake = createFakeRenderer();
@@ -2420,6 +2422,7 @@ describe("createGameHost", () => {
         levels,
         seed: 1,
         audioSink: new NullAudioSink(),
+        storage,
         createRendererImpl: () => Promise.resolve(fake.renderer),
         requestFrame: () => 1,
         cancelFrame: vi.fn(),
@@ -2469,6 +2472,39 @@ describe("createGameHost", () => {
         playToShot,
       };
     }
+
+    it("awards Medals to the player, but none in a Replay", async () => {
+      const setItem = vi.fn<StorageLike["setItem"]>();
+      const awarded = (): unknown[] =>
+        setItem.mock.calls
+          .filter(([key]) => key === MEDALS_STORAGE_KEY)
+          .map(([, value]) => JSON.parse(value) as unknown);
+      const medal = (container: HTMLElement, kind: string): string =>
+        mustEl(container, `[data-testid="medal-${kind}"]`).className;
+
+      const t = await setUp("retro", LEVELS, { getItem: () => null, setItem });
+      const row = mustEl(t.container, '[data-testid="banner-medals"]');
+      t.host.loadReplayJson(serializeReplay(recording));
+      t.step(100);
+      expect(t.host.getState().levelIndex).toBe(1);
+      expect(awarded()).toEqual([]);
+      expect(row.hidden).toBe(true);
+
+      t.host.restartRun(1);
+      t.push();
+      for (let i = 0; i < 60; i += 1) {
+        t.step();
+        if (t.host.getState().phase === "level_clear") {
+          break;
+        }
+      }
+      expect(awarded()).toEqual([{ "classic-01": ["swift", "safe"] }]);
+      expect(row.hidden).toBe(false);
+      expect(medal(t.container, "swift")).toBe("medal medal--new");
+      expect(medal(t.container, "double")).toBe("medal medal--missing");
+      expect(row.textContent).toContain("NO LIFE LOST (new)");
+      t.host.dispose();
+    });
 
     /** The same Run as `push`, long enough to reach the second Level. */
     const recording = recordReplay(LEVELS, {

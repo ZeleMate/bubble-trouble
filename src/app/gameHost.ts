@@ -64,6 +64,7 @@ import {
   LevelShotRecorder,
   audibleShotEvents,
 } from "./levelShot.js";
+import { MedalCase } from "./medals.js";
 import { deriveReefRadarSnapshot } from "./reefRadar.js";
 import {
   mountGameShell,
@@ -189,6 +190,7 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
   const replay = new ReplaySession();
   const shotRecorder = new LevelShotRecorder();
   const calloutWatcher = new CalloutWatcher();
+  const medalCase = new MedalCase(env.storage);
 
   let started = false;
   let disposed = false;
@@ -253,6 +255,8 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
   const activeController = (): InputController =>
     replay.controller ?? (agent.inControl ? agent.adapter : keyboard);
 
+  const isPlayerDriving = (): boolean => !replay.active && !agent.inControl;
+
   // --- Camera and renderer options ---
 
   const isReducedMotion = (): boolean =>
@@ -307,6 +311,7 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
         muted: audioSettings.muted,
         agentThinking: agent.holdsTheRun,
         agentModel: agent.telemetry.model,
+        medals: medalCase.view(currState, isPlayerDriving()),
       }),
     );
   };
@@ -925,6 +930,7 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
 
       const stepped = stepSimulation(currState, polled.intent);
       shotRecorder.record(currState, polled.intent, stepped);
+      medalCase.observe(currState, stepped.events, isPlayerDriving());
       callouts.push(
         ...calloutWatcher.observe(currState, stepped.state, stepped.events),
       );

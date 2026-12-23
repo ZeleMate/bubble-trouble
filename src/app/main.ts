@@ -1,6 +1,7 @@
 import "./styles/fonts.css";
 import "./styles/macShell.css";
 import "./styles/modernShell.css";
+import "./styles/medals.css";
 import { createGameHost } from "./gameHost.js";
 
 const root = document.getElementById("app");
