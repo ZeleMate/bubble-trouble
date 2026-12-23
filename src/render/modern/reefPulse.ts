@@ -13,6 +13,8 @@ export interface ActiveReefPulse {
   readonly reach: number;
   /** 1 is a solid hit. More than that is a feast. */
   readonly strength: number;
+  /** How much the wave bends the light on its way through the water, or 0 for not at all. */
+  readonly bend: number;
   readonly color: string;
   readonly ageSec: number;
   readonly durationSec: number;
@@ -24,6 +26,7 @@ export interface PlannedReefPulse {
   readonly z: number;
   readonly radius: number;
   readonly strength: number;
+  readonly bend: number;
   readonly color: string;
 }
 
@@ -35,7 +38,7 @@ export const REEF_PULSE_WIDTH = 1.15;
 
 type PulseSpec = Pick<
   ActiveReefPulse,
-  "reach" | "strength" | "color" | "durationSec"
+  "reach" | "strength" | "bend" | "color" | "durationSec"
 >;
 
 /** How far and how strongly an event is felt, or null if it is a small thing. */
@@ -47,6 +50,8 @@ function pulseSpec(event: SimEvent): PulseSpec | null {
       return {
         reach: 5 + combo * 4,
         strength: 0.45 + combo * 0.2,
+        // One Enemy is everyday work. Two or more hit hard enough to shake the water.
+        bend: combo >= 2 ? combo * 0.2 : 0,
         color:
           combo >= 3
             ? MODERN_ENTITY_COLORS.pearlGold
@@ -59,6 +64,7 @@ function pulseSpec(event: SimEvent): PulseSpec | null {
       return {
         reach: isSuper ? 24 : 15,
         strength: isSuper ? 1.5 : 1.05,
+        bend: isSuper ? 1.35 : 1,
         color: MODERN_ENTITY_COLORS.krakenGlow,
         durationSec: isSuper ? 1.15 : 0.85,
       };
@@ -67,6 +73,7 @@ function pulseSpec(event: SimEvent): PulseSpec | null {
       return {
         reach: 34,
         strength: 1.7,
+        bend: 1.2,
         color: MODERN_ENTITY_COLORS.jewel,
         durationSec: 1.6,
       };
@@ -75,6 +82,7 @@ function pulseSpec(event: SimEvent): PulseSpec | null {
         return {
           reach: 34,
           strength: 1.6,
+          bend: 0.8,
           color: MODERN_ENTITY_COLORS.pearlGold,
           durationSec: 1.6,
         };
@@ -83,6 +91,7 @@ function pulseSpec(event: SimEvent): PulseSpec | null {
         ? {
             reach: 24,
             strength: 1.1,
+            bend: 0.6,
             color: MODERN_ENTITY_COLORS.freezeCyan,
             durationSec: 1.1,
           }
@@ -91,8 +100,17 @@ function pulseSpec(event: SimEvent): PulseSpec | null {
       return {
         reach: 20,
         strength: 1.3,
+        bend: 1,
         color: MODERN_ENTITY_COLORS.krakenGlow,
         durationSec: 0.95,
+      };
+    case "bossSlam":
+      return {
+        reach: 14,
+        strength: 0.9,
+        bend: 0.8,
+        color: MODERN_ENTITY_COLORS.krakenGlow,
+        durationSec: 0.8,
       };
     default:
       return null;
@@ -103,7 +121,7 @@ function pulseSpec(event: SimEvent): PulseSpec | null {
 function pulseOrigin(
   event: SimEvent,
 ): { readonly x: number; readonly z: number } | null {
-  if (event.type === "jewelFused") {
+  if (event.type === "jewelFused" || event.type === "bossSlam") {
     if (event.tiles.length === 0) {
       return null;
     }
@@ -136,6 +154,8 @@ export function partyPulse(
     z,
     reach: 32,
     strength: 1.5,
+    // It beats again and again, so it leaves the picture alone.
+    bend: 0,
     color: PARTY_COLORS[beat % PARTY_COLORS.length] ?? PARTY_COLORS[0],
     ageSec: 0,
     durationSec: 1.35,
@@ -167,14 +187,15 @@ export function advanceReefPulses(
 export function planReefPulses(
   active: readonly ActiveReefPulse[],
 ): readonly PlannedReefPulse[] {
-  return active.map(({ x, z, reach, strength, color, ageSec, durationSec }) => {
-    const left = Math.max(0, 1 - ageSec / durationSec);
+  return active.map((pulse) => {
+    const left = Math.max(0, 1 - pulse.ageSec / pulse.durationSec);
     return {
-      x,
-      z,
-      radius: reach * (1 - left ** 1.8),
-      strength: strength * left ** 1.2,
-      color,
+      x: pulse.x,
+      z: pulse.z,
+      radius: pulse.reach * (1 - left ** 1.8),
+      strength: pulse.strength * left ** 1.2,
+      bend: pulse.bend * left ** 1.5,
+      color: pulse.color,
     };
   });
 }

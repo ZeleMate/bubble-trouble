@@ -27,7 +27,6 @@ import {
   mix,
   mx_noise_float,
   normalGeometry,
-  normalLocal,
   normalView,
   normalWorld,
   normalize,
@@ -116,8 +115,8 @@ export interface SharedTslMaterials {
   readonly magmaCaldera: MeshBasicNodeMaterial;
   readonly currentFlow: MeshBasicNodeMaterial;
   readonly biolumEmissive: MeshStandardNodeMaterial;
-  /** Billows of a blast. Reads the instance attribute `puff`: heat, erosion, seed, size. */
-  readonly fireball: MeshStandardNodeMaterial;
+  /** Billows of a blast. Reads the instance attribute `puff`: heat, erosion, seed. */
+  readonly fireball: MeshBasicNodeMaterial;
   /** Small air bubbles, in the colour of the instance. */
   readonly airBead: MeshBasicNodeMaterial;
   /** Stars, shell splinters and embers that glow in the colour of the instance. */
@@ -161,64 +160,63 @@ export function createCameraRayFadeNode(
 }
 
 /**
- * Fire that boils: noise pushes the surface out into lumps, the lumps are the hottest, and
- * the billow cools from white over orange to smoke before it is eaten away.
+ * An explosion under water: billows of hot gas with soft edges, which run together into one
+ * cloud. It glows from white over gold to amber, and what has cooled is thin silver vapour.
  */
 function createFireballMaterial(
   uTime: UniformNode<"float">,
-): MeshStandardNodeMaterial {
-  const mat = new MeshStandardNodeMaterial({ roughness: 1, metalness: 0 });
+): MeshBasicNodeMaterial {
+  // Every node material can glow, but the types of this one leave that out.
+  const mat: MeshBasicNodeMaterial & { emissiveNode?: Node<"vec3"> } =
+    new MeshBasicNodeMaterial({ transparent: true, depthWrite: false });
   mat.name = "FireballMaterial";
-  const puff = attribute<"vec4">("puff", "vec4");
+  const puff = attribute<"vec3">("puff", "vec3");
   const heat = varying(puff.x);
   const erosion = varying(puff.y);
-  const drift = vec3(
-    puff.z,
-    puff.z.mul(0.37).sub(uTime.mul(1.7)),
-    puff.z.mul(1.9),
-  );
-  const lumps = mx_noise_float(positionGeometry.mul(2.1).add(drift))
-    .abs()
-    .oneMinus();
-  const height = varying(lumps);
-  mat.positionNode = positionLocal.add(
-    normalLocal.mul(lumps.sub(0.72).mul(puff.w.mul(0.85))),
-  );
-  const detail = mx_noise_float(
-    positionWorld.mul(4.3).add(vec3(0, uTime.mul(-2.2), 0)),
-  );
-  const facing = dot(normalView, positionViewDirection).abs();
+  const flow = positionWorld
+    .mul(1.9)
+    .add(vec3(varying(puff.z).mul(0.05), uTime.mul(-2.4), 0));
+  const roll = mx_noise_float(flow);
+  // The first noise bends the second, which draws it out into curls.
+  const curls = mx_noise_float(flow.mul(2.2).add(roll.mul(2.2)));
+  // Looking through the middle of a billow there is more gas than at its edge.
+  const depth = dot(normalView, positionViewDirection).abs().clamp(0, 1);
   const glow = heat
-    .mul(1.25)
-    .add(height.sub(0.72).mul(1.5))
-    .add(detail.mul(0.16))
-    .sub(facing.oneMinus().mul(0.42));
+    .mul(0.95)
+    .add(roll.mul(0.55))
+    .add(curls.mul(0.5))
+    .add(depth.mul(0.45))
+    .sub(0.42);
   const flame = mix(
     mix(
-      vec3(0.22, 0.012, 0.004),
-      vec3(1.0, 0.17, 0.015),
-      smoothstep(0.12, 0.42, glow),
+      vec3(0.5, 0.03, 0.006),
+      vec3(1.0, 0.24, 0.018),
+      smoothstep(0.05, 0.42, glow),
     ),
     mix(
-      vec3(1.0, 0.52, 0.06),
-      vec3(1.0, 0.9, 0.58),
-      smoothstep(0.78, 1.12, glow),
+      vec3(1.0, 0.6, 0.09),
+      vec3(1.0, 0.94, 0.72),
+      smoothstep(0.8, 1.15, glow),
     ),
-    smoothstep(0.42, 0.74, glow),
+    smoothstep(0.42, 0.8, glow),
+  ).mul(smoothstep(1.0, 1.8, heat).mul(1.1).add(1.0));
+  const vapour = mix(
+    vec3(0.24, 0.44, 0.5),
+    vec3(0.72, 0.92, 0.96),
+    roll.mul(0.6).add(curls.mul(0.4)).add(depth.mul(0.55)).clamp(0, 1),
   );
-  mat.colorNode = mix(
-    vec3(0.17, 0.13, 0.2),
-    vec3(0, 0, 0),
-    smoothstep(0.1, 0.4, glow),
+  const burning = smoothstep(0.05, 0.4, heat);
+  mat.colorNode = vapour.mul(burning.oneMinus());
+  mat.emissiveNode = flame.mul(burning);
+  const density = smoothstep(
+    0.1,
+    0.7,
+    depth.add(roll.mul(0.35)).add(curls.mul(0.25)).sub(erosion.mul(0.5)),
   );
-  mat.emissiveNode = flame.mul(smoothstep(0.02, 0.36, glow)).mul(1.35);
-  mat.opacityNode = detail
-    .mul(0.5)
-    .add(height.mul(0.55))
-    .add(0.25)
-    .sub(erosion.mul(1.25))
-    .add(0.5);
-  mat.alphaTest = 0.5;
+  mat.opacityNode = density
+    .mul(smoothstep(0.02, 0.5, depth))
+    .mul(smoothstep(0, 0.34, positionWorld.y))
+    .mul(erosion.oneMinus());
   return mat;
 }
 

@@ -43,7 +43,8 @@ import {
   type LevelTheme,
   type PearlLetter,
 } from "../../sim/index.js";
-import { PUFFS_PER_TILE } from "./blastPuffs.js";
+import { AIR_PER_TILE, PUFFS_PER_TILE } from "./blastPuffs.js";
+import { planWaterBends } from "./waterBend.js";
 import {
   createKrakenShieldModel,
   type CastMaterialFactory,
@@ -184,7 +185,8 @@ const MAX_ACTOR_SHADOWS = 64;
 const MAX_TELEGRAPH_INSTANCES = 195;
 /** Fire on every tile at once, and as much smoke again. Fire comes first in the plan. */
 const MAX_EXPLOSION_INSTANCES = ARENA_WIDTH * ARENA_HEIGHT * PUFFS_PER_TILE * 2;
-const MAX_PARTICLE_INSTANCES = 448;
+/** Enough for air from every tile of the Arena on top of everything else. */
+const MAX_PARTICLE_INSTANCES = 448 + ARENA_WIDTH * ARENA_HEIGHT * AIR_PER_TILE;
 const MAX_TOY_INSTANCES = 192;
 const PARTICLE_SHAPES = ["bead", "ember", "star", "shard"] as const;
 const SOOT = "#080A12";
@@ -957,8 +959,8 @@ export class ModernRenderer implements Renderer {
     this.aimTargetRippleMesh = aimTargetRippleMesh;
     const puffGeo = new IcosahedronGeometry(1, 4);
     this.puffState = new InstancedBufferAttribute(
-      new Float32Array(MAX_EXPLOSION_INSTANCES * 4),
-      4,
+      new Float32Array(MAX_EXPLOSION_INSTANCES * 3),
+      3,
     );
     this.puffState.setUsage(DynamicDrawUsage);
     puffGeo.setAttribute("puff", this.puffState);
@@ -1004,6 +1006,9 @@ export class ModernRenderer implements Renderer {
         "instanced_shards",
       ),
     };
+    // Marks on the floor lie under the gas of a blast, and air rises in front of it.
+    this.explosionInstanced.renderOrder = 1;
+    this.particleInstanced.bead.renderOrder = 1;
 
     // 360° Flooded Sunken Cathedral Dais, Colonnades, Sanctuary Braziers & Living Reef Biomes
     const tex = this.proceduralTextures;
@@ -1203,7 +1208,11 @@ export class ModernRenderer implements Renderer {
     this.syncArcadeVfx(plan);
     this.syncDynamicLights(plan, preset);
 
-    const pose = this.applyCameraPose(this.getViewportAspect());
+    const aspect = this.getViewportAspect();
+    const pose = this.applyCameraPose(aspect);
+    backend.setWaterBends?.(
+      pose === null ? [] : planWaterBends(plan.reefPulses, pose, aspect),
+    );
     const focus = this.cameraState.shot?.focus;
     backend.render(
       focus === undefined || pose === null
@@ -2050,13 +2059,7 @@ export class ModernRenderer implements Renderer {
           puff.scale,
           puff.scale,
         );
-        this.puffState?.setXYZW(
-          i,
-          puff.heat,
-          puff.erosion,
-          puff.seed,
-          puff.scale,
-        );
+        this.puffState?.setXYZ(i, puff.heat, puff.erosion, puff.seed);
       }
       this.commitInstances(this.explosionInstanced, count);
       if (this.puffState !== null) {
@@ -3609,7 +3612,7 @@ export class ModernRenderer implements Renderer {
     warmInstanced(this.telegraphInstanced, true);
     warmInstanced(this.explosionInstanced, false);
     if (this.puffState !== null) {
-      this.puffState.setXYZW(0, 1, 0, 0, 0.01);
+      this.puffState.setXYZ(0, 1, 0, 0);
       this.puffState.needsUpdate = true;
     }
     if (this.particleInstanced !== null) {

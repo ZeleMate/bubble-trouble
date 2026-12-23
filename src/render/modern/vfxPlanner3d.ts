@@ -32,7 +32,8 @@ import {
   startleWildlife,
 } from "./environmentPlanner.js";
 import {
-  BLAST_SMOKE_SEC,
+  BLAST_AIR_SEC,
+  planTileAir,
   planTilePuffs,
   type PlannedPuff3d,
 } from "./blastPuffs.js";
@@ -430,7 +431,7 @@ export interface ModernScenePlan {
   readonly boss: PlannedBoss3d | null;
   readonly tentacles: readonly PlannedTentacle3d[];
   readonly explosions: readonly PlannedExplosion3d[];
-  /** Fire and smoke of the blasts. */
+  /** Fire and vapour of the blasts. */
   readonly puffs: readonly PlannedPuff3d[];
   readonly particles: readonly PlannedParticle3d[];
   readonly scorePopups: readonly PlannedScorePopup3d[];
@@ -608,9 +609,7 @@ export function advanceModernVfxState(
       ? []
       : prev.blasts
           .map((b) => ({ ...b, ageSec: b.ageSec + safeDt }))
-          .filter(
-            (b) => b.ageSec < blastLethalSec(currState) + BLAST_SMOKE_SEC,
-          );
+          .filter((b) => b.ageSec < blastLethalSec(currState) + BLAST_AIR_SEC);
   let cheer: ActiveCheer3d | null = null;
   if (!reset && !suppressMotion && prev.cheer !== null) {
     const ageSec = prev.cheer.ageSec + safeDt;
@@ -2305,9 +2304,15 @@ function blastLethalSec(state: Readonly<RunState>): number {
   return Math.max(1, state.rules.blastLethalTicks) / 60;
 }
 
+/** Tiles that kill right now, as `y * ARENA_WIDTH + x`. */
+function burningTiles(state: Readonly<RunState>): Set<number> {
+  return new Set(state.arena.explosions.map((t) => t.y * ARENA_WIDTH + t.x));
+}
+
 function planPuffs3d(
   state: Readonly<RunState>,
   vfx: ModernVfxState,
+  suppressMotion: boolean,
 ): PlannedPuff3d[] {
   const lethalSec = blastLethalSec(state);
   const cores = state.arena.explosions.filter((tile) => tile.isCore);
@@ -2319,12 +2324,17 @@ function planPuffs3d(
       cores.length > 0 ? Infinity : 1,
     );
     const ageSec = lethalSec - tile.ticksRemaining / 60;
-    return planTilePuffs(at.x, at.z, distance, ageSec, lethalSec);
+    return planTilePuffs(
+      at.x,
+      at.z,
+      distance,
+      ageSec,
+      lethalSec,
+      !suppressMotion,
+    );
   });
-  const burning = new Set(
-    state.arena.explosions.map((t) => t.y * ARENA_WIDTH + t.x),
-  );
-  const smoke = vfx.blasts.flatMap((blast) =>
+  const burning = burningTiles(state);
+  const vapour = vfx.blasts.flatMap((blast) =>
     blast.tiles
       .filter((tile) => !burning.has(tile.y * ARENA_WIDTH + tile.x))
       .flatMap((tile) => {
@@ -2338,10 +2348,44 @@ function planPuffs3d(
         );
       }),
   );
-  return [...fire, ...smoke];
+  return [...fire, ...vapour];
+}
+
+/** The air that rises from blasted tiles once the fire on them is out. */
+function planBlastAir3d(
+  state: Readonly<RunState>,
+  vfx: ModernVfxState,
+  stride: number,
+): PlannedParticle3d[] {
+  const lethalSec = blastLethalSec(state);
+  // Air over fire would make it look harmless.
+  const done = burningTiles(state);
+  const air: PlannedParticle3d[] = [];
+  // The latest blast comes first, and each tile lets out its air only once.
+  for (const blast of vfx.blasts.toReversed()) {
+    for (const tile of blast.tiles) {
+      const key = tile.y * ARENA_WIDTH + tile.x;
+      if (done.has(key)) {
+        continue;
+      }
+      done.add(key);
+      const at = arenaTileToWorld(tile.x, tile.y);
+      for (const bubble of planTileAir(
+        at.x,
+        at.z,
+        blast.ageSec,
+        lethalSec,
+        stride,
+      )) {
+        air.push({ ...bubble, color: AIR_COLORS[0] });
+      }
+    }
+  }
+  return air;
 }
 
 function planParticles3d(
+  state: Readonly<RunState>,
   vfx: ModernVfxState,
   particleScale: number,
   suppressMotion: boolean,
@@ -2349,8 +2393,8 @@ function planParticles3d(
   if (suppressMotion || particleScale <= 0) {
     return [];
   }
-  const particles: PlannedParticle3d[] = [];
   const stride = particleScale < 0.8 ? 2 : 1;
+  const particles = planBlastAir3d(state, vfx, stride);
   for (const burst of vfx.bursts) {
     for (let i = 0; i < burst.seeds.length; i += stride) {
       const seed = burst.seeds[i];
@@ -2780,9 +2824,14 @@ export function planModernScene(
     boss,
     tentacles: planTentacles3d(frame.currState),
     explosions,
-    puffs: planPuffs3d(frame.currState, vfx),
+    puffs: planPuffs3d(frame.currState, vfx, suppressMotion),
     particles: [
-      ...planParticles3d(vfx, preset.particleScale, suppressMotion),
+      ...planParticles3d(
+        frame.currState,
+        vfx,
+        preset.particleScale,
+        suppressMotion,
+      ),
       ...planPropVfxParticles3d(
         frame.currState,
         bubbles,

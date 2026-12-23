@@ -221,10 +221,13 @@ function createFakeBackend(
     dispose: number;
   };
   envThemes: ModernThemePalette["theme"][];
+  /** How many waves bend each picture. */
+  waterBends: number[];
 } {
   const canvas = doc.createElement("canvas");
   const calls = { render: 0, applyOptions: 0, setSize: 0, dispose: 0 };
   const envThemes: ModernThemePalette["theme"][] = [];
+  const waterBends: number[] = [];
 
   const backend: ModernRenderBackend = {
     canvas,
@@ -235,6 +238,9 @@ function createFakeBackend(
     },
     setEnvironmentTheme: (palette) => {
       envThemes.push(palette.theme);
+    },
+    setWaterBends: (bends) => {
+      waterBends.push(bends.length);
     },
     render: () => {
       calls.render += 1;
@@ -248,7 +254,7 @@ function createFakeBackend(
     },
   };
 
-  return { backend, calls, envThemes };
+  return { backend, calls, envThemes, waterBends };
 }
 
 describe("Modern 3D VFX planner and ModernRenderer", () => {
@@ -1153,6 +1159,26 @@ describe("Modern 3D VFX planner and ModernRenderer", () => {
       expect(fire instanceof InstancedMesh ? fire.count : 0).toBe(
         ARENA_WIDTH * ARENA_HEIGHT * PUFFS_PER_TILE,
       );
+
+      // A blast bends the picture.
+      expect(fakeBackend.waterBends.at(-1)).toBe(0);
+      renderer.render({
+        prevState: classicBase,
+        currState: classicBase,
+        alpha: 0,
+        events: [
+          {
+            type: "dynamiteDetonated",
+            tick: classicBase.tick,
+            entityId: 7,
+            kind: "dynamite_std",
+            x: 5,
+            y: 5,
+            blastTiles: [{ x: 5, y: 5 }],
+          },
+        ],
+      });
+      expect(fakeBackend.waterBends.at(-1)).toBe(1);
 
       // Remount cleans up previous backend before mounting new one
       await renderer.mount(container);

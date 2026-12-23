@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
-  BLAST_SMOKE_SEC,
+  AIR_PER_TILE,
+  BLAST_AIR_SEC,
+  BLAST_VAPOUR_SEC,
+  planTileAir,
   planTilePuffs,
 } from "../../src/render/modern/blastPuffs.js";
 import {
@@ -24,6 +27,7 @@ import {
   MAX_REEF_PULSES,
   PARTY_BEAT_SEC,
   advanceReefPulses,
+  partyPulse,
   planReefPulses,
   pulseHop,
 } from "../../src/render/modern/reefPulse.js";
@@ -151,18 +155,25 @@ describe("bursts", () => {
 describe("blasts", () => {
   const LETHAL = 0.2;
 
-  it("covers the tile with fire for as long as it kills, then cools and dissolves", () => {
+  it("covers the tile with fire for as long as it kills, then cools to vapour", () => {
     const start = planTilePuffs(2, 1, 0, LETHAL * 0.6, LETHAL);
     const end = planTilePuffs(2, 1, 0, LETHAL, LETHAL);
     for (const puffs of [start, end]) {
       expect(puffs.every((p) => p.erosion === 0)).toBe(true);
       expect(Math.max(...puffs.map((p) => p.scale))).toBeGreaterThan(0.5);
     }
-    const smoke = planTilePuffs(2, 1, 0, LETHAL + BLAST_SMOKE_SEC / 2, LETHAL);
-    expect(smoke[0]?.heat).toBeLessThan(end[0]?.heat ?? 0);
-    expect(smoke[0]?.erosion).toBeGreaterThan(0.3);
-    expect(smoke[0]?.y).toBeGreaterThan(end[0]?.y ?? 9);
-    expect(planTilePuffs(2, 1, 0, LETHAL + BLAST_SMOKE_SEC, LETHAL)).toEqual(
+    const vapour = planTilePuffs(
+      2,
+      1,
+      0,
+      LETHAL + BLAST_VAPOUR_SEC / 2,
+      LETHAL,
+    );
+    // Fire kills, so nothing that is left may look like it.
+    expect(vapour.every((p) => p.heat === 0)).toBe(true);
+    expect(vapour[0]?.erosion).toBeGreaterThan(0.3);
+    expect(vapour[0]?.y).toBeGreaterThan(end[0]?.y ?? 9);
+    expect(planTilePuffs(2, 1, 0, LETHAL + BLAST_VAPOUR_SEC, LETHAL)).toEqual(
       [],
     );
   });
@@ -173,7 +184,74 @@ describe("blasts", () => {
     expect(heat(0)).toBeGreaterThan(heat(2));
   });
 
-  it("goes on as smoke after the deadly tiles are gone", () => {
+  it("starts with a flash that runs outwards, unless motion is reduced", () => {
+    const heat = (distance: number, ageSec: number, flash?: boolean): number =>
+      planTilePuffs(0, 0, distance, ageSec, LETHAL, flash)[0]?.heat ?? 0;
+    expect(heat(0, 0.012)).toBeGreaterThan(1.6);
+    expect(heat(0, 0.1)).toBeLessThan(1);
+    expect(heat(3, 0.055)).toBeGreaterThan(heat(3, 0.001));
+    expect(heat(0, 0.012, false)).toBeLessThanOrEqual(1);
+  });
+
+  it("lets air rise once the tile is safe, until all of it is gone", () => {
+    expect(planTileAir(2, 1, LETHAL - 0.01, LETHAL)).toEqual([]);
+    const early = planTileAir(2, 1, LETHAL + 0.31, LETHAL);
+    const late = planTileAir(2, 1, LETHAL + 0.6, LETHAL);
+    expect(early).toHaveLength(AIR_PER_TILE);
+    expect(Math.min(...late.map((b) => b.y))).toBeGreaterThan(
+      Math.min(...early.map((b) => b.y)),
+    );
+    for (const bubble of [...early, ...late]) {
+      expect(bubble.scale).toBeGreaterThan(0);
+      expect(bubble.scale).toBeLessThan(0.35);
+      expect(Math.hypot(bubble.x - 2, bubble.z - 1)).toBeLessThan(0.8);
+    }
+    for (let tile = 0; tile < 40; tile += 1) {
+      expect(planTileAir(tile, 3, LETHAL + BLAST_AIR_SEC, LETHAL)).toEqual([]);
+    }
+  });
+
+  it("shows the same bubbles for as long as they live on a lighter preset", () => {
+    const all = planTileAir(2, 1, LETHAL + 0.31, LETHAL);
+    const half = planTileAir(2, 1, LETHAL + 0.31, LETHAL, 2);
+    expect(half).toEqual(all.filter((_, i) => i % 2 === 0));
+    for (let ageSec = LETHAL; ageSec < LETHAL + BLAST_AIR_SEC; ageSec += 0.05) {
+      const every = planTileAir(2, 1, ageSec, LETHAL);
+      const some = planTileAir(2, 1, ageSec, LETHAL, 2);
+      expect(every).toEqual(expect.arrayContaining(some));
+      expect(some.length).toBeLessThanOrEqual(3);
+    }
+  });
+
+  it("lets a tile bubble once, and never while it burns", () => {
+    const blast: SimEvent = {
+      type: "dynamiteDetonated",
+      tick: 40,
+      entityId: 7,
+      kind: "dynamite_std",
+      x: 5,
+      y: 5,
+      blastTiles: [{ x: 5, y: 5 }],
+    };
+    const base = playing();
+    const beads = (state: RunState, events: readonly SimEvent[]): number =>
+      show(state, events, 36).plan.particles.filter(
+        (p) => p.shape === undefined,
+      ).length;
+    const once = beads(base, [blast]);
+    expect(once).toBeGreaterThan(0);
+    expect(beads(base, [blast, { ...blast, entityId: 8 }])).toBe(once);
+    const again: RunState = {
+      ...base,
+      arena: {
+        ...base.arena,
+        explosions: [{ x: 5, y: 5, ticksRemaining: 6, isCore: true }],
+      },
+    };
+    expect(beads(again, [blast])).toBe(0);
+  });
+
+  it("goes on as vapour and air after the deadly tiles are gone", () => {
     const tiles = [
       { x: 5, y: 5 },
       { x: 6, y: 5 },
@@ -206,15 +284,22 @@ describe("blasts", () => {
       1,
     );
 
-    const smoking = show(base, [detonated], 20).plan;
-    expect(smoking.explosions).toHaveLength(0);
-    expect(smoking.puffs.length).toBeGreaterThanOrEqual(6);
-    expect(show(base, [detonated], 60).plan.puffs).toEqual([]);
+    const steaming = show(base, [detonated], 20).plan;
+    expect(steaming.explosions).toHaveLength(0);
+    expect(steaming.puffs.length).toBeGreaterThanOrEqual(6);
+    const airy = show(base, [detonated], 50);
+    expect(airy.plan.puffs).toEqual([]);
+    expect(airy.plan.particles.length).toBeGreaterThanOrEqual(6);
+    const over = Math.ceil((LETHAL + BLAST_AIR_SEC) / FRAME_SEC) + 2;
+    expect(show(base, [detonated], over).vfx.blasts).toEqual([]);
 
     // The fire itself marks danger, so it stays without motion too.
     const calm = show(burning, [detonated], 2, true).plan;
     expect(calm.puffs.length).toBeGreaterThanOrEqual(6);
-    expect(show(base, [detonated], 20, true).plan.puffs).toEqual([]);
+    expect(Math.max(...calm.puffs.map((p) => p.heat))).toBeLessThanOrEqual(1);
+    const calmAfter = show(base, [detonated], 20, true).plan;
+    expect(calmAfter.puffs).toEqual([]);
+    expect(calmAfter.particles).toEqual([]);
   });
 });
 
@@ -438,6 +523,50 @@ describe("waves through the reef", () => {
     ).toBeGreaterThan(0);
   });
 
+  it("bends the water for big hits only, and never on the beat of the party", () => {
+    const bend = (event: SimEvent): number =>
+      advanceReefPulses([], [event], FRAME_SEC)[0]?.bend ?? -1;
+    expect(bend(crush(1))).toBe(0);
+    expect(bend(crush(2))).toBeGreaterThan(0);
+    expect(bend(crush(4))).toBeGreaterThan(bend(crush(2)));
+    const blast = (kind: "dynamite_std" | "dynamite_super"): SimEvent => ({
+      type: "dynamiteDetonated",
+      tick: 1,
+      entityId: 7,
+      kind,
+      x: 5,
+      y: 5,
+      blastTiles: [],
+    });
+    expect(bend(blast("dynamite_super"))).toBeGreaterThan(
+      bend(blast("dynamite_std")),
+    );
+    expect(partyPulse(0, 0, 1).bend).toBe(0);
+  });
+
+  it("starts a wave in the middle of the tiles that the Kraken slams", () => {
+    const slam = (tiles: readonly { x: number; y: number }[]): SimEvent => ({
+      type: "bossSlam",
+      tick: 1,
+      lanes: [],
+      tiles,
+    });
+    const [pulse] = advanceReefPulses(
+      [],
+      [
+        slam([
+          { x: 4, y: 2 },
+          { x: 6, y: 2 },
+        ]),
+      ],
+      FRAME_SEC,
+    );
+    const middle = arenaTileToWorld(5, 2);
+    expect(pulse).toMatchObject({ x: middle.x, z: middle.z });
+    expect(pulse?.bend).toBeGreaterThan(0);
+    expect(advanceReefPulses([], [slam([])], FRAME_SEC)).toEqual([]);
+  });
+
   it("keeps only the strongest when many come at once", () => {
     const pulses = advanceReefPulses(
       [],
@@ -457,6 +586,7 @@ describe("waves through the reef", () => {
     }
     expect(late.radius).toBeGreaterThan(early.radius);
     expect(late.strength).toBeLessThan(early.strength);
+    expect(late.bend).toBeLessThan(early.bend);
     expect(pulseHop([early], early.x + early.radius, early.z)).toBeGreaterThan(
       0.05,
     );
