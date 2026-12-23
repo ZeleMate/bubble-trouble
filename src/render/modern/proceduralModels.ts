@@ -269,11 +269,50 @@ export function isSharedCastModelId(
   return SHARED_CAST_MODEL_SET.has(modelId);
 }
 
+const CHARACTER_MODEL_IDS: ReadonlySet<ModelId> = new Set<ModelId>([
+  "pip",
+  "drift_urchin",
+  "pinch_crab",
+  "ink_squid",
+  "volt_jelly",
+]);
+
+/** What a surface of Pip or an Enemy is, for the light that it brings along. */
+export type CharacterPart = "body" | "eye" | "glint";
+
+/** Fins and glowing parts have a light of their own already. */
+const CHARACTER_PARTS: Readonly<
+  Partial<Record<CastSurface["role"], CharacterPart>>
+> = {
+  skin: "body",
+  shell: "body",
+  spine: "body",
+  bubble: "body",
+  eye: "eye",
+  glint: "glint",
+};
+/** Times the size of the window light in an eye, which is a mere dot from above. */
+const GLINT_SIZE = 1.7;
+
 /**
  * Turn a renderer-neutral `CastSurface` into a Modern PBR material tailored for WebGPU/WebGL2
  * lighting, backlit translucent fins, clearcoat shells, and selective HDR bloom.
  */
 export function createModernCastMaterialFactory(
+  modelId: SharedCastModelId,
+): CastMaterialFactory {
+  const create = createPlainCastMaterialFactory(modelId);
+  if (!CHARACTER_MODEL_IDS.has(modelId)) {
+    return create;
+  }
+  return (surface) => {
+    const material = create(surface);
+    material.userData.characterPart = CHARACTER_PARTS[surface.role];
+    return material;
+  };
+}
+
+function createPlainCastMaterialFactory(
   modelId: SharedCastModelId,
 ): CastMaterialFactory {
   return (surface: CastSurface): Material => {
@@ -531,6 +570,10 @@ export function buildSharedCastActor(
         primary.emissiveIntensity >= 1.1);
     obj.castShadow = !isTransparentOrGlow;
     obj.receiveShadow = !isTransparentOrGlow;
+    if (primary?.userData.characterPart === "glint") {
+      obj.scale.y *= GLINT_SIZE;
+      obj.scale.z *= GLINT_SIZE;
+    }
     if (primary?.userData.gossamerFin === true) {
       obj.userData.gossamerFin = true;
     }

@@ -135,6 +135,22 @@ export function luminance(red: number, green: number, blue: number): number {
   return r * red + g * green + b * blue;
 }
 
+/** Sunlight in the shallows, where every character shows its true colours. */
+const FULL_SUN = 4.6;
+
+/**
+ * How much of its own colour a character has to give off, for red, green and blue. The light of
+ * some biomes has hardly any red in it, and Pip the orange fish would turn green there.
+ */
+export function characterFill(
+  palette: Pick<ModernThemePalette, "sunColor" | "sunIntensity">,
+): readonly [number, number, number] {
+  const { r, g, b } = new Color(palette.sunColor);
+  const fill = (channel: number): number =>
+    0.1 + 0.42 * Math.max(0, 1 - (channel * palette.sunIntensity) / FULL_SUN);
+  return [fill(r), fill(g), fill(b)];
+}
+
 /**
  * The tints of the veils inside a pearl, scaled so that each one leaves the pearl exactly as
  * bright as it was: a Bubble is a wall of the maze and has to stand out from the floor.

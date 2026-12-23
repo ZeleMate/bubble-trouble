@@ -2285,6 +2285,7 @@ export class ModernRenderer implements Renderer {
           if (obj.userData.squidMantle === true) {
             squidMantleMaterialSet.add(mat);
           }
+          this.lightCharacter(mat);
         }
       });
 
@@ -2867,6 +2868,7 @@ export class ModernRenderer implements Renderer {
             detachedSet.add(rawMat);
           }
           obj.material = alphaMat;
+          this.lightCharacter(alphaMat);
           if (obj.userData.bronzeMap === true) {
             bronzeSet.add(alphaMat);
           }
@@ -3564,6 +3566,14 @@ export class ModernRenderer implements Renderer {
       if (inst.subGroups.telegraph !== null) {
         inst.subGroups.telegraph.visible = spec.status === "telegraphing";
       }
+    }
+  }
+
+  /** Copies of a material lose this light, so only light the one that is drawn. */
+  private lightCharacter(material: MeshStandardMaterial): void {
+    const part: unknown = material.userData.characterPart;
+    if (part === "body" || part === "eye") {
+      this.materials?.lightCharacter(material, part);
     }
   }
 

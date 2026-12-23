@@ -26,6 +26,7 @@ import {
   MODERN_ENTITY_COLORS,
   MODERN_THEME_PALETTES,
   QUALITY_PRESETS,
+  characterFill,
   getModernBounceColor,
   getModernThemePalette,
   luminance,
@@ -53,6 +54,23 @@ const THIRD_PERSON_OPTIONS = {
 };
 
 describe("Modern 3D palette, quality matrix, and camera planner", () => {
+  it("gives characters the colours back that the light of a biome lacks", () => {
+    const [shallowsRed] = characterFill(MODERN_THEME_PALETTES.act1_shallows);
+    expect(shallowsRed).toBeCloseTo(0.1);
+    // Turquoise light has little red, so Pip the orange fish needs it most there.
+    const [red, green, blue] = characterFill(
+      MODERN_THEME_PALETTES.showcase_biolum,
+    );
+    expect(red).toBeGreaterThan(0.4);
+    expect(red).toBeGreaterThan(Math.max(green, blue) + 0.08);
+    for (const palette of Object.values(MODERN_THEME_PALETTES)) {
+      for (const fill of characterFill(palette)) {
+        expect(fill).toBeGreaterThanOrEqual(0.1);
+        expect(fill).toBeLessThan(0.52);
+      }
+    }
+  });
+
   it("provides curated 3D palettes for all 6 themes, bounce colors, and WebGL2 quality fallback", () => {
     const themes: readonly LevelTheme[] = [
       "act1_shallows",

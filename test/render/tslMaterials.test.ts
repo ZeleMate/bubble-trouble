@@ -524,6 +524,39 @@ describe("createSharedTslMaterials stone, reef and effects", () => {
     materials.dispose();
   });
 
+  it("lets characters bring their own light, in the measure of the biome", () => {
+    const materials = createSharedTslMaterials(PALETTE, HIGH);
+    const lightOf = (
+      part: "body" | "eye",
+      view: readonly number[],
+    ): readonly number[] => {
+      const source: MeshStandardMaterial & { emissiveNode?: unknown } =
+        new MeshStandardMaterial();
+      materials.lightCharacter(source, part);
+      return evaluate(
+        source.emissiveNode,
+        new Map<unknown, Value>([
+          [materialEmissive, [0, 0, 0]],
+          [diffuseColor, [1, 0.5, 0, 1]],
+          [normalView, [0, 0, 1]],
+          [normalWorld, [0, 1, 0]],
+          [positionViewDirection, view],
+        ]),
+      ) as readonly number[];
+    };
+    const front = [0, 0, 1];
+    const [sunny = NaN] = lightOf("body", front);
+    const [edge = NaN, , edgeBlue = NaN] = lightOf("body", [1, 0, 0]);
+    // The edge keeps the colour of the body.
+    expect(edge).toBeGreaterThan(sunny + 0.4);
+    expect(edgeBlue).toBeLessThan(0.3 * edge);
+    expect(lightOf("eye", front)[0]).toBeGreaterThan(sunny);
+
+    materials.update(0, getModernThemePalette("showcase_biolum"), HIGH);
+    expect(lightOf("body", front)[0]).toBeGreaterThan(sunny + 0.25);
+    materials.dispose();
+  });
+
   it("mirrors in the floor what stands where the view ray leads", () => {
     const materials = createSharedTslMaterials(PALETTE, HIGH);
     const mirror = new ArenaMirror();
