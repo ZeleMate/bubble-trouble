@@ -361,7 +361,8 @@ function advanceShotCamera(
     yaw + Math.sign(yaw) * (0.5 - clamp01(cue.progress)) * SHOT_ORBIT_DEG,
   );
   // The clock runs slow during a shot, so the camera has to catch up quickly in it.
-  const follow = prev === null ? 1 : dampAlpha(dtSec, 0.09);
+  // Redrawing the same moment, for example after a changed setting, must not move it.
+  const follow = prev === null ? 1 : dtSec === 0 ? 0 : dampAlpha(dtSec, 0.09);
   return {
     focus: {
       x: lerpNum(prev?.focus.x ?? wanted.x, wanted.x, follow),
@@ -480,9 +481,14 @@ export function advanceCameraState(
     ? 1
     : Math.max(0, prev.openingWeight - safeDt / OPENING_SWOOP_SEC);
 
-  // The swoop down from the opening shot takes the place of the fly-in.
+  // The swoop down from the opening shot takes the place of the fly-in, and a shot of the
+  // Level cuts straight back to the camera of play.
   const baseFlyIn =
-    openingWeight > 0 ? FLY_IN_DURATION_SEC : reset ? 0 : prev.flyInElapsedSec;
+    openingWeight > 0 || frame.actionShot !== undefined
+      ? FLY_IN_DURATION_SEC
+      : reset
+        ? 0
+        : prev.flyInElapsedSec;
   const flyInElapsedSec =
     currState.phase === "ready" || baseFlyIn < FLY_IN_DURATION_SEC
       ? Math.min(FLY_IN_DURATION_SEC, baseFlyIn + safeDt)

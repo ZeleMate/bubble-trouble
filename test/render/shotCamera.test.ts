@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  FLY_IN_DURATION_SEC,
   advanceCameraState,
   computeCameraPose,
   createInitialCameraState,
@@ -150,6 +151,34 @@ describe("camera of a shot", () => {
     camera = advanceCameraState(camera, frame(), 1, DEFAULT_RENDERER_OPTIONS);
     expect(camera.shot).toBeNull();
     expect(computeCameraPose(camera, ASPECT, false).fovDeg).toBe(before.fovDeg);
+
+    // The shot shows an older Tick. That must not start the fly-in of a new Level.
+    const later = { ...state, tick: 500 };
+    let end = advanceCameraState(
+      { ...camera, lastTick: 500 },
+      frame(cue),
+      1 / 60,
+      DEFAULT_RENDERER_OPTIONS,
+    );
+    end = advanceCameraState(
+      end,
+      { ...frame(), prevState: later, currState: later },
+      1 / 60,
+      DEFAULT_RENDERER_OPTIONS,
+    );
+    expect(end.flyInElapsedSec).toBe(FLY_IN_DURATION_SEC);
+
+    // Drawing the same moment again moves nothing.
+    const mid = advanceCameraState(
+      camera,
+      frame(cue),
+      1 / 60,
+      DEFAULT_RENDERER_OPTIONS,
+    );
+    const moved = frame({ ...cue, subject: { x: 9, y: 5 } });
+    expect(
+      advanceCameraState(mid, moved, 0, DEFAULT_RENDERER_OPTIONS).shot?.focus,
+    ).toEqual(mid.shot?.focus);
 
     const still = advanceCameraState(camera, frame(cue), 1 / 60, {
       ...DEFAULT_RENDERER_OPTIONS,

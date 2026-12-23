@@ -13,6 +13,7 @@ import {
   DEFAULT_STRATEGY_PROMPT,
   HttpAgentTransport,
   KeyboardController,
+  isInteractiveControlTarget,
   MAX_REPLAY_JSON_BYTES,
   MAX_REPLAY_TICKS,
   PinnedAgentModelSchema,
@@ -554,13 +555,22 @@ export function createClassicMacGameHost(
     );
     syncAgentHudOnly();
     frozenEnemyIds = trackFrozenEnemies(frozenEnemyIds, currState, events);
+    if (shotPlayer !== null) {
+      mountedShell.setShotVisible(true, paused);
+    }
     syncAudio(events);
     syncRadarUi();
     syncReplayUi();
   };
 
-  const syncAudio = (events: readonly SimEvent[]): void => {
-    const effYawRad = getEffectiveYawSteps() * (Math.PI * 0.5);
+  /** A shot is heard from where Pip stood then, by a camera that looks north. */
+  const syncAudio = (
+    events: readonly SimEvent[],
+    shot?: Readonly<RunState>,
+  ): void => {
+    const effYawRad =
+      shot === undefined ? getEffectiveYawSteps() * (Math.PI * 0.5) : 0;
+    const { pip } = (shot ?? currState).arena;
     audioSink.sync(
       deriveAudioSyncState(currState, {
         paused,
@@ -568,8 +578,8 @@ export function createClassicMacGameHost(
         agentWaiting: isAgentThinking(),
         frozenEnemyIds,
         listener: {
-          x: currState.arena.pip.x,
-          y: currState.arena.pip.y,
+          x: pip.x,
+          y: pip.y,
           cameraYawRad: effYawRad,
           thirdPerson: isModernThirdPerson(),
         },
@@ -1451,9 +1461,9 @@ export function createClassicMacGameHost(
     if (
       shotPlayer !== null &&
       !paused &&
-      (event.code === "Space" ||
-        event.code === "Enter" ||
-        event.code === "Escape")
+      (event.code === "Escape" ||
+        ((event.code === "Space" || event.code === "Enter") &&
+          !isInteractiveControlTarget(event.target)))
     ) {
       event.preventDefault?.();
       endShot();
@@ -1566,7 +1576,7 @@ export function createClassicMacGameHost(
       if (canShowShot() && !shotPlayer.done) {
         const frame = shotPlayer.advance(deltaMs);
         activeRenderer?.render(frame);
-        syncAudio(audibleShotEvents(frame.events));
+        syncAudio(audibleShotEvents(frame.events), frame.currState);
         return;
       }
       endShot();

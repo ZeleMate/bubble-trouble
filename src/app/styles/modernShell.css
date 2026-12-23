@@ -950,8 +950,18 @@
 
 /* Shot of the level: the HUD steps aside for black bars and a caption. */
 .modern-shell--shot .modern-hud-layer,
-.modern-shell--shot .modern-edge-flares {
+.modern-shell--shot .modern-edge-flares,
+.modern-shell:not(.modern-shell--shot) .modern-shot {
   visibility: hidden;
+}
+
+/* An open drawer stays in use, for example to write to a running agent. */
+.modern-shell--shot .modern-hud-layer {
+  z-index: 5;
+}
+
+.modern-shell--shot .modern-drawers-dock {
+  visibility: visible;
 }
 
 .modern-shot {

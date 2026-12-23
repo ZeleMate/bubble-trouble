@@ -98,7 +98,8 @@ function isEditableTarget(target: unknown): boolean {
   );
 }
 
-function isInteractiveControlTarget(target: unknown): boolean {
+/** Space and Enter belong to a focused button or link, not to the game. */
+export function isInteractiveControlTarget(target: unknown): boolean {
   const tag = getTargetTagName(target);
   return tag === "BUTTON" || tag === "A" || tag === "SUMMARY";
 }

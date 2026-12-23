@@ -2485,10 +2485,20 @@ describe("createClassicMacGameHost", () => {
 
         t.fakeWin.emitKey("keydown", { code: "KeyP" });
         expect(t.host.isPaused()).toBe(true);
+        // The HUD is back, so there is a Resume button to be seen.
+        const shell = mustEl(t.container, '[data-shell="modern"]');
+        expect(shell.className).not.toContain("modern-shell--shot");
         const progress = t.fake.frames.at(-1)?.actionShot?.progress;
         t.step(30);
         t.fakeWin.emitKey("keydown", { code: "KeyP" });
         t.step();
+        expect(shell.className).toContain("modern-shell--shot");
+        // Space belongs to a focused button.
+        t.fakeWin.emitKey("keydown", {
+          code: "Space",
+          target: { tagName: "BUTTON" },
+        });
+        expect(t.bars()).toBe(true);
         const later = t.fake.frames.at(-1)?.actionShot?.progress ?? 1;
         expect(later - (progress ?? 0)).toBeLessThan(0.03);
 

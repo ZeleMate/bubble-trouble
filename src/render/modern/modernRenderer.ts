@@ -1235,7 +1235,7 @@ export class ModernRenderer implements Renderer {
     this.camera.updateProjectionMatrix();
     this.materials?.setCameraRayTargets(
       pose.position,
-      // In a shot, only what touches the lens fades.
+      // Nothing fades in a shot: Pip is not what it is about.
       this.cameraState.shot === null
         ? (this.lastPipPos ?? pose.lookAt)
         : pose.position,

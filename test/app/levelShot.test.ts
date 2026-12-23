@@ -275,6 +275,95 @@ describe("LevelShotRecorder", () => {
     expect(frames.at(-1)?.alpha).toBe(1);
     expect(frames.at(-1)?.actionShot?.progress).toBe(1);
   });
+
+  it("never shows Pip dying, neither as the hit nor on the way to it", () => {
+    const enemies: EnemySpawn[] = [...ONE, { archetype: "urchin", x: 1, y: 1 }];
+    const from = start("..Pc", enemies);
+    const died = (tick: number): SimEvent => ({
+      type: "pipDied",
+      tick,
+      x: 2,
+      y: 5,
+      cause: "blast",
+    });
+    const crushed = (tick: number): SimEvent => ({
+      type: "enemyCrushed",
+      tick,
+      entityId: 9,
+      archetype: "urchin",
+      x: 4,
+      y: 5,
+      points: 800,
+      comboCount: 3,
+      multiplier: 1,
+    });
+    const recorder = new LevelShotRecorder();
+    let state = from;
+    const tick = (...events: SimEvent[]): void => {
+      const next = stepSimulation(state, IDLE);
+      recorder.record(state, IDLE, { state: next.state, events });
+      state = next.state;
+    };
+    for (let i = 0; i < 40; i += 1) {
+      tick();
+    }
+    tick(crushed(state.tick), died(state.tick));
+    const deathTick = state.tick;
+    for (let i = 0; i < 10; i += 1) {
+      tick();
+    }
+    tick(crushed(state.tick));
+    const shot = mustTake(recorder);
+    expect(shot.keyframe.tick).toBeGreaterThanOrEqual(deathTick);
+    expect(shot.leadTicks).toBe(11);
+
+    // With only the deadly blast there is nothing to show.
+    state = from;
+    tick(crushed(0), died(0));
+    expect(recorder.take()).toBeNull();
+  });
+
+  it("does not follow a Bubble that only slides past a blast", () => {
+    for (const blastTiles of [[], [{ x: 4, y: 5 }]]) {
+      const recorder = new LevelShotRecorder();
+      const { states } = play(
+        recorder,
+        start("..Pc", ONE),
+        [PUSH_RIGHT, IDLE, IDLE],
+        0,
+      );
+      const last = states.at(-1);
+      if (last === undefined) {
+        throw new Error("Expected a state");
+      }
+      recorder.record(last, IDLE, {
+        state: stepSimulation(last, IDLE).state,
+        events: [
+          {
+            type: "dynamiteDetonated",
+            tick: last.tick,
+            entityId: 5,
+            kind: "dynamite_std",
+            x: 5,
+            y: 5,
+            blastTiles,
+          },
+          {
+            type: "enemyCrushed",
+            tick: last.tick,
+            entityId: 9,
+            archetype: "urchin",
+            x: 4,
+            y: 5,
+            points: 100,
+            comboCount: 1,
+            multiplier: 1,
+          },
+        ],
+      });
+      expect(mustTake(recorder).bubbleId === null).toBe(blastTiles.length > 0);
+    }
+  });
 });
 
 describe("LevelShotPlayer", () => {

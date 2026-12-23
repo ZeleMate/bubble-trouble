@@ -23,6 +23,8 @@ const BEFORE_PUSH_TICKS = 14;
 export const TAIL_TICKS = 34;
 /** Hits, bounces and blasts this close together count as one moment. */
 const MOMENT_TICKS = 45;
+/** An Enemy between two tiles still counts as inside a blast. */
+const BLAST_REACH = 0.75;
 
 /** The hit is seen at this share of normal speed. */
 export const IMPACT_SPEED = 0.22;
@@ -75,6 +77,18 @@ interface RecordedTick {
 interface Hit {
   readonly x: number;
   readonly y: number;
+  /** A blast made this hit, so no Bubble led to it. */
+  readonly byBlast: boolean;
+}
+
+function inBlast({ x, y }: GridCoord, sameTick: readonly SimEvent[]): boolean {
+  return sameTick.some(
+    (event) =>
+      event.type === "dynamiteDetonated" &&
+      event.blastTiles.some(
+        (tile) => Math.hypot(tile.x - x, tile.y - y) < BLAST_REACH,
+      ),
+  );
 }
 
 /** How much an event adds to a moment. Bank shots and chains beat a plain hit. */
@@ -98,16 +112,22 @@ function excitement(event: SimEvent): number {
   }
 }
 
-function hitOf(event: SimEvent): Hit | null {
+function hitOf(event: SimEvent, sameTick: readonly SimEvent[]): Hit | null {
   switch (event.type) {
     case "enemyCrushed":
+      return { x: event.x, y: event.y, byBlast: inBlast(event, sameTick) };
     case "bossDamaged":
-      return { x: event.x, y: event.y };
+      return {
+        x: event.x,
+        y: event.y,
+        byBlast: event.source === "dynamite_blast",
+      };
     case "jewelFused": {
       const count = Math.max(1, event.tiles.length);
       return {
         x: event.tiles.reduce((sum, tile) => sum + tile.x, 0) / count,
         y: event.tiles.reduce((sum, tile) => sum + tile.y, 0) / count,
+        byBlast: false,
       };
     }
     default:
@@ -141,8 +161,20 @@ export class LevelShotRecorder {
     this.lastTick = state.tick;
 
     this.extendBest(intent, state, events);
+    if (
+      events.some(
+        (event) => event.type === "pipDied" || event.type === "pipRespawned",
+      )
+    ) {
+      // Nobody wants to see Pip die again, not even on the way to a good hit.
+      this.ticks = [];
+      return;
+    }
     this.ticks.push({
-      before: before.tick % KEYFRAME_TICKS === 0 ? before : null,
+      before:
+        this.ticks.length === 0 || before.tick % KEYFRAME_TICKS === 0
+          ? before
+          : null,
       intent,
       events,
     });
@@ -153,7 +185,7 @@ export class LevelShotRecorder {
     }
     let hit: Hit | null = null;
     for (const event of events) {
-      hit = hitOf(event) ?? hit;
+      hit = hitOf(event, events) ?? hit;
     }
     if (hit !== null) {
       this.consider(before, hit);
@@ -220,7 +252,8 @@ export class LevelShotRecorder {
 
     let bubble: { id: number; dir: CardinalDir; distance: number } | null =
       null;
-    for (const { entityId, x, y, dir } of before.arena.bubbles.sliding) {
+    const sliding = hit.byBlast ? [] : before.arena.bubbles.sliding;
+    for (const { entityId, x, y, dir } of sliding) {
       const distance = Math.hypot(x - hit.x, y - hit.y);
       if (distance < 2.5 && (bubble === null || distance < bubble.distance)) {
         bubble = { id: entityId, dir, distance };

@@ -109,8 +109,11 @@ export interface ClassicMacShellHandle {
   isReplayOpen(): boolean;
   setTitleScreenVisible(visible: boolean): void;
   isTitleScreenVisible(): boolean;
-  /** Clear the picture for a shot of the Level: black bars and a way to skip it. */
-  setShotVisible(visible: boolean): void;
+  /**
+   * Clear the picture for a shot of the Level: black bars and a way to skip it. While
+   * paused, the HUD with its Resume button is back.
+   */
+  setShotVisible(visible: boolean, paused?: boolean): void;
   stepTitleAnimation(): void;
   dispose(): void;
 }
@@ -1827,12 +1830,12 @@ function bindShellController(
     isTitleScreenVisible(): boolean {
       return titleScreen.isVisible();
     },
-    setShotVisible(visible: boolean): void {
+    setShotVisible(visible: boolean, isPaused = false): void {
       if (refs.shotFrame === null) {
         return;
       }
       refs.shotFrame.hidden = !visible;
-      refs.root.classList.toggle("modern-shell--shot", visible);
+      refs.root.classList.toggle("modern-shell--shot", visible && !isPaused);
     },
     stepTitleAnimation(): void {
       titleScreen.stepAnimation();
