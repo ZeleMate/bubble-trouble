@@ -21,6 +21,7 @@ import {
   planReef,
 } from "../../src/render/modern/reefPlanner.js";
 import {
+  ALL_RUIN_ARCHITECTURES,
   createArchesGeometry,
   createColumnBaseGeometry,
   createColumnCapitalGeometry,
@@ -31,6 +32,7 @@ import {
   createKerbGeometry,
   createShrineLampGeometries,
   createTerraceGeometry,
+  getRuinArchitecture,
 } from "../../src/render/modern/ruinGeometry.js";
 import {
   TERRACE_HALF_X,
@@ -202,32 +204,181 @@ describe("ruins", () => {
     expect(bounds(createFloorSlabGeometry()).max.y).toBeCloseTo(0, 2);
   });
 
-  it("keeps the parts of a column simpler in light detail", () => {
-    for (const create of [
-      createColumnBaseGeometry,
-      createColumnShaftGeometry,
-      createColumnCapitalGeometry,
-      createColumnStumpGeometry,
-    ]) {
-      const full = create("full");
-      const light = create("light");
-      expectSound(full, create.name);
-      expect(triangles(light)).toBeLessThan(triangles(full));
-      full.dispose();
-      light.dispose();
-    }
+  it("maps every biome theme to one of the five ruin architectures", () => {
+    expect(ALL_RUIN_ARCHITECTURES).toEqual([
+      "temple",
+      "basalt",
+      "shipwreck",
+      "crystal",
+      "obsidian",
+    ]);
+    expect(ALL_LEVEL_THEMES.map((theme) => getRuinArchitecture(theme))).toEqual(
+      ["temple", "basalt", "shipwreck", "crystal", "crystal", "obsidian"],
+    );
   });
 
-  it("spans arches from springing line to crown", () => {
-    const arch = { x: 0, y: 6, z: 0, yaw: 0, span: 5, height: 2 };
-    const geometry = createArchesGeometry([arch], "#c8c0b0");
-    const { min, max } = bounds(geometry);
-    expect(max.x - min.x).toBeGreaterThan(4.9);
-    expect(max.x - min.x).toBeLessThan(7);
-    expect(max.y).toBeGreaterThan(7.9);
-    expect(min.y).toBeGreaterThan(5);
-    geometry.dispose();
+  it.each(ALL_RUIN_ARCHITECTURES)(
+    "builds sound, lighter-distance column parts for %s within bounds and budget",
+    (architecture) => {
+      const specs = [
+        {
+          name: "base",
+          create: createColumnBaseGeometry,
+          checkBounds: (min: Vector3, max: Vector3) => {
+            expect(min.y).toBeLessThanOrEqual(0.01);
+            expect(max.y).toBeGreaterThanOrEqual(1.02);
+            expect(max.y).toBeLessThanOrEqual(1.15);
+          },
+        },
+        {
+          name: "shaft",
+          create: createColumnShaftGeometry,
+          checkBounds: (min: Vector3, max: Vector3) => {
+            expect(min.y).toBeCloseTo(0, 2);
+            expect(max.y).toBeCloseTo(1, 2);
+          },
+        },
+        {
+          name: "capital",
+          create: createColumnCapitalGeometry,
+          checkBounds: (min: Vector3, max: Vector3) => {
+            expect(min.y).toBeLessThanOrEqual(-0.05);
+            expect(max.y).toBeLessThanOrEqual(1.48);
+          },
+        },
+        {
+          name: "stump",
+          create: createColumnStumpGeometry,
+          checkBounds: (min: Vector3, max: Vector3) => {
+            expect(min.y).toBeLessThanOrEqual(-0.4);
+            expect(max.y).toBeLessThanOrEqual(0.85);
+          },
+        },
+      ] as const;
+
+      for (const { name, create, checkBounds } of specs) {
+        const full = create("full", architecture);
+        const light = create("light", architecture);
+        expectSound(full, `${architecture}.${name}.full`);
+        expectSound(light, `${architecture}.${name}.light`);
+        expect(
+          triangles(full),
+          `${architecture}.${name}.full tris`,
+        ).toBeLessThanOrEqual(2200);
+        expect(triangles(light), `${architecture}.${name} lod`).toBeLessThan(
+          triangles(full),
+        );
+        const { min, max } = bounds(full);
+        checkBounds(min, max);
+        if (architecture === "crystal" || architecture === "obsidian") {
+          const uv = full.getAttribute("uv");
+          let maxGlow = 0;
+          for (let i = 0; i < uv.count; i += 1) {
+            maxGlow = Math.max(maxGlow, uv.getX(i));
+          }
+          expect(maxGlow, `${architecture}.${name} glow`).toBeGreaterThan(0.3);
+        }
+        full.dispose();
+        light.dispose();
+      }
+    },
+  );
+
+  describe.each(["full", "light"] as const)("in %s detail", (detail) => {
+    const vertices = (geometry: BufferGeometry) => {
+      const position = geometry.getAttribute("position");
+      const color = geometry.getAttribute("color");
+      const uv = geometry.getAttribute("uv");
+      return Array.from({ length: position.count }, (_, i) => ({
+        x: position.getX(i),
+        y: position.getY(i),
+        z: position.getZ(i),
+        red: color.getX(i),
+        blue: color.getZ(i),
+        glow: uv.getX(i),
+      }));
+    };
+
+    it("keeps all five lava veins in the foot of an obsidian column", () => {
+      const lava = vertices(createColumnBaseGeometry(detail, "obsidian"))
+        .filter((v) => v.glow > 1 && Math.hypot(v.x, v.z) > 0.1)
+        .map((v) => Math.round((Math.atan2(v.z, v.x) / Math.PI) * 180));
+      expect(new Set(lava.map((a) => (a === -180 ? 180 : a))).size).toBe(5);
+    });
+
+    it("breaks no lava vein along an obsidian shaft", () => {
+      const rows = new Map<number, number>();
+      for (const v of vertices(createColumnShaftGeometry(detail, "obsidian"))) {
+        rows.set(v.y, (rows.get(v.y) ?? 0) + (v.glow > 1 ? 1 : 0));
+      }
+      expect(Math.min(...rows.values())).toBeGreaterThanOrEqual(5);
+    });
+
+    it("keeps the iron band of a broken mast", () => {
+      const iron = vertices(createColumnStumpGeometry(detail, "shipwreck"));
+      expect(iron.some((v) => v.blue > v.red)).toBe(true);
+    });
+
+    it("cleaves broken crystal without a spike in the middle", () => {
+      const middle = vertices(createColumnStumpGeometry(detail, "crystal"))
+        .filter((v) => Math.hypot(v.x, v.z) < 0.05)
+        .map((v) => v.y);
+      expect(Math.max(...middle) - Math.min(...middle)).toBeLessThan(0.05);
+    });
+
+    it("leans crystal shards outwards on every side", () => {
+      const tips = vertices(createColumnBaseGeometry(detail, "crystal")).filter(
+        (v) => v.y > 0.4 && v.y < 1 && Math.hypot(v.x, v.z) > 1.02,
+      );
+      expect(tips.some((v) => v.z > 0.8)).toBe(true);
+      expect(tips.some((v) => v.z < -0.8)).toBe(true);
+    });
+
+    it("darkens the faces of crystal against its edges", () => {
+      const foot = vertices(createColumnBaseGeometry(detail, "crystal"))
+        .filter((v) => v.y < -0.15 && Math.hypot(v.x, v.z) > 0.5)
+        .map((v) => v.glow);
+      expect(Math.max(...foot) - Math.min(...foot)).toBeGreaterThan(0.2);
+    });
   });
+
+  it("gives every ruin architecture a distinct shaft silhouette", () => {
+    const signatures = ALL_RUIN_ARCHITECTURES.map((architecture) => {
+      const shaft = createColumnShaftGeometry("full", architecture);
+      const { min, max } = bounds(shaft);
+      const sig = `${String(triangles(shaft))}:${min.x.toFixed(3)}:${max.x.toFixed(3)}:${max.z.toFixed(3)}`;
+      shaft.dispose();
+      return sig;
+    });
+    expect(new Set(signatures).size).toBe(ALL_RUIN_ARCHITECTURES.length);
+  });
+
+  it.each(ALL_RUIN_ARCHITECTURES)(
+    "spans sound arches from springing line to crown for %s",
+    (architecture) => {
+      const empty = createArchesGeometry([], "#c8c0b0", architecture);
+      expect(triangles(empty)).toBe(0);
+      empty.dispose();
+
+      const arch = { x: 0, y: 6, z: 0, yaw: 0, span: 5, height: 2 };
+      const geometry = createArchesGeometry([arch], "#c8c0b0", architecture);
+      expectSound(geometry, `${architecture}.arch`);
+      const { min, max } = bounds(geometry);
+      expect(max.x - min.x).toBeGreaterThan(4.9);
+      expect(max.x - min.x).toBeLessThan(7.2);
+      expect(max.y).toBeGreaterThan(7.9);
+      expect(min.y).toBeGreaterThan(5);
+      if (architecture === "crystal" || architecture === "obsidian") {
+        const uv = geometry.getAttribute("uv");
+        let maxGlow = 0;
+        for (let i = 0; i < uv.count; i += 1) {
+          maxGlow = Math.max(maxGlow, uv.getX(i));
+        }
+        expect(maxGlow, `${architecture}.arch glow`).toBeGreaterThan(0.3);
+      }
+      geometry.dispose();
+    },
+  );
 });
 
 describe("caustics", () => {
@@ -294,6 +445,18 @@ describe("mesh sketch", () => {
     expect(min.x).toBeCloseTo(-0.5);
     expect(max.x).toBeCloseTo(5.5);
     expect(max.y).toBeCloseTo(0.5);
+    geometry.dispose();
+  });
+
+  it("writes optional glow values to uv.x on blocks", () => {
+    const sketch = new MeshSketch();
+    const shade = () => [1, 1, 1] as const;
+    sketch.block([1, 1, 1], [0, 0, 0], 0.1, shade, 0, 0, 0.75);
+    const geometry = sketch.build();
+    const uv = geometry.getAttribute("uv");
+    for (let i = 0; i < uv.count; i += 1) {
+      expect(uv.getX(i)).toBeCloseTo(0.75);
+    }
     geometry.dispose();
   });
 

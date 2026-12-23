@@ -6,7 +6,7 @@ export type Shade = readonly [number, number, number];
 /** What a sculpted surface tells the reef materials besides its shape. */
 export interface SurfaceTrait {
   readonly shade: Shade;
-  /** Share of its own colour that shines where the biome glows, from 0 to 1. */
+  /** How strongly its own colour shines where the biome glows: up to 1, above it for lava. */
   readonly glow?: number;
   /** How far the current carries this point, in world units. */
   readonly sway?: number;
@@ -245,6 +245,7 @@ export class MeshSketch {
     shade: (nx: number, ny: number, nz: number) => Shade,
     yaw = 0,
     tilt = 0,
+    glow = 0,
   ): void {
     const half = size.map((s) => s / 2) as [number, number, number];
     const cosYaw = Math.cos(yaw);
@@ -285,7 +286,7 @@ export class MeshSketch {
               at[0] + x * cosYaw + tz * sinYaw,
               at[1] + ty,
               at[2] - x * sinYaw + tz * cosYaw,
-              { shade: shade(n.x, n.y, n.z) },
+              { shade: shade(n.x, n.y, n.z), glow },
             );
           }
         }

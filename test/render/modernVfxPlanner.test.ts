@@ -3417,4 +3417,92 @@ describe("Modern 3D VFX planner and ModernRenderer", () => {
       win.close();
     }
   });
+
+  it("swaps column ruin architectures on biome change, reuses matching crystal columns, and rebuilds on quality change", async () => {
+    const win = new Window();
+    const doc = win.document as unknown as Document;
+    const container = doc.createElement("div");
+    const captured: { scene: Scene | null } = { scene: null };
+    const { backend } = createFakeBackend(doc, false);
+
+    const makeThemeState = (
+      theme:
+        | "act1_shallows"
+        | "act2_coral"
+        | "act4_abyss"
+        | "showcase_biolum"
+        | "showcase_volcanic",
+    ): RunState => {
+      const base = createInitialRunState(SHOWCASE_LEVELS, {
+        mode: "showcase",
+        seed: 1,
+        startLevelIndex: 0,
+      });
+      return {
+        ...base,
+        arena: { ...base.arena, theme },
+      };
+    };
+
+    vi.stubGlobal("document", doc);
+    try {
+      const renderer = new ModernRenderer({
+        loadManifestOnMount: false,
+        options: { ...DEFAULT_RENDERER_OPTIONS, quality: "high" },
+        createBackend: (_el, scene) => {
+          captured.scene = scene;
+          return Promise.resolve(backend);
+        },
+        createMaterials: () => createFakeMaterials().materials,
+        observeResize: () => () => undefined,
+      });
+
+      await renderer.mount(container);
+      const scene = captured.scene;
+      expect(scene).not.toBeNull();
+      if (scene === null) {
+        throw new Error("Expected mounted Three.js Scene");
+      }
+      const shaftInst = scene.getObjectByName(
+        "instanced_cathedral_columns",
+      ) as InstancedMesh;
+
+      const renderTheme = (
+        theme:
+          | "act1_shallows"
+          | "act2_coral"
+          | "act4_abyss"
+          | "showcase_biolum"
+          | "showcase_volcanic",
+      ) => {
+        const s = makeThemeState(theme);
+        renderer.render({ prevState: s, currState: s, alpha: 0, events: [] });
+        return shaftInst.geometry;
+      };
+
+      const templeGeo = renderTheme("act1_shallows");
+      const basaltGeo = renderTheme("act2_coral");
+      expect(basaltGeo).not.toBe(templeGeo);
+
+      const abyssCrystalGeo = renderTheme("act4_abyss");
+      expect(abyssCrystalGeo).not.toBe(basaltGeo);
+
+      // Same ruin architecture ("crystal") reuses the existing column geometry.
+      const biolumCrystalGeo = renderTheme("showcase_biolum");
+      expect(biolumCrystalGeo).toBe(abyssCrystalGeo);
+
+      const obsidianGeo = renderTheme("showcase_volcanic");
+      expect(obsidianGeo).not.toBe(abyssCrystalGeo);
+
+      // Quality change rebuilds column geometries in the new detail level.
+      renderer.setOptions({ ...DEFAULT_RENDERER_OPTIONS, quality: "balanced" });
+      const obsidianLightGeo = renderTheme("showcase_volcanic");
+      expect(obsidianLightGeo).not.toBe(obsidianGeo);
+
+      renderer.dispose();
+    } finally {
+      vi.unstubAllGlobals();
+      win.close();
+    }
+  });
 });
