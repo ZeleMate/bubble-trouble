@@ -13,6 +13,11 @@ import {
   type StingerId,
 } from "./cues.js";
 import {
+  planDiveSound,
+  type DiveSoundAction,
+  type DiveSoundState,
+} from "./diveSound.js";
+import {
   computeDuckingProfile,
   computeMusicTempoBpm,
   type DuckingProfile,
@@ -47,6 +52,7 @@ export interface AudioPlannerState {
   readonly lastBounceAtMs: number;
   readonly stingerUntilMs: number;
   readonly lastMultiplier: BonusMultiplier;
+  readonly dive: DiveSoundState | null;
 }
 
 export const INITIAL_AUDIO_PLANNER_STATE: AudioPlannerState = Object.freeze({
@@ -58,12 +64,14 @@ export const INITIAL_AUDIO_PLANNER_STATE: AudioPlannerState = Object.freeze({
   lastBounceAtMs: -Infinity,
   stingerUntilMs: 0,
   lastMultiplier: 1,
+  dive: null,
 });
 
 export interface AudioStepPlan {
   readonly nextState: AudioPlannerState;
   readonly cues: readonly PlannedSfxCue[];
   readonly stinger: StingerId | null;
+  readonly dive: DiveSoundAction | null;
   readonly music: PlannedMusicState;
   readonly ducking: DuckingProfile;
 }
@@ -246,6 +254,12 @@ export function planAudioStep(
     : stinger === null
       ? prevState.stingerUntilMs
       : nowMs + STINGER_DURATIONS_MS[stinger];
+  const dive = planDiveSound(
+    prevState.dive,
+    context,
+    nowMs,
+    !isSilent && !isFastForward,
+  );
   const music = planMusic(
     context,
     !isSilent && context.phase === "playing" && nowMs >= stingerUntilMs,
@@ -261,9 +275,11 @@ export function planAudioStep(
       lastBounceAtMs,
       stingerUntilMs,
       lastMultiplier: context.bonusMultiplier,
+      dive: dive.nextState,
     },
     cues,
     stinger,
+    dive: dive.action,
     music,
     ducking: computeDuckingProfile(music.ducked),
   };

@@ -16,6 +16,7 @@ import {
 } from "../controllers/index.js";
 import {
   CalloutWatcher,
+  DIVE_CLOSE_SEC,
   DEFAULT_RENDERER_OPTIONS,
   advanceHitStop,
   createRenderer,
@@ -427,7 +428,13 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
   const syncAudio = (
     events: readonly SimEvent[],
     callouts: readonly Callout[] = [],
-    shot?: Readonly<RunState>,
+    {
+      shot,
+      hasLevelChanged = false,
+    }: {
+      readonly shot?: Readonly<RunState>;
+      readonly hasLevelChanged?: boolean;
+    } = {},
   ): void => {
     const { pip } = (shot ?? currState).arena;
     audioSink.sync(
@@ -444,6 +451,7 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
             shot === undefined ? effectiveYawSteps() * QUARTER_TURN_RAD : 0,
           thirdPerson: isModernThirdPerson(),
         },
+        ...diveCue(hasLevelChanged),
       }),
       events,
     );
@@ -452,6 +460,7 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
   const syncPresentation = (
     events: readonly SimEvent[] = [],
     callouts: readonly Callout[] = [],
+    hasLevelChanged = false,
   ): void => {
     if (!replay.active && !isTrickShot() && currState.score > highScore) {
       highScore = writeHighScore(currState.score, env.storage);
@@ -462,7 +471,7 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
     if (shotPlayer !== null) {
       shell.setShotVisible(true, paused);
     }
-    syncAudio(events, callouts);
+    syncAudio(events, callouts, { hasLevelChanged });
     syncRadar();
     syncReplayUi();
   };
@@ -493,6 +502,17 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
       return {};
     }
     return { nextLevelInSec: clock.msUntilTick(phaseTicksRemaining) / 1000 };
+  };
+
+  /** For the sound of the dive. It needs what a shot needs: Modern, with motion, at 1×. */
+  const diveCue = (hasLevelChanged: boolean): { diveInSec?: number } => {
+    // After a skipped shot the next Level can be there before anything announced it.
+    const nextLevelInSec = hasLevelChanged ? 0 : nextLevelCue().nextLevelInSec;
+    return nextLevelInSec !== undefined &&
+      nextLevelInSec < DIVE_CLOSE_SEC &&
+      canShowShot()
+      ? { diveInSec: nextLevelInSec }
+      : {};
   };
 
   const endShot = (): void => {
@@ -1101,7 +1121,7 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
     }
     const frame = shotPlayer.advance(deltaMs);
     slot.render({ ...frame, ...nextLevelCue() });
-    syncAudio(audibleShotEvents(frame.events), [], frame.currState);
+    syncAudio(audibleShotEvents(frame.events), [], { shot: frame.currState });
     return true;
   };
 
@@ -1221,6 +1241,7 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
     }
 
     clock.accrue(deltaMs * simSpeedMultiplier);
+    const { levelIndex } = currState;
     const { events, callouts } = stepDueTicks();
     const alpha = hitStopRemainingFrames > 0 ? 1 : clock.alpha;
     slot.render({
@@ -1233,7 +1254,7 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
       ...ghostCue(alpha),
       ...nextLevelCue(),
     });
-    syncPresentation(events, callouts);
+    syncPresentation(events, callouts, currState.levelIndex > levelIndex);
     if (
       isTrickShot() &&
       isPlayerDriving() &&

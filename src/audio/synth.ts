@@ -39,6 +39,8 @@ export interface NoiseVoice extends VoiceTiming {
   readonly filterType: BiquadFilterType;
   readonly startHz: number;
   readonly endHz?: number;
+  /** Swell up to the full gain over this time. Without it the noise starts at once. */
+  readonly attackSec?: number;
 }
 
 /** A voice that has been scheduled. It cleans up after itself when it ends. */
@@ -111,6 +113,7 @@ export class Synth {
 
     const source = this.context.createBufferSource();
     source.buffer = this.noiseBuffer;
+    source.loop = durationSec > NOISE_SECONDS;
 
     const filter = this.context.createBiquadFilter();
     filter.type = noise.filterType;
@@ -123,7 +126,15 @@ export class Synth {
     }
 
     const envelope = this.context.createGain();
-    envelope.gain.setValueAtTime(noise.gain, startTime);
+    if (noise.attackSec === undefined) {
+      envelope.gain.setValueAtTime(noise.gain, startTime);
+    } else {
+      envelope.gain.setValueAtTime(MIN_GAIN, startTime);
+      envelope.gain.linearRampToValueAtTime(
+        noise.gain,
+        startTime + noise.attackSec,
+      );
+    }
     envelope.gain.exponentialRampToValueAtTime(MIN_GAIN, endTime);
     return this.schedule(
       source,

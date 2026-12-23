@@ -207,6 +207,7 @@ export interface AudioSyncState {
     readonly y: number;
     readonly ownGoal?: boolean;
   }[];
+  readonly diveInSec?: number;
 }
 ```
 
@@ -221,4 +222,5 @@ export interface AudioSyncState {
   - **Reactive & Stingers**: `lowTime` (`< 15 s`) adds `+10%` tempo + pulse tick; `freezeActive` shifts to crystalline high-pass/celesta; non-looping stingers for `ready` (`1.2 s`), `level_clear` (`1.6 s`), `run_won` (`3.0 s`), `game_over` (`2.0 s`).
   - **Multiplier Layers (`src/audio/multiplierLayers.ts`)**: the music of both sound banks gets a layer per step: a shaker from `×2`, an octave bass from `×3`, an echo of the melody from `×4` and the melody an octave up at `×5`. All notes come from the motif that plays. A run of notes greets a new multiplier and climbs further the higher it is; another one comes down when **Pip** dies and loses it.
   - **Callout Sounds**: a close call swishes past with a gasp, friendly fire gets a sad "wah-waah", lower for an own goal.
+  - **Dive Whoosh**: water rushes up when the wall of bubbles rises before the next **Level**, is loudest when it fills the picture, and streams away with it. The host passes `diveInSec` while the wall rises, and `diveSound.ts` plays the sound once, timed to peak with the picture. After a skipped shot it starts at its peak. A restart or a change to Retro cuts it off. Only where there is a dive: never in Retro, under `prefers-reduced-motion` or in fast-forward.
   - **SFX Escalation**: `bubbleBounced` steps up C-major pentatonic (`C5→D5→E5→G5`); `enemyCrushed` steps up pentatonic chord swells across multi-kills; `ammoRespawned` (`80 ms` low-priority bloop) never steals combat voices.
