@@ -1,4 +1,24 @@
-import type { RunState, SimEvent } from "../sim/index.js";
+import type {
+  CardinalDir,
+  GridCoord,
+  RunState,
+  SimEvent,
+} from "../sim/index.js";
+
+/** What the camera needs to film a slowed-down hit. Places are in Arena tiles. */
+export interface ActionShotCue {
+  /** Where the hit happens. */
+  readonly target: GridCoord;
+  /** What to follow at this moment: the Bubble on its way, then the hit. */
+  readonly subject: GridCoord;
+  readonly dir: CardinalDir;
+  /** Something explodes, so the picture has to be wider. */
+  readonly blast: boolean;
+  /** 0 at the start of the shot, 1 at its end. */
+  readonly progress: number;
+  /** Simulation time per real time. Effects slow down with it. */
+  readonly timeScale: number;
+}
 
 /** Per-frame input snapshot and batched SimEvents passed from host to Renderer. */
 export interface RenderFrame {
@@ -9,6 +29,8 @@ export interface RenderFrame {
   readonly simSpeedMultiplier?: number;
   /** Nobody is playing yet: Modern shows its opening shot behind the Title Screen. */
   readonly openingShot?: boolean;
+  /** A hit is shown again: Modern films it from close by. Retro ignores it. */
+  readonly actionShot?: ActionShotCue;
 }
 
 /** Supported camera viewing modes across the Modern 3D renderer and UI settings. */

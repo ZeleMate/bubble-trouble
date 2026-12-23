@@ -59,6 +59,7 @@ export interface ClassicMacShellCallbacks {
   readonly onToggleMute?: () => void;
   readonly onRestartRun?: () => void;
   readonly onBannerAction?: () => void;
+  readonly onSkipShot?: () => void;
   readonly onCycleCamera?: () => void;
   readonly onSelectMode?: (mode: GameMode) => void;
   readonly onSelectRenderer?: (kind: RendererKind) => void;
@@ -108,6 +109,11 @@ export interface ClassicMacShellHandle {
   isReplayOpen(): boolean;
   setTitleScreenVisible(visible: boolean): void;
   isTitleScreenVisible(): boolean;
+  /**
+   * Clear the picture for a shot of the Level: black bars and a way to skip it. While
+   * paused, the HUD with its Resume button is back.
+   */
+  setShotVisible(visible: boolean, paused?: boolean): void;
   stepTitleAnimation(): void;
   dispose(): void;
 }
@@ -224,6 +230,8 @@ interface ShellLayoutRefs extends SharedControlsBundle {
   readonly titleMount: HTMLElement;
   readonly titleVariant: "retro" | "modern";
   readonly titleOpenClass: string;
+  readonly shotFrame: HTMLElement | null;
+  readonly skipShotBtn: HTMLButtonElement | null;
   readonly focusBlurTarget: HTMLElement;
   readonly timePanel: HTMLElement;
   readonly extraRestartButtons: readonly HTMLButtonElement[];
@@ -1031,6 +1039,8 @@ function assembleClassicMacLayout(doc: Document): ShellLayoutRefs {
     titleMount: arenaFrame,
     titleVariant: "retro",
     titleOpenClass: "retro-shell--title-open",
+    shotFrame: null,
+    skipShotBtn: null,
     focusBlurTarget: arenaFrame,
     timePanel,
     extraRestartButtons: [],
@@ -1175,7 +1185,24 @@ function assembleModernGlassLayout(doc: Document): ShellLayoutRefs {
 
   hudLayer.append(topbar, hudStage, footerBar);
 
-  shellRoot.append(s.arenaStage, edgeFlaresWrap, hudLayer);
+  // Letterbox and caption of the slow-motion shot after a Level
+  const shotFrame = createEl(doc, "div", "modern-shot");
+  shotFrame.setAttribute("data-testid", "modern-shot");
+  shotFrame.hidden = true;
+  const skipShotBtn = createEl(
+    doc,
+    "button",
+    "modern-shot-skip",
+    "Skip · Space",
+  );
+  skipShotBtn.type = "button";
+  skipShotBtn.setAttribute("data-testid", "btn-skip-shot");
+  shotFrame.append(
+    createEl(doc, "p", "modern-shot-title", "Shot of the level"),
+    skipShotBtn,
+  );
+
+  shellRoot.append(s.arenaStage, edgeFlaresWrap, hudLayer, shotFrame);
 
   return {
     ...s,
@@ -1184,6 +1211,8 @@ function assembleModernGlassLayout(doc: Document): ShellLayoutRefs {
     titleMount: shellRoot,
     titleVariant: "modern",
     titleOpenClass: "modern-shell--title-open",
+    shotFrame,
+    skipShotBtn,
     focusBlurTarget: s.arenaStage,
     timePanel: timeItem,
     extraRestartButtons: [],
@@ -1300,6 +1329,11 @@ function bindShellController(
   bindBtn(refs.bannerAction, () => {
     callbacks.onBannerAction?.();
   });
+  if (refs.skipShotBtn !== null) {
+    bindBtn(refs.skipShotBtn, () => {
+      callbacks.onSkipShot?.();
+    });
+  }
   bindBtn(refs.agentToggleBtn, () => {
     const next = !agentDrawerOpen;
     setAgentDrawerOpen(next);
@@ -1795,6 +1829,13 @@ function bindShellController(
     setTitleScreenVisible,
     isTitleScreenVisible(): boolean {
       return titleScreen.isVisible();
+    },
+    setShotVisible(visible: boolean, isPaused = false): void {
+      if (refs.shotFrame === null) {
+        return;
+      }
+      refs.shotFrame.hidden = !visible;
+      refs.root.classList.toggle("modern-shell--shot", visible && !isPaused);
     },
     stepTitleAnimation(): void {
       titleScreen.stepAnimation();

@@ -47,6 +47,7 @@ import {
 import type { ModernRenderBackend } from "../../src/render/modern/webgpuPipeline.js";
 import {
   DEFAULT_RENDERER_OPTIONS,
+  type ActionShotCue,
   type RenderFrame,
 } from "../../src/render/renderer.js";
 import {
@@ -1912,6 +1913,67 @@ describe("Modern 3D VFX planner and ModernRenderer", () => {
     resizeRef.cb?.();
     expect(distanceToPip()).toBeGreaterThan(overhead + 5);
 
+    renderer.dispose();
+    win.close();
+  });
+
+  it("films a shot of the Level close up, in focus and in slow motion", async () => {
+    const win = new Window();
+    const doc = win.document as unknown as Document;
+    const { backend } = createFakeBackend(doc, false);
+    const focuses: (number | undefined)[] = [];
+    const captured: { camera: PerspectiveCamera | null } = { camera: null };
+    let clockMs = 0;
+    const renderer = new ModernRenderer({
+      loadManifestOnMount: false,
+      nowMs: () => clockMs,
+      createBackend: (_el, _scene, camera) => {
+        captured.camera = camera;
+        return Promise.resolve({
+          ...backend,
+          render: (focus?: number) => {
+            focuses.push(focus);
+          },
+        });
+      },
+      createMaterials: () => createFakeMaterials().materials,
+    });
+    await renderer.mount(doc.createElement("div"));
+    const state = createInitialRunState(ACT1_CLASSIC_LEVELS, {
+      mode: "classic",
+      seed: 1,
+    });
+    const draw = (actionShot?: ActionShotCue): void => {
+      clockMs += 16;
+      renderer.render({
+        prevState: state,
+        currState: state,
+        alpha: 1,
+        events: [],
+        ...(actionShot === undefined ? {} : { actionShot }),
+      });
+    };
+    draw();
+    expect(focuses.at(-1)).toBeUndefined();
+
+    const hit = { x: 8, y: 5 };
+    draw({
+      target: hit,
+      subject: hit,
+      dir: "right",
+      blast: false,
+      progress: 0.5,
+      timeScale: 0.22,
+    });
+    const distance =
+      captured.camera?.position.distanceTo(arenaTileToWorld(hit.x, hit.y)) ??
+      Number.NaN;
+    expect(distance).toBeLessThan(6);
+    expect(focuses.at(-1)).toBeGreaterThan(distance - 1);
+    expect(focuses.at(-1)).toBeLessThan(distance + 1);
+
+    draw();
+    expect(focuses.at(-1)).toBeUndefined();
     renderer.dispose();
     win.close();
   });

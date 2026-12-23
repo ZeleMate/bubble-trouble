@@ -2359,6 +2359,229 @@ describe("createClassicMacGameHost", () => {
     host.dispose();
   });
 
+  describe("shot of the Level", () => {
+    const LEVELS: readonly ClassicLevelDefinition[] = [
+      {
+        ...makeMicroCrushLevel(),
+        enemies: [{ archetype: "urchin", x: 10, y: 5 }],
+        rulesOverrides: {
+          readyTicks: 0,
+          levelClearTicks: 50,
+          urchinSpeed: 0.0001,
+        },
+      },
+      { ...makeMicroCrushLevel(), id: "classic-02" },
+    ];
+
+    async function setUp(renderer: "retro" | "modern" = "modern") {
+      const container = document.createElement("div");
+      const fake = createFakeRenderer();
+      const fakeWin = createFakeWindowTarget();
+      const audioSync = vi.spyOn(NullAudioSink.prototype, "sync");
+      const host = createClassicMacGameHost({
+        container,
+        levels: LEVELS,
+        seed: 1,
+        audioSink: new NullAudioSink(),
+        createRendererImpl: () => Promise.resolve(fake.renderer),
+        requestFrame: () => 1,
+        cancelFrame: vi.fn(),
+        matchReducedMotion: () => false,
+        windowTarget: fakeWin.target,
+      });
+      await host.start();
+      await host.setRenderer(renderer);
+      let ts = 1000;
+      const step = (frames = 1): void => {
+        for (let i = 0; i < frames; i += 1) {
+          host.stepFrame(ts);
+          ts += FIXED_TICK_MS;
+        }
+      };
+      const inShot = (): boolean =>
+        fake.frames.at(-1)?.actionShot !== undefined;
+      const bars = (): boolean =>
+        container.querySelector<HTMLElement>('[data-testid="modern-shot"]')
+          ?.hidden === false;
+      const push = (): void => {
+        step();
+        fakeWin.emitKey("keydown", { code: "ArrowRight" });
+        fakeWin.emitKey("keydown", { code: "Space" });
+        step();
+        fakeWin.emitKey("keyup", { code: "Space" });
+        fakeWin.emitKey("keyup", { code: "ArrowRight" });
+      };
+      /** Clear the first Level and stop at the first picture of its shot. */
+      const playToShot = (): void => {
+        push();
+        for (let i = 0; i < 200 && !inShot(); i += 1) {
+          step();
+        }
+        expect(inShot()).toBe(true);
+      };
+      return {
+        host,
+        container,
+        fake,
+        fakeWin,
+        audioSync,
+        step,
+        inShot,
+        bars,
+        push,
+        playToShot,
+      };
+    }
+
+    /** The same Run as `push`, long enough to reach the second Level. */
+    const recording = recordReplay(LEVELS, {
+      levelId: "classic-01",
+      mode: "classic",
+      seed: 1,
+      intents: [
+        { move: "right" as const, push: true },
+        ...Array.from({ length: 150 }, () => ({ move: null, push: false })),
+      ],
+    }).replay;
+
+    it("shows the best hit again while the Run waits, then goes on to the next Level", async () => {
+      const t = await setUp();
+      t.playToShot();
+      expect(t.bars()).toBe(true);
+      const waiting = t.host.getState();
+      expect(waiting.phase).toBe("level_clear");
+
+      t.audioSync.mockClear();
+      const first = t.fake.frames.length;
+      let frames = 0;
+      while (t.inShot() && frames < 400) {
+        t.step();
+        frames += 1;
+      }
+      expect(frames / 60).toBeGreaterThan(2);
+      expect(frames / 60).toBeLessThan(4);
+      const shown = t.fake.frames
+        .slice(first)
+        .filter((frame) => frame.actionShot !== undefined)
+        .flatMap((frame) => frame.events);
+      expect(shown.some((event) => event.type === "enemyCrushed")).toBe(true);
+      // The hit sounds again, the jingle does not.
+      const heard = t.audioSync.mock.calls.flatMap(([, events]) => events);
+      expect(heard.some((event) => event.type === "enemyCrushed")).toBe(true);
+      expect(heard.some((event) => event.type === "levelCleared")).toBe(false);
+
+      expect(t.bars()).toBe(false);
+      expect(t.host.getState().score).toBeGreaterThanOrEqual(waiting.score);
+      t.step(3);
+      expect(t.host.getState().levelId).toBe("classic-02");
+      t.host.dispose();
+    });
+
+    it("stops at once on a key or the button, and holds while paused", async () => {
+      for (const skip of ["Space", "Enter", "Escape", "button"]) {
+        const t = await setUp();
+        t.playToShot();
+        const { tick } = t.host.getState();
+
+        t.fakeWin.emitKey("keydown", { code: "KeyP" });
+        expect(t.host.isPaused()).toBe(true);
+        // The HUD is back, so there is a Resume button to be seen.
+        const shell = mustEl(t.container, '[data-shell="modern"]');
+        expect(shell.className).not.toContain("modern-shell--shot");
+        const progress = t.fake.frames.at(-1)?.actionShot?.progress;
+        t.step(30);
+        t.fakeWin.emitKey("keydown", { code: "KeyP" });
+        t.step();
+        expect(shell.className).toContain("modern-shell--shot");
+        // Space belongs to a focused button.
+        t.fakeWin.emitKey("keydown", {
+          code: "Space",
+          target: { tagName: "BUTTON" },
+        });
+        expect(t.bars()).toBe(true);
+        const later = t.fake.frames.at(-1)?.actionShot?.progress ?? 1;
+        expect(later - (progress ?? 0)).toBeLessThan(0.03);
+
+        if (skip === "button") {
+          mustButton(t.container, '[data-testid="btn-skip-shot"]').click();
+        } else {
+          t.fakeWin.emitKey("keydown", { code: skip });
+        }
+        expect(t.bars()).toBe(false);
+        expect(t.host.isPaused()).toBe(false);
+        expect(t.host.getState().tick).toBe(tick);
+        t.step(4);
+        expect(t.inShot()).toBe(false);
+        expect(t.host.getState().levelId).toBe("classic-02");
+        t.host.dispose();
+      }
+    });
+
+    it("never plays in Retro, under reduced motion or in a fast Replay", async () => {
+      for (const variant of ["retro", "reduced", "fast"] as const) {
+        const t = await setUp(variant === "retro" ? "retro" : "modern");
+        if (variant === "reduced") {
+          const motion = mustSelect(
+            t.container,
+            '[data-testid="setting-motion"]',
+          );
+          motion.value = "on";
+          motion.dispatchEvent(new Event("change"));
+        }
+        if (variant === "fast") {
+          const loaded = t.host.loadReplayJson(serializeReplay(recording));
+          expect(loaded.ok).toBe(true);
+          t.host.setReplaySpeed(2);
+        } else {
+          t.push();
+        }
+        t.step(200);
+        expect(t.host.getState().levelId).toBe("classic-02");
+        expect(t.fake.frames.some((f) => f.actionShot !== undefined)).toBe(
+          false,
+        );
+        t.host.dispose();
+      }
+    });
+
+    it("ends when the picture may not move any more or another Run starts", async () => {
+      const t = await setUp();
+      t.playToShot();
+      const motion = mustSelect(t.container, '[data-testid="setting-motion"]');
+      motion.value = "on";
+      motion.dispatchEvent(new Event("change"));
+      t.step();
+      expect(t.inShot()).toBe(false);
+      expect(t.bars()).toBe(false);
+      t.host.dispose();
+
+      const again = await setUp();
+      again.playToShot();
+      again.host.restartRun();
+      expect(again.bars()).toBe(false);
+      again.step(5);
+      expect(again.inShot()).toBe(false);
+      expect(again.host.getState().levelId).toBe("classic-01");
+      again.host.dispose();
+    });
+
+    it("leaves a Replay that it interrupts verified to its end", async () => {
+      const t = await setUp();
+      expect(t.host.loadReplayJson(serializeReplay(recording)).ok).toBe(true);
+      let shotFrames = 0;
+      for (let i = 0; i < 600; i += 1) {
+        t.step();
+        shotFrames += t.inShot() ? 1 : 0;
+      }
+      expect(shotFrames).toBeGreaterThan(120);
+      expect(t.host.getState().tick).toBe(recording.totalTicks);
+      expect(
+        mustEl(t.container, '[data-testid="replay-status"]').textContent,
+      ).toContain("Replay done");
+      t.host.dispose();
+    });
+  });
+
   it("supports initialScreen='title', pauses sim ticks behind the Title Screen, preserves state across Retro/Modern swaps, and never re-opens mid-Run", async () => {
     const container = document.createElement("div");
     const fakeWin = createFakeWindowTarget();

@@ -132,6 +132,8 @@ export interface QualityPresetConfig {
   readonly gtaoEnabled: boolean;
   readonly gtaoResolutionScale: number;
   readonly gtaoSamples: number;
+  /** Blur in front of and behind the action, in a shot only. During play it hides threats. */
+  readonly shotDepthOfField: boolean;
   readonly bloomEnabled: boolean;
   readonly bloomStrength: number;
   readonly bloomRadius: number;
@@ -155,6 +157,7 @@ export const QUALITY_PRESETS: Readonly<
     gtaoEnabled: true,
     gtaoResolutionScale: 0.5,
     gtaoSamples: 8,
+    shotDepthOfField: true,
     bloomEnabled: true,
     bloomStrength: 0.36,
     bloomRadius: 0.44,
@@ -173,6 +176,7 @@ export const QUALITY_PRESETS: Readonly<
     gtaoEnabled: false,
     gtaoResolutionScale: 0.5,
     gtaoSamples: 8,
+    shotDepthOfField: false,
     bloomEnabled: true,
     bloomStrength: 0.28,
     bloomRadius: 0.32,

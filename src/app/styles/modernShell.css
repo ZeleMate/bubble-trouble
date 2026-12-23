@@ -948,6 +948,101 @@
   text-shadow: 0 1px 8px rgba(2, 6, 18, 0.9);
 }
 
+/* Shot of the level: the HUD steps aside for black bars and a caption. */
+.modern-shell--shot .modern-hud-layer,
+.modern-shell--shot .modern-edge-flares,
+.modern-shell:not(.modern-shell--shot) .modern-shot {
+  visibility: hidden;
+}
+
+/* An open drawer stays in use, for example to write to a running agent. */
+.modern-shell--shot .modern-hud-layer {
+  z-index: 5;
+}
+
+.modern-shell--shot .modern-drawers-dock {
+  visibility: visible;
+}
+
+.modern-shot {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  pointer-events: none;
+  animation: modern-shot-cut 260ms ease-out;
+}
+
+.modern-shot[hidden] {
+  display: none;
+}
+
+.modern-shot::before,
+.modern-shot::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 9vh;
+  background: #02060e;
+}
+
+.modern-shot::before {
+  top: 0;
+}
+
+.modern-shot::after {
+  bottom: 0;
+}
+
+.modern-shot-title,
+.modern-shot-skip {
+  position: absolute;
+  bottom: 0;
+  z-index: 1;
+  height: 9vh;
+  margin: 0;
+  display: flex;
+  align-items: center;
+  font: inherit;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+.modern-shot-title {
+  left: 32px;
+  font-size: 15px;
+  font-weight: 800;
+  color: #ffd23f;
+}
+
+.modern-shot-skip {
+  right: 20px;
+  padding: 0 12px;
+  border: 0;
+  background: none;
+  font-size: 11px;
+  font-weight: 600;
+  color: rgba(240, 232, 212, 0.88);
+  cursor: pointer;
+  pointer-events: auto;
+}
+
+.modern-shot-skip:hover,
+.modern-shot-skip:focus-visible {
+  color: #ffffff;
+  text-decoration: underline;
+}
+
+/* A flash of light covers the cut to the other camera. */
+@keyframes modern-shot-cut {
+  from {
+    background: rgba(232, 247, 255, 0.92);
+  }
+  to {
+    background: rgba(232, 247, 255, 0);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .modern-pearl-chip,
   .modern-time-fill,

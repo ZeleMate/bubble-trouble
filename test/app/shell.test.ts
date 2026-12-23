@@ -814,6 +814,28 @@ describe("Borderless Retro shell and slim outer utility bar", () => {
     expect(container.children).toHaveLength(0);
   });
 
+  it("frames a shot of the Level in Modern only", () => {
+    const container = document.createElement("div");
+    const onSkipShot = vi.fn();
+    const modern = mountModernGlassShell(container, { onSkipShot });
+    const frame = mustEl(container, '[data-testid="modern-shot"]');
+    expect(frame.hidden).toBe(true);
+    modern.setShotVisible(true);
+    expect(frame.hidden).toBe(false);
+    expect(modern.root.className).toContain("modern-shell--shot");
+    mustButton(container, '[data-testid="btn-skip-shot"]').click();
+    expect(onSkipShot).toHaveBeenCalledOnce();
+    modern.setShotVisible(false);
+    expect(frame.hidden).toBe(true);
+    expect(modern.root.className).not.toContain("modern-shell--shot");
+    modern.dispose();
+
+    const retro = mountClassicMacShell(container);
+    retro.setShotVisible(true);
+    expect(container.querySelector('[data-testid="modern-shot"]')).toBeNull();
+    retro.dispose();
+  });
+
   it("mounts the 1996 Title Screen in Retro and Modern shells, handles menu/keyboard/Controls/star trail, and respects reducedMotion", async () => {
     const container = document.createElement("div");
     document.body.append(container);

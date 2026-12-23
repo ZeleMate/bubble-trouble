@@ -74,6 +74,7 @@ import {
   CAMERA_NEAR,
   advanceCameraState,
   computeCameraPose,
+  viewDistance,
   type CameraPose,
   createInitialCameraState,
   type ModernCameraState,
@@ -648,8 +649,11 @@ export class ModernRenderer implements Renderer {
         ? { simSpeedMultiplier: frame.simSpeedMultiplier }
         : {}),
       ...(frame.openingShot === true ? { openingShot: true } : {}),
+      ...(frame.actionShot !== undefined
+        ? { actionShot: frame.actionShot }
+        : {}),
     };
-    this.drawFrame(frame, dtSec);
+    this.drawFrame(frame, dtSec * (frame.actionShot?.timeScale ?? 1));
   }
 
   dispose(): void {
@@ -1169,7 +1173,10 @@ export class ModernRenderer implements Renderer {
     this.syncCathedralReactivity(scene, plan, palette, preset, braziers);
     this.syncCaldera(scene, plan, preset);
     this.syncBubbles(plan, preset);
-    this.syncPushAimLane(plan.pushAimLane);
+    // Nobody aims in a shot.
+    this.syncPushAimLane(
+      frame.actionShot === undefined ? plan.pushAimLane : null,
+    );
     this.syncPip(plan.pip, plan, preset, dtSec);
     this.syncEnemies(plan.enemies, plan, preset, dtSec);
     this.syncInkTraps(plan);
@@ -1179,8 +1186,13 @@ export class ModernRenderer implements Renderer {
     this.syncArcadeVfx(plan);
     this.syncDynamicLights(plan);
 
-    this.applyCameraPose(this.getViewportAspect());
-    backend.render();
+    const pose = this.applyCameraPose(this.getViewportAspect());
+    const focus = this.cameraState.shot?.focus;
+    backend.render(
+      focus === undefined || pose === null
+        ? undefined
+        : viewDistance(focus, pose),
+    );
   }
 
   private applySeabedSlabTextures(
@@ -1202,9 +1214,9 @@ export class ModernRenderer implements Renderer {
     mat.needsUpdate = true;
   }
 
-  private applyCameraPose(aspect: number): void {
+  private applyCameraPose(aspect: number): CameraPose | null {
     if (this.camera === null) {
-      return;
+      return null;
     }
     const pose = computeCameraPose(
       this.cameraState,
@@ -1223,9 +1235,13 @@ export class ModernRenderer implements Renderer {
     this.camera.updateProjectionMatrix();
     this.materials?.setCameraRayTargets(
       pose.position,
-      this.lastPipPos ?? pose.lookAt,
+      // Nothing fades in a shot: Pip is not what it is about.
+      this.cameraState.shot === null
+        ? (this.lastPipPos ?? pose.lookAt)
+        : pose.position,
     );
     this.aimSunlight(pose);
+    return pose;
   }
 
   /**

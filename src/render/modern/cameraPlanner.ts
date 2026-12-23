@@ -6,6 +6,7 @@ import {
 } from "../../sim/index.js";
 import {
   DEFAULT_RENDERER_OPTIONS,
+  type ActionShotCue,
   type CameraMode,
   type RenderFrame,
   type ResolvedRendererOptions,
@@ -28,6 +29,18 @@ export const CAMERA_TRANSITION_DURATION_SEC = 0.35;
 /** How long the camera takes from the opening shot down to the Arena. Fits in the ready phase. */
 export const OPENING_SWOOP_SEC = 1.4;
 const OPENING_FOV_DEG = 52;
+const SHOT_FOV_DEG = 46;
+/** How far the camera of a shot stands from the action, before and during the hit. */
+const SHOT_FAR = 5.6;
+const SHOT_NEAR = 4;
+/** Blasts need more room, and this is as far as the clear ground around the Arena goes. */
+const SHOT_BLAST_DISTANCE = 6.4;
+const SHOT_ELEVATION_DEG = 25;
+/** It looks past the action, so that the arches and the water are in the picture. */
+const SHOT_GAZE_DEG = 17;
+const SHOT_SIDE_YAW_DEG = 34;
+const SHOT_END_YAW_DEG = 20;
+const SHOT_ORBIT_DEG = 16;
 
 export const ARENA_WORLD_WIDTH = ARENA_WIDTH + 2;
 export const ARENA_WORLD_DEPTH = ARENA_HEIGHT + 2;
@@ -71,6 +84,14 @@ export interface ModernCameraState {
   readonly openingWeight: number;
   /** How long the opening shot has been drifting. */
   readonly openingSec: number;
+  /** The camera that films a hit again, or null during play. */
+  readonly shot: ShotCameraState | null;
+}
+
+export interface ShotCameraState {
+  readonly focus: Vec3Tuple;
+  readonly yawRad: number;
+  readonly distance: number;
 }
 
 /** Computed camera transform and optical focus parameters for a single frame. */
@@ -107,6 +128,7 @@ export function createInitialCameraState(
     shakeClockSec: 0,
     openingWeight: 0,
     openingSec: 0,
+    shot: null,
   };
 }
 
@@ -298,6 +320,60 @@ function stepLinearToward(
   return target;
 }
 
+/**
+ * Where the camera of a shot turns. It always looks roughly north, where the arches and
+ * the sunlit water are, and a little along the slide.
+ */
+function shotYawDeg({ dir, target }: ActionShotCue): number {
+  switch (dir) {
+    case "left":
+      return SHOT_SIDE_YAW_DEG;
+    case "right":
+      return -SHOT_SIDE_YAW_DEG;
+    case "up":
+    case "down":
+      return target.x >= (ARENA_WIDTH - 1) / 2
+        ? SHOT_END_YAW_DEG
+        : -SHOT_END_YAW_DEG;
+  }
+}
+
+function advanceShotCamera(
+  prev: ShotCameraState | null,
+  cue: ActionShotCue,
+  dtSec: number,
+): ShotCameraState {
+  const target = arenaTileToWorld(cue.target.x, cue.target.y);
+  const subject = arenaTileToWorld(cue.subject.x, cue.subject.y);
+  const apart = Math.hypot(target.x - subject.x, target.z - subject.z);
+  // Inside the ground that the third-person camera covers, the scenery stays low.
+  const limitX = ((ARENA_WIDTH - 1) / 2) * FOLLOW_SHARE_X;
+  const limitZ = ((ARENA_HEIGHT - 1) / 2) * FOLLOW_SHARE_Z;
+  const wanted = {
+    x: Math.max(-limitX, Math.min(limitX, lerpNum(subject.x, target.x, 0.55))),
+    z: Math.max(-limitZ, Math.min(limitZ, lerpNum(subject.z, target.z, 0.55))),
+  };
+  const wantedDistance = cue.blast
+    ? SHOT_BLAST_DISTANCE
+    : lerpNum(SHOT_NEAR, SHOT_FAR, apart / 6);
+  const yaw = shotYawDeg(cue);
+  const yawRad = degToRad(
+    yaw + Math.sign(yaw) * (0.5 - clamp01(cue.progress)) * SHOT_ORBIT_DEG,
+  );
+  // The clock runs slow during a shot, so the camera has to catch up quickly in it.
+  // Redrawing the same moment, for example after a changed setting, must not move it.
+  const follow = prev === null ? 1 : dtSec === 0 ? 0 : dampAlpha(dtSec, 0.09);
+  return {
+    focus: {
+      x: lerpNum(prev?.focus.x ?? wanted.x, wanted.x, follow),
+      y: 0.5,
+      z: lerpNum(prev?.focus.z ?? wanted.z, wanted.z, follow),
+    },
+    yawRad,
+    distance: lerpNum(prev?.distance ?? wantedDistance, wantedDistance, follow),
+  };
+}
+
 /** Advance camera blend, 3rd-person follow, Q/E orbit, 1.5s fly-in, and trauma shake state. */
 export function advanceCameraState(
   prev: ModernCameraState,
@@ -356,6 +432,7 @@ export function advanceCameraState(
       shakeClockSec: 0,
       openingWeight: frame.openingShot === true ? 1 : 0,
       openingSec: 0,
+      shot: null,
     };
   }
 
@@ -404,9 +481,14 @@ export function advanceCameraState(
     ? 1
     : Math.max(0, prev.openingWeight - safeDt / OPENING_SWOOP_SEC);
 
-  // The swoop down from the opening shot takes the place of the fly-in.
+  // The swoop down from the opening shot takes the place of the fly-in, and a shot of the
+  // Level cuts straight back to the camera of play.
   const baseFlyIn =
-    openingWeight > 0 ? FLY_IN_DURATION_SEC : reset ? 0 : prev.flyInElapsedSec;
+    openingWeight > 0 || frame.actionShot !== undefined
+      ? FLY_IN_DURATION_SEC
+      : reset
+        ? 0
+        : prev.flyInElapsedSec;
   const flyInElapsedSec =
     currState.phase === "ready" || baseFlyIn < FLY_IN_DURATION_SEC
       ? Math.min(FLY_IN_DURATION_SEC, baseFlyIn + safeDt)
@@ -442,6 +524,10 @@ export function advanceCameraState(
     shakeClockSec: reset ? 0 : prev.shakeClockSec + safeDt,
     openingWeight,
     openingSec: openingWeight > 0 ? prev.openingSec + safeDt : 0,
+    shot:
+      frame.actionShot === undefined
+        ? null
+        : advanceShotCamera(prev.shot, frame.actionShot, safeDt),
   };
 }
 
@@ -593,6 +679,32 @@ export function computeCameraPose(
   const pitchDeg = lerpNum(orthoPitchDeg, THIRD_PERSON_PITCH_DEG, tpW);
   const distance = lerpNum(orthoDistance, THIRD_PERSON_DISTANCE, tpW);
 
+  if (state.shot !== null) {
+    const { focus, yawRad: shotYaw, distance: away } = state.shot;
+    const elevation = degToRad(SHOT_ELEVATION_DEG);
+    const ground = away * Math.cos(elevation);
+    const height = focus.y + away * Math.sin(elevation);
+    return {
+      position: {
+        x: focus.x + Math.sin(shotYaw) * ground + shakeX * 0.5,
+        y: height + shakeY * 0.5,
+        z: focus.z + Math.cos(shotYaw) * ground,
+      },
+      lookAt: {
+        x: focus.x,
+        y: height - ground * Math.tan(degToRad(SHOT_GAZE_DEG)),
+        z: focus.z,
+      },
+      fovDeg: SHOT_FOV_DEG + fovPunch,
+      near: CAMERA_NEAR,
+      far: CAMERA_FAR,
+      pitchDeg: SHOT_GAZE_DEG,
+      yawRad: shotYaw,
+      distance: away,
+      shakeRollRad: shakeRollRad * 0.5,
+    };
+  }
+
   if (state.openingWeight > 0) {
     const w = clamp01(state.openingWeight);
     const ease = w * w * (3 - 2 * w);
@@ -626,6 +738,19 @@ export function computeCameraPose(
     distance,
     shakeRollRad,
   };
+}
+
+/** How far a point is from the camera along its line of sight. */
+export function viewDistance(point: Vec3Tuple, pose: CameraPose): number {
+  const x = pose.lookAt.x - pose.position.x;
+  const y = pose.lookAt.y - pose.position.y;
+  const z = pose.lookAt.z - pose.position.z;
+  return (
+    ((point.x - pose.position.x) * x +
+      (point.y - pose.position.y) * y +
+      (point.z - pose.position.z) * z) /
+    (Math.hypot(x, y, z) || 1)
+  );
 }
 
 /**
