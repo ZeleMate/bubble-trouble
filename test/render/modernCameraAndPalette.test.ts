@@ -22,6 +22,7 @@ import {
 } from "../../src/render/modern/cameraPlanner.js";
 import {
   BUBBLE_PEARLS,
+  PEARL_VEILS,
   DYNAMITE_HULLS,
   MODERN_ENTITY_COLORS,
   MODERN_THEME_PALETTES,
@@ -475,6 +476,19 @@ describe("Modern 3D palette, quality matrix, and camera planner", () => {
       ]) {
         const contrast = (luminance(color) + 0.05) / (floor + 0.05);
         expect(contrast, color).toBeGreaterThanOrEqual(3);
+      }
+      // The veils inside a pearl may tint it, but not hide it.
+      for (const { core, veil } of Object.values(BUBBLE_PEARLS)) {
+        const { r, g, b } = new Color(core);
+        for (const [name, tint] of Object.entries(PEARL_VEILS)) {
+          const [red, green, blue] = tint.map((t) => 1 + (t - 1) * veil);
+          const veiled =
+            0.2126 * r * (red ?? 0) +
+            0.7152 * g * (green ?? 0) +
+            0.0722 * b * (blue ?? 0);
+          const contrast = (veiled + 0.05) / (floor + 0.05);
+          expect(contrast, `${core} ${name}`).toBeGreaterThanOrEqual(3);
+        }
       }
     },
   );
