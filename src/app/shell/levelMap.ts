@@ -24,21 +24,33 @@ const PIECE_COLORS: Readonly<Record<string, string>> = {
   J: "#32f0a8",
   P: "#ff9a1f",
 };
+const BOSS_COLOR = "#ff7a3c";
 const ENEMY_COLOR = "#ff4fd0";
 
 /** The Arena at the start of a Level, one dot for each piece. */
-export function planLevelMap({
-  grid,
-  enemies,
-}: Pick<LevelDefinition, "grid" | "enemies">): readonly MapDot[] {
+export function planLevelMap(level: LevelDefinition): readonly MapDot[] {
+  const { grid, enemies } = level;
+  const boss = level.mode === "showcase" ? level.boss : undefined;
   const pieces = grid.flatMap((row, y) =>
     Array.from(row).flatMap((piece, x): MapDot[] => {
       const color = PIECE_COLORS[piece];
       return color === undefined ? [] : [{ x, y, radius: 0.42, color }];
     }),
   );
+  const bosses =
+    boss === undefined
+      ? []
+      : [
+          {
+            x: boss.anchorX + (boss.width - 1) / 2,
+            y: boss.anchorY + (boss.height - 1) / 2,
+            radius: 1.4,
+            color: BOSS_COLOR,
+          },
+        ];
   return [
     ...pieces,
+    ...bosses,
     ...enemies.map(({ x, y }) => ({ x, y, radius: 0.3, color: ENEMY_COLOR })),
   ];
 }

@@ -54,9 +54,9 @@ The host passes it on as `RenderFrame.ghost`, so the simulation knows nothing of
 
 ### Level Board (`src/app/levelBoard.ts`, `src/app/shell/levelBoardView.ts`)
 
-`LEVELS` on the title screen, and in the banner of a paused or finished **Run**, opens a board of all **Levels** in both shells: a small map of the opening **Arena**, the name, the **Medals** and the best time. A click starts a **Run** there, with fresh lives and no score, and `NEW RUN` or `PLAY AGAIN` start at the same **Level** again. Picking a mode starts at its first **Level**.
+`LEVELS` on the title screen, and in the banner of a paused or finished **Run**, opens a board of all **Levels** in both shells: a small map of the opening **Arena**, the name, the **Medals** and the best time. A click starts a **Run** there for the player, with fresh lives and no score, and `NEW RUN` or `PLAY AGAIN` start at the same **Level** again. Picking a mode starts at its first **Level**.
 
-A **Level** is open once the player has reached it; the first **Level** of each mode always is. An **Agent Run** or a **Replay** opens none. The open **Levels** are kept in `localStorage` (`tide_poppers_levels_v1`) and checked with a schema when read back. While the board is open it has the keyboard to itself: arrow keys move between open **Levels**, `Escape` closes it.
+A **Level** is open once the player has reached it or cleared the one before; the first **Level** of each mode always is. A **Run** that an **Agent** had a hand in, or a **Replay**, opens none by reaching it. The open **Levels** are kept in `localStorage` (`tide_poppers_levels_v1`) and checked with a schema when read back. While the board is open it has the keyboard to itself: arrow keys move between open **Levels**, `Escape` closes it.
 
 ---
 

@@ -2423,6 +2423,14 @@ describe("createGameHost", () => {
         seed: 1,
         audioSink: new NullAudioSink(),
         storage,
+        agentTransport: new MockAgentTransport({
+          responses: [
+            {
+              thought: "Wait",
+              actions: [{ action: "wait", dir: "none", amount: 1 }],
+            },
+          ],
+        }),
         createRendererImpl: () => Promise.resolve(fake.renderer),
         requestFrame: () => 1,
         cancelFrame: vi.fn(),
@@ -2624,21 +2632,63 @@ describe("createGameHost", () => {
       expect(t.host.getState().tick).toBeGreaterThan(tick);
       t.host.togglePause();
 
+      // An Agent does not start behind it either.
+      mustButton(t.container, '[data-testid="banner-levels"]').click();
+      mustButton(t.container, '[data-testid="agent-start"]').click();
+      expect(board().hidden).toBe(true);
+      expect(t.host.getControlMode()).toBe("agent");
+      t.step(2);
+      openBoard();
+      // The player picks a Level to play it, so the Agent lets go.
+      tile(1).click();
+      expect(t.host.getControlMode()).toBe("human");
+      t.host.togglePause();
+
       // It stays open when the renderer is switched.
       mustButton(t.container, '[data-testid="banner-levels"]').click();
+      document.body.append(t.container);
       await t.host.setRenderer("modern");
       expect(board().hidden).toBe(false);
+      expect(board().contains(document.activeElement)).toBe(true);
       tile(2).click();
       expect(t.host.getState()).toMatchObject({ levelIndex: 1, tick: 0 });
       t.step(5);
       const exported = t.host.exportReplay();
       expect(exported.replay.levelId).toBe(LEVELS[1]?.id);
 
-      // A new Run starts at the same Level, another mode at its first.
+      // A new Run starts at the same Level, also after a Replay, another mode at its first.
+      t.host.loadReplayJson(serializeReplay(recording));
+      t.host.stopReplay();
+      expect(t.host.getState().levelIndex).toBe(1);
       t.host.restartRun(1);
       expect(t.host.getState().levelIndex).toBe(1);
       t.host.setMode("classic");
       expect(t.host.getState().levelIndex).toBe(0);
+      t.container.remove();
+      t.host.dispose();
+    });
+
+    it("opens no Level that an Agent had a hand in reaching", async () => {
+      const setItem = vi.fn<StorageLike["setItem"]>();
+      const t = await setUp("retro", LEVELS, { getItem: () => null, setItem });
+      const written = (): string[] =>
+        setItem.mock.calls
+          .filter(([key]) => key === "tide_poppers_levels_v1")
+          .map(([, value]) => value);
+      mustButton(t.container, '[data-testid="agent-start"]').click();
+      t.step(2);
+      await vi.waitFor(() => {
+        expect(t.host.getAgentTelemetry().status).toBe("executing");
+      });
+      t.step(3);
+      expect(t.host.getState().tick).toBeGreaterThan(0);
+      mustButton(t.container, '[data-testid="agent-takeover"]').click();
+      expect(t.host.getControlMode()).toBe("human");
+      t.step(5);
+      expect(written()).toEqual([]);
+      t.host.restartRun(1);
+      t.step(2);
+      expect(written()).toEqual(['["classic-01"]']);
       t.host.dispose();
     });
 

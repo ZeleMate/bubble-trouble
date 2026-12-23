@@ -100,11 +100,15 @@ export function deriveLevelBoard(
   records: LevelRecords,
   currentLevelId: string | null,
 ): LevelBoardSnapshot {
+  const hasCleared = (levelId: string): boolean =>
+    records.medalsOf(levelId).length > 0 ||
+    records.bestTicksOf(levelId) !== null;
   const entries = [...levels.classic, ...levels.showcase].map(
     (level): LevelBoardEntry => {
       const levelIndex = levels[level.mode].indexOf(level);
       const held = records.medalsOf(level.id);
       const bestTicks = records.bestTicksOf(level.id);
+      const before = levels[level.mode][levelIndex - 1];
       return {
         mode: level.mode,
         levelIndex,
@@ -114,9 +118,10 @@ export function deriveLevelBoard(
         theme: level.theme,
         open:
           levelIndex === 0 ||
-          held.length > 0 ||
-          bestTicks !== null ||
-          records.hasReached(level.id),
+          records.hasReached(level.id) ||
+          hasCleared(level.id) ||
+          // Clearing a Level leads to the next one.
+          (before !== undefined && hasCleared(before.id)),
         current: level.id === currentLevelId,
         medals: MEDAL_KINDS.map((kind) => ({ kind, won: held.includes(kind) })),
         bestText: bestTicks === null ? null : formatLevelTime(bestTicks),

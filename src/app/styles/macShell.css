@@ -667,7 +667,7 @@
   overflow: hidden;
   user-select: none;
   /* The emblem and menu scale with the 4:3 frame, not with the window. */
-  container-type: inline-size;
+  container-type: size;
 }
 
 .title-canvas {
@@ -762,7 +762,8 @@
 }
 
 .marker-lettering {
-  height: clamp(24px, 7cqw, 84px);
+  /* At most what the emblem, the plaque and the gaps leave for each of the four rows. */
+  height: clamp(14px, min(7cqw, 25cqh - 8.4cqw - 33px), 84px);
   width: auto;
   display: block;
   overflow: visible;

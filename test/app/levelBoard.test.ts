@@ -106,8 +106,10 @@ describe("deriveLevelBoard", () => {
       true,
       true,
       true,
-      false,
+      // The fourth was cleared, which leads to the fifth.
+      true,
     ]);
+    expect(entries[5]?.open).toBe(false);
     expect(entries.map(({ current }) => current).indexOf(true)).toBe(1);
     expect(entries[2]?.medals.map(({ won }) => won)).toEqual([
       false,
@@ -124,8 +126,21 @@ describe("level map", () => {
     for (const level of [...LEVELS.classic, ...LEVELS.showcase]) {
       const pieces = level.grid.join("").replaceAll(".", "").length;
       const dots = planLevelMap(level);
-      expect(dots).toHaveLength(pieces + level.enemies.length);
+      expect(dots).toHaveLength(
+        pieces + level.enemies.length + ("boss" in level ? 1 : 0),
+      );
     }
+  });
+
+  it("shows the Kraken in the middle of its footprint", () => {
+    const kraken = SHOWCASE_LEVELS.find(({ boss }) => boss !== undefined);
+    if (kraken?.boss === undefined) {
+      throw new Error("No Level has a Kraken.");
+    }
+    const { anchorX, anchorY } = kraken.boss;
+    expect(planLevelMap(kraken)).toContainEqual(
+      expect.objectContaining({ x: anchorX + 1, y: anchorY + 1, radius: 1.4 }),
+    );
   });
 
   it("draws the dots", () => {
@@ -152,7 +167,7 @@ describe("LevelBoardView", () => {
       deriveLevelBoard(
         LEVELS,
         records({
-          hasReached: (id) => ["classic-02", "classic-04"].includes(id),
+          hasReached: (id) => id === "classic-05",
           medalsOf: (id) => (id === "classic-02" ? ["swift"] : []),
           bestTicksOf: (id) => (id === "classic-02" ? 600 : null),
         }),
@@ -188,10 +203,11 @@ describe("LevelBoardView", () => {
     expect(tile("classic-2").getAttribute("aria-label")).toBe(
       `Level 2, ${CLASSIC_CAMPAIGN_LEVELS[1]?.name ?? ""}, 1 of 3 medals, best 10.0 S`,
     );
-    expect(tile("classic-3").getAttribute("aria-label")).toBe(
-      "Level 3, not reached yet",
+    expect(tile("classic-3").disabled).toBe(false);
+    expect(tile("classic-4").getAttribute("aria-label")).toBe(
+      "Level 4, not reached yet",
     );
-    tile("classic-3").click();
+    tile("classic-4").click();
     expect(onStartLevel).not.toHaveBeenCalled();
     tile("showcase-1").click();
     expect(onStartLevel).toHaveBeenCalledWith("showcase", 0);
@@ -204,10 +220,10 @@ describe("LevelBoardView", () => {
     view.setOpen(true);
     expect(focused()).toBe("level-tile-classic-2");
     for (const [key, next] of [
-      ["ArrowRight", "level-tile-classic-4"],
+      ["ArrowRight", "level-tile-classic-5"],
       ["ArrowRight", "level-tile-showcase-1"],
       ["ArrowRight", "level-tile-showcase-1"],
-      ["ArrowLeft", "level-tile-classic-4"],
+      ["ArrowLeft", "level-tile-classic-5"],
       ["ArrowLeft", "level-tile-classic-1"],
       ["ArrowDown", "level-tile-classic-2"],
       ["ArrowUp", "level-tile-classic-1"],
@@ -226,7 +242,16 @@ describe("LevelBoardView", () => {
     expect(press("Tab", true)).toBe(true);
     expect(focused()).toBe("level-tile-showcase-1");
 
-    press("Tab");
+    // A click beside the tiles leaves the focus on the board itself.
+    view.root.focus();
+    expect(document.activeElement).toBe(view.root);
+    expect(press("Tab", true)).toBe(true);
+    expect(focused()).toBe("level-tile-showcase-1");
+    view.root.focus();
+    press("ArrowDown");
+    expect(focused()).toMatch(/^level-tile-classic-/);
+
+    view.root.querySelector<HTMLElement>("button")?.focus();
     (document.activeElement as HTMLElement).click();
     expect(view.open).toBe(false);
     expect(document.activeElement).toBe(opener);

@@ -44,6 +44,10 @@ export function captureShellCarryOver(
     },
     restoreFocus() {
       if (editor === null) {
+        if (levelBoardOpen) {
+          // It has taken the focus when it was opened again.
+          return;
+        }
         const active = doc.activeElement;
         if (active instanceof HTMLElement && active !== doc.body) {
           active.blur();

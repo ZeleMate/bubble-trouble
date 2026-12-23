@@ -206,6 +206,8 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
     config.initialMode ?? config.levels?.[0]?.mode ?? "classic";
   /** Where a new Run starts: the Level that the player picked last. */
   let startLevelIndex = 0;
+  /** No Agent and no Replay has had a hand in this Run so far. */
+  let drivenByPlayer = true;
   let runCount = 0;
   let activeSeed = baseSeed;
   let prevState = createInitialRunState(levels[currentMode], {
@@ -492,15 +494,21 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
     keyboard.start(currState);
   };
 
+  /** Let the Run go on, never behind the Level Board: Retro's toolbar is beside it. */
+  const unpause = (): void => {
+    paused = false;
+    shell.setLevelBoardOpen(false);
+  };
+
   /** Put a new Run on screen. Its driver has to be started by the caller. */
   const showNewRun = (initialState: RunState): void => {
     setTitleScreenVisible(false);
-    shell.setLevelBoardOpen(false);
+    drivenByPlayer = true;
     prevState = initialState;
     currState = initialState;
     hitStopRemainingFrames = 0;
     setCameraYaw(0);
-    paused = false;
+    unpause();
     freshenInput();
   };
 
@@ -527,6 +535,7 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
   /** Start a Run at a Level that the player has got to before. */
   const startLevel = (mode: GameMode, levelIndex: number): void => {
     if (levels[mode][levelIndex] !== undefined) {
+      agent.release();
       currentMode = mode;
       startLevelIndex = levelIndex;
       restartRun();
@@ -564,8 +573,7 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
     paused = !paused;
     clock.reset();
     if (!paused) {
-      // In Retro the toolbar is still there beside the board.
-      shell.setLevelBoardOpen(false);
+      unpause();
       // Keys held across the pause stay held (keyup is still tracked while paused);
       // only a push tapped during the pause is dropped.
       keyboard.start(currState);
@@ -582,7 +590,7 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
       restartRun();
     } else {
       setTitleScreenVisible(false);
-      paused = false;
+      unpause();
       clock.reset();
       keyboard.clear();
       agent.beginRun(currState);
@@ -596,7 +604,7 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
       return;
     }
     agent.release();
-    paused = false;
+    unpause();
     freshenInput();
     syncPresentation();
   };
@@ -626,8 +634,10 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
     }
     resetShots();
     agent.release();
-    currentMode = loaded.replay.mode;
-    startLevelIndex = 0;
+    if (currentMode !== loaded.replay.mode) {
+      currentMode = loaded.replay.mode;
+      startLevelIndex = 0;
+    }
     showNewRun(loaded.initialState);
     slot.render(stillFrame());
     syncPresentation();
@@ -764,7 +774,7 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
       }
       const { status } = agent.adapter.getTelemetry();
       if (status === "paused" || status === "halted") {
-        paused = false;
+        unpause();
         agent.adapter.resume();
       } else {
         agent.adapter.pause();
@@ -773,7 +783,7 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
     }),
     onAgentStep: onGesture(() => {
       if (agent.inControl) {
-        paused = false;
+        unpause();
         agent.adapter.stepDecision();
         syncPresentation();
       }
@@ -1010,7 +1020,8 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
       shotRecorder.record(currState, polled.intent, stepped);
       medalCase.observe(currState, stepped, isPlayerDriving());
       ghostRuns.observe(currState, stepped, isPlayerDriving());
-      if (isPlayerDriving()) {
+      drivenByPlayer &&= isPlayerDriving();
+      if (drivenByPlayer) {
         reachedLevels.add(stepped.state.levelId);
       }
       callouts.push(

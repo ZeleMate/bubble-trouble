@@ -38,6 +38,8 @@ export class LevelBoardView {
     this.root.setAttribute("role", "dialog");
     this.root.setAttribute("aria-modal", "true");
     this.root.setAttribute("aria-label", "Levels");
+    // A click beside the tiles leaves the focus on the board, so its keys go on working.
+    this.root.tabIndex = -1;
     this.root.hidden = true;
     this.count = kit.tagged("span", "level-board-count", "level-board-count");
     this.groups = kit.el("div", "level-board-groups");
@@ -179,7 +181,8 @@ export class LevelBoardView {
       ...this.root.querySelectorAll<HTMLButtonElement>("button:not(:disabled)"),
     ];
     const from = backwards ? stops[0] : stops.at(-1);
-    if (this.kit.doc.activeElement !== from) {
+    const { activeElement } = this.kit.doc;
+    if (activeElement !== from && !(backwards && activeElement === this.root)) {
       return false;
     }
     (backwards ? stops.at(-1) : stops[0])?.focus();
