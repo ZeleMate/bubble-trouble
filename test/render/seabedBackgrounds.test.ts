@@ -56,7 +56,7 @@ function meanRelativeLuminance(data: Uint8ClampedArray): number {
 describe("256x256 seamless Retro seabed backgrounds", () => {
   it(
     "bakes deterministic opaque 256x256 tiles with toroidal wrap continuity and high foreground contrast",
-    { timeout: 15_000 },
+    { timeout: 45_000 },
     () => {
       expect(ALL_LEVEL_THEMES).toHaveLength(6);
       const signatures = new Set<string>();

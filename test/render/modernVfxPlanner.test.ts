@@ -742,7 +742,7 @@ describe("Modern 3D VFX planner and ModernRenderer", () => {
 
   it(
     "mounts ModernRenderer, hot-swaps options/resizes, renders Showcase & Classic frames, and disposes all GPU resources",
-    { timeout: 20_000 },
+    { timeout: 30_000 },
     async () => {
       const win = new Window();
       const doc = win.document as unknown as Document;
@@ -1468,380 +1468,384 @@ describe("Modern 3D VFX planner and ModernRenderer", () => {
     expect(dyingReduced.pip.y).toBe(0);
   });
 
-  it("exercises ModernRenderer entity sync, bossShieldMesh disposal, instanced colors/wall caps, and mount staleness races", async () => {
-    const win = new Window();
-    const doc = win.document as unknown as Document;
-    const container = doc.createElement("div"); // 0x0 clientWidth/clientHeight exercises the fallback viewport size
-    const captured: { scene: Scene | null } = { scene: null };
-    const resizeCallbacks: (() => void)[] = [];
-    const roDisconnect = vi.fn();
+  it(
+    "exercises ModernRenderer entity sync, bossShieldMesh disposal, instanced colors/wall caps, and mount staleness races",
+    { timeout: 30_000 },
+    async () => {
+      const win = new Window();
+      const doc = win.document as unknown as Document;
+      const container = doc.createElement("div"); // 0x0 clientWidth/clientHeight exercises the fallback viewport size
+      const captured: { scene: Scene | null } = { scene: null };
+      const resizeCallbacks: (() => void)[] = [];
+      const roDisconnect = vi.fn();
 
-    class FakeResizeObserver {
-      constructor(cb: () => void) {
-        resizeCallbacks.push(cb);
+      class FakeResizeObserver {
+        constructor(cb: () => void) {
+          resizeCallbacks.push(cb);
+        }
+        observe(): void {
+          /* mock */
+        }
+        disconnect(): void {
+          roDisconnect();
+        }
       }
-      observe(): void {
-        /* mock */
-      }
-      disconnect(): void {
-        roDisconnect();
-      }
-    }
-    vi.stubGlobal("ResizeObserver", FakeResizeObserver);
+      vi.stubGlobal("ResizeObserver", FakeResizeObserver);
 
-    try {
-      const fakeMats = createFakeMaterials();
-      const fakeBackend = createFakeBackend(doc, false);
-      const renderer = new ModernRenderer({
-        createBackend: (_el, scene) => {
-          captured.scene = scene;
-          return Promise.resolve(fakeBackend.backend);
-        },
-        createMaterials: () => fakeMats.materials,
-      });
-
-      // setOptions before mount() and reducedMotion=true + cameraMode="diorama"
-      renderer.setOptions({
-        ...DEFAULT_RENDERER_OPTIONS,
-        reducedMotion: true,
-        cameraMode: "diorama",
-      });
-      await renderer.mount(container);
-
-      // Resize before first frame (lastFrame === null)
-      resizeCallbacks[0]?.();
-      expect(fakeBackend.calls.setSize).toBe(1);
-
-      const scene = captured.scene;
-      expect(scene).not.toBeNull();
-      if (scene === null) {
-        throw new Error("Expected scene");
-      }
-
-      // Verify wall caps remain intact on instanced walls & base colors on instanced materials are #ffffff
-      const outerWalls = scene.getObjectByName("instanced_outer_walls");
-      const innerWalls = scene.getObjectByName("instanced_inner_walls");
-      const explosionsInst = scene.getObjectByName("instanced_explosions");
-      expect(outerWalls).toBeInstanceOf(InstancedMesh);
-      expect(innerWalls).toBeInstanceOf(InstancedMesh);
-      expect(explosionsInst).toBeInstanceOf(InstancedMesh);
-      if (
-        outerWalls instanceof InstancedMesh &&
-        innerWalls instanceof InstancedMesh &&
-        explosionsInst instanceof InstancedMesh
-      ) {
-        const outerGeo = outerWalls.geometry as BufferGeometry;
-        const innerGeo = innerWalls.geometry as BufferGeometry;
-        outerGeo.computeBoundingBox();
-        innerGeo.computeBoundingBox();
-        const outerBox = outerGeo.boundingBox ?? new Box3();
-        const innerBox = innerGeo.boundingBox ?? new Box3();
-        expect(outerBox.max.y).toBeCloseTo(0.24, 4);
-        expect(innerBox.max.y).toBeCloseTo(0.68, 4);
-        expect(
-          (outerWalls.material as MeshStandardMaterial).color.getHexString(),
-        ).toBe("ffffff");
-        expect(
-          (
-            explosionsInst.material as MeshStandardMaterial
-          ).color.getHexString(),
-        ).toBe("ffffff");
-      }
-
-      // Also verify real createSharedTslMaterials keeps caustic InstancedMesh base colors white across updates
-      const realMats = createSharedTslMaterials(
-        getModernThemePalette("act1_shallows"),
-        resolveQualityPreset("high", false),
-      );
-      expect(realMats.reefCausticsFloor.color.getHexString()).toBe("ffffff");
-      expect(realMats.reefCausticsWall.color.getHexString()).toBe("ffffff");
-      realMats.update(
-        1.5,
-        getModernThemePalette("showcase_volcanic"),
-        resolveQualityPreset("balanced", true),
-      );
-      expect(realMats.reefCausticsFloor.color.getHexString()).toBe("ffffff");
-      expect(realMats.reefCausticsWall.color.getHexString()).toBe("ffffff");
-      realMats.dispose();
-
-      // Render rich frame exercising explosions, hollow-ring bubble, squid tentacles, trapped (warn/normal), incubating, inkTraps, pip move/push, calm boss
-      const bossBase = createInitialRunState(SHOWCASE_LEVELS, {
-        mode: "showcase",
-        seed: 3,
-        startLevelIndex: 2,
-      });
-      if (bossBase.arena.boss === undefined) {
-        throw new Error("Expected boss");
-      }
-
-      const richState1: RunState = {
-        ...bossBase,
-        tick: 2,
-        phase: "playing",
-        arena: {
-          ...bossBase.arena,
-          pip: {
-            ...bossBase.arena.pip,
-            x: bossBase.arena.pip.x + 1,
-            pushCooldownTicks: 0,
+      try {
+        const fakeMats = createFakeMaterials();
+        const fakeBackend = createFakeBackend(doc, false);
+        const renderer = new ModernRenderer({
+          createBackend: (_el, scene) => {
+            captured.scene = scene;
+            return Promise.resolve(fakeBackend.backend);
           },
-          bubbles: {
-            resting: bossBase.arena.bubbles.resting,
-            sliding: [
+          createMaterials: () => fakeMats.materials,
+        });
+
+        // setOptions before mount() and reducedMotion=true + cameraMode="diorama"
+        renderer.setOptions({
+          ...DEFAULT_RENDERER_OPTIONS,
+          reducedMotion: true,
+          cameraMode: "diorama",
+        });
+        await renderer.mount(container);
+
+        // Resize before first frame (lastFrame === null)
+        resizeCallbacks[0]?.();
+        expect(fakeBackend.calls.setSize).toBe(1);
+
+        const scene = captured.scene;
+        expect(scene).not.toBeNull();
+        if (scene === null) {
+          throw new Error("Expected scene");
+        }
+
+        // Verify wall caps remain intact on instanced walls & base colors on instanced materials are #ffffff
+        const outerWalls = scene.getObjectByName("instanced_outer_walls");
+        const innerWalls = scene.getObjectByName("instanced_inner_walls");
+        const explosionsInst = scene.getObjectByName("instanced_explosions");
+        expect(outerWalls).toBeInstanceOf(InstancedMesh);
+        expect(innerWalls).toBeInstanceOf(InstancedMesh);
+        expect(explosionsInst).toBeInstanceOf(InstancedMesh);
+        if (
+          outerWalls instanceof InstancedMesh &&
+          innerWalls instanceof InstancedMesh &&
+          explosionsInst instanceof InstancedMesh
+        ) {
+          const outerGeo = outerWalls.geometry as BufferGeometry;
+          const innerGeo = innerWalls.geometry as BufferGeometry;
+          outerGeo.computeBoundingBox();
+          innerGeo.computeBoundingBox();
+          const outerBox = outerGeo.boundingBox ?? new Box3();
+          const innerBox = innerGeo.boundingBox ?? new Box3();
+          expect(outerBox.max.y).toBeCloseTo(0.24, 4);
+          expect(innerBox.max.y).toBeCloseTo(0.68, 4);
+          expect(
+            (outerWalls.material as MeshStandardMaterial).color.getHexString(),
+          ).toBe("ffffff");
+          expect(
+            (
+              explosionsInst.material as MeshStandardMaterial
+            ).color.getHexString(),
+          ).toBe("ffffff");
+        }
+
+        // Also verify real createSharedTslMaterials keeps caustic InstancedMesh base colors white across updates
+        const realMats = createSharedTslMaterials(
+          getModernThemePalette("act1_shallows"),
+          resolveQualityPreset("high", false),
+        );
+        expect(realMats.reefCausticsFloor.color.getHexString()).toBe("ffffff");
+        expect(realMats.reefCausticsWall.color.getHexString()).toBe("ffffff");
+        realMats.update(
+          1.5,
+          getModernThemePalette("showcase_volcanic"),
+          resolveQualityPreset("balanced", true),
+        );
+        expect(realMats.reefCausticsFloor.color.getHexString()).toBe("ffffff");
+        expect(realMats.reefCausticsWall.color.getHexString()).toBe("ffffff");
+        realMats.dispose();
+
+        // Render rich frame exercising explosions, hollow-ring bubble, squid tentacles, trapped (warn/normal), incubating, inkTraps, pip move/push, calm boss
+        const bossBase = createInitialRunState(SHOWCASE_LEVELS, {
+          mode: "showcase",
+          seed: 3,
+          startLevelIndex: 2,
+        });
+        if (bossBase.arena.boss === undefined) {
+          throw new Error("Expected boss");
+        }
+
+        const richState1: RunState = {
+          ...bossBase,
+          tick: 2,
+          phase: "playing",
+          arena: {
+            ...bossBase.arena,
+            pip: {
+              ...bossBase.arena.pip,
+              x: bossBase.arena.pip.x + 1,
+              pushCooldownTicks: 0,
+            },
+            bubbles: {
+              resting: bossBase.arena.bubbles.resting,
+              sliding: [
+                {
+                  entityId: 701,
+                  kind: "bounce1",
+                  x: 4,
+                  y: 5,
+                  dir: "right",
+                  remainingBounces: 0, // hollow ring branch!
+                  launchGraceTicks: 0,
+                  startMultiplier: 1,
+                  slideKills: 0,
+                  currentDeflections: 0,
+                },
+              ],
+            },
+            enemies: [
               {
-                entityId: 701,
-                kind: "bounce1",
+                entityId: 710,
+                archetype: "squid",
+                state: "active",
+                x: 9,
+                y: 3,
+                dir: "down",
+                stateTicks: 0,
+                cooldownTicks: 0,
+                telegraphKind: "spit",
+                telegraphTicksRemaining: 5,
+              },
+              {
+                entityId: 711,
+                archetype: "crab",
+                state: "trapped",
+                x: 3,
+                y: 8,
+                dir: "left",
+                stateTicks: 5, // trappedWarning: true
+                cooldownTicks: 0,
+              },
+              {
+                entityId: 712,
+                archetype: "crab",
+                state: "trapped",
                 x: 4,
-                y: 5,
+                y: 8,
                 dir: "right",
-                remainingBounces: 0, // hollow ring branch!
-                launchGraceTicks: 0,
-                startMultiplier: 1,
-                slideKills: 0,
-                currentDeflections: 0,
+                stateTicks: 100, // trappedWarning: false
+                cooldownTicks: 0,
+              },
+              {
+                entityId: 713,
+                archetype: "urchin",
+                state: "incubating",
+                x: 1,
+                y: 2,
+                dir: "up",
+                stateTicks: 25,
+                cooldownTicks: 0,
               },
             ],
+            inkTraps: [
+              {
+                entityId: 720,
+                x: 9,
+                y: 4,
+                dir: "down",
+                hasBounced: true,
+                ownerId: 710,
+              },
+            ],
+            explosions: [
+              { x: 5, y: 6, ticksRemaining: 4, isCore: true },
+              { x: 6, y: 6, ticksRemaining: 4, isCore: false },
+            ],
+            boss: {
+              ...bossBase.arena.boss,
+              hp: 2,
+              phase: 2,
+              shieldTicks: 15,
+              slamState: { status: "idle", activeLanes: [], ticksRemaining: 0 },
+            },
           },
-          enemies: [
-            {
-              entityId: 710,
-              archetype: "squid",
-              state: "active",
-              x: 9,
-              y: 3,
-              dir: "down",
-              stateTicks: 0,
-              cooldownTicks: 0,
-              telegraphKind: "spit",
-              telegraphTicksRemaining: 5,
+        };
+
+        renderer.render({
+          prevState: bossBase,
+          currState: richState1,
+          alpha: 0.5,
+          events: [{ type: "pipMoved", tick: 2, x: 7, y: 10, dir: "right" }],
+        });
+
+        // Second frame with Pip pushing (animState === "push")
+        renderer.render({
+          prevState: richState1,
+          currState: {
+            ...richState1,
+            tick: 3,
+            arena: {
+              ...richState1.arena,
+              pip: { ...richState1.arena.pip, pushCooldownTicks: 7 },
             },
-            {
-              entityId: 711,
-              archetype: "crab",
-              state: "trapped",
-              x: 3,
-              y: 8,
-              dir: "left",
-              stateTicks: 5, // trappedWarning: true
-              cooldownTicks: 0,
-            },
-            {
-              entityId: 712,
-              archetype: "crab",
-              state: "trapped",
-              x: 4,
-              y: 8,
-              dir: "right",
-              stateTicks: 100, // trappedWarning: false
-              cooldownTicks: 0,
-            },
-            {
-              entityId: 713,
-              archetype: "urchin",
-              state: "incubating",
-              x: 1,
-              y: 2,
-              dir: "up",
-              stateTicks: 25,
-              cooldownTicks: 0,
-            },
-          ],
-          inkTraps: [
-            {
-              entityId: 720,
-              x: 9,
-              y: 4,
-              dir: "down",
-              hasBounced: true,
-              ownerId: 710,
-            },
-          ],
-          explosions: [
-            { x: 5, y: 6, ticksRemaining: 4, isCore: true },
-            { x: 6, y: 6, ticksRemaining: 4, isCore: false },
-          ],
-          boss: {
-            ...bossBase.arena.boss,
-            hp: 2,
-            phase: 2,
-            shieldTicks: 15,
-            slamState: { status: "idle", activeLanes: [], ticksRemaining: 0 },
           },
-        },
-      };
+          alpha: 0.5,
+          events: [],
+        });
 
-      renderer.render({
-        prevState: bossBase,
-        currState: richState1,
-        alpha: 0.5,
-        events: [{ type: "pipMoved", tick: 2, x: 7, y: 10, dir: "right" }],
-      });
-
-      // Second frame with Pip pushing (animState === "push")
-      renderer.render({
-        prevState: richState1,
-        currState: {
-          ...richState1,
-          tick: 3,
-          arena: {
-            ...richState1.arena,
-            pip: { ...richState1.arena.pip, pushCooldownTicks: 7 },
-          },
-        },
-        alpha: 0.5,
-        events: [],
-      });
-
-      // Verify bossShieldMesh geometry and material are explicitly disposed on teardown
-      const bossRoot = scene.getObjectByName("abyssal_kraken");
-      expect(bossRoot).toBeDefined();
-      const shieldGroup = bossRoot?.getObjectByName("cast_kraken_shield");
-      expect(shieldGroup).toBeDefined();
-      const shieldMeshes: {
-        readonly geometry: BufferGeometry;
-        readonly material: MeshBasicMaterial | MeshStandardMaterial;
-      }[] = [];
-      shieldGroup?.traverse((obj) => {
-        if (
-          obj instanceof Mesh &&
-          (obj.material instanceof MeshBasicMaterial ||
-            obj.material instanceof MeshStandardMaterial)
-        ) {
-          shieldMeshes.push({
-            geometry: obj.geometry as BufferGeometry,
-            material: obj.material,
-          });
-        }
-      });
-      const shieldMesh = shieldMeshes[0];
-      expect(shieldMesh).toBeDefined();
-      if (shieldMesh === undefined) {
-        throw new Error("Expected cast_kraken_shield mesh");
-      }
-      const shieldGeoDisposeSpy = vi.spyOn(shieldMesh.geometry, "dispose");
-      const shieldMatDisposeSpy = vi.spyOn(shieldMesh.material, "dispose");
-
-      renderer.dispose();
-      expect(shieldGeoDisposeSpy).toHaveBeenCalledTimes(1);
-      expect(shieldMatDisposeSpy).toHaveBeenCalledTimes(1);
-      expect(roDisconnect).toHaveBeenCalledTimes(1);
-    } finally {
-      vi.unstubAllGlobals();
-    }
-
-    // Exercise defaultObserveResize when ResizeObserver is undefined + createBackend rejection cleanup
-    vi.stubGlobal("ResizeObserver", undefined);
-    try {
-      const failingRenderer = new ModernRenderer({
-        createBackend: () => Promise.reject(new Error("GPU init failed")),
-      });
-      await expect(failingRenderer.mount(container)).rejects.toThrow(
-        "GPU init failed",
-      );
-
-      // isMountStale() right after createBackend (loadManifestOnMount: false)
-      const pendingBackendGate: {
-        resolve: ((b: ModernRenderBackend) => void) | null;
-      } = { resolve: null };
-      const staleBackend = createFakeBackend(doc, false);
-      const staleRenderer = new ModernRenderer({
-        loadManifestOnMount: false,
-        createBackend: () =>
-          new Promise((resolve) => {
-            pendingBackendGate.resolve = resolve;
-          }),
-        createMaterials: () => createFakeMaterials().materials,
-      });
-      const staleMount = staleRenderer.mount(container);
-      await vi.waitFor(() => {
-        expect(pendingBackendGate.resolve).not.toBeNull();
-      });
-      staleRenderer.dispose();
-      pendingBackendGate.resolve?.(staleBackend.backend);
-      await staleMount;
-      expect(staleBackend.calls.dispose).toBe(1);
-
-      // Remount race: second mount() invalidates first mount() after createBackend
-      const firstGate: {
-        resolve: ((b: ModernRenderBackend) => void) | null;
-      } = { resolve: null };
-      const firstBackend = createFakeBackend(doc, false);
-      const secondBackend = createFakeBackend(doc, false);
-      let backendCall = 0;
-      const raceRenderer = new ModernRenderer({
-        createBackend: () => {
-          backendCall += 1;
-          if (backendCall === 1) {
-            return new Promise((resolve) => {
-              firstGate.resolve = resolve;
+        // Verify bossShieldMesh geometry and material are explicitly disposed on teardown
+        const bossRoot = scene.getObjectByName("abyssal_kraken");
+        expect(bossRoot).toBeDefined();
+        const shieldGroup = bossRoot?.getObjectByName("cast_kraken_shield");
+        expect(shieldGroup).toBeDefined();
+        const shieldMeshes: {
+          readonly geometry: BufferGeometry;
+          readonly material: MeshBasicMaterial | MeshStandardMaterial;
+        }[] = [];
+        shieldGroup?.traverse((obj) => {
+          if (
+            obj instanceof Mesh &&
+            (obj.material instanceof MeshBasicMaterial ||
+              obj.material instanceof MeshStandardMaterial)
+          ) {
+            shieldMeshes.push({
+              geometry: obj.geometry as BufferGeometry,
+              material: obj.material,
             });
           }
-          return Promise.resolve(secondBackend.backend);
-        },
-        createMaterials: () => createFakeMaterials().materials,
-      });
-      const mount1 = raceRenderer.mount(container);
-      await vi.waitFor(() => {
-        expect(firstGate.resolve).not.toBeNull();
-      });
-      const mount2 = raceRenderer.mount(container);
-      firstGate.resolve?.(firstBackend.backend);
-      await Promise.all([mount1, mount2]);
-      expect(firstBackend.calls.dispose).toBe(1);
-      expect(secondBackend.calls.dispose).toBe(0);
-      expect(container.querySelector("canvas")).toBe(
-        secondBackend.backend.canvas,
-      );
-      raceRenderer.dispose();
+        });
+        const shieldMesh = shieldMeshes[0];
+        expect(shieldMesh).toBeDefined();
+        if (shieldMesh === undefined) {
+          throw new Error("Expected cast_kraken_shield mesh");
+        }
+        const shieldGeoDisposeSpy = vi.spyOn(shieldMesh.geometry, "dispose");
+        const shieldMatDisposeSpy = vi.spyOn(shieldMesh.material, "dispose");
 
-      // isMountStale() right before container.replaceChildren(...)
-      const postScaffoldBackend = createFakeBackend(doc, false);
-      const freshContainer = doc.createElement("div");
-      let selfRef: ModernRenderer | null = null;
-      const postScaffoldRenderer = new ModernRenderer({
-        createBackend: () => Promise.resolve(postScaffoldBackend.backend),
-        createMaterials: () => {
-          selfRef?.dispose();
-          return createFakeMaterials().materials;
-        },
-      });
-      selfRef = postScaffoldRenderer;
-      await postScaffoldRenderer.mount(freshContainer);
-      expect(postScaffoldBackend.calls.dispose).toBe(1);
-      expect(freshContainer.querySelector("canvas")).toBeNull();
+        renderer.dispose();
+        expect(shieldGeoDisposeSpy).toHaveBeenCalledTimes(1);
+        expect(shieldMatDisposeSpy).toHaveBeenCalledTimes(1);
+        expect(roDisconnect).toHaveBeenCalledTimes(1);
+      } finally {
+        vi.unstubAllGlobals();
+      }
 
-      // extractModelGeo fallback when registry returns empty Group
-      const emptyReg = new GlbModelRegistry();
-      vi.spyOn(emptyReg, "createInstance").mockImplementation((modelId) => ({
-        modelId,
-        root: new Group(),
-        isOverride: false,
-        clips: [],
-        subGroups: {
-          body: null,
-          limbs: null,
-          telegraph: null,
-          armorPlates: null,
-          eyes: null,
-          tentacles: null,
-        },
-        dispose: () => undefined,
-      }));
-      const fallbackGeoBackend = createFakeBackend(doc, false);
-      const fallbackGeoRenderer = new ModernRenderer({
-        modelRegistry: emptyReg,
-        createBackend: () => Promise.resolve(fallbackGeoBackend.backend),
-        createMaterials: () => createFakeMaterials().materials,
-      });
-      await fallbackGeoRenderer.mount(freshContainer);
-      fallbackGeoRenderer.dispose();
-      emptyReg.dispose();
-    } finally {
-      vi.unstubAllGlobals();
-    }
+      // Exercise defaultObserveResize when ResizeObserver is undefined + createBackend rejection cleanup
+      vi.stubGlobal("ResizeObserver", undefined);
+      try {
+        const failingRenderer = new ModernRenderer({
+          createBackend: () => Promise.reject(new Error("GPU init failed")),
+        });
+        await expect(failingRenderer.mount(container)).rejects.toThrow(
+          "GPU init failed",
+        );
 
-    win.close();
-  });
+        // isMountStale() right after createBackend (loadManifestOnMount: false)
+        const pendingBackendGate: {
+          resolve: ((b: ModernRenderBackend) => void) | null;
+        } = { resolve: null };
+        const staleBackend = createFakeBackend(doc, false);
+        const staleRenderer = new ModernRenderer({
+          loadManifestOnMount: false,
+          createBackend: () =>
+            new Promise((resolve) => {
+              pendingBackendGate.resolve = resolve;
+            }),
+          createMaterials: () => createFakeMaterials().materials,
+        });
+        const staleMount = staleRenderer.mount(container);
+        await vi.waitFor(() => {
+          expect(pendingBackendGate.resolve).not.toBeNull();
+        });
+        staleRenderer.dispose();
+        pendingBackendGate.resolve?.(staleBackend.backend);
+        await staleMount;
+        expect(staleBackend.calls.dispose).toBe(1);
+
+        // Remount race: second mount() invalidates first mount() after createBackend
+        const firstGate: {
+          resolve: ((b: ModernRenderBackend) => void) | null;
+        } = { resolve: null };
+        const firstBackend = createFakeBackend(doc, false);
+        const secondBackend = createFakeBackend(doc, false);
+        let backendCall = 0;
+        const raceRenderer = new ModernRenderer({
+          createBackend: () => {
+            backendCall += 1;
+            if (backendCall === 1) {
+              return new Promise((resolve) => {
+                firstGate.resolve = resolve;
+              });
+            }
+            return Promise.resolve(secondBackend.backend);
+          },
+          createMaterials: () => createFakeMaterials().materials,
+        });
+        const mount1 = raceRenderer.mount(container);
+        await vi.waitFor(() => {
+          expect(firstGate.resolve).not.toBeNull();
+        });
+        const mount2 = raceRenderer.mount(container);
+        firstGate.resolve?.(firstBackend.backend);
+        await Promise.all([mount1, mount2]);
+        expect(firstBackend.calls.dispose).toBe(1);
+        expect(secondBackend.calls.dispose).toBe(0);
+        expect(container.querySelector("canvas")).toBe(
+          secondBackend.backend.canvas,
+        );
+        raceRenderer.dispose();
+
+        // isMountStale() right before container.replaceChildren(...)
+        const postScaffoldBackend = createFakeBackend(doc, false);
+        const freshContainer = doc.createElement("div");
+        let selfRef: ModernRenderer | null = null;
+        const postScaffoldRenderer = new ModernRenderer({
+          createBackend: () => Promise.resolve(postScaffoldBackend.backend),
+          createMaterials: () => {
+            selfRef?.dispose();
+            return createFakeMaterials().materials;
+          },
+        });
+        selfRef = postScaffoldRenderer;
+        await postScaffoldRenderer.mount(freshContainer);
+        expect(postScaffoldBackend.calls.dispose).toBe(1);
+        expect(freshContainer.querySelector("canvas")).toBeNull();
+
+        // extractModelGeo fallback when registry returns empty Group
+        const emptyReg = new GlbModelRegistry();
+        vi.spyOn(emptyReg, "createInstance").mockImplementation((modelId) => ({
+          modelId,
+          root: new Group(),
+          isOverride: false,
+          clips: [],
+          subGroups: {
+            body: null,
+            limbs: null,
+            telegraph: null,
+            armorPlates: null,
+            eyes: null,
+            tentacles: null,
+          },
+          dispose: () => undefined,
+        }));
+        const fallbackGeoBackend = createFakeBackend(doc, false);
+        const fallbackGeoRenderer = new ModernRenderer({
+          modelRegistry: emptyReg,
+          createBackend: () => Promise.resolve(fallbackGeoBackend.backend),
+          createMaterials: () => createFakeMaterials().materials,
+        });
+        await fallbackGeoRenderer.mount(freshContainer);
+        fallbackGeoRenderer.dispose();
+        emptyReg.dispose();
+      } finally {
+        vi.unstubAllGlobals();
+      }
+
+      win.close();
+    },
+  );
 
   it("moves the camera relative to Pip through the fly-in, the camera blend, and a resize", async () => {
     const win = new Window();

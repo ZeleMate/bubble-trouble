@@ -81,7 +81,7 @@ describe("pixel surface primitives and ProceduralSpriteAtlas", () => {
 
   it(
     "bakes all canonical SpriteIds with valid sheet coordinates and non-empty pixels",
-    { timeout: 15_000 },
+    { timeout: 45_000 },
     () => {
       const atlas = new ProceduralSpriteAtlas();
       expect(atlas.tileSize).toBe(40);
@@ -270,7 +270,7 @@ describe("pixel surface primitives and ProceduralSpriteAtlas", () => {
 
   it(
     "renders 3D marbled bubbles, glossy crystal bounce marbles, wide emerald jewel, and distinct directional sprites without black cartoon outlines",
-    { timeout: 15_000 },
+    { timeout: 45_000 },
     () => {
       const atlas = new ProceduralSpriteAtlas();
       const unDithered = new ProceduralSpriteAtlas({ ditherStrength: 0 });

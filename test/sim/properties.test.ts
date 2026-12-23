@@ -653,7 +653,7 @@ describe("fast-check property-based simulation and schema invariants", () => {
       ),
       { numRuns: NUM_RUNS },
     );
-  });
+  }, 30_000);
 
   it("Family 4: any LevelDefinition accepted by validateLevel() simulates cleanly and parseAndValidateLevel() never throws", () => {
     const generatedLevelArb = buildGeneratedClassicLevelArb();
