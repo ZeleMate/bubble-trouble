@@ -87,17 +87,13 @@ describe("1996 Title Screen 3D artwork and star cursor trail", () => {
 
   it("navigates the 2-column Title menu and steps the star cursor trail cleanly", () => {
     expect(nextTitleFocusIndex(0, "ArrowDown")).toBe(1);
-    expect(nextTitleFocusIndex(2, "ArrowDown")).toBe(6);
-    expect(nextTitleFocusIndex(5, "ArrowDown")).toBe(6);
-    expect(nextTitleFocusIndex(6, "ArrowDown")).toBe(0);
-    expect(nextTitleFocusIndex(0, "ArrowUp")).toBe(6);
-    expect(nextTitleFocusIndex(6, "ArrowUp")).toBe(2);
-    expect(nextTitleFocusIndex(6, "ArrowLeft")).toBe(2);
-    expect(nextTitleFocusIndex(6, "ArrowRight")).toBe(5);
-    expect(nextTitleFocusIndex(1, "ArrowRight")).toBe(4);
-    expect(nextTitleFocusIndex(4, "ArrowLeft")).toBe(1);
+    expect(nextTitleFocusIndex(3, "ArrowDown")).toBe(0);
+    expect(nextTitleFocusIndex(7, "ArrowDown")).toBe(4);
+    expect(nextTitleFocusIndex(0, "ArrowUp")).toBe(3);
+    expect(nextTitleFocusIndex(1, "ArrowRight")).toBe(5);
+    expect(nextTitleFocusIndex(5, "ArrowLeft")).toBe(1);
     expect(nextTitleFocusIndex(3, "Home")).toBe(0);
-    expect(nextTitleFocusIndex(1, "End")).toBe(6);
+    expect(nextTitleFocusIndex(1, "End")).toBe(7);
     expect(nextTitleFocusIndex(0, "Space")).toBeNull();
 
     // Pointer movement spawns stars every >= 10 px, capped at TITLE_TRAIL_MAX_STARS

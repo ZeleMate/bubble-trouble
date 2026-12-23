@@ -42,6 +42,7 @@ export interface HostEnvironment {
   readonly matchReducedMotion: () => boolean;
   readonly windowTarget: HostWindowTarget | null;
   readonly downloadReplay: (filename: string, json: string) => void;
+  readonly now: () => number;
 }
 
 function matchReducedMotion(): boolean {
@@ -124,5 +125,6 @@ export function resolveHostEnvironment(
       }),
     matchReducedMotion: overrides.matchReducedMotion ?? matchReducedMotion,
     downloadReplay: overrides.downloadReplay ?? downloadReplay,
+    now: overrides.now ?? (() => Date.now()),
   };
 }

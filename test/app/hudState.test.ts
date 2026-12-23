@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { createDailyReef } from "../../src/app/dailyLevels.js";
 import {
   HIGH_SCORE_STORAGE_KEY,
   deriveHudSnapshot,
@@ -49,6 +50,37 @@ describe("HUD state helpers and high-score persistence", () => {
     expect(readHighScore(brokenStorage)).toBe(0);
     expect(writeHighScore(100, brokenStorage)).toBe(100);
     expect(writeHighScore(Number.NaN, null)).toBe(0);
+  });
+
+  it("tells how a Daily Reef went", () => {
+    const { levels, seed } = createDailyReef("2026-12-23");
+    const base = createInitialRunState(levels, { mode: "classic", seed });
+    const banner = (
+      phase: RunState["phase"],
+      daily: { bestScore: number | null; streak: number } | null,
+    ): string[] => {
+      const hud = deriveHudSnapshot({ ...base, phase, score: 9000 }, 0, {
+        paused: false,
+        muted: false,
+        daily,
+      });
+      expect(hud.actLabel).toBe("DAILY REEF");
+      return [hud.banner.title, hud.banner.subtitle];
+    };
+    expect(banner("run_won", { bestScore: 8000, streak: 3 })).toEqual([
+      "DAILY REEF CLEAR!",
+      "SCORE 9,000 · NEW BEST! · 3 DAYS IN A ROW",
+    ]);
+    expect(banner("run_won", { bestScore: null, streak: 1 })[1]).toBe(
+      "SCORE 9,000",
+    );
+    expect(banner("game_over", { bestScore: 9500, streak: 3 })).toEqual([
+      "GAME OVER",
+      "SCORE 9,000 · TODAY'S BEST 9,500",
+    ]);
+    // An Agent or a Replay played it.
+    expect(banner("run_won", null)[1]).toBe("FINAL SCORE 9,000");
+    expect(banner("game_over", null)[1]).toBe("SCORE 9,000");
   });
 
   it("shows the Medals of a Level at its start, at its end and while paused", () => {

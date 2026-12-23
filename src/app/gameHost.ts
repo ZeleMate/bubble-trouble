@@ -66,6 +66,8 @@ import {
   audibleShotEvents,
 } from "./levelShot.js";
 import { GhostRuns } from "./ghostRuns.js";
+import { createDailyReef, reefDateOf, type DailyReef } from "./dailyLevels.js";
+import { DailyRecords, reefDateAt, type DailyStanding } from "./dailyReef.js";
 import { ReachedLevels, deriveLevelBoard } from "./levelBoard.js";
 import { MedalCase } from "./medals.js";
 import { deriveReefRadarSnapshot } from "./reefRadar.js";
@@ -196,6 +198,7 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
   const medalCase = new MedalCase(env.storage);
   const ghostRuns = new GhostRuns(env.storage);
   const reachedLevels = new ReachedLevels(env.storage);
+  const dailyRecords = new DailyRecords(env.storage);
 
   let started = false;
   let disposed = false;
@@ -206,6 +209,12 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
     config.initialMode ?? config.levels?.[0]?.mode ?? "classic";
   /** Where a new Run starts: the Level that the player picked last. */
   let startLevelIndex = 0;
+  /** Set while the Run is one of a Daily Reef and not of the mode's own Levels. */
+  let dailyReef: DailyReef | null = null;
+  /** How the player stood when this Run of the Daily Reef ended. */
+  let dailyResult: DailyStanding | null = null;
+  /** The day that the menu and the Level Board were filled in for. */
+  let boardDate = "";
   /** No Agent and no Replay has had a hand in this Run so far. */
   let drivenByPlayer = true;
   let runCount = 0;
@@ -264,6 +273,11 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
 
   const activeController = (): InputController =>
     replay.controller ?? (agent.inControl ? agent.adapter : keyboard);
+
+  const runLevels = (): readonly LevelDefinition[] =>
+    dailyReef?.levels ?? levels[currentMode];
+
+  const today = (): string => reefDateAt(env.now());
 
   const isPlayerDriving = (): boolean => !replay.active && !agent.inControl;
 
@@ -333,11 +347,13 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
         agentModel: agent.telemetry.model,
         medals: medalCase.view(currState, isPlayerDriving()),
         levelTime: ghostRuns.timeOf(currState, isPlayerDriving()),
+        daily: dailyResult,
       }),
     );
   };
 
   const syncLevelBoard = (): void => {
+    boardDate = today();
     shell.updateLevelBoard(
       deriveLevelBoard(
         levels,
@@ -347,6 +363,7 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
           bestTicksOf: (id) => ghostRuns.bestTicksOf(id),
         },
         titleScreenVisible ? null : currState.levelId,
+        dailyRecords.standingOn(boardDate),
       ),
     );
   };
@@ -504,6 +521,7 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
   const showNewRun = (initialState: RunState): void => {
     setTitleScreenVisible(false);
     drivenByPlayer = true;
+    dailyResult = null;
     prevState = initialState;
     currState = initialState;
     hitStopRemainingFrames = 0;
@@ -519,9 +537,14 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
     resetShots();
     replay.beginLiveRun();
     runCount += 1;
-    activeSeed = nextSeed ?? (baseSeed + runCount) >>> 0;
+    if (dailyReef !== null) {
+      // It may be past midnight by now.
+      dailyReef = createDailyReef(today());
+    }
+    // Everyone meets the same Enemies in the reef of the day.
+    activeSeed = nextSeed ?? dailyReef?.seed ?? (baseSeed + runCount) >>> 0;
     showNewRun(
-      createInitialRunState(levels[currentMode], {
+      createInitialRunState(runLevels(), {
         mode: currentMode,
         seed: activeSeed,
         startLevelIndex,
@@ -537,14 +560,24 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
     if (levels[mode][levelIndex] !== undefined) {
       agent.release();
       currentMode = mode;
+      dailyReef = null;
       startLevelIndex = levelIndex;
       restartRun();
     }
   };
 
+  const startDailyReef = (): void => {
+    agent.release();
+    currentMode = "classic";
+    dailyReef = createDailyReef(today());
+    startLevelIndex = 0;
+    restartRun();
+  };
+
   const setMode = (mode: GameMode, nextSeed?: number): void => {
     if (!disposed) {
       currentMode = mode;
+      dailyReef = null;
       startLevelIndex = 0;
       restartRun(nextSeed);
     }
@@ -557,6 +590,7 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
     if (
       untouched &&
       currentMode === mode &&
+      dailyReef === null &&
       currState.levelIndex === 0 &&
       !replay.active
     ) {
@@ -613,7 +647,7 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
 
   const exportReplay = (): ExportedReplayResult => {
     const exported = replay.export({
-      levels: levels[currentMode],
+      levels: runLevels(),
       startLevelIndex,
       mode: currentMode,
       seed: activeSeed,
@@ -627,17 +661,23 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
     if (disposed) {
       return { ok: false, error: "Game host is disposed." };
     }
-    const loaded = replay.load(json, (mode) => levels[mode]);
+    let loadedReef: DailyReef | null = null;
+    const loaded = replay.load(json, ({ levelId, mode }) => {
+      const date = reefDateOf(levelId);
+      loadedReef = date === null ? null : createDailyReef(date);
+      return loadedReef?.levels ?? levels[mode];
+    });
     if (!loaded.ok) {
       syncReplayUi();
       return loaded;
     }
     resetShots();
     agent.release();
-    if (currentMode !== loaded.replay.mode) {
-      currentMode = loaded.replay.mode;
+    if (currentMode !== loaded.replay.mode || dailyReef !== loadedReef) {
       startLevelIndex = 0;
     }
+    currentMode = loaded.replay.mode;
+    dailyReef = loadedReef;
     showNewRun(loaded.initialState);
     slot.render(stillFrame());
     syncPresentation();
@@ -826,6 +866,7 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
       syncLevelBoard();
       shell.setLevelBoardOpen(true);
     }),
+    onStartDaily: onGesture(startDailyReef),
     onStartLevel: onGesture(startLevel),
     onTitleStartClassic: onGesture(() => {
       startFromTitle("classic");
@@ -962,6 +1003,10 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
 
   const stepTitleFrame = (): void => {
     clock.reset();
+    if (boardDate !== today()) {
+      // Midnight: the menu has a new reef to offer.
+      syncLevelBoard();
+    }
     shell.stepTitleAnimation();
     if (slot.kind === "modern") {
       // The reef lives on behind the menu. The simulation stays where it is.
@@ -1021,8 +1066,20 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
       medalCase.observe(currState, stepped, isPlayerDriving());
       ghostRuns.observe(currState, stepped, isPlayerDriving());
       drivenByPlayer &&= isPlayerDriving();
-      if (drivenByPlayer) {
+      if (drivenByPlayer && dailyReef === null) {
         reachedLevels.add(stepped.state.levelId);
+      } else if (
+        drivenByPlayer &&
+        dailyReef !== null &&
+        !isRunOver(currState) &&
+        isRunOver(stepped.state)
+      ) {
+        dailyResult = dailyRecords.finish(
+          dailyReef.date,
+          stepped.state.score,
+          stepped.state.phase === "run_won",
+          today(),
+        );
       }
       callouts.push(
         ...calloutWatcher.observe(currState, stepped.state, stepped.events),
