@@ -11,22 +11,24 @@ import {
   type RendererOptions,
   type ResolvedRendererOptions,
 } from "../renderer.js";
+import { planRetroScene } from "./animationPlanner.js";
 import {
   INITIAL_RETRO_VFX_STATE,
   advanceVfxState,
-  krakenSpriteId,
-  planRetroScene,
-  type BouncePipOverlay,
-  type PlannedAmbientBubbleDraw,
-  type PlannedBossDraw,
-  type PlannedCaptureFlashDraw,
-  type PlannedFloorHighlight,
-  type PlannedScatterStarDraw,
-  type PlannedScorePopupDraw,
-  type PlannedSpriteDraw,
-  type PlannedStarburstDraw,
   type RetroVfxState,
-} from "./animationPlanner.js";
+} from "./retroEffects.js";
+import { krakenSpriteId } from "./scene/planKraken.js";
+import type {
+  BouncePipOverlay,
+  PlannedAmbientBubbleDraw,
+  PlannedBossDraw,
+  PlannedCaptureFlashDraw,
+  PlannedFloorHighlight,
+  PlannedScatterStarDraw,
+  PlannedScorePopupDraw,
+  PlannedSpriteDraw,
+  PlannedStarburstDraw,
+} from "./scene/plannedDraws.js";
 import {
   HUD_DIVIDER_Y,
   LOGICAL_CANVAS_HEIGHT,

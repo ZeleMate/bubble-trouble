@@ -1,4 +1,4 @@
-import { planRisingAirBubbles } from "../render/retro/animationPlanner.js";
+import { planRisingAirBubbles } from "../render/retro/scene/planEffects.js";
 import {
   LOGICAL_CANVAS_HEIGHT,
   LOGICAL_CANVAS_WIDTH,
