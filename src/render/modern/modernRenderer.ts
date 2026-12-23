@@ -505,7 +505,7 @@ export class ModernRenderer implements Renderer {
   private actorContactShadowInstanced: InstancedMesh | null = null;
   private telegraphInstanced: InstancedMesh | null = null;
   private aimThreadMesh: Mesh | null = null;
-  private aimRibbon = new AimRibbon();
+  private aimRibbon: AimRibbon | null = null;
   private aimRipples: InstancedMesh | null = null;
   private calderaRiftMesh: Mesh | null = null;
   private calderaRimMesh: Mesh | null = null;
@@ -1037,8 +1037,9 @@ export class ModernRenderer implements Renderer {
       false,
       "instanced_telegraphs",
     );
-    this.aimRibbon = new AimRibbon();
-    const aimThreadMesh = new Mesh(this.aimRibbon.geometry, mats.aimThread);
+    const aimRibbon = new AimRibbon();
+    this.aimRibbon = aimRibbon;
+    const aimThreadMesh = new Mesh(aimRibbon.geometry, mats.aimThread);
     aimThreadMesh.name = "vfx_push_aim_thread";
     aimThreadMesh.visible = false;
     aimThreadMesh.frustumCulled = false;
@@ -2566,7 +2567,7 @@ export class ModernRenderer implements Renderer {
     this.materials?.setAimTint(
       fuses ? "fusion" : path.bounces ? "bounce" : "plain",
     );
-    this.aimRibbon.lay(path);
+    this.aimRibbon?.lay(path);
     for (const tile of fuses ? path.fusion : path.out.slice(-1)) {
       const { x, y, z } = arenaTileToWorld(tile.x, tile.y, 0.034);
       const scale = fuses ? 1.25 : 1;
@@ -4340,6 +4341,8 @@ export class ModernRenderer implements Renderer {
     this.actorContactShadowInstanced = null;
     this.telegraphInstanced = null;
     this.aimThreadMesh = null;
+    this.aimRibbon?.dispose();
+    this.aimRibbon = null;
     this.aimRipples?.dispose();
     this.aimRipples = null;
     this.calderaRiftMesh = null;
