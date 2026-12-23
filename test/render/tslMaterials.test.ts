@@ -1,4 +1,11 @@
-import { Color, FrontSide, Vector3, Vector4 } from "three";
+import {
+  Color,
+  DataTexture,
+  FrontSide,
+  Vector2,
+  Vector3,
+  Vector4,
+} from "three";
 import {
   instanceIndex,
   normalView,
@@ -15,6 +22,10 @@ import {
   resolveQualityPreset,
 } from "../../src/render/modern/palette3d.js";
 import { createProceduralPbrTextureSet } from "../../src/render/modern/proceduralTextures.js";
+import {
+  RIPPLE_COLS,
+  RIPPLE_ROWS,
+} from "../../src/render/modern/rippleField.js";
 import { createSharedTslMaterials } from "../../src/render/modern/tslMaterials.js";
 
 type Value = number | readonly number[];
@@ -32,6 +43,7 @@ interface GraphNode {
   readonly aNode?: unknown;
   readonly bNode?: unknown;
   readonly cNode?: unknown;
+  readonly uvNode?: unknown;
 }
 
 function scalar(value: Value): number {
@@ -91,8 +103,26 @@ function evaluate(raw: unknown, inputs: Inputs): Value {
     if (node.value instanceof Color) {
       return node.value.toArray();
     }
-    if (node.value instanceof Vector3 || node.value instanceof Vector4) {
+    if (
+      node.value instanceof Vector2 ||
+      node.value instanceof Vector3 ||
+      node.value instanceof Vector4
+    ) {
       return node.value.toArray();
+    }
+  }
+  if (node.type === "TextureNode" && node.value instanceof DataTexture) {
+    const { data, width, height } = node.value.image as {
+      readonly data: Uint8Array;
+      readonly width: number;
+      readonly height: number;
+    };
+    const at = evaluate(node.uvNode, inputs);
+    if (typeof at !== "number") {
+      const col = Math.floor((at[0] ?? NaN) * width);
+      const row = Math.floor((at[1] ?? NaN) * height);
+      const start = (row * width + col) * 4;
+      return Array.from(data.subarray(start, start + 4), (byte) => byte / 255);
     }
   }
   if (node.type === "SplitNode" && node.components !== undefined) {
@@ -145,7 +175,18 @@ function evaluate(raw: unknown, inputs: Inputs): Value {
     }
     const apply = FUNCTIONS[node.method ?? ""];
     if (apply !== undefined) {
-      return apply(...operands.map(scalar));
+      const size = Math.max(
+        ...operands.map((x) => (typeof x === "number" ? 0 : x.length)),
+      );
+      return size === 0
+        ? apply(...operands.map(scalar))
+        : Array.from({ length: size }, (_, i) =>
+            apply(
+              ...operands.map((x) =>
+                typeof x === "number" ? x : (x[i] ?? NaN),
+              ),
+            ),
+          );
     }
   }
   throw new Error(
@@ -351,6 +392,26 @@ describe("createSharedTslMaterials stone, reef and effects", () => {
     expect(glowAt(0)).toBeLessThan(0.001);
     materials.setReefPulses([]);
     expect(glowAt(4)).toBe(0);
+    materials.dispose();
+  });
+
+  it("lets the Arena stone glint under a crest, but not under flat water", () => {
+    const materials = createSharedTslMaterials(PALETTE, HIGH);
+    const glintAt = (height: number): number => {
+      const glow = evaluate(
+        materials.reefCausticsFloor.emissiveNode,
+        new Map<unknown, Value>([[positionWorld, [2, height, 1]]]),
+      );
+      return typeof glow === "number" ? glow : Math.max(...glow);
+    };
+    expect(glintAt(0)).toBe(0);
+    const water = new Uint8Array(RIPPLE_COLS * RIPPLE_ROWS * 4);
+    materials.setRipples(water.fill(220));
+    expect(glintAt(0)).toBeGreaterThan(0.05);
+    // What stands on the floor stays clean.
+    expect(glintAt(0.5)).toBe(0);
+    materials.setRipples(water.fill(40));
+    expect(glintAt(0)).toBe(0);
     materials.dispose();
   });
 
