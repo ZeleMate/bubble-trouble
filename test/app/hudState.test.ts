@@ -111,11 +111,13 @@ describe("HUD state helpers and high-score persistence", () => {
       phase: RunState["phase"],
       ticks: number | null,
       bestTicks: number | null,
+      agentTicks: number | null = null,
     ): string =>
       deriveHudSnapshot({ ...base, phase }, 0, {
         paused: false,
         muted: false,
         levelTime: { ticks, bestTicks },
+        agentTicks,
       }).banner.subtitle;
     expect(subtitle("ready", null, null)).toBe("READY!");
     expect(subtitle("ready", null, 1260)).toBe("READY! · BEST 21.0 S");
@@ -125,6 +127,17 @@ describe("HUD state helpers and high-score persistence", () => {
     );
     expect(subtitle("level_clear", 1200, 1260)).toBe(
       "SCORE 0 · 20.0 S · NEW BEST!",
+    );
+    // The Agent has cleared the Level too.
+    expect(subtitle("ready", null, null, 900)).toBe("READY! · AGENT 15.0 S");
+    expect(subtitle("ready", null, 1260, 900)).toBe(
+      "READY! · BEST 21.0 S · AGENT 15.0 S",
+    );
+    expect(subtitle("level_clear", 1200, 1260, 900)).toBe(
+      "SCORE 0 · 20.0 S · NEW BEST! · AGENT 15.0 S",
+    );
+    expect(subtitle("level_clear", 840, null, 900)).toBe(
+      "SCORE 0 · 14.0 S · AGENT BEATEN!",
     );
   });
 

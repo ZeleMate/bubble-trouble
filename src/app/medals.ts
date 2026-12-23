@@ -114,7 +114,7 @@ export class MedalCase {
     { state, events }: StepResult,
     byPlayer: boolean,
   ): void {
-    const { playerOnly, notes: level } = this.levels.step(before, byPlayer);
+    const { counts, notes: level } = this.levels.step(before, byPlayer);
     const { explosions } = state.arena;
     if (explosions.length === 0) {
       level.blastKills = 0;
@@ -131,7 +131,7 @@ export class MedalCase {
         }
         level.double ||=
           Math.max(event.comboCount, level.blastKills) >= DOUBLE_ENEMIES;
-      } else if (event.type === "levelCleared" && playerOnly) {
+      } else if (event.type === "levelCleared" && counts) {
         this.award(level, before);
       }
     }
@@ -140,7 +140,7 @@ export class MedalCase {
   /** The Medals of the current Level, or none if this Level can't win any. */
   view(state: Readonly<RunState>, byPlayer: boolean): readonly MedalView[] {
     const current = this.levels.at(state);
-    if (!byPlayer || current?.playerOnly === false) {
+    if (!byPlayer || current?.counts === false) {
       return [];
     }
     const held = this.medals.get(state.levelId);

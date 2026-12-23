@@ -79,7 +79,7 @@ A **Run** through three new **Levels** that change every day and are the same fo
 _Avoid_: Daily challenge, seed of the day
 
 **Ghost**:
-A see-through **Pip** that swims the player's fastest clear of a **Level** again, to race against. It touches nothing, and only the player's own **Runs** leave one.
+A see-through **Pip** that swims the fastest clear of a **Level** again, to race against: the player's own, or the **Agent**'s in green. It touches nothing, and a **Replay** never leaves one.
 _Avoid_: Shadow, Replay
 
 **Bubble**:

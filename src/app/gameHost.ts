@@ -65,7 +65,7 @@ import {
   LevelShotRecorder,
   audibleShotEvents,
 } from "./levelShot.js";
-import { GhostRuns } from "./ghostRuns.js";
+import { AGENT_GHOSTS_STORAGE_KEY, GhostRuns } from "./ghostRuns.js";
 import { createDailyReef, reefDateOf, type DailyReef } from "./dailyLevels.js";
 import { DailyRecords, reefDateAt, type DailyStanding } from "./dailyReef.js";
 import { ReachedLevels, deriveLevelBoard } from "./levelBoard.js";
@@ -197,6 +197,7 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
   const calloutWatcher = new CalloutWatcher();
   const medalCase = new MedalCase(env.storage);
   const ghostRuns = new GhostRuns(env.storage);
+  const agentRuns = new GhostRuns(env.storage, AGENT_GHOSTS_STORAGE_KEY);
   const reachedLevels = new ReachedLevels(env.storage);
   const dailyRecords = new DailyRecords(env.storage);
 
@@ -248,7 +249,7 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
     cameraMode: DEFAULT_RENDERER_OPTIONS.cameraMode,
     quality: DEFAULT_RENDERER_OPTIONS.quality,
     showRadar: true,
-    showGhost: true,
+    ghost: "best",
   };
   let audioSettings: AudioSettings = resolveAudioSettings({
     ...DEFAULT_AUDIO_SETTINGS,
@@ -315,11 +316,23 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
 
   /** The ghost to race, for a picture between the last two Ticks. */
   const ghostCue = (alpha: number): { ghost?: GhostPip } => {
-    const ghost =
-      (uiSettings.showGhost ?? true)
-        ? ghostRuns.ghostAt(currState, alpha, isPlayerDriving())
-        : null;
-    return ghost === null ? {} : { ghost };
+    const choice = uiSettings.ghost ?? "best";
+    if (choice === "off") {
+      return {};
+    }
+    const chosen = choice === "agent" ? agentRuns : ghostRuns;
+    const other = choice === "agent" ? ghostRuns : agentRuns;
+    const opponent =
+      chosen.bestTicksOf(currState.levelId) === null ? other : chosen;
+    const ghost = ghostRuns.ghostAt(
+      currState,
+      alpha,
+      isPlayerDriving(),
+      opponent,
+    );
+    return ghost === null
+      ? {}
+      : { ghost: { ...ghost, byAgent: opponent === agentRuns } };
   };
 
   /** The current state as a picture without motion. */
@@ -347,6 +360,7 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
         agentModel: agent.telemetry.model,
         medals: medalCase.view(currState, isPlayerDriving()),
         levelTime: ghostRuns.timeOf(currState, isPlayerDriving()),
+        agentTicks: agentRuns.bestTicksOf(currState.levelId),
         daily: dailyResult,
       }),
     );
@@ -729,7 +743,7 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
     shell.updateSettings(uiSettings);
     syncRadar();
     if (
-      patch.showGhost !== undefined &&
+      patch.ghost !== undefined &&
       paused &&
       shotPlayer === null &&
       !titleScreenVisible
@@ -1065,6 +1079,7 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
       shotRecorder.record(currState, polled.intent, stepped);
       medalCase.observe(currState, stepped, isPlayerDriving());
       ghostRuns.observe(currState, stepped, isPlayerDriving());
+      agentRuns.observe(currState, stepped, !replay.active && agent.inControl);
       drivenByPlayer &&= isPlayerDriving();
       if (drivenByPlayer && dailyReef === null) {
         reachedLevels.add(stepped.state.levelId);

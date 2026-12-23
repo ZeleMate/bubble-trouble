@@ -29,6 +29,11 @@ export interface PlannedSpriteDraw {
   readonly rotationRad?: number;
 }
 
+/** The ghost of a best Run, with a ring around the one of the Agent. */
+export interface PlannedGhostDraw extends PlannedSpriteDraw {
+  readonly ring: { readonly color: string; readonly alpha: number } | null;
+}
+
 /** Planned floor highlight rectangle (dynamite blast warning, enemy telegraph, or tentacle lane). */
 export interface PlannedFloorHighlight {
   readonly kind:
@@ -143,7 +148,7 @@ export interface RetroScenePlan {
   readonly inkTraps: readonly PlannedSpriteDraw[];
   readonly pip: PlannedPipDraw;
   /** The best Run of the Level, see-through and under everything that matters. */
-  readonly ghost: PlannedSpriteDraw | null;
+  readonly ghost: PlannedGhostDraw | null;
   readonly drifters: readonly PlannedSpriteDraw[];
   readonly tentacles: readonly PlannedSpriteDraw[];
   readonly explosions: readonly PlannedSpriteDraw[];

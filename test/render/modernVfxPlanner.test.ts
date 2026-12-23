@@ -76,7 +76,7 @@ function createFakeMaterials(): {
   mirror: { peak: number };
   /** The colour of the way of a pushed Bubble. */
   aim: { tint: AimTint | null };
-  ghost: { opacity: number };
+  ghost: { opacity: number; byAgent: boolean };
   /** Materials of characters that bring their own light. */
   lit: Set<Material>;
   materials: SharedTslMaterials;
@@ -90,7 +90,7 @@ function createFakeMaterials(): {
   const mirror = { peak: 0 };
   const lit = new Set<Material>();
   const aim: { tint: AimTint | null } = { tint: null };
-  const ghost = { opacity: 0 };
+  const ghost = { opacity: 0, byAgent: false };
   const bubbleTiers = {
     0: new MeshPhysicalMaterial({
       color: "#E8F7FF",
@@ -189,8 +189,9 @@ function createFakeMaterials(): {
     setAimTint: (tint) => {
       aim.tint = tint;
     },
-    setGhost: (opacity) => {
+    setGhost: (opacity, _sway, _phase, byAgent) => {
       ghost.opacity = opacity;
+      ghost.byAgent = byAgent;
     },
     setReefPulses: () => undefined,
     setRipples: () => {
@@ -3041,13 +3042,20 @@ describe("Modern 3D VFX planner and ModernRenderer", () => {
         currState,
         alpha: 0,
         events: [],
-        ghost: { x: 9, y: 5, facing: "left", moving: true, opacity: 0.5 },
+        ghost: {
+          x: 9,
+          y: 5,
+          facing: "left",
+          moving: true,
+          opacity: 0.5,
+          byAgent: true,
+        },
       });
       const ghost = scene?.getObjectByName("ghost_pip");
       expect(ghost?.visible).toBe(true);
       expect(ghost?.position.x).toBeCloseTo(arenaTileToWorld(9, 5, 0).x);
       expect(ghost?.rotation.y).toBeCloseTo(yawForCardinalDir("left"));
-      expect(fakeMats.ghost.opacity).toBe(0.5);
+      expect(fakeMats.ghost).toEqual({ opacity: 0.5, byAgent: true });
 
       expect(aimThread?.visible).toBe(true);
       if (!(aimRipple instanceof InstancedMesh)) {

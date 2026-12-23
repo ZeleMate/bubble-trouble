@@ -2428,8 +2428,8 @@ describe("createGameHost", () => {
         agentTransport: new MockAgentTransport({
           responses: [
             {
-              thought: "Wait",
-              actions: [{ action: "wait", dir: "none", amount: 1 }],
+              thought: "Push",
+              actions: [{ action: "push", dir: "right", amount: 1 }],
             },
           ],
         }),
@@ -2552,10 +2552,10 @@ describe("createGameHost", () => {
       away();
       expect(ghosts()).toBeGreaterThan(5);
 
-      const toggle = mustInput(t.container, '[data-testid="setting-ghost"]');
-      const show = (checked: boolean): void => {
-        toggle.checked = checked;
-        toggle.dispatchEvent(new Event("change"));
+      const choice = mustSelect(t.container, '[data-testid="setting-ghost"]');
+      const show = (shown: boolean): void => {
+        choice.value = shown ? "best" : "off";
+        choice.dispatchEvent(new Event("change"));
       };
       const ghostShown = (): boolean =>
         t.fake.frames.at(-1)?.ghost !== undefined;
@@ -2667,6 +2667,84 @@ describe("createGameHost", () => {
       t.host.setMode("classic");
       expect(t.host.getState().levelIndex).toBe(0);
       t.container.remove();
+      t.host.dispose();
+    });
+
+    it("races the Agent's best Run, and says who was faster", async () => {
+      const store = new Map<string, string>();
+      const t = await setUp("retro", LEVELS, {
+        getItem: (key) => store.get(key) ?? null,
+        setItem: (key, value) => {
+          store.set(key, value);
+        },
+      });
+      const subtitle = (): string =>
+        mustEl(t.container, ".mac-banner-subtitle").textContent;
+      const ghost = () => t.fake.frames.at(-1)?.ghost;
+      const choose = (value: string): void => {
+        const choice = mustSelect(t.container, '[data-testid="setting-ghost"]');
+        choice.value = value;
+        choice.dispatchEvent(new Event("change"));
+      };
+      const untilClear = async (): Promise<void> => {
+        for (
+          let i = 0;
+          i < 200 && t.host.getState().phase !== "level_clear";
+          i += 1
+        ) {
+          t.step();
+          await Promise.resolve();
+        }
+        expect(t.host.getState().phase).toBe("level_clear");
+      };
+      const away = (): void => {
+        t.fakeWin.emitKey("keydown", { code: "ArrowUp" });
+        t.step(30);
+        t.fakeWin.emitKey("keyup", { code: "ArrowUp" });
+      };
+
+      mustButton(t.container, '[data-testid="agent-start"]').click();
+      await untilClear();
+      expect(store.has("tide_poppers_agent_ghosts_v1")).toBe(true);
+      expect(store.has("tide_poppers_ghosts_v1")).toBe(false);
+      // The Agent races nobody, and its banner compares nothing.
+      expect(t.fake.frames.some((frame) => frame.ghost !== undefined)).toBe(
+        false,
+      );
+      expect(subtitle()).toMatch(/^SCORE [\d,]+$/);
+
+      // Without a best Run of their own the player meets the Agent's.
+      mustButton(t.container, '[data-testid="agent-takeover"]').click();
+      t.host.restartRun(1);
+      away();
+      expect(ghost()?.byAgent).toBe(true);
+      t.host.restartRun(1);
+      t.step(90);
+      t.push();
+      await untilClear();
+      t.step();
+      const secondsIn = (key: string): string => {
+        const { levels } = JSON.parse(store.get(key) ?? "") as {
+          levels: Record<string, { ticks: number }>;
+        };
+        return ((Object.values(levels)[0]?.ticks ?? 0) / 60).toFixed(1);
+      };
+      const agentTime = secondsIn("tide_poppers_agent_ghosts_v1");
+      const ownTime = secondsIn("tide_poppers_ghosts_v1");
+      expect(Number(ownTime)).toBeGreaterThan(Number(agentTime) + 0.5);
+      expect(subtitle()).toMatch(
+        new RegExp(`· ${ownTime} S · AGENT ${agentTime} S$`),
+      );
+
+      t.host.restartRun(1);
+      away();
+      expect(ghost()?.byAgent).toBe(false);
+      choose("agent");
+      t.step();
+      expect(ghost()?.byAgent).toBe(true);
+      choose("off");
+      t.step();
+      expect(ghost()).toBeUndefined();
       t.host.dispose();
     });
 

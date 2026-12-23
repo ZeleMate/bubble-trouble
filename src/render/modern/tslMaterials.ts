@@ -111,6 +111,17 @@ export type TslMaterialFamilyId =
 /** A plain way, one that comes back from the wall, and one that ends in a Jewel fusion. */
 export type AimTint = "plain" | "bounce" | "fusion";
 
+/** Blue for the player's own ghost, and the green of an old terminal for the Agent's. */
+const GHOST_TINTS: Readonly<
+  Record<
+    "player" | "agent",
+    Readonly<Record<"body" | "rim", readonly [number, number, number]>>
+  >
+> = {
+  player: { body: [0.06, 0.36, 1], rim: [0.62, 0.92, 1] },
+  agent: { body: [0.03, 0.62, 0.12], rim: [0.7, 1, 0.55] },
+};
+
 const AIM_TINTS: Readonly<Record<AimTint, readonly [number, number, number]>> =
   {
     plain: [0.42, 0.95, 1],
@@ -178,8 +189,13 @@ export interface SharedTslMaterials {
   setCameraRayTargets(camPos: Vec3Tuple, pipPos: Vec3Tuple): void;
   /** The colour of the way that a pushed Bubble will take. */
   setAimTint(tint: AimTint): void;
-  /** How visible the ghost is, how far its tail swings and where in the swing it is. */
-  setGhost(opacity: number, sway: number, phase: number): void;
+  /** Whose ghost it is, how visible it is, how far its tail swings and where in the swing it is. */
+  setGhost(
+    opacity: number,
+    sway: number,
+    phase: number,
+    byAgent: boolean,
+  ): void;
   /** Waves of light that run over the Arena and through the reef. */
   setReefPulses(pulses: readonly PlannedReefPulse[]): void;
   /** Show a new state of the water over the Arena, as `RippleField` paints it. */
@@ -1252,11 +1268,13 @@ export function createSharedTslMaterials(
     .mul(threadFlow)
     .mul(0.72);
 
-  // 9b. Ghost Pip: see-through blue light. An unseen copy fills the depth first, so that only
+  // 9b. Ghost Pip: see-through light, blue or green. An unseen copy fills the depth first, so that only
   // the front of the body shows and not every part inside it.
   const uGhostOpacity = uniform(0);
   const uGhostSway = uniform(0);
   const uGhostPhase = uniform(0);
+  const uGhostBody = uniform(new Color(...GHOST_TINTS.player.body));
+  const uGhostRim = uniform(new Color(...GHOST_TINTS.player.rim));
   // The back half swings from side to side, like the tail of the real one.
   const ghostPosition = positionLocal.add(
     vec3(
@@ -1292,15 +1310,11 @@ export function createSharedTslMaterials(
   );
   const ghostShade = attribute("ghostShade", "float");
   const ghostTint = mix(
-    mix(
-      vec3(0.005, 0.01, 0.06),
-      vec3(0.06, 0.36, 1),
-      smoothstep(0.2, 0.55, ghostShade),
-    ),
+    mix(vec3(0.005, 0.01, 0.06), uGhostBody, smoothstep(0.2, 0.55, ghostShade)),
     vec3(0.9, 0.98, 1),
     smoothstep(0.8, 1, ghostShade),
   );
-  ghostPip.colorNode = mix(ghostTint, vec3(0.62, 0.92, 1), ghostRim.mul(0.8));
+  ghostPip.colorNode = mix(ghostTint, uGhostRim, ghostRim.mul(0.8));
   ghostPip.opacityNode = ghostRim.mul(0.25).add(0.6).mul(uGhostOpacity);
 
   const aimTargetRipple = new MeshBasicNodeMaterial({
@@ -1558,7 +1572,10 @@ export function createSharedTslMaterials(
     setAimTint(tint) {
       uAimTint.value.setRGB(...AIM_TINTS[tint]);
     },
-    setGhost(opacity, sway, phase) {
+    setGhost(opacity, sway, phase, byAgent) {
+      const { body, rim } = GHOST_TINTS[byAgent ? "agent" : "player"];
+      uGhostBody.value.setRGB(...body);
+      uGhostRim.value.setRGB(...rim);
       uGhostOpacity.value = opacity;
       uGhostSway.value = sway;
       uGhostPhase.value = phase;

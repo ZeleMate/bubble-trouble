@@ -688,13 +688,13 @@ describe("Borderless Retro shell and slim outer utility bar", () => {
     expect(callbacks.onChangeSettings).toHaveBeenCalledWith({
       showRadar: false,
     });
-    const ghostInput = mustInput(container, '[data-testid="setting-ghost"]');
-    expect(ghostInput.checked).toBe(true);
+    const ghostInput = mustSelect(container, '[data-testid="setting-ghost"]');
+    expect(ghostInput.value).toBe("best");
     ghostInput.dispatchEvent(new Event("pointerdown"));
-    ghostInput.checked = false;
+    ghostInput.value = "agent";
     ghostInput.dispatchEvent(new Event("change"));
     expect(callbacks.onChangeSettings).toHaveBeenCalledWith({
-      showGhost: false,
+      ghost: "agent",
     });
     shell.updateRadar(
       deriveReefRadarSnapshot(

@@ -314,6 +314,7 @@ export interface PlannedGhost3d {
   readonly yaw: number;
   readonly moving: boolean;
   readonly opacity: number;
+  readonly byAgent: boolean;
 }
 
 export interface PlannedEnemy3d {
@@ -2064,6 +2065,7 @@ function planGhost3d({ ghost }: RenderFrame): PlannedGhost3d | null {
     yaw: yawForCardinalDir(ghost.facing),
     moving: ghost.moving,
     opacity: ghost.opacity,
+    byAgent: ghost.byAgent,
   };
 }
 

@@ -2,8 +2,8 @@ import type { RunState } from "../sim/index.js";
 
 export interface LevelNote<T> {
   readonly levelId: string;
-  /** False once an Agent or a Replay drove any Tick of the Level. */
-  playerOnly: boolean;
+  /** False once anybody else drove a Tick of the Level than the one it is about. */
+  counts: boolean;
   readonly notes: T;
 }
 
@@ -19,13 +19,13 @@ export class LevelNotes<T> {
   constructor(private readonly blank: () => T) {}
 
   /** The notes for the Tick that starts from `before`. Call it for every Tick. */
-  step(before: Readonly<RunState>, byPlayer: boolean): LevelNote<T> {
+  step(before: Readonly<RunState>, byDriver: boolean): LevelNote<T> {
     const note = this.at(before) ?? {
       levelId: before.levelId,
-      playerOnly: true,
+      counts: true,
       notes: this.blank(),
     };
-    note.playerOnly &&= byPlayer;
+    note.counts &&= byDriver;
     this.current = note;
     this.nextTick = before.tick + 1;
     return note;

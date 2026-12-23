@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 
-import { GHOSTS_STORAGE_KEY, GhostRuns } from "../../src/app/ghostRuns.js";
+import {
+  AGENT_GHOSTS_STORAGE_KEY,
+  GHOSTS_STORAGE_KEY,
+  GhostRuns,
+} from "../../src/app/ghostRuns.js";
 import type { StorageLike } from "../../src/app/hudState.js";
 import {
   CLASSIC_01,
@@ -154,6 +158,61 @@ describe("Ghost Runs", () => {
     }
     expect(ghosts.ghostAt(state, 1, true)).not.toBeNull();
     expect(ghosts.ghostAt(state, 1, false)).toBeNull();
+  });
+
+  it("races the player against the Agent, whose clears are kept apart", () => {
+    const store = new Map<string, string>();
+    const storage: StorageLike = {
+      getItem: (key) => store.get(key) ?? null,
+      setItem: (key, value) => {
+        store.set(key, value);
+      },
+    };
+    const player = new GhostRuns(storage);
+    const agent = new GhostRuns(storage, AGENT_GHOSTS_STORAGE_KEY);
+    // For the Agent's own book it is the one that counts.
+    play(agent);
+    expect([...store.keys()]).toEqual([AGENT_GHOSTS_STORAGE_KEY]);
+    expect(player.bestTicksOf("classic-01")).toBeNull();
+
+    let state = start();
+    for (let i = 0; i < 40; i += 1) {
+      const stepped = stepSimulation(state, { move: null, push: false });
+      player.observe(state, stepped, true);
+      agent.observe(state, stepped, false);
+      state = stepped.state;
+    }
+    expect(player.ghostAt(state, 1, true)).toBeNull();
+    expect(player.ghostAt(state, 1, true, agent)?.y).toBe(5);
+    expect(player.ghostAt(state, 1, false, agent)).toBeNull();
+  });
+
+  it("counts a Level that was handed over before the clock started", () => {
+    const agent = new GhostRuns(null);
+    let state = start();
+    for (let i = 0; i < 200 && state.phase !== "level_clear"; i += 1) {
+      const stepped = stepSimulation(state, {
+        move: i < 10 ? null : "right",
+        push: state.arena.pip.x > 2.9,
+      });
+      agent.observe(state, stepped, state.phase !== "ready");
+      state = stepped.state;
+    }
+    expect(agent.bestTicksOf("classic-01")).not.toBeNull();
+  });
+
+  it("meets a clear that another tab saved, from the next Level start on", () => {
+    const storage = memoryStorage();
+    const here = new GhostRuns(storage);
+    play(new GhostRuns(storage));
+    expect(here.bestTicksOf("classic-01")).toBeNull();
+    const state = start();
+    here.observe(
+      state,
+      stepSimulation(state, { move: null, push: false }),
+      true,
+    );
+    expect(here.bestTicksOf("classic-01")).not.toBeNull();
   });
 
   it("jumps back with Pip instead of swimming there", () => {

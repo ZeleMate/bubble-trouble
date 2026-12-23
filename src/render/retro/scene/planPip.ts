@@ -9,7 +9,7 @@ import {
 import { RETRO_FOREGROUND_PALETTE } from "../palette.js";
 import { FRAMES_PER_SEC } from "../retroEffects.js";
 import type { SpriteId } from "../spriteManifest.js";
-import type { PlannedPipDraw, PlannedSpriteDraw } from "./plannedDraws.js";
+import type { PlannedPipDraw, PlannedGhostDraw } from "./plannedDraws.js";
 import {
   loopFrame,
   placeMoving,
@@ -250,9 +250,13 @@ export function planPip(ctx: SceneContext): PlannedPipDraw {
 
 /** Strong enough to follow, too faint to be taken for Pip. */
 const GHOST_ALPHA = 0.5;
+/** The green of an old terminal, as in Modern. */
+const AGENT_RING_COLOR = "#6BFF7E";
+/** The ring tells whose ghost it is, so it is stronger than the ghost. */
+const AGENT_RING_ALPHA = 0.9;
 
-/** The best Run of the Level swims along in Pip's own sprites. */
-export function planGhost(ctx: SceneContext): PlannedSpriteDraw | null {
+/** A best Run of the Level swims along in Pip's own sprites. */
+export function planGhost(ctx: SceneContext): PlannedGhostDraw | null {
   const { ghost, currState } = ctx.frame;
   if (ghost === undefined) {
     return null;
@@ -272,5 +276,8 @@ export function planGhost(ctx: SceneContext): PlannedSpriteDraw | null {
     flipX,
     ...placeMoving(ctx, undefined, ghost),
     alpha: GHOST_ALPHA * ghost.opacity,
+    ring: ghost.byAgent
+      ? { color: AGENT_RING_COLOR, alpha: AGENT_RING_ALPHA * ghost.opacity }
+      : null,
   };
 }
