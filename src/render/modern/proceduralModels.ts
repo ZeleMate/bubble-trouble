@@ -3,7 +3,6 @@ import {
   BufferAttribute,
   BufferGeometry,
   CanvasTexture,
-  ConeGeometry,
   CylinderGeometry,
   DataTexture,
   DoubleSide,
@@ -42,16 +41,13 @@ import {
   type CastSurface,
 } from "../cast/index.js";
 import type { ModelAssetMetrics, ModelId } from "./modelManifest.js";
-import {
-  DYNAMITE_HULLS,
-  MODERN_ENTITY_COLORS,
-  PEARL_GLOW,
-} from "./palette3d.js";
+import { MODERN_ENTITY_COLORS } from "./palette3d.js";
 import {
   createFloorSlabGeometry,
   createInnerWallGeometry,
   createKerbGeometry,
 } from "./ruinGeometry.js";
+import { addBounceRings, buildDynamite } from "./toyModels.js";
 
 /** Named procedural/override sub-groups driven per frame by ModernRenderer. */
 export interface ModelSubGroups {
@@ -657,7 +653,7 @@ function buildBubbleTemplate(
   id:
     "bubble_clear" | "bubble_bounce_1" | "bubble_bounce_2" | "bubble_bounce_3",
   color: string,
-  pipCount: number,
+  pipCount: 0 | 1 | 2 | 3,
 ): Group {
   const root = new Group();
   root.name = id;
@@ -670,7 +666,9 @@ function buildBubbleTemplate(
     metalness: 0,
   });
   // The rings orbit outside the solid shell, so a Bounce Bubble's shell is smaller.
-  const shellGeo = new SphereGeometry(isClear ? 0.44 : 0.4, 36, 24);
+  const shellGeo = isClear
+    ? new SphereGeometry(0.44, 36, 24)
+    : new SphereGeometry(0.4, 32, 18);
   const shell = addMesh(
     body,
     shellGeo,
@@ -682,238 +680,11 @@ function buildBubbleTemplate(
   );
   shell.name = "bubble_shell";
 
-  if (pipCount > 0) {
+  if (pipCount !== 0) {
     limbs.position.set(0, 0.44, 0);
 
-    const ringColor =
-      pipCount === 1 ? "#B8D6EE" : pipCount === 2 ? "#D4B4EC" : "#D8A444";
-    const ringEmissive =
-      pipCount === 1 ? "#2D78B8" : pipCount === 2 ? "#6F32A8" : "#9E6A18";
-    const ringMat = stdMat(ringColor, {
-      roughness: 0.26,
-      metalness: 0.86,
-      emissive: ringEmissive,
-      emissiveIntensity: 0.32,
-      flatShading: true,
-    });
-
-    const ringSpecs: readonly {
-      readonly radius: number;
-      readonly tube: number;
-      readonly tubularSegments: number;
-      readonly rot: readonly [number, number, number];
-    }[] = (
-      [
-        [0.68, 0, 0.42],
-        [-0.64, 0.85, -0.38],
-        [0.18, -0.7, 1.05],
-      ] as const
-    )
-      .slice(0, pipCount)
-      .map((rot) => ({
-        radius: 0.418,
-        tube: 0.026,
-        tubularSegments: 20,
-        rot,
-      }));
-
-    for (let i = 0; i < ringSpecs.length; i += 1) {
-      const spec = ringSpecs[i];
-      if (spec === undefined) continue;
-      const ring = addMesh(
-        limbs,
-        new TorusGeometry(spec.radius, spec.tube, 4, spec.tubularSegments),
-        ringMat,
-        [0, 0, 0],
-        spec.rot,
-        false,
-        false,
-      );
-      ring.name = `bounce_pip_${String(i + 1)}`;
-      ring.userData.bronzeMap = true;
-    }
+    addBounceRings(limbs, pipCount);
   }
-  return root;
-}
-
-function buildDynamite(
-  id: "dynamite_std" | "dynamite_super",
-  isSuper: boolean,
-): Group {
-  const root = new Group();
-  root.name = id;
-  const body = makeSubGroup("body", root);
-  const limbs = makeSubGroup("limbs", root);
-  const telegraph = makeSubGroup("telegraph", root);
-
-  const hullRadius = isSuper ? 0.35 : 0.33;
-  const centerY = 0.38;
-
-  const hullColor = DYNAMITE_HULLS[id];
-  const hullMat = stdMat(hullColor, {
-    roughness: 0.34,
-    metalness: 0,
-    emissive: hullColor,
-    emissiveIntensity: PEARL_GLOW * 2,
-  });
-  const ironMat = stdMat("#242B36", { roughness: 0.44, metalness: 0.74 });
-  const ventMat = stdMat(MODERN_ENTITY_COLORS.dynamiteSpark, {
-    roughness: 0.22,
-    emissive: MODERN_ENTITY_COLORS.dynamiteSpark,
-    emissiveIntensity: 1.55,
-    flatShading: true,
-  });
-  const cordMat = stdMat("#6E5438", { roughness: 0.78, metalness: 0.05 });
-  const sparkMat = stdMat(MODERN_ENTITY_COLORS.dynamiteSpark, {
-    emissive: MODERN_ENTITY_COLORS.dynamiteSpark,
-    emissiveIntensity: 2.2,
-    flatShading: true,
-  });
-
-  const hull = addMesh(body, new SphereGeometry(hullRadius, 16, 10), hullMat, [
-    0,
-    centerY,
-    0,
-  ]);
-  hull.name = "mine_hull";
-
-  const band = addMesh(
-    body,
-    new CylinderGeometry(
-      hullRadius + 0.018,
-      hullRadius + 0.018,
-      0.055,
-      16,
-      1,
-      true,
-    ),
-    ironMat,
-    [0, centerY, 0],
-  );
-  band.name = "mine_brass_band";
-  band.userData.bronzeMap = true;
-
-  // 4 glowing equatorial pressure vents merged into one mesh
-  const ventGeos: BufferGeometry[] = [];
-  for (let i = 0; i < 4; i += 1) {
-    const a = (i * Math.PI) / 2;
-    const vg = new OctahedronGeometry(0.064, 0);
-    vg.scale(0.95, 0.78, 0.95);
-    vg.translate(
-      Math.cos(a) * (hullRadius - 0.006),
-      centerY,
-      Math.sin(a) * (hullRadius - 0.006),
-    );
-    ventGeos.push(vg);
-  }
-  const vents = addMesh(
-    body,
-    mergeGeometries(ventGeos, false),
-    ventMat,
-    [0, 0, 0],
-    [0, 0, 0],
-    false,
-    false,
-  );
-  for (const g of ventGeos) g.dispose();
-  vents.name = "mine_ember_vents";
-
-  // 6 bolted contact horns (4 equatorial diagonals + 2 upper shoulders)
-  const hornGeos: BufferGeometry[] = [];
-  for (let i = 0; i < 4; i += 1) {
-    const a = (i * Math.PI) / 2 + Math.PI / 4;
-    const hg = new ConeGeometry(0.038, 0.1, 5);
-    hg.rotateZ(-Math.PI / 2);
-    hg.rotateY(-a);
-    hg.translate(
-      Math.cos(a) * (hullRadius + 0.035),
-      centerY,
-      Math.sin(a) * (hullRadius + 0.035),
-    );
-    hornGeos.push(hg);
-  }
-  for (const sign of [-1, 1] as const) {
-    const hg = new ConeGeometry(0.036, 0.095, 5);
-    hg.rotateZ(-sign * (Math.PI / 4));
-    hg.translate(
-      sign * (hullRadius * 0.72 + 0.03),
-      centerY + hullRadius * 0.68 + 0.03,
-      0,
-    );
-    hornGeos.push(hg);
-  }
-  const horns = addMesh(
-    body,
-    mergeGeometries(hornGeos, false),
-    ironMat,
-    [0, 0, 0],
-  );
-  for (const g of hornGeos) g.dispose();
-  horns.name = "mine_horns";
-  horns.userData.bronzeMap = true;
-
-  const collar = addMesh(
-    body,
-    new CylinderGeometry(0.055, 0.075, 0.065, 6),
-    ironMat,
-    [0, centerY + hullRadius - 0.008, 0],
-  );
-  collar.name = "mine_fuse_collar";
-  collar.userData.bronzeMap = true;
-
-  const cord = addMesh(
-    body,
-    new CylinderGeometry(0.016, 0.02, 0.12, 5),
-    cordMat,
-    [0.016, centerY + hullRadius + 0.068, 0],
-    [0, 0, -0.24],
-    false,
-  );
-  cord.name = "mine_fuse_cord";
-
-  const spark = addMesh(
-    limbs,
-    new OctahedronGeometry(isSuper ? 0.092 : 0.075, 0),
-    sparkMat,
-    [0.032, centerY + hullRadius + 0.135, 0],
-    [0, 0, 0],
-    false,
-    false,
-  );
-  spark.name = "mine_spark";
-
-  if (isSuper) {
-    const superRing = addMesh(
-      limbs,
-      new TorusGeometry(0.385, 0.03, 4, 10),
-      stdMat("#C99345", {
-        roughness: 0.28,
-        metalness: 0.88,
-        flatShading: true,
-      }),
-      [0, centerY, 0],
-      [Math.PI / 2, 0, 0],
-    );
-    superRing.name = "mine_super_ring";
-    superRing.userData.bronzeMap = true;
-  }
-
-  const telegraphRing = addMesh(
-    telegraph,
-    new TorusGeometry(0.41, 0.026, 4, 12),
-    stdMat(MODERN_ENTITY_COLORS.telegraphDanger, {
-      emissive: MODERN_ENTITY_COLORS.telegraphDanger,
-      emissiveIntensity: 1.4,
-      transparent: true,
-      opacity: 0.85,
-    }),
-    [0, 0.05, 0],
-    [Math.PI / 2, 0, 0],
-    false,
-    false,
-  );
-  telegraphRing.name = "telegraph_ring";
-  telegraph.visible = false;
   return root;
 }
 
@@ -1280,9 +1051,9 @@ export function buildProceduralModelTemplate(modelId: ModelId): Group {
         3,
       );
     case "dynamite_std":
-      return buildDynamite("dynamite_std", false);
+      return buildDynamite("dynamite_std", makeSubGroup);
     case "dynamite_super":
-      return buildDynamite("dynamite_super", true);
+      return buildDynamite("dynamite_super", makeSubGroup);
     case "jewel":
       return buildJewel();
     case "drifter_pearl":
