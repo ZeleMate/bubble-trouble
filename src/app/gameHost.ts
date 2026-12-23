@@ -930,7 +930,7 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
 
       const stepped = stepSimulation(currState, polled.intent);
       shotRecorder.record(currState, polled.intent, stepped);
-      medalCase.observe(currState, stepped.events, isPlayerDriving());
+      medalCase.observe(currState, stepped, isPlayerDriving());
       callouts.push(
         ...calloutWatcher.observe(currState, stepped.state, stepped.events),
       );

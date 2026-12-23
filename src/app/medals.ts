@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import type { RunState, SimEvent } from "../sim/index.js";
+import type { RunState, StepResult } from "../sim/index.js";
 import type { StorageLike } from "./hudState.js";
 
 export const MEDALS_STORAGE_KEY = "tide_poppers_medals_v1";
@@ -11,7 +11,7 @@ export type MedalKind = (typeof MEDAL_KINDS)[number];
 
 /** Swift: this share of the time is still left when the Level is cleared. */
 const SWIFT_TIME_LEFT = 0.5;
-/** Double: this many Enemies in one push or blast. */
+/** Double: this many Enemies in one push, or in one blast with its chain reaction. */
 const DOUBLE_ENEMIES = 2;
 
 export interface MedalView {
@@ -22,27 +22,18 @@ export interface MedalView {
   readonly status: "missing" | "won" | "new";
 }
 
-type MedalsByLevel = ReadonlyMap<string, ReadonlySet<MedalKind>>;
+/** What is stored for a Level. A later version may know Medals that this one doesn't. */
+type MedalsByLevel = ReadonlyMap<string, readonly string[]>;
 
-/** Unknown Medals are dropped, so that a later version can add some. */
-const storedMedalsSchema = z.record(
-  z.string(),
-  z
-    .array(z.string())
-    .transform((kinds) => MEDAL_KINDS.filter((kind) => kinds.includes(kind))),
-);
+/** A Level that can't be read counts as one without Medals and spoils no other. */
+const storedMedalsSchema = z.record(z.string(), z.array(z.string()).catch([]));
 
 function readMedals(storage: StorageLike | null): MedalsByLevel {
   try {
     const parsed = storedMedalsSchema.safeParse(
       JSON.parse(storage?.getItem(MEDALS_STORAGE_KEY) ?? "{}"),
     );
-    return new Map(
-      Object.entries(parsed.data ?? {}).map(([id, kinds]) => [
-        id,
-        new Set(kinds),
-      ]),
-    );
+    return new Map(Object.entries(parsed.data ?? {}));
   } catch {
     // Blocked storage or broken JSON: start with an empty case.
     return new Map();
@@ -53,13 +44,21 @@ function writeMedals(medals: MedalsByLevel, storage: StorageLike | null): void {
   try {
     storage?.setItem(
       MEDALS_STORAGE_KEY,
-      JSON.stringify(
-        Object.fromEntries([...medals].map(([id, kinds]) => [id, [...kinds]])),
-      ),
+      JSON.stringify(Object.fromEntries(medals)),
     );
   } catch {
     // The Medals still count until the page is closed.
   }
+}
+
+function mergeMedals(a: MedalsByLevel, b: MedalsByLevel): MedalsByLevel {
+  const merged = new Map(a);
+  for (const [levelId, kinds] of b) {
+    merged.set(levelId, [
+      ...new Set([...(merged.get(levelId) ?? []), ...kinds]),
+    ]);
+  }
+  return merged;
 }
 
 function medalLabel(kind: MedalKind, state: Readonly<RunState>): string {
@@ -83,7 +82,9 @@ interface LevelRecord {
   playerOnly: boolean;
   lifeLost: boolean;
   double: boolean;
-  won: ReadonlySet<MedalKind>;
+  /** Enemies in the blast that is still burning. */
+  blastKills: number;
+  won: readonly MedalKind[];
 }
 
 /**
@@ -91,27 +92,38 @@ interface LevelRecord {
  * points and changes nothing in the Run. A Level counts only if the player drove all of it.
  */
 export class MedalCase {
-  private readonly medals: Map<string, ReadonlySet<MedalKind>>;
+  private medals: MedalsByLevel;
   private level: LevelRecord | null = null;
 
   constructor(private readonly storage: StorageLike | null) {
-    this.medals = new Map(readMedals(storage));
+    this.medals = readMedals(storage);
   }
 
   /** Watch one Tick. `byPlayer` is false while an Agent or a Replay drives it. */
   observe(
     before: Readonly<RunState>,
-    events: readonly SimEvent[],
+    { state, events }: StepResult,
     byPlayer: boolean,
   ): void {
     const level = this.recordOf(before);
     level.nextTick = before.tick + 1;
     level.playerOnly &&= byPlayer;
+    const { explosions } = state.arena;
+    if (explosions.length === 0) {
+      level.blastKills = 0;
+    }
     for (const event of events) {
       if (event.type === "pipDied") {
         level.lifeLost = true;
       } else if (event.type === "enemyCrushed") {
-        level.double ||= event.comboCount >= DOUBLE_ENEMIES;
+        // The rules count combos for a push only, so a blast is counted here.
+        const x = Math.round(event.x);
+        const y = Math.round(event.y);
+        if (explosions.some((tile) => tile.x === x && tile.y === y)) {
+          level.blastKills += 1;
+        }
+        level.double ||=
+          Math.max(event.comboCount, level.blastKills) >= DOUBLE_ENEMIES;
       } else if (event.type === "levelCleared" && level.playerOnly) {
         this.award(level, before);
       }
@@ -133,9 +145,9 @@ export class MedalCase {
       kind,
       label: medalLabel(kind, state),
       status:
-        current?.won.has(kind) === true
+        current?.won.includes(kind) === true
           ? "new"
-          : held?.has(kind) === true
+          : held?.includes(kind) === true
             ? "won"
             : "missing",
     }));
@@ -149,7 +161,8 @@ export class MedalCase {
         playerOnly: true,
         lifeLost: false,
         double: false,
-        won: new Set(),
+        blastKills: 0,
+        won: [],
       };
     }
     return this.level;
@@ -161,12 +174,16 @@ export class MedalCase {
       safe: !level.lifeLost,
       double: level.double,
     };
-    const held = this.medals.get(level.levelId) ?? new Set<MedalKind>();
-    level.won = new Set(
-      MEDAL_KINDS.filter((kind) => earned[kind] && !held.has(kind)),
+    const held = this.medals.get(level.levelId) ?? [];
+    level.won = MEDAL_KINDS.filter(
+      (kind) => earned[kind] && !held.includes(kind),
     );
-    if (level.won.size > 0) {
-      this.medals.set(level.levelId, new Set([...held, ...level.won]));
+    if (level.won.length > 0) {
+      // Another tab may have saved some since.
+      this.medals = mergeMedals(
+        mergeMedals(readMedals(this.storage), this.medals),
+        new Map([[level.levelId, level.won]]),
+      );
       writeMedals(this.medals, this.storage);
     }
   }

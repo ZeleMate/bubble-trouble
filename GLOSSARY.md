@@ -67,7 +67,7 @@ A short cheer for a moment that the rules don't score: a close call, when **Pip*
 _Avoid_: Achievement, Bonus, Toast
 
 **Medal**:
-One of three goals of a **Level** that the player keeps once won: Swift (cleared with half of the time left), Safe (no life lost) and Double (two **Enemies** in one push or blast). It gives no points, and **Agent Runs** and **Replays** win none.
+One of three goals of a **Level** that the player keeps once won: Swift (cleared with half of the time left), Safe (no life lost) and Double (two **Enemies** in one push or one blast, whoever pushed). It gives no points, and **Agent Runs** and **Replays** win none.
 _Avoid_: Star, Trophy, Achievement
 
 **Bubble**:

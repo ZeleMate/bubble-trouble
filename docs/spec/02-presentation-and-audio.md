@@ -42,7 +42,7 @@ export interface Renderer {
 
 ### Medals (`src/app/medals.ts`)
 
-Each **Level** has three **Medals** that the player can win one by one, over as many **Runs** as it takes: **Swift** (cleared with at least half of the time left), **Safe** (no life lost) and **Double** (two **Enemies** in one push or blast). The banner in both shells names them when a **Level** starts and while paused, and drops the new ones in when it ends. Under `prefers-reduced-motion` they are simply there.
+Each **Level** has three **Medals** that the player can win one by one, over as many **Runs** as it takes: **Swift** (cleared with at least half of the time left), **Safe** (no life lost) and **Double** (two **Enemies** in one push, or in one blast with its chain reaction; a push by an **Enemy** counts too). The banner in both shells names them when a **Level** starts and while paused, and drops the new ones in when it ends. Under `prefers-reduced-motion` they are simply there.
 
 They are a reaction, never a rule ([ADR 0012](../decisions/0012-living-reef-and-playful-reactions.md)): the host reads them from the `SimEvent`s, and they give no points. A **Level** counts only if the player drove all of it, so **Agent Runs** and **Replays** win none. They stay in `localStorage` (`tide_poppers_medals_v1`), and what is read back is checked with a schema.
 
