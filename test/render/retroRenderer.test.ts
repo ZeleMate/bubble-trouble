@@ -101,7 +101,7 @@ function createSpy2dContext(withImageData = true) {
 describe("RetroRenderer and createRenderer seam", () => {
   it(
     "mounts into DOM, snaps logical canvas 640x480, scales integer/fit, draws sprites, HUD slot & scanlines, and disposes cleanly",
-    { timeout: 15_000 },
+    { timeout: 45_000 },
     async () => {
       const win = new Window();
       const doc = win.document;

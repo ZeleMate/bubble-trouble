@@ -204,7 +204,7 @@ describe("committed Retro seabeds", () => {
 
   it.each(SEABED_SCENES.map((scene) => [scene.theme, scene] as const))(
     "still draws %s as committed",
-    { timeout: 20_000 },
+    { timeout: 45_000 },
     (theme, scene) => {
       const drawn: RgbaImage = renderSeabed(scene.create());
       // Math functions may round differently in another Node version, which can

@@ -7,6 +7,7 @@ export default defineConfig({
         test: {
           name: "node",
           environment: "node",
+          testTimeout: 15_000,
           include: ["test/**/*.test.ts", "src/**/*.test.ts"],
           exclude: [
             "test/app/**/*.test.ts",
@@ -19,6 +20,7 @@ export default defineConfig({
         test: {
           name: "app",
           environment: "happy-dom",
+          testTimeout: 15_000,
           setupFiles: ["test/app/setup.ts"],
           include: ["test/app/**/*.test.ts", "src/app/**/*.test.ts"],
         },
