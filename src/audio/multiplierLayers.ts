@@ -1,5 +1,5 @@
 import type { BonusMultiplier } from "../sim/index.js";
-import type { MotifStep } from "./retroSoundBank.js";
+import type { MotifStep } from "./motifs.js";
 
 /** The notes that greet a new multiplier: the higher it is, the further they climb. */
 const RISE_HZ = [523.25, 659.25, 783.99, 1046.5, 1318.51, 1567.98] as const;

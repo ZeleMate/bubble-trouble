@@ -1,331 +1,21 @@
 import type { MusicTrackId } from "../sim/index.js";
+import type { PlannedSfxCue, StingerId } from "./cues.js";
 import {
+  NOTE_HZ as N,
   PENTATONIC_BOUNCE_FREQS_HZ,
   PENTATONIC_CRUSH_FREQS_HZ,
-  type PlannedMusicState,
-  type PlannedSfxCue,
-  type SoundBank,
-  type StingerId,
-} from "./cuePlanner.js";
+  getMotifForTrack,
+  motifStepAt,
+} from "./motifs.js";
 import {
   planMultiplierLayers,
   planMultiplierNotes,
 } from "./multiplierLayers.js";
+import type { PlannedMusicState } from "./musicPlanner.js";
+import type { SoundBank } from "./soundBank.js";
+import { Synth, VoiceGroup, type Voice } from "./synth.js";
 
-const MIN_GAIN = 0.0001;
-
-export interface MotifStep {
-  readonly leadHz: number | null;
-  readonly leadSteps: number;
-  readonly bassHz: number | null;
-  readonly bassSteps: number;
-  readonly hat: boolean;
-}
-
-// Note frequencies (Hz) for our 100% original Tide Poppers motifs across all keys.
-export const NOTE_HZ = {
-  D2: 73.42,
-  E2: 82.41,
-  F2: 87.31,
-  G2: 98.0,
-  A2: 110.0,
-  Bb2: 116.54,
-  B2: 123.47,
-  C3: 130.81,
-  D3: 146.83,
-  Eb3: 155.56,
-  E3: 164.81,
-  F3: 174.61,
-  Fs3: 185.0,
-  G3: 196.0,
-  A3: 220.0,
-  Bb3: 233.08,
-  B3: 246.94,
-  C4: 261.63,
-  D4: 293.66,
-  Eb4: 311.13,
-  E4: 329.63,
-  F4: 349.23,
-  Fs4: 369.99,
-  G4: 392.0,
-  A4: 440.0,
-  Bb4: 466.16,
-  B4: 493.88,
-  C5: 523.25,
-  D5: 587.33,
-  Eb5: 622.25,
-  E5: 659.25,
-  F5: 698.46,
-  Fs5: 739.99,
-  G5: 783.99,
-  A5: 880.0,
-  Bb5: 932.33,
-  B5: 987.77,
-  C6: 1046.5,
-  D6: 1174.66,
-  E6: 1318.51,
-  G6: 1567.98,
-} as const;
-const N = NOTE_HZ;
-
-function m(
-  leadHz: number | null,
-  leadSteps: number,
-  bassHz: number | null,
-  bassSteps: number,
-  hat = false,
-): MotifStep {
-  return { leadHz, leadSteps, bassHz, bassSteps, hat };
-}
-
-/**
- * 64-step (4-bar, 16th-note grid) C-Major loopable Act 1 motif (116 BPM).
- * Original Tide Poppers underwater arcade composition.
- */
-export const ACT1_C_MAJOR_MOTIF: readonly MotifStep[] = Object.freeze([
-  // Bar 1: C major groove
-  m(N.C5, 2, N.C3, 2, false),
-  m(null, 0, null, 0, false),
-  m(N.E5, 2, N.C4, 2, true),
-  m(null, 0, null, 0, false),
-  m(N.G5, 2, N.G3, 2, false),
-  m(null, 0, null, 0, false),
-  m(N.A5, 2, N.C3, 2, true),
-  m(null, 0, null, 0, false),
-  m(N.G5, 2, N.E3, 2, false),
-  m(null, 0, null, 0, false),
-  m(N.E5, 2, N.G3, 2, true),
-  m(null, 0, null, 0, false),
-  m(N.D5, 2, N.C3, 2, false),
-  m(null, 0, null, 0, false),
-  m(N.C5, 2, N.G2, 2, true),
-  m(null, 0, null, 0, false),
-
-  // Bar 2: Am -> F lift
-  m(N.A4, 2, N.A2, 2, false),
-  m(null, 0, null, 0, false),
-  m(N.C5, 2, N.E3, 2, true),
-  m(null, 0, null, 0, false),
-  m(N.E5, 2, N.A3, 2, false),
-  m(null, 0, null, 0, false),
-  m(N.F5, 2, N.E3, 2, true),
-  m(null, 0, null, 0, false),
-  m(N.E5, 2, N.F2, 2, false),
-  m(null, 0, null, 0, false),
-  m(N.D5, 2, N.C3, 2, true),
-  m(null, 0, null, 0, false),
-  m(N.C5, 2, N.F3, 2, false),
-  m(null, 0, null, 0, false),
-  m(N.E5, 2, N.C3, 2, true),
-  m(null, 0, null, 0, false),
-
-  // Bar 3: F -> G tension
-  m(N.F5, 2, N.F2, 2, false),
-  m(null, 0, null, 0, false),
-  m(N.A5, 2, N.C3, 2, true),
-  m(null, 0, null, 0, false),
-  m(N.G5, 2, N.F3, 2, false),
-  m(null, 0, null, 0, false),
-  m(N.E5, 2, N.C3, 2, true),
-  m(null, 0, null, 0, false),
-  m(N.D5, 2, N.G2, 2, false),
-  m(null, 0, null, 0, false),
-  m(N.G5, 2, N.D3, 2, true),
-  m(null, 0, null, 0, false),
-  m(N.F5, 2, N.G3, 2, false),
-  m(null, 0, null, 0, false),
-  m(N.D5, 2, N.B2, 2, true),
-  m(null, 0, null, 0, false),
-
-  // Bar 4: C sparkle -> G turnaround
-  m(N.C5, 2, N.C3, 2, false),
-  m(null, 0, null, 0, false),
-  m(N.E5, 2, N.G3, 2, true),
-  m(null, 0, null, 0, false),
-  m(N.G5, 2, N.C4, 2, false),
-  m(null, 0, null, 0, false),
-  m(N.C6, 2, N.G3, 2, true),
-  m(null, 0, null, 0, false),
-  m(N.G5, 2, N.G2, 2, false),
-  m(null, 0, null, 0, false),
-  m(N.E5, 2, N.D3, 2, true),
-  m(null, 0, null, 0, false),
-  m(N.D5, 2, N.G3, 2, false),
-  m(null, 0, null, 0, false),
-  m(N.G4, 2, N.G2, 2, true),
-  m(null, 0, null, 0, false),
-]);
-
-type BarTuple = readonly [
-  number | null,
-  number,
-  number | null,
-  number,
-  boolean,
-];
-
-function build64StepMotif(phrase: readonly BarTuple[]): readonly MotifStep[] {
-  const steps: MotifStep[] = [];
-  for (let i = 0; i < 64; i += 1) {
-    const tuple = phrase[i % phrase.length];
-    if (tuple !== undefined) {
-      steps.push(m(tuple[0], tuple[1], tuple[2], tuple[3], tuple[4]));
-    }
-  }
-  return Object.freeze(steps);
-}
-
-/** 64-step D-Dorian Act 2 motif (122 BPM). */
-export const ACT2_D_DORIAN_MOTIF: readonly MotifStep[] = build64StepMotif([
-  [N.D5, 2, N.D3, 2, false],
-  [null, 0, null, 0, false],
-  [N.F5, 2, N.A3, 2, true],
-  [null, 0, null, 0, false],
-  [N.A5, 2, N.D3, 2, false],
-  [null, 0, null, 0, false],
-  [N.B5, 2, N.C4, 2, true],
-  [null, 0, null, 0, false],
-  [N.A5, 2, N.G3, 2, false],
-  [null, 0, null, 0, false],
-  [N.G5, 2, N.B3, 2, true],
-  [null, 0, null, 0, false],
-  [N.F5, 2, N.C3, 2, false],
-  [null, 0, null, 0, false],
-  [N.E5, 2, N.A2, 2, true],
-  [null, 0, null, 0, false],
-]);
-
-/** 64-step A-Minor Act 3 / Showcase-02 motif (112 BPM). */
-export const ACT3_A_MINOR_MOTIF: readonly MotifStep[] = build64StepMotif([
-  [N.A4, 2, N.A2, 2, false],
-  [null, 0, null, 0, false],
-  [N.C5, 2, N.E3, 2, true],
-  [null, 0, null, 0, false],
-  [N.E5, 2, N.A3, 2, false],
-  [null, 0, null, 0, false],
-  [N.G5, 2, N.E3, 2, true],
-  [null, 0, null, 0, false],
-  [N.F5, 2, N.F2, 2, false],
-  [null, 0, null, 0, false],
-  [N.E5, 2, N.C3, 2, true],
-  [null, 0, null, 0, false],
-  [N.D5, 2, N.G2, 2, false],
-  [null, 0, null, 0, false],
-  [N.C5, 2, N.E3, 2, true],
-  [null, 0, null, 0, false],
-]);
-
-/** 64-step E-Minor / Phrygian Act 4 motif (128 BPM). */
-export const ACT4_E_PHRYGIAN_MOTIF: readonly MotifStep[] = build64StepMotif([
-  [N.E5, 2, N.E3, 2, false],
-  [null, 0, null, 0, false],
-  [N.F5, 2, N.B3, 2, true],
-  [null, 0, null, 0, false],
-  [N.G5, 2, N.E3, 2, false],
-  [null, 0, null, 0, false],
-  [N.A5, 2, N.F3, 2, true],
-  [null, 0, null, 0, false],
-  [N.B5, 2, N.G3, 2, false],
-  [null, 0, null, 0, false],
-  [N.A5, 2, N.F3, 2, true],
-  [null, 0, null, 0, false],
-  [N.G5, 2, N.D3, 2, false],
-  [null, 0, null, 0, false],
-  [N.F5, 2, N.B2, 2, true],
-  [null, 0, null, 0, false],
-]);
-
-/**
- * 64-step G-Minor Abyssal Kraken boss motif (126 -> 134 -> 142 BPM across phases 1..3).
- * Original Tide Poppers driving underwater boss theme.
- */
-export const KRAKEN_G_MINOR_MOTIF: readonly MotifStep[] = Object.freeze([
-  // Bar 1: Gm driving ostinato
-  m(N.G5, 2, N.G2, 1, false),
-  m(null, 0, N.G3, 1, true),
-  m(N.Bb5, 2, N.G2, 1, false),
-  m(null, 0, N.D3, 1, true),
-  m(N.D6, 2, N.G2, 1, false),
-  m(null, 0, N.G3, 1, true),
-  m(N.C6, 2, N.Bb2, 1, false),
-  m(null, 0, N.D3, 1, true),
-  m(N.Bb5, 2, N.G2, 1, false),
-  m(null, 0, N.G3, 1, true),
-  m(N.A5, 2, N.F3, 1, false),
-  m(null, 0, N.D3, 1, true),
-  m(N.G5, 2, N.G2, 1, false),
-  m(null, 0, N.D3, 1, true),
-  m(N.Fs5, 2, N.D3, 1, false),
-  m(null, 0, N.A2, 1, true),
-
-  // Bar 2: Eb -> F -> Gm escalation
-  m(N.Eb5, 2, N.Eb3, 1, false),
-  m(null, 0, N.Bb3, 1, true),
-  m(N.G5, 2, N.Eb3, 1, false),
-  m(null, 0, N.Bb3, 1, true),
-  m(N.Bb5, 2, N.F3, 1, false),
-  m(null, 0, N.C4, 1, true),
-  m(N.A5, 2, N.F3, 1, false),
-  m(null, 0, N.A3, 1, true),
-  m(N.G5, 2, N.G2, 1, false),
-  m(null, 0, N.D3, 1, true),
-  m(N.Bb5, 2, N.G3, 1, false),
-  m(null, 0, N.D3, 1, true),
-  m(N.C6, 2, N.D3, 1, false),
-  m(null, 0, N.Fs3, 1, true),
-  m(N.D6, 2, N.A3, 1, false),
-  m(null, 0, N.D3, 1, true),
-
-  // Bar 3: Cm -> D7 tension
-  m(N.C6, 2, N.C3, 1, false),
-  m(null, 0, N.G3, 1, true),
-  m(N.Eb5, 2, N.C3, 1, false),
-  m(null, 0, N.Eb3, 1, true),
-  m(N.G5, 2, N.C3, 1, false),
-  m(null, 0, N.G3, 1, true),
-  m(N.Bb5, 2, N.Bb2, 1, false),
-  m(null, 0, N.F3, 1, true),
-  m(N.A5, 2, N.D3, 1, false),
-  m(null, 0, N.A3, 1, true),
-  m(N.Fs5, 2, N.D3, 1, false),
-  m(null, 0, N.Fs3, 1, true),
-  m(N.D5, 2, N.D3, 1, false),
-  m(null, 0, N.A2, 1, true),
-  m(N.A5, 2, N.D3, 1, false),
-  m(null, 0, N.Fs3, 1, true),
-
-  // Bar 4: Gm turnaround
-  m(N.G5, 2, N.G2, 1, false),
-  m(null, 0, N.D3, 1, true),
-  m(N.A5, 2, N.G2, 1, false),
-  m(null, 0, N.G3, 1, true),
-  m(N.Bb5, 2, N.Bb2, 1, false),
-  m(null, 0, N.F3, 1, true),
-  m(N.D6, 2, N.D3, 1, false),
-  m(null, 0, N.G3, 1, true),
-  m(N.C6, 2, N.C3, 1, false),
-  m(null, 0, N.G3, 1, true),
-  m(N.Bb5, 2, N.Eb3, 1, false),
-  m(null, 0, N.Bb3, 1, true),
-  m(N.A5, 2, N.D3, 1, false),
-  m(null, 0, N.Fs3, 1, true),
-  m(N.Fs5, 2, N.D3, 1, false),
-  m(null, 0, N.D3, 1, true),
-]);
-
-const MOTIFS_BY_TRACK: Readonly<Record<MusicTrackId, readonly MotifStep[]>> =
-  Object.freeze({
-    act1: ACT1_C_MAJOR_MOTIF,
-    act2: ACT2_D_DORIAN_MOTIF,
-    act3: ACT3_A_MINOR_MOTIF,
-    act4: ACT4_E_PHRYGIAN_MOTIF,
-    kraken: KRAKEN_G_MINOR_MOTIF,
-  });
-
-/** Return the 64-step procedural motif assigned to a MusicTrackId. */
-export function getMotifForTrack(track: MusicTrackId): readonly MotifStep[] {
-  return MOTIFS_BY_TRACK[track];
-}
+const NOISE_SEED = 0x9e3779b9;
 
 interface StingerNote {
   readonly offsetSec: number;
@@ -335,261 +25,71 @@ interface StingerNote {
   readonly gain: number;
 }
 
-const STINGER_PATTERNS: Readonly<Record<StingerId, readonly StingerNote[]>> =
-  Object.freeze({
-    ready: [
-      {
-        offsetSec: 0.0,
-        durationSec: 0.14,
-        freqHz: N.C4,
-        wave: "square",
-        gain: 0.16,
-      },
-      {
-        offsetSec: 0.14,
-        durationSec: 0.14,
-        freqHz: N.E4,
-        wave: "square",
-        gain: 0.16,
-      },
-      {
-        offsetSec: 0.28,
-        durationSec: 0.14,
-        freqHz: N.G4,
-        wave: "square",
-        gain: 0.18,
-      },
-      {
-        offsetSec: 0.42,
-        durationSec: 0.22,
-        freqHz: N.C5,
-        wave: "square",
-        gain: 0.2,
-      },
-      {
-        offsetSec: 0.66,
-        durationSec: 0.45,
-        freqHz: N.E5,
-        wave: "triangle",
-        gain: 0.22,
-      },
-      {
-        offsetSec: 0.66,
-        durationSec: 0.45,
-        freqHz: N.C4,
-        wave: "triangle",
-        gain: 0.16,
-      },
-    ],
-    level_clear: [
-      {
-        offsetSec: 0.0,
-        durationSec: 0.14,
-        freqHz: N.C5,
-        wave: "square",
-        gain: 0.18,
-      },
-      {
-        offsetSec: 0.14,
-        durationSec: 0.14,
-        freqHz: N.D5,
-        wave: "square",
-        gain: 0.18,
-      },
-      {
-        offsetSec: 0.28,
-        durationSec: 0.14,
-        freqHz: N.E5,
-        wave: "square",
-        gain: 0.19,
-      },
-      {
-        offsetSec: 0.44,
-        durationSec: 0.2,
-        freqHz: N.G5,
-        wave: "square",
-        gain: 0.2,
-      },
-      {
-        offsetSec: 0.66,
-        durationSec: 0.18,
-        freqHz: N.A5,
-        wave: "square",
-        gain: 0.2,
-      },
-      {
-        offsetSec: 0.86,
-        durationSec: 0.18,
-        freqHz: N.G5,
-        wave: "square",
-        gain: 0.18,
-      },
-      {
-        offsetSec: 1.06,
-        durationSec: 0.5,
-        freqHz: N.C6,
-        wave: "triangle",
-        gain: 0.24,
-      },
-      {
-        offsetSec: 1.06,
-        durationSec: 0.5,
-        freqHz: N.C4,
-        wave: "triangle",
-        gain: 0.18,
-      },
-    ],
-    run_won: [
-      {
-        offsetSec: 0.0,
-        durationSec: 0.16,
-        freqHz: N.G4,
-        wave: "square",
-        gain: 0.17,
-      },
-      {
-        offsetSec: 0.16,
-        durationSec: 0.16,
-        freqHz: N.C5,
-        wave: "square",
-        gain: 0.18,
-      },
-      {
-        offsetSec: 0.32,
-        durationSec: 0.16,
-        freqHz: N.E5,
-        wave: "square",
-        gain: 0.19,
-      },
-      {
-        offsetSec: 0.48,
-        durationSec: 0.3,
-        freqHz: N.G5,
-        wave: "square",
-        gain: 0.2,
-      },
-      {
-        offsetSec: 0.82,
-        durationSec: 0.18,
-        freqHz: N.F5,
-        wave: "square",
-        gain: 0.19,
-      },
-      {
-        offsetSec: 1.02,
-        durationSec: 0.18,
-        freqHz: N.A5,
-        wave: "square",
-        gain: 0.2,
-      },
-      {
-        offsetSec: 1.22,
-        durationSec: 0.32,
-        freqHz: N.C6,
-        wave: "square",
-        gain: 0.22,
-      },
-      {
-        offsetSec: 1.6,
-        durationSec: 0.18,
-        freqHz: N.G5,
-        wave: "square",
-        gain: 0.2,
-      },
-      {
-        offsetSec: 1.8,
-        durationSec: 0.18,
-        freqHz: N.B5,
-        wave: "square",
-        gain: 0.2,
-      },
-      {
-        offsetSec: 2.0,
-        durationSec: 0.9,
-        freqHz: N.C6,
-        wave: "triangle",
-        gain: 0.24,
-      },
-      {
-        offsetSec: 2.0,
-        durationSec: 0.9,
-        freqHz: N.E5,
-        wave: "triangle",
-        gain: 0.18,
-      },
-      {
-        offsetSec: 2.0,
-        durationSec: 0.9,
-        freqHz: N.C4,
-        wave: "triangle",
-        gain: 0.16,
-      },
-    ],
-    game_over: [
-      {
-        offsetSec: 0.0,
-        durationSec: 0.26,
-        freqHz: N.G4,
-        wave: "triangle",
-        gain: 0.2,
-      },
-      {
-        offsetSec: 0.28,
-        durationSec: 0.26,
-        freqHz: N.F4,
-        wave: "triangle",
-        gain: 0.2,
-      },
-      {
-        offsetSec: 0.56,
-        durationSec: 0.28,
-        freqHz: N.E4,
-        wave: "triangle",
-        gain: 0.19,
-      },
-      {
-        offsetSec: 0.88,
-        durationSec: 0.28,
-        freqHz: N.D4,
-        wave: "triangle",
-        gain: 0.18,
-      },
-      {
-        offsetSec: 1.2,
-        durationSec: 0.7,
-        freqHz: N.C4,
-        wave: "sawtooth",
-        gain: 0.15,
-      },
-      {
-        offsetSec: 1.2,
-        durationSec: 0.7,
-        freqHz: N.G2,
-        wave: "triangle",
-        gain: 0.16,
-      },
-    ],
-  });
-
-interface StingerNodeEntry {
-  readonly osc: OscillatorNode;
-  readonly gain: GainNode;
+function note(
+  offsetSec: number,
+  durationSec: number,
+  wave: OscillatorType,
+  freqHz: number,
+  gain: number,
+): StingerNote {
+  return { offsetSec, durationSec, wave, freqHz, gain };
 }
+
+const STINGERS: Readonly<Record<StingerId, readonly StingerNote[]>> = {
+  ready: [
+    note(0.0, 0.14, "square", N.C4, 0.16),
+    note(0.14, 0.14, "square", N.E4, 0.16),
+    note(0.28, 0.14, "square", N.G4, 0.18),
+    note(0.42, 0.22, "square", N.C5, 0.2),
+    note(0.66, 0.45, "triangle", N.E5, 0.22),
+    note(0.66, 0.45, "triangle", N.C4, 0.16),
+  ],
+  level_clear: [
+    note(0.0, 0.14, "square", N.C5, 0.18),
+    note(0.14, 0.14, "square", N.D5, 0.18),
+    note(0.28, 0.14, "square", N.E5, 0.19),
+    note(0.44, 0.2, "square", N.G5, 0.2),
+    note(0.66, 0.18, "square", N.A5, 0.2),
+    note(0.86, 0.18, "square", N.G5, 0.18),
+    note(1.06, 0.5, "triangle", N.C6, 0.24),
+    note(1.06, 0.5, "triangle", N.C4, 0.18),
+  ],
+  run_won: [
+    note(0.0, 0.16, "square", N.G4, 0.17),
+    note(0.16, 0.16, "square", N.C5, 0.18),
+    note(0.32, 0.16, "square", N.E5, 0.19),
+    note(0.48, 0.3, "square", N.G5, 0.2),
+    note(0.82, 0.18, "square", N.F5, 0.19),
+    note(1.02, 0.18, "square", N.A5, 0.2),
+    note(1.22, 0.32, "square", N.C6, 0.22),
+    note(1.6, 0.18, "square", N.G5, 0.2),
+    note(1.8, 0.18, "square", N.B5, 0.2),
+    note(2.0, 0.9, "triangle", N.C6, 0.24),
+    note(2.0, 0.9, "triangle", N.E5, 0.18),
+    note(2.0, 0.9, "triangle", N.C4, 0.16),
+  ],
+  game_over: [
+    note(0.0, 0.26, "triangle", N.G4, 0.2),
+    note(0.28, 0.26, "triangle", N.F4, 0.2),
+    note(0.56, 0.28, "triangle", N.E4, 0.19),
+    note(0.88, 0.28, "triangle", N.D4, 0.18),
+    note(1.2, 0.7, "sawtooth", N.C4, 0.15),
+    note(1.2, 0.7, "triangle", N.G2, 0.16),
+  ],
+};
 
 /** Clean-room procedural mono chiptune/FM synthesizer for Retro audio playback. */
 export class RetroSoundBank implements SoundBank {
   readonly profile = "retro" as const;
-  private readonly context: AudioContext;
+  private readonly synth: Synth;
   private readonly sfxBus: AudioNode;
   private readonly musicBus: AudioNode;
-  private readonly noiseBuffer: AudioBuffer;
-  private readonly activeStingerNodes = new Set<StingerNodeEntry>();
+  private readonly stinger = new VoiceGroup();
 
   constructor(context: AudioContext, sfxBus: AudioNode, musicBus: AudioNode) {
-    this.context = context;
+    this.synth = new Synth(context, NOISE_SEED);
     this.sfxBus = sfxBus;
     this.musicBus = musicBus;
-    this.noiseBuffer = this.createWhiteNoiseBuffer();
   }
 
   getStepCount(track: MusicTrackId = "act1"): number {
@@ -811,43 +311,28 @@ export class RetroSoundBank implements SoundBank {
   }
 
   playStinger(stinger: StingerId, startTime: number): void {
-    this.stopStinger();
-    const notes = STINGER_PATTERNS[stinger];
-    for (const note of notes) {
-      const entry = this.playMusicTone(
-        startTime + note.offsetSec,
-        note.durationSec,
-        note.wave,
-        note.freqHz,
-        note.gain,
-      );
-      this.activeStingerNodes.add(entry);
-      entry.osc.onended = () => {
-        this.activeStingerNodes.delete(entry);
-        entry.osc.disconnect();
-        entry.gain.disconnect();
-      };
-    }
+    this.stinger.replace(() =>
+      STINGERS[stinger].map((note) =>
+        this.playMusicTone(
+          startTime + note.offsetSec,
+          note.durationSec,
+          note.wave,
+          note.freqHz,
+          note.gain,
+          this.musicBus,
+        ),
+      ),
+    );
   }
 
   /** Immediately stop and disconnect any in-flight stinger oscillators. */
   stopStinger(): void {
-    for (const entry of this.activeStingerNodes) {
-      entry.osc.onended = null;
-      try {
-        entry.osc.stop();
-      } catch {
-        // Ignore oscillators that have already ended or failed to start.
-      }
-      entry.osc.disconnect();
-      entry.gain.disconnect();
-    }
-    this.activeStingerNodes.clear();
+    this.stinger.stop();
   }
 
   /** Stop stingers and release bank resources cleanly. */
   dispose(): void {
-    this.stopStinger();
+    this.stinger.stop();
   }
 
   scheduleMusicStep(
@@ -855,89 +340,49 @@ export class RetroSoundBank implements SoundBank {
     startTime: number,
     stepDurationSec: number,
     state: PlannedMusicState,
-    musicBusOverride?: AudioNode,
+    musicBus: AudioNode = this.musicBus,
   ): void {
-    const targetBus = musicBusOverride ?? this.musicBus;
-    const motif = getMotifForTrack(state.track);
-    const wrapped = ((stepIndex % motif.length) + motif.length) % motif.length;
-    const step = motif[wrapped];
-    if (step === undefined) {
-      return;
-    }
-
-    if (step.leadHz !== null) {
-      const dur = stepDurationSec * step.leadSteps * 0.88;
-      if (state.freezeTimbre) {
-        this.playMusicTone(
-          startTime,
-          dur,
-          "triangle",
-          step.leadHz * 2,
-          0.09,
-          targetBus,
-        );
-        this.playMusicTone(
-          startTime,
-          dur,
-          "sine",
-          step.leadHz,
-          0.08,
-          targetBus,
-        );
-      } else {
-        this.playMusicTone(
-          startTime,
-          dur,
-          "square",
-          step.leadHz,
-          0.085,
-          targetBus,
-        );
-      }
-    }
-
-    if (step.bassHz !== null) {
-      const dur = stepDurationSec * step.bassSteps * 0.85;
-      this.playMusicTone(
-        startTime,
-        dur,
-        "triangle",
-        step.bassHz,
-        0.12,
-        targetBus,
-      );
-    }
-
-    if (step.hat || (state.lowTimePulse && wrapped % 2 === 1)) {
-      const gain = state.lowTimePulse ? 0.06 : 0.03;
-      this.playMusicNoiseTick(startTime, 0.025, gain, targetBus);
-    }
-
+    const { motif, index, step } = motifStepAt(state.track, stepIndex);
     const extra = planMultiplierLayers(
       motif,
-      wrapped,
+      index,
       state.bonusMultiplier,
       state.freezeTimbre,
     );
+    const { leadHz, bassHz } = step;
+    const leadSec = stepDurationSec * step.leadSteps * 0.88;
+    const bassSec = stepDurationSec * step.bassSteps * 0.85;
+    const extraSec = stepDurationSec * 0.8;
+    const tones: readonly (readonly [
+      hz: number | null,
+      durationSec: number,
+      wave: OscillatorType,
+      gain: number,
+    ])[] = [
+      ...(state.freezeTimbre
+        ? ([
+            [leadHz === null ? null : leadHz * 2, leadSec, "triangle", 0.09],
+            [leadHz, leadSec, "sine", 0.08],
+          ] as const)
+        : ([[leadHz, leadSec, "square", 0.085]] as const)),
+      [bassHz, bassSec, "triangle", 0.12],
+      [extra.bassHz, extraSec, "triangle", 0.075],
+      [extra.echoHz, extraSec, "square", 0.035],
+      [extra.sparkleHz, extraSec, "square", 0.028],
+    ];
+    for (const [hz, durationSec, wave, gain] of tones) {
+      if (hz !== null) {
+        this.playMusicTone(startTime, durationSec, wave, hz, gain, musicBus);
+      }
+    }
+
+    if (step.hat || (state.lowTimePulse && index % 2 === 1)) {
+      const gain = state.lowTimePulse ? 0.06 : 0.03;
+      this.playMusicNoise(startTime, 0.025, gain, musicBus);
+    }
     if (extra.shaker !== null) {
       // Loud, because the low-pass on the music takes most of it away.
-      this.playMusicNoiseTick(startTime, 0.05, 0.16 * extra.shaker, targetBus);
-    }
-    for (const [hz, wave, gain] of [
-      [extra.bassHz, "triangle", 0.075],
-      [extra.echoHz, "square", 0.035],
-      [extra.sparkleHz, "square", 0.028],
-    ] as const) {
-      if (hz !== null) {
-        this.playMusicTone(
-          startTime,
-          stepDurationSec * 0.8,
-          wave,
-          hz,
-          gain,
-          targetBus,
-        );
-      }
+      this.playMusicNoise(startTime, 0.05, 0.16 * extra.shaker, musicBus);
     }
   }
 
@@ -946,20 +391,17 @@ export class RetroSoundBank implements SoundBank {
     freqs: readonly number[],
     noteDurSec: number,
     wave: OscillatorType,
-    gainLevel: number,
+    gain: number,
   ): void {
-    for (let i = 0; i < freqs.length; i += 1) {
-      const freq = freqs[i];
-      if (freq !== undefined) {
-        this.playToneSweep(
-          startTime + i * noteDurSec,
-          noteDurSec * 1.1,
-          wave,
-          freq,
-          freq,
-          gainLevel,
-        );
-      }
+    for (const [i, hz] of freqs.entries()) {
+      this.playToneSweep(
+        startTime + i * noteDurSec,
+        noteDurSec * 1.1,
+        wave,
+        hz,
+        hz,
+        gain,
+      );
     }
   }
 
@@ -969,124 +411,69 @@ export class RetroSoundBank implements SoundBank {
     wave: OscillatorType,
     startHz: number,
     endHz: number,
-    gainLevel: number,
+    gain: number,
   ): void {
-    const osc = this.context.createOscillator();
-    const gain = this.context.createGain();
-    osc.type = wave;
-    osc.frequency.setValueAtTime(Math.max(20, startHz), startTime);
-    if (Math.abs(endHz - startHz) > 0.5) {
-      osc.frequency.exponentialRampToValueAtTime(
-        Math.max(20, endHz),
-        startTime + durationSec,
-      );
-    }
-
-    const attack = Math.min(0.008, durationSec * 0.25);
-    gain.gain.setValueAtTime(MIN_GAIN, startTime);
-    gain.gain.linearRampToValueAtTime(gainLevel, startTime + attack);
-    gain.gain.exponentialRampToValueAtTime(MIN_GAIN, startTime + durationSec);
-
-    osc.connect(gain);
-    gain.connect(this.sfxBus);
-
-    osc.start(startTime);
-    osc.stop(startTime + durationSec + 0.01);
+    this.synth.playTone({
+      startTime,
+      durationSec,
+      wave,
+      startHz,
+      endHz,
+      gain,
+      attackSec: Math.min(0.008, durationSec * 0.25),
+      output: { bus: this.sfxBus },
+    });
   }
 
   private playFilteredNoise(
     startTime: number,
     durationSec: number,
     filterType: BiquadFilterType,
-    cutoffHz: number,
-    gainLevel: number,
+    startHz: number,
+    gain: number,
   ): void {
-    const src = this.context.createBufferSource();
-    src.buffer = this.noiseBuffer;
-
-    const filter = this.context.createBiquadFilter();
-    filter.type = filterType;
-    filter.frequency.setValueAtTime(cutoffHz, startTime);
-
-    const gain = this.context.createGain();
-    gain.gain.setValueAtTime(gainLevel, startTime);
-    gain.gain.exponentialRampToValueAtTime(MIN_GAIN, startTime + durationSec);
-
-    src.connect(filter);
-    filter.connect(gain);
-    gain.connect(this.sfxBus);
-
-    src.start(startTime);
-    src.stop(startTime + durationSec + 0.01);
+    this.synth.playNoise({
+      startTime,
+      durationSec,
+      filterType,
+      startHz,
+      gain,
+      output: { bus: this.sfxBus },
+    });
   }
 
   private playMusicTone(
     startTime: number,
     durationSec: number,
     wave: OscillatorType,
-    freqHz: number,
-    gainLevel: number,
-    targetBus: AudioNode = this.musicBus,
-  ): StingerNodeEntry {
-    const osc = this.context.createOscillator();
-    const gain = this.context.createGain();
-    osc.type = wave;
-    osc.frequency.setValueAtTime(Math.max(20, freqHz), startTime);
-
-    const attack = Math.min(0.012, durationSec * 0.2);
-    gain.gain.setValueAtTime(MIN_GAIN, startTime);
-    gain.gain.linearRampToValueAtTime(gainLevel, startTime + attack);
-    gain.gain.exponentialRampToValueAtTime(MIN_GAIN, startTime + durationSec);
-
-    osc.connect(gain);
-    gain.connect(targetBus);
-
-    osc.start(startTime);
-    osc.stop(startTime + durationSec + 0.01);
-    return { osc, gain };
+    startHz: number,
+    gain: number,
+    bus: AudioNode,
+  ): Voice {
+    return this.synth.playTone({
+      startTime,
+      durationSec,
+      wave,
+      startHz,
+      gain,
+      attackSec: Math.min(0.012, durationSec * 0.2),
+      output: { bus },
+    });
   }
 
-  private playMusicNoiseTick(
+  private playMusicNoise(
     startTime: number,
     durationSec: number,
-    gainLevel: number,
-    targetBus: AudioNode = this.musicBus,
+    gain: number,
+    bus: AudioNode,
   ): void {
-    const src = this.context.createBufferSource();
-    src.buffer = this.noiseBuffer;
-
-    const filter = this.context.createBiquadFilter();
-    filter.type = "highpass";
-    filter.frequency.setValueAtTime(5000, startTime);
-
-    const gain = this.context.createGain();
-    gain.gain.setValueAtTime(gainLevel, startTime);
-    gain.gain.exponentialRampToValueAtTime(MIN_GAIN, startTime + durationSec);
-
-    src.connect(filter);
-    filter.connect(gain);
-    gain.connect(targetBus);
-
-    src.start(startTime);
-    src.stop(startTime + durationSec + 0.01);
-  }
-
-  private createWhiteNoiseBuffer(): AudioBuffer {
-    const length = Math.max(1024, Math.floor(this.context.sampleRate * 0.5));
-    const buffer = this.context.createBuffer(
-      1,
-      length,
-      this.context.sampleRate,
-    );
-    const channel = buffer.getChannelData(0);
-    // Deterministic PRNG white noise buffer so sound bank initialization never calls Math.random().
-    let seed = 0x9e3779b9;
-    for (let i = 0; i < length; i += 1) {
-      seed ^= seed << 13;
-      seed ^= seed >>> 17;
-      seed ^= seed << 5;
-      channel[i] = ((seed >>> 0) / 0xffffffff) * 2 - 1;
-    }
-    return buffer;
+    this.synth.playNoise({
+      startTime,
+      durationSec,
+      filterType: "highpass",
+      startHz: 5000,
+      gain,
+      output: { bus },
+    });
   }
 }

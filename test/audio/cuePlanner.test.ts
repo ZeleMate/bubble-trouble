@@ -7,7 +7,6 @@ import {
   MAX_SFX_VOICES,
   MUSIC_CROSSFADE_DURATION_SEC,
   NullAudioSink,
-  computeCrossfadeCurve,
   computeDuckingProfile,
   computeMusicTempoBpm,
   deriveAudioSyncState,
@@ -700,11 +699,10 @@ describe("pure audio cue, stinger, voice-cap, tempo, and ducking planners", () =
     // Unmuted at 1x plays top 12 cues prioritized cleanly and maps every non-silent event.
     const active = planAudioStep(
       INITIAL_AUDIO_PLANNER_STATE,
-      BASE_SYNC,
+      { ...BASE_SYNC, agentWaiting: true },
       allEvents,
       2000,
       DEFAULT_AUDIO_SETTINGS,
-      { agentWaiting: true },
     );
     expect(active.cues.length).toBe(MAX_SFX_VOICES);
     expect(active.music.ducked).toBe(true);
@@ -754,14 +752,6 @@ describe("pure audio cue, stinger, voice-cap, tempo, and ducking planners", () =
   });
 
   it("plans ~300ms dual-lane crossfades across track changes and Retro <-> Modern swaps, and forwards agentWaiting", () => {
-    expect(computeCrossfadeCurve(0)).toEqual({ outGain: 1, inGain: 0 });
-    expect(computeCrossfadeCurve(1)).toEqual({ outGain: 0, inGain: 1 });
-    expect(computeCrossfadeCurve(0.5).inGain).toBeCloseTo(Math.SQRT1_2, 3);
-    expect(computeCrossfadeCurve(Number.NaN)).toEqual({
-      outGain: 0,
-      inGain: 1,
-    });
-
     const init = planMusicCrossfade(
       INITIAL_CROSSFADE_STATE,
       "act1",
