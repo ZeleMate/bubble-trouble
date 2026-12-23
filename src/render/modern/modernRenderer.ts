@@ -36,7 +36,7 @@ import {
   type ModernThemePalette,
   type QualityPresetConfig,
 } from "./palette3d.js";
-import { disposeObject3DResources } from "./proceduralModels.js";
+import { disposeObject3DResources } from "./models/objectResources.js";
 import {
   createProceduralPbrTextureSet,
   type ProceduralPbrTextureSet,

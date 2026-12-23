@@ -16,6 +16,7 @@ import {
   type Object3D,
 } from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
+import { addGroup } from "./models/modelParts.js";
 import { DYNAMITE_HULLS, MODERN_ENTITY_COLORS } from "./palette3d.js";
 
 /** Which of the shared materials a mesh wants, in `userData.toyMaterial`. */
@@ -152,16 +153,13 @@ function createSparkGeometry(size: number): BufferGeometry {
 }
 
 /** Build Dynamite: a lacquered sea mine with horns and a curly fuse on top. */
-export function buildDynamite(
-  id: "dynamite_std" | "dynamite_super",
-  makeSubGroup: (name: string, parent: Group) => Group,
-): Group {
+export function buildDynamite(id: "dynamite_std" | "dynamite_super"): Group {
   const isSuper = id === "dynamite_super";
   const root = new Group();
   root.name = id;
-  const body = makeSubGroup("body", root);
-  const limbs = makeSubGroup("limbs", root);
-  const telegraph = makeSubGroup("telegraph", root);
+  const body = addGroup("body", root);
+  const limbs = addGroup("limbs", root);
+  const telegraph = addGroup("telegraph", root);
   const hullRadius = isSuper ? 0.345 : 0.34;
   const trim = isSuper ? BRASS : STEEL;
 

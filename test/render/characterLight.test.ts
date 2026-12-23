@@ -1,10 +1,8 @@
 import { Mesh, MeshStandardMaterial, Vector3 } from "three";
 import { describe, expect, it } from "vitest";
 import type { CastSurface } from "../../src/render/cast/castModel.js";
-import {
-  buildSharedCastActor,
-  createModernCastMaterialFactory,
-} from "../../src/render/modern/proceduralModels.js";
+import { buildSharedCastActor } from "../../src/render/modern/models/castActor.js";
+import { createModernCastMaterialFactory } from "../../src/render/modern/models/castMaterials.js";
 
 const surface = (role: CastSurface["role"]): CastSurface => ({
   role,

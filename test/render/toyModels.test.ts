@@ -1,4 +1,4 @@
-import { Color, Group, Mesh, Vector3, type Object3D } from "three";
+import { Color, Mesh, Vector3 } from "three";
 import { describe, expect, it } from "vitest";
 import {
   buildDynamite,
@@ -7,18 +7,11 @@ import {
   mineSparkPoint,
 } from "../../src/render/modern/toyModels.js";
 
-const makeSubGroup = (name: string, parent: Object3D): Group => {
-  const group = new Group();
-  group.name = name;
-  parent.add(group);
-  return group;
-};
-
 describe("models of Dynamite", () => {
   it.each(["dynamite_std", "dynamite_super"] as const)(
     "keeps the horns of %s off the seams that show the time left",
     (id) => {
-      const hull = buildDynamite(id, makeSubGroup).getObjectByName("mine_hull");
+      const hull = buildDynamite(id).getObjectByName("mine_hull");
       if (!(hull instanceof Mesh)) {
         throw new Error("Expected a hull");
       }
