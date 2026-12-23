@@ -1,73 +1,19 @@
 import type { MusicTrackId } from "../sim/index.js";
-import type {
-  PlannedMusicState,
-  PlannedSfxCue,
-  SoundBank,
-  StingerId,
-} from "./cuePlanner.js";
+import type { PlannedSfxCue, StingerId } from "./cues.js";
 import {
-  buildUnderwaterReverbImpulse,
   planModernCueRecipe,
   planModernMusicStep,
   planModernStingerNotes,
 } from "./modernAudioPlanner.js";
-import { getMotifForTrack } from "./retroSoundBank.js";
-import { SmoothedParam } from "./smoothedParam.js";
+import { getMotifForTrack } from "./motifs.js";
+import type { PlannedMusicState } from "./musicPlanner.js";
+import type { SoundBank } from "./soundBank.js";
+import { Synth, VoiceGroup, type VoiceOutput } from "./synth.js";
+import { UnderwaterReverb, createReverbImpulse } from "./underwaterReverb.js";
 
-const MIN_GAIN = 0.0001;
-const DEFAULT_MUSIC_WET_LEVEL = 0.24;
-const DEFAULT_SFX_WET_LEVEL = 0.32;
-
-interface StingerNodeEntry {
-  readonly osc: OscillatorNode;
-  readonly gain: GainNode;
-  readonly panNode: AudioNode;
-  readonly wetSend: GainNode | null;
-}
-
-interface RoutedPanResult {
-  readonly panNode: AudioNode;
-  readonly wetSend: GainNode | null;
-}
-
-function disconnectNodes(
-  ...nodes: readonly (AudioNode | null | undefined)[]
-): void {
-  for (const node of nodes) {
-    if (node !== null && node !== undefined) {
-      node.disconnect();
-    }
-  }
-}
-
-interface NoiseVoiceParams {
-  readonly startTime: number;
-  readonly durationSec: number;
-  readonly filterType: BiquadFilterType;
-  readonly startHz: number;
-  readonly endHz?: number;
-  readonly gainLevel: number;
-  readonly pan: number;
-  readonly targetBus: AudioNode;
-  readonly reverbInput: GainNode | null;
-  readonly reverbSend: number;
-}
-
-interface OscVoiceParams {
-  readonly startTime: number;
-  readonly durationSec: number;
-  readonly wave: OscillatorType;
-  readonly startHz: number;
-  readonly endHz: number;
-  readonly gainLevel: number;
-  readonly attackSec: number;
-  readonly pan: number;
-  readonly targetBus: AudioNode;
-  readonly reverbInput: GainNode | null;
-  readonly reverbSend: number;
-  readonly filterType?: BiquadFilterType;
-  readonly filterHz?: number;
-}
+const NOISE_SEED = 0x517cc1b7;
+const MUSIC_WET_LEVEL = 0.24;
+const SFX_WET_LEVEL = 0.32;
 
 /**
  * Clean-room procedural Modern underwater SoundBank with stereo spatial panning
@@ -76,75 +22,28 @@ interface OscVoiceParams {
  */
 export class ModernSoundBank implements SoundBank {
   readonly profile = "modern" as const;
-  private readonly context: AudioContext;
+  private readonly synth: Synth;
   private readonly sfxBus: AudioNode;
   private readonly musicBus: AudioNode;
-  private readonly noiseBuffer: AudioBuffer;
-  private readonly sfxReverbInput: GainNode | null;
-  private readonly sfxReverbReturn: GainNode | null;
-  private readonly musicReverbInput: GainNode | null;
-  private readonly musicReverbReturn: GainNode | null;
-  private readonly sfxConvolver: ConvolverNode | null;
-  private readonly musicConvolver: ConvolverNode | null;
-  private readonly activeStingerNodes = new Set<StingerNodeEntry>();
-  private readonly musicReverbRamp: SmoothedParam | null;
+  private readonly sfxReverb: UnderwaterReverb | null;
+  private readonly musicReverb: UnderwaterReverb | null;
+  private readonly stinger = new VoiceGroup();
   private disposed = false;
 
   constructor(context: AudioContext, sfxBus: AudioNode, musicBus: AudioNode) {
-    this.context = context;
+    this.synth = new Synth(context, NOISE_SEED);
     this.sfxBus = sfxBus;
     this.musicBus = musicBus;
-    this.noiseBuffer = this.createNoiseBuffer();
-
-    const maybeCreateConvolver = (
-      context as { readonly createConvolver?: () => ConvolverNode }
-    ).createConvolver;
-
-    if (typeof maybeCreateConvolver === "function") {
-      const impulseBuffer = this.createReverbImpulseBuffer();
-
-      const sfxConvolver = maybeCreateConvolver.call(context);
-      sfxConvolver.buffer = impulseBuffer;
-      const sfxReverbInput = context.createGain();
-      const sfxReverbReturn = context.createGain();
-      sfxReverbInput.gain.setValueAtTime(1, context.currentTime);
-      sfxReverbReturn.gain.setValueAtTime(
-        DEFAULT_SFX_WET_LEVEL,
-        context.currentTime,
-      );
-      sfxReverbInput.connect(sfxConvolver);
-      sfxConvolver.connect(sfxReverbReturn);
-      sfxReverbReturn.connect(sfxBus);
-
-      const musicConvolver = maybeCreateConvolver.call(context);
-      musicConvolver.buffer = impulseBuffer;
-      const musicReverbInput = context.createGain();
-      const musicReverbReturn = context.createGain();
-      musicReverbInput.gain.setValueAtTime(1, context.currentTime);
-      musicReverbInput.connect(musicConvolver);
-      musicConvolver.connect(musicReverbReturn);
-      musicReverbReturn.connect(musicBus);
-
-      this.sfxConvolver = sfxConvolver;
-      this.sfxReverbInput = sfxReverbInput;
-      this.sfxReverbReturn = sfxReverbReturn;
-      this.musicConvolver = musicConvolver;
-      this.musicReverbInput = musicReverbInput;
-      this.musicReverbReturn = musicReverbReturn;
-      this.musicReverbRamp = new SmoothedParam(
-        musicReverbReturn.gain,
-        DEFAULT_MUSIC_WET_LEVEL,
-        context.currentTime,
-      );
-    } else {
-      this.sfxConvolver = null;
-      this.sfxReverbInput = null;
-      this.sfxReverbReturn = null;
-      this.musicConvolver = null;
-      this.musicReverbInput = null;
-      this.musicReverbReturn = null;
-      this.musicReverbRamp = null;
-    }
+    const impulse = createReverbImpulse(context);
+    const createReverb = (
+      bus: AudioNode,
+      level: number,
+    ): UnderwaterReverb | null =>
+      impulse === null
+        ? null
+        : new UnderwaterReverb(context, impulse, bus, level);
+    this.sfxReverb = createReverb(sfxBus, SFX_WET_LEVEL);
+    this.musicReverb = createReverb(musicBus, MUSIC_WET_LEVEL);
   }
 
   getStepCount(track: MusicTrackId = "act1"): number {
@@ -153,56 +52,36 @@ export class ModernSoundBank implements SoundBank {
 
   /** Smoothly ramp Modern music reverb return level during Retro <-> Modern crossfades. */
   setMusicReverbLevel(active: boolean, durationSec: number): void {
-    if (this.disposed) {
-      return;
+    if (!this.disposed) {
+      this.musicReverb?.setLevel(active ? MUSIC_WET_LEVEL : 0, durationSec);
     }
-    this.musicReverbRamp?.rampTo(
-      active ? DEFAULT_MUSIC_WET_LEVEL : 0,
-      this.context.currentTime,
-      durationSec,
-    );
   }
 
   playCue(cue: PlannedSfxCue, startTime: number): void {
     if (this.disposed) {
       return;
     }
-    const plan = planModernCueRecipe(cue);
+    const { pan, reverbSend, tones, noises } = planModernCueRecipe(cue);
+    const outputAt = (panOffset = 0): VoiceOutput =>
+      this.route(this.sfxBus, this.sfxReverb, pan + panOffset, reverbSend);
 
-    for (const toneSpec of plan.tones) {
-      this.scheduleOscVoice({
-        startTime: startTime + toneSpec.delaySec,
-        durationSec: toneSpec.durationSec,
-        wave: toneSpec.wave,
-        startHz: toneSpec.startHz,
-        endHz: toneSpec.endHz,
-        gainLevel: toneSpec.gain,
-        attackSec: Math.min(0.012, toneSpec.durationSec * 0.25),
-        pan: plan.pan + (toneSpec.panOffset ?? 0),
-        targetBus: this.sfxBus,
-        reverbInput: this.sfxReverbInput,
-        reverbSend: plan.reverbSend,
-        ...(toneSpec.filterType !== undefined
-          ? { filterType: toneSpec.filterType }
-          : {}),
-        ...(toneSpec.filterHz !== undefined
-          ? { filterHz: toneSpec.filterHz }
+    for (const tone of tones) {
+      const { filterType, filterHz } = tone;
+      this.synth.playTone({
+        ...tone,
+        startTime: startTime + tone.delaySec,
+        attackSec: Math.min(0.012, tone.durationSec * 0.25),
+        output: outputAt(tone.panOffset),
+        ...(filterType !== undefined && filterHz !== undefined
+          ? { filter: { type: filterType, hz: filterHz } }
           : {}),
       });
     }
-
-    for (const noiseSpec of plan.noises) {
-      this.scheduleNoiseVoice({
-        startTime: startTime + noiseSpec.delaySec,
-        durationSec: noiseSpec.durationSec,
-        filterType: noiseSpec.filterType,
-        startHz: noiseSpec.startHz,
-        ...(noiseSpec.endHz !== undefined ? { endHz: noiseSpec.endHz } : {}),
-        gainLevel: noiseSpec.gain,
-        pan: plan.pan,
-        targetBus: this.sfxBus,
-        reverbInput: this.sfxReverbInput,
-        reverbSend: plan.reverbSend,
+    for (const noise of noises) {
+      this.synth.playNoise({
+        ...noise,
+        startTime: startTime + noise.delaySec,
+        output: outputAt(),
       });
     }
   }
@@ -211,54 +90,29 @@ export class ModernSoundBank implements SoundBank {
     if (this.disposed) {
       return;
     }
-    this.stopStinger();
-    const notes = planModernStingerNotes(stinger);
-    for (const note of notes) {
-      const t0 = startTime + note.offsetSec;
-      const { panNode, wetSend } = this.createRoutedPan(
-        note.pan,
-        t0,
-        this.musicBus,
-        this.musicReverbInput,
-        note.reverbSend,
-      );
-
-      const osc = this.context.createOscillator();
-      const gain = this.context.createGain();
-      osc.type = note.wave;
-      osc.frequency.setValueAtTime(Math.max(20, note.freqHz), t0);
-
-      const attack = Math.min(0.016, note.durationSec * 0.22);
-      gain.gain.setValueAtTime(MIN_GAIN, t0);
-      gain.gain.linearRampToValueAtTime(note.gain, t0 + attack);
-      gain.gain.exponentialRampToValueAtTime(MIN_GAIN, t0 + note.durationSec);
-
-      osc.connect(gain);
-      gain.connect(panNode);
-      osc.start(t0);
-      osc.stop(t0 + note.durationSec + 0.01);
-
-      const entry: StingerNodeEntry = { osc, gain, panNode, wetSend };
-      this.activeStingerNodes.add(entry);
-      osc.onended = () => {
-        this.activeStingerNodes.delete(entry);
-        disconnectNodes(osc, gain, panNode, wetSend);
-      };
-    }
+    this.stinger.replace(() =>
+      planModernStingerNotes(stinger).map((note) =>
+        this.synth.playTone({
+          startTime: startTime + note.offsetSec,
+          durationSec: note.durationSec,
+          wave: note.wave,
+          startHz: note.freqHz,
+          gain: note.gain,
+          attackSec: Math.min(0.016, note.durationSec * 0.22),
+          output: this.route(
+            this.musicBus,
+            this.musicReverb,
+            note.pan,
+            note.reverbSend,
+          ),
+        }),
+      ),
+    );
   }
 
   /** Immediately stop and disconnect any in-flight stinger oscillators. */
   stopStinger(): void {
-    for (const entry of this.activeStingerNodes) {
-      entry.osc.onended = null;
-      try {
-        entry.osc.stop();
-      } catch {
-        // Ignore oscillators that already ended or failed to start.
-      }
-      disconnectNodes(entry.osc, entry.gain, entry.panNode, entry.wetSend);
-    }
-    this.activeStingerNodes.clear();
+    this.stinger.stop();
   }
 
   scheduleMusicStep(
@@ -266,44 +120,29 @@ export class ModernSoundBank implements SoundBank {
     startTime: number,
     stepDurationSec: number,
     state: PlannedMusicState,
-    musicBusOverride?: AudioNode,
+    musicBus: AudioNode = this.musicBus,
   ): void {
     if (this.disposed) {
       return;
     }
-    const targetBus = musicBusOverride ?? this.musicBus;
     const plan = planModernMusicStep(stepIndex, stepDurationSec, state);
-
-    for (const toneSpec of plan.tones) {
-      this.scheduleOscVoice({
+    for (const { freqHz, filterHz, pan, reverbSend, ...tone } of plan.tones) {
+      this.synth.playTone({
+        ...tone,
         startTime,
-        durationSec: toneSpec.durationSec,
-        wave: toneSpec.wave,
-        startHz: toneSpec.freqHz,
-        endHz: toneSpec.endHz ?? toneSpec.freqHz,
-        gainLevel: toneSpec.gain,
-        attackSec: toneSpec.attackSec,
-        pan: toneSpec.pan,
-        targetBus,
-        reverbInput: this.musicReverbInput,
-        reverbSend: toneSpec.reverbSend,
-        ...(toneSpec.filterHz !== undefined
-          ? { filterType: "lowpass", filterHz: toneSpec.filterHz }
+        startHz: freqHz,
+        output: this.route(musicBus, this.musicReverb, pan, reverbSend),
+        ...(filterHz !== undefined
+          ? { filter: { type: "lowpass", hz: filterHz } }
           : {}),
       });
     }
-
-    for (const noiseSpec of plan.noises) {
-      this.scheduleNoiseVoice({
+    for (const { cutoffHz, pan, ...noise } of plan.noises) {
+      this.synth.playNoise({
+        ...noise,
         startTime,
-        durationSec: noiseSpec.durationSec,
-        filterType: noiseSpec.filterType,
-        startHz: noiseSpec.cutoffHz,
-        gainLevel: noiseSpec.gain,
-        pan: noiseSpec.pan,
-        targetBus,
-        reverbInput: null,
-        reverbSend: 0,
+        startHz: cutoffHz,
+        output: { bus: musicBus, pan },
       });
     }
   }
@@ -314,175 +153,21 @@ export class ModernSoundBank implements SoundBank {
       return;
     }
     this.disposed = true;
-    this.stopStinger();
-    this.sfxReverbInput?.disconnect();
-    this.sfxConvolver?.disconnect();
-    this.sfxReverbReturn?.disconnect();
-    this.musicReverbInput?.disconnect();
-    this.musicConvolver?.disconnect();
-    this.musicReverbReturn?.disconnect();
+    this.stinger.stop();
+    this.sfxReverb?.dispose();
+    this.musicReverb?.dispose();
   }
 
-  private scheduleOscVoice(params: OscVoiceParams): void {
-    const { panNode, wetSend } = this.createRoutedPan(
-      params.pan,
-      params.startTime,
-      params.targetBus,
-      params.reverbInput,
-      params.reverbSend,
-    );
-
-    const osc = this.context.createOscillator();
-    const gain = this.context.createGain();
-    osc.type = params.wave;
-    osc.frequency.setValueAtTime(
-      Math.max(20, params.startHz),
-      params.startTime,
-    );
-    if (Math.abs(params.endHz - params.startHz) > 0.5) {
-      osc.frequency.exponentialRampToValueAtTime(
-        Math.max(20, params.endHz),
-        params.startTime + params.durationSec,
-      );
-    }
-
-    gain.gain.setValueAtTime(MIN_GAIN, params.startTime);
-    gain.gain.linearRampToValueAtTime(
-      params.gainLevel,
-      params.startTime + params.attackSec,
-    );
-    gain.gain.exponentialRampToValueAtTime(
-      MIN_GAIN,
-      params.startTime + params.durationSec,
-    );
-
-    let filter: BiquadFilterNode | null = null;
-    if (params.filterType !== undefined && params.filterHz !== undefined) {
-      filter = this.context.createBiquadFilter();
-      filter.type = params.filterType;
-      filter.frequency.setValueAtTime(params.filterHz, params.startTime);
-      osc.connect(filter);
-      filter.connect(gain);
-    } else {
-      osc.connect(gain);
-    }
-    gain.connect(panNode);
-
-    osc.onended = () => {
-      osc.onended = null;
-      disconnectNodes(osc, filter, gain, panNode, wetSend);
-    };
-
-    osc.start(params.startTime);
-    osc.stop(params.startTime + params.durationSec + 0.01);
-  }
-
-  private scheduleNoiseVoice(params: NoiseVoiceParams): void {
-    const { panNode, wetSend } = this.createRoutedPan(
-      params.pan,
-      params.startTime,
-      params.targetBus,
-      params.reverbInput,
-      params.reverbSend,
-    );
-
-    const src = this.context.createBufferSource();
-    src.buffer = this.noiseBuffer;
-
-    const filter = this.context.createBiquadFilter();
-    filter.type = params.filterType;
-    filter.frequency.setValueAtTime(params.startHz, params.startTime);
-    if (params.endHz !== undefined && params.endHz !== params.startHz) {
-      filter.frequency.exponentialRampToValueAtTime(
-        Math.max(40, params.endHz),
-        params.startTime + params.durationSec,
-      );
-    }
-
-    const gain = this.context.createGain();
-    gain.gain.setValueAtTime(params.gainLevel, params.startTime);
-    gain.gain.exponentialRampToValueAtTime(
-      MIN_GAIN,
-      params.startTime + params.durationSec,
-    );
-
-    src.connect(filter);
-    filter.connect(gain);
-    gain.connect(panNode);
-
-    src.onended = () => {
-      src.onended = null;
-      disconnectNodes(src, filter, gain, panNode, wetSend);
-    };
-
-    src.start(params.startTime);
-    src.stop(params.startTime + params.durationSec + 0.01);
-  }
-
-  private createRoutedPan(
+  private route(
+    bus: AudioNode,
+    reverb: UnderwaterReverb | null,
     pan: number,
-    startTime: number,
-    targetBus: AudioNode,
-    reverbInput: GainNode | null,
-    reverbSend: number,
-  ): RoutedPanResult {
-    const maybeCreatePanner = (
-      this.context as { readonly createStereoPanner?: () => StereoPannerNode }
-    ).createStereoPanner;
-    const panNode: AudioNode =
-      typeof maybeCreatePanner === "function"
-        ? (() => {
-            const panner = maybeCreatePanner.call(this.context);
-            panner.pan.setValueAtTime(
-              clampPanValue(pan),
-              this.context.currentTime,
-            );
-            return panner;
-          })()
-        : this.context.createGain();
-
-    panNode.connect(targetBus);
-    let wetSend: GainNode | null = null;
-    if (reverbInput !== null && reverbSend > 0) {
-      wetSend = this.context.createGain();
-      wetSend.gain.setValueAtTime(reverbSend, startTime);
-      panNode.connect(wetSend);
-      wetSend.connect(reverbInput);
-    }
-    return { panNode, wetSend };
+    level: number,
+  ): VoiceOutput {
+    return {
+      bus,
+      pan,
+      reverb: reverb === null ? null : { input: reverb.input, level },
+    };
   }
-
-  private createReverbImpulseBuffer(): AudioBuffer {
-    const data = buildUnderwaterReverbImpulse(this.context.sampleRate);
-    const buffer = this.context.createBuffer(
-      2,
-      data.left.length,
-      data.sampleRate,
-    );
-    buffer.getChannelData(0).set(data.left);
-    buffer.getChannelData(1).set(data.right);
-    return buffer;
-  }
-
-  private createNoiseBuffer(): AudioBuffer {
-    const length = Math.max(1024, Math.floor(this.context.sampleRate * 0.5));
-    const buffer = this.context.createBuffer(
-      1,
-      length,
-      this.context.sampleRate,
-    );
-    const channel = buffer.getChannelData(0);
-    let seed = 0x517cc1b7;
-    for (let i = 0; i < length; i += 1) {
-      seed ^= seed << 13;
-      seed ^= seed >>> 17;
-      seed ^= seed << 5;
-      channel[i] = ((seed >>> 0) / 0xffffffff) * 2 - 1;
-    }
-    return buffer;
-  }
-}
-
-function clampPanValue(pan: number): number {
-  return Math.max(-0.65, Math.min(0.65, pan));
 }
