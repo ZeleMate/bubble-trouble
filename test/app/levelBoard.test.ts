@@ -35,6 +35,7 @@ const records = (over: Partial<LevelRecords> = {}): LevelRecords => ({
   hasReached: () => false,
   medalsOf: () => [],
   bestTicksOf: () => null,
+  hasSolved: () => false,
   ...over,
 });
 
@@ -164,8 +165,13 @@ describe("LevelBoardView", () => {
   function setUp() {
     const onStartLevel = vi.fn();
     const onStartDaily = vi.fn();
+    const onStartTrickShots = vi.fn();
     const kit = new ControlKit(document, "modern");
-    const view = new LevelBoardView(kit, { onStartLevel, onStartDaily });
+    const view = new LevelBoardView(kit, {
+      onStartLevel,
+      onStartDaily,
+      onStartTrickShots,
+    });
     const opener = document.createElement("button");
     document.body.replaceChildren(opener, view.root);
     view.update(
@@ -175,6 +181,7 @@ describe("LevelBoardView", () => {
           hasReached: (id) => id === "classic-05",
           medalsOf: (id) => (id === "classic-02" ? ["swift"] : []),
           bestTicksOf: (id) => (id === "classic-02" ? 600 : null),
+          hasSolved: (id) => id === "trick-02",
         }),
         "classic-02",
         { bestScore: 12340, streak: 3 },
@@ -200,7 +207,16 @@ describe("LevelBoardView", () => {
       }
       return found;
     };
-    return { view, opener, onStartLevel, onStartDaily, focused, press, tile };
+    return {
+      view,
+      opener,
+      onStartLevel,
+      onStartDaily,
+      onStartTrickShots,
+      focused,
+      press,
+      tile,
+    };
   }
 
   it("describes each Level and starts the one that is clicked", () => {
@@ -231,6 +247,44 @@ describe("LevelBoardView", () => {
     expect(daily?.textContent).toBe("DAILY REEF NEW!");
   });
 
+  it("offers every Trick Shot and marks the solved ones", () => {
+    const { view, onStartTrickShots } = setUp();
+    const board = view.root.querySelector('[data-testid="trick-board"]');
+    expect(board?.textContent).toContain("TRICK SHOTS ★ 1/10");
+    const tiles = [...(board?.querySelectorAll("button") ?? [])];
+    expect(tiles.map(({ textContent }) => textContent).slice(0, 3)).toEqual([
+      "1",
+      "★ 2",
+      "3",
+    ]);
+    expect(tiles[1]?.getAttribute("aria-label")).toBe(
+      "Trick Shot 2, There and Back, solved",
+    );
+    tiles[9]?.click();
+    expect(onStartTrickShots).toHaveBeenCalledWith(9);
+  });
+
+  it("goes down from the Levels to the Trick Shots with the keyboard", () => {
+    const { view, focused, press } = setUp();
+    view.setOpen(true);
+    for (const [key, next] of [
+      ["ArrowDown", "level-tile-classic-3"],
+      ["ArrowDown", "trick-tile-1"],
+      ["ArrowLeft", "trick-tile-1"],
+      ["ArrowRight", "trick-tile-2"],
+      ["ArrowDown", "trick-tile-2"],
+      ["ArrowUp", "level-tile-classic-3"],
+    ] as const) {
+      expect(press(key)).toBe(true);
+      expect(focused()).toBe(next);
+    }
+    // The Trick Shot on screen has the focus when the board opens.
+    view.setOpen(false);
+    view.update(deriveLevelBoard(LEVELS, records(), "trick-04", NOT_PLAYED));
+    view.setOpen(true);
+    expect(focused()).toBe("trick-tile-4");
+  });
+
   it("moves between open Levels with the keyboard and gives the focus back", () => {
     const { view, opener, focused, press } = setUp();
     opener.focus();
@@ -253,18 +307,19 @@ describe("LevelBoardView", () => {
     expect(press("Tab")).toBe(false);
 
     // Tab goes round on the board.
-    press("ArrowRight");
-    press("ArrowRight");
+    view.root
+      .querySelector<HTMLElement>('[data-testid="trick-tile-10"]')
+      ?.focus();
     expect(press("Tab")).toBe(true);
     expect(focused()).toBe("level-board-daily");
     expect(press("Tab", true)).toBe(true);
-    expect(focused()).toBe("level-tile-showcase-1");
+    expect(focused()).toBe("trick-tile-10");
 
     // A click beside the tiles leaves the focus on the board itself.
     view.root.focus();
     expect(document.activeElement).toBe(view.root);
     expect(press("Tab", true)).toBe(true);
-    expect(focused()).toBe("level-tile-showcase-1");
+    expect(focused()).toBe("trick-tile-10");
     view.root.focus();
     press("ArrowDown");
     expect(focused()).toMatch(/^level-tile-classic-/);

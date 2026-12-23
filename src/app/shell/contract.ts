@@ -64,6 +64,8 @@ export interface GameShellCallbacks {
   readonly onStopReplay?: () => void;
   readonly onOpenLevelBoard?: () => void;
   readonly onStartDaily?: () => void;
+  /** Without a number it is the first one that is still to be solved. */
+  readonly onStartTrickShots?: (index?: number) => void;
   readonly onStartLevel?: (mode: GameMode, levelIndex: number) => void;
   readonly onTitleStartClassic?: () => void;
   readonly onTitleStartShowcase?: () => void;

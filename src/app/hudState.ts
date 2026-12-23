@@ -18,6 +18,8 @@ import {
 } from "../sim/index.js";
 import { reefDateOf } from "./dailyLevels.js";
 import type { DailyStanding } from "./dailyReef.js";
+import { trickPushesOf } from "./trickLevels.js";
+import type { TrickView } from "./trickShots.js";
 import type { LevelTime } from "./ghostRuns.js";
 import { formatLevelTime } from "./levelBoard.js";
 import type { MedalView } from "./medals.js";
@@ -85,6 +87,7 @@ export interface HudBannerView {
     | "none"
     | "ready"
     | "level_clear"
+    | "trick_missed"
     | "paused"
     | "run_won"
     | "game_over"
@@ -107,8 +110,10 @@ export interface HudBossView {
 
 export interface HudSnapshot {
   readonly mode: GameMode;
-  /** The Level belongs to a Daily Reef and not to the mode. */
-  readonly isDaily: boolean;
+  /** What the Level belongs to: the mode, or one of the courses beside it. */
+  readonly course: GameMode | "daily" | "tricks";
+  /** The pushes of a Trick Shot, or null in any other Level. */
+  readonly pushes: Pick<TrickView, "pushes" | "pushesLeft"> | null;
   readonly score: number;
   readonly scoreText: string;
   readonly highScore: number;
@@ -143,6 +148,8 @@ export interface DeriveHudOptions {
   readonly agentTicks?: number | null;
   /** How the player stood in the Daily Reef when this Run of it ended. */
   readonly daily?: DailyStanding | null;
+  /** How the Trick Shot on screen stands. */
+  readonly trick?: TrickView | null;
 }
 
 export interface AgentHudStepView {
@@ -290,6 +297,47 @@ function describeDaily(
   ].join(" · ");
 }
 
+function countPushes(count: number): string {
+  return count === 1 ? "1 PUSH" : `${String(count)} PUSHES`;
+}
+
+/** What the banner says in a Trick Shot, as far as that differs from other Levels. */
+function describeTrick(
+  { phase, levelIndex }: Readonly<RunState>,
+  levelName: string,
+  { pushes, missed, solved, total }: TrickView,
+): Pick<HudBannerView, "kind" | "title" | "subtitle"> | null {
+  const progress = `${String(solved)} OF ${String(total)} SOLVED`;
+  if (missed) {
+    return {
+      kind: "trick_missed",
+      title: phase === "player_dying" ? "OUCH!" : "OUT OF PUSHES!",
+      subtitle: "ONCE MORE…",
+    };
+  }
+  switch (phase) {
+    case "ready":
+      return {
+        kind: "ready",
+        title: `TRICK SHOT ${String(levelIndex + 1)} · ${levelName.toUpperCase()}`,
+        subtitle: `CLEAR IT WITH ${countPushes(pushes)} · R: TRY AGAIN`,
+      };
+    case "level_clear":
+      return { kind: "level_clear", title: "WHAT A SHOT!", subtitle: progress };
+    case "run_won":
+      return {
+        kind: "run_won",
+        title:
+          solved === total
+            ? "ALL TRICK SHOTS SOLVED!"
+            : "LAST TRICK SHOT DONE!",
+        subtitle: progress,
+      };
+    default:
+      return null;
+  }
+}
+
 function deriveBanner(
   state: Readonly<RunState>,
   levelName: string,
@@ -300,6 +348,21 @@ function deriveBanner(
   const agentTicks = options.agentTicks ?? null;
   const daily = options.daily ?? null;
   const isDaily = reefDateOf(state.levelId) !== null;
+  const trick = options.trick ?? null;
+  const trickText =
+    trick === null || options.paused
+      ? null
+      : describeTrick(state, levelName, trick);
+  if (trickText !== null) {
+    const isOver = trickText.kind === "run_won";
+    return {
+      ...trickText,
+      position: isOver ? "center_modal" : "top_strip",
+      showAction: isOver,
+      actionLabel: isOver ? "PLAY ON" : "",
+      medals: [],
+    };
+  }
   if (state.phase === "run_won") {
     const title = isDaily
       ? "DAILY REEF CLEAR!"
@@ -429,16 +492,20 @@ export function deriveHudSnapshot(
 
   // Showcase Levels belong to no Act.
   const isDaily = reefDateOf(state.levelId) !== null;
+  const isTrick = trickPushesOf(state.levelId) !== null;
   const actLabel = isDaily
     ? "DAILY REEF"
-    : state.mode === "classic"
-      ? `ACT ${String(state.act)}`
-      : "SHOWCASE";
+    : isTrick
+      ? "TRICK SHOTS"
+      : state.mode === "classic"
+        ? `ACT ${String(state.act)}`
+        : "SHOWCASE";
   const boss = state.arena.boss;
 
   return {
     mode: state.mode,
-    isDaily,
+    course: isDaily ? "daily" : isTrick ? "tricks" : state.mode,
+    pushes: options.trick ?? null,
     score: state.score,
     scoreText: formatScore(state.score),
     highScore,

@@ -7,6 +7,7 @@ import {
 export type HostCommand =
   | "skipShot"
   | "togglePause"
+  | "retry"
   | "toggleMute"
   | "cycleCamera"
   | "orbitLeft"
@@ -17,6 +18,8 @@ export interface HotkeyContext {
   readonly titleScreenVisible: boolean;
   readonly shotSkippable: boolean;
   readonly cameraOrbits: boolean;
+  /** A Trick Shot can be started again at any time. In a Run too much would be lost. */
+  readonly canRetry: boolean;
 }
 
 /** The host command behind a key press, or null if the key is not for the host. */
@@ -50,6 +53,13 @@ export function hostCommandForKey(
     (code === "KeyP" || code === "Escape" || key === "p" || key === "escape")
   ) {
     return "togglePause";
+  }
+  if (
+    !context.titleScreenVisible &&
+    context.canRetry &&
+    (code === "KeyR" || key === "r")
+  ) {
+    return "retry";
   }
   if (code === "KeyM" || key === "m") {
     return "toggleMute";

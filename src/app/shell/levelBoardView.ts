@@ -3,6 +3,7 @@ import {
   formatMedalCount,
   type LevelBoardEntry,
   type LevelBoardSnapshot,
+  type TrickBoardEntry,
 } from "../levelBoard.js";
 import type { GameShellCallbacks } from "./contract.js";
 import type { ControlKit } from "./controlKit.js";
@@ -31,6 +32,8 @@ export class LevelBoardView {
   private readonly count: HTMLElement;
   private readonly daily: HTMLButtonElement;
   private readonly groups: HTMLElement;
+  private readonly tricks: HTMLElement;
+  private trickTiles: readonly HTMLButtonElement[] = [];
   /** Column by column, as they are on screen. */
   private columns: readonly (readonly HTMLButtonElement[])[] = [];
   private currentTile: HTMLButtonElement | null = null;
@@ -49,6 +52,8 @@ export class LevelBoardView {
     this.root.hidden = true;
     this.count = kit.tagged("span", "level-board-count", "level-board-count");
     this.groups = kit.el("div", "level-board-groups");
+    this.tricks = kit.tagged("section", "trick-board", "trick-board");
+    this.tricks.setAttribute("aria-label", "Trick Shots");
     this.daily = kit.button(
       "",
       "level-board-daily",
@@ -76,6 +81,7 @@ export class LevelBoardView {
       head,
       this.groups,
       kit.el("p", "level-board-goals", MEDAL_GOALS),
+      this.tricks,
     );
     this.root.append(panel);
     kit.listen(this.root, "keydown", (event) => {
@@ -148,6 +154,41 @@ export class LevelBoardView {
       }),
     );
     this.columns = columns.filter((column) => column.length > 0);
+    this.updateTricks(board.tricks);
+  }
+
+  private updateTricks(tricks: readonly TrickBoardEntry[]): void {
+    const { kit } = this;
+    const solved = tricks.filter((trick) => trick.solved).length;
+    this.trickTiles = tricks.map((trick, index) => {
+      const number = String(index + 1);
+      const tile = kit.bareButton(
+        trick.solved ? `★ ${number}` : number,
+        `trick-tile-${number}`,
+        () => {
+          this.callbacks.onStartTrickShots?.(index);
+        },
+        trick.solved ? "trick-tile trick-tile--solved" : "trick-tile",
+      );
+      tile.title = trick.name;
+      tile.setAttribute(
+        "aria-label",
+        `Trick Shot ${number}, ${trick.name}, ${trick.solved ? "solved" : "not solved yet"}`,
+      );
+      if (trick.current) {
+        tile.classList.add("trick-tile--current");
+        this.currentTile = tile;
+      }
+      return tile;
+    });
+    this.tricks.replaceChildren(
+      kit.el(
+        "h3",
+        "trick-board-name",
+        `TRICK SHOTS ★ ${String(solved)}/${String(tricks.length)}`,
+      ),
+      ...this.trickTiles,
+    );
   }
 
   private buildTile(entry: LevelBoardEntry): HTMLButtonElement {
@@ -235,6 +276,23 @@ export class LevelBoardView {
       return false;
     }
     const [dx = 0, dy = 0] = step;
+    const trick = this.trickTiles.findIndex((tile) => tile === activeElement);
+    if (trick >= 0) {
+      if (dy < 0) {
+        // Up to the Level above it.
+        const share = trick / this.trickTiles.length;
+        this.columns[Math.floor(share * this.columns.length)]?.at(-1)?.focus();
+      } else {
+        this.trickTiles[trick + dx]?.focus();
+      }
+      return true;
+    }
+    const isLastRow = row === (this.columns[column]?.length ?? 0) - 1;
+    if (dy > 0 && column >= 0 && isLastRow) {
+      const share = column / this.columns.length;
+      this.trickTiles[Math.floor(share * this.trickTiles.length)]?.focus();
+      return true;
+    }
     const next =
       this.columns[Math.max(0, Math.min(this.columns.length - 1, column + dx))];
     next?.[Math.max(0, Math.min(next.length - 1, row + dy))]?.focus();

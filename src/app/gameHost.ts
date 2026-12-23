@@ -72,6 +72,12 @@ import { ReachedLevels, deriveLevelBoard } from "./levelBoard.js";
 import { MedalCase } from "./medals.js";
 import { deriveReefRadarSnapshot } from "./reefRadar.js";
 import {
+  TRICK_COURSE,
+  trickPushesOf,
+  type TrickCourse,
+} from "./trickLevels.js";
+import { TrickShots } from "./trickShots.js";
+import {
   mountGameShell,
   type GameShellCallbacks,
   type GameShellHandle,
@@ -200,6 +206,7 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
   const agentRuns = new GhostRuns(env.storage, AGENT_GHOSTS_STORAGE_KEY);
   const reachedLevels = new ReachedLevels(env.storage);
   const dailyRecords = new DailyRecords(env.storage);
+  const trickShots = new TrickShots(env.storage);
 
   let started = false;
   let disposed = false;
@@ -210,8 +217,8 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
     config.initialMode ?? config.levels?.[0]?.mode ?? "classic";
   /** Where a new Run starts: the Level that the player picked last. */
   let startLevelIndex = 0;
-  /** Set while the Run is one of a Daily Reef and not of the mode's own Levels. */
-  let dailyReef: DailyReef | null = null;
+  /** Set while the Run goes through other Levels than the mode's own. */
+  let course: DailyReef | TrickCourse | null = null;
   /** How the player stood when this Run of the Daily Reef ended. */
   let dailyResult: DailyStanding | null = null;
   /** The day that the menu and the Level Board were filled in for. */
@@ -276,11 +283,14 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
     replay.controller ?? (agent.inControl ? agent.adapter : keyboard);
 
   const runLevels = (): readonly LevelDefinition[] =>
-    dailyReef?.levels ?? levels[currentMode];
+    course?.levels ?? levels[currentMode];
 
   const today = (): string => reefDateAt(env.now());
 
   const isPlayerDriving = (): boolean => !replay.active && !agent.inControl;
+
+  /** Trick Shots are about pushes only: no Medals, times, ghosts or high score. */
+  const isTrickShot = (): boolean => course?.kind === "tricks";
 
   // --- Camera and renderer options ---
 
@@ -358,10 +368,15 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
         muted: audioSettings.muted,
         agentThinking: agent.holdsTheRun,
         agentModel: agent.telemetry.model,
-        medals: medalCase.view(currState, isPlayerDriving()),
-        levelTime: ghostRuns.timeOf(currState, isPlayerDriving()),
+        medals: isTrickShot()
+          ? []
+          : medalCase.view(currState, isPlayerDriving()),
+        levelTime: isTrickShot()
+          ? null
+          : ghostRuns.timeOf(currState, isPlayerDriving()),
         agentTicks: agentRuns.bestTicksOf(currState.levelId),
         daily: dailyResult,
+        trick: agent.inControl ? null : trickShots.view(currState),
       }),
     );
   };
@@ -375,6 +390,7 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
           hasReached: (id) => reachedLevels.has(id),
           medalsOf: (id) => medalCase.heldIn(id),
           bestTicksOf: (id) => ghostRuns.bestTicksOf(id),
+          hasSolved: (id) => trickShots.hasSolved(id),
         },
         titleScreenVisible ? null : currState.levelId,
         dailyRecords.standingOn(boardDate),
@@ -437,7 +453,7 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
     events: readonly SimEvent[] = [],
     callouts: readonly Callout[] = [],
   ): void => {
-    if (!replay.active && currState.score > highScore) {
+    if (!replay.active && !isTrickShot() && currState.score > highScore) {
       highScore = writeHighScore(currState.score, env.storage);
     }
     syncHud();
@@ -551,12 +567,12 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
     resetShots();
     replay.beginLiveRun();
     runCount += 1;
-    if (dailyReef !== null) {
+    if (course?.kind === "daily") {
       // It may be past midnight by now.
-      dailyReef = createDailyReef(today());
+      course = createDailyReef(today());
     }
     // Everyone meets the same Enemies in the reef of the day.
-    activeSeed = nextSeed ?? dailyReef?.seed ?? (baseSeed + runCount) >>> 0;
+    activeSeed = nextSeed ?? course?.seed ?? (baseSeed + runCount) >>> 0;
     showNewRun(
       createInitialRunState(runLevels(), {
         mode: currentMode,
@@ -574,7 +590,7 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
     if (levels[mode][levelIndex] !== undefined) {
       agent.release();
       currentMode = mode;
-      dailyReef = null;
+      course = null;
       startLevelIndex = levelIndex;
       restartRun();
     }
@@ -583,15 +599,31 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
   const startDailyReef = (): void => {
     agent.release();
     currentMode = "classic";
-    dailyReef = createDailyReef(today());
+    course = createDailyReef(today());
     startLevelIndex = 0;
     restartRun();
+  };
+
+  /** Start at one of the Trick Shots, or at the first that is still to be solved. */
+  const startTrickShots = (index = trickShots.nextIndex()): void => {
+    if (TRICK_COURSE.levels[index] !== undefined) {
+      agent.release();
+      currentMode = "classic";
+      course = TRICK_COURSE;
+      startLevelIndex = index;
+      restartRun();
+    }
+  };
+
+  /** Start the Trick Shot on screen again. */
+  const retryTrickShot = (): void => {
+    startTrickShots(currState.levelIndex);
   };
 
   const setMode = (mode: GameMode, nextSeed?: number): void => {
     if (!disposed) {
       currentMode = mode;
-      dailyReef = null;
+      course = null;
       startLevelIndex = 0;
       restartRun(nextSeed);
     }
@@ -604,7 +636,7 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
     if (
       untouched &&
       currentMode === mode &&
-      dailyReef === null &&
+      course === null &&
       currState.levelIndex === 0 &&
       !replay.active
     ) {
@@ -675,11 +707,16 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
     if (disposed) {
       return { ok: false, error: "Game host is disposed." };
     }
-    let loadedReef: DailyReef | null = null;
+    let loadedCourse: typeof course = null;
     const loaded = replay.load(json, ({ levelId, mode }) => {
       const date = reefDateOf(levelId);
-      loadedReef = date === null ? null : createDailyReef(date);
-      return loadedReef?.levels ?? levels[mode];
+      loadedCourse =
+        date !== null
+          ? createDailyReef(date)
+          : trickPushesOf(levelId) !== null
+            ? TRICK_COURSE
+            : null;
+      return loadedCourse?.levels ?? levels[mode];
     });
     if (!loaded.ok) {
       syncReplayUi();
@@ -687,11 +724,14 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
     }
     resetShots();
     agent.release();
-    if (currentMode !== loaded.replay.mode || dailyReef !== loadedReef) {
+    if (currentMode !== loaded.replay.mode || course !== loadedCourse) {
       startLevelIndex = 0;
     }
     currentMode = loaded.replay.mode;
-    dailyReef = loadedReef;
+    course = loadedCourse;
+    if (isTrickShot()) {
+      startLevelIndex = loaded.initialState.levelIndex;
+    }
     showNewRun(loaded.initialState);
     slot.render(stillFrame());
     syncPresentation();
@@ -769,6 +809,9 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
       case "togglePause":
         togglePause();
         break;
+      case "retry":
+        retryTrickShot();
+        break;
       case "toggleMute":
         toggleMute();
         break;
@@ -796,14 +839,20 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
     onTogglePause: onGesture(togglePause),
     onToggleMute: onGesture(toggleMute),
     onRestartRun: onGesture(() => {
-      restartRun();
+      if (isTrickShot() && isPlayerDriving()) {
+        retryTrickShot();
+      } else {
+        restartRun();
+      }
     }),
     onCycleCamera: onGesture(() => {
       runCommand("cycleCamera");
     }),
     onSkipShot: endShot,
     onBannerAction: onGesture(() => {
-      if (isRunOver(currState)) {
+      if (isRunOver(currState) && isTrickShot() && !replay.active) {
+        startTrickShots();
+      } else if (isRunOver(currState)) {
         restartRun();
       } else if (paused) {
         togglePause();
@@ -881,6 +930,7 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
       shell.setLevelBoardOpen(true);
     }),
     onStartDaily: onGesture(startDailyReef),
+    onStartTrickShots: onGesture(startTrickShots),
     onStartLevel: onGesture(startLevel),
     onTitleStartClassic: onGesture(() => {
       startFromTitle("classic");
@@ -918,6 +968,7 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
       titleScreenVisible,
       shotSkippable: shotPlayer !== null && !paused,
       cameraOrbits: isModernThirdPerson(),
+      canRetry: isTrickShot() && isPlayerDriving() && !paused,
     });
     if (command !== null) {
       event.preventDefault?.();
@@ -1077,20 +1128,28 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
 
       const stepped = stepSimulation(currState, polled.intent);
       shotRecorder.record(currState, polled.intent, stepped);
-      medalCase.observe(currState, stepped, isPlayerDriving());
-      ghostRuns.observe(currState, stepped, isPlayerDriving());
-      agentRuns.observe(currState, stepped, !replay.active && agent.inControl);
+      if (isTrickShot()) {
+        trickShots.observe(currState, stepped, isPlayerDriving());
+      } else {
+        medalCase.observe(currState, stepped, isPlayerDriving());
+        ghostRuns.observe(currState, stepped, isPlayerDriving());
+        agentRuns.observe(
+          currState,
+          stepped,
+          !replay.active && agent.inControl,
+        );
+      }
       drivenByPlayer &&= isPlayerDriving();
-      if (drivenByPlayer && dailyReef === null) {
+      if (drivenByPlayer && course === null) {
         reachedLevels.add(stepped.state.levelId);
       } else if (
         drivenByPlayer &&
-        dailyReef !== null &&
+        course?.kind === "daily" &&
         !isRunOver(currState) &&
         isRunOver(stepped.state)
       ) {
         dailyResult = dailyRecords.finish(
-          dailyReef.date,
+          course.date,
           stepped.state.score,
           stepped.state.phase === "run_won",
           today(),
@@ -1170,6 +1229,13 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
       ...nextLevelCue(),
     });
     syncPresentation(events, callouts);
+    if (
+      isTrickShot() &&
+      isPlayerDriving() &&
+      trickShots.isRetryDue(currState)
+    ) {
+      retryTrickShot();
+    }
   };
 
   const scheduleNextFrame = (): void => {

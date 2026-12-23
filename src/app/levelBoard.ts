@@ -9,6 +9,7 @@ import {
 import type { DailyStanding } from "./dailyReef.js";
 import type { StorageLike } from "./hudState.js";
 import { MEDAL_KINDS, type MedalKind } from "./medals.js";
+import { TRICK_LEVELS } from "./trickLevels.js";
 
 export const REACHED_LEVELS_STORAGE_KEY = "tide_poppers_levels_v1";
 
@@ -78,12 +79,20 @@ export interface LevelBoardEntry {
   readonly level: LevelDefinition;
 }
 
+export interface TrickBoardEntry {
+  readonly name: string;
+  readonly solved: boolean;
+  /** The one that is on screen right now. */
+  readonly current: boolean;
+}
+
 export interface LevelBoardSnapshot {
   readonly entries: readonly LevelBoardEntry[];
   readonly medalsWon: number;
   readonly medalsTotal: number;
   /** How the player stands in today's reef. */
   readonly daily: DailyStanding;
+  readonly tricks: readonly TrickBoardEntry[];
 }
 
 export function formatMedalCount({
@@ -103,6 +112,8 @@ export interface LevelRecords {
   hasReached(levelId: string): boolean;
   medalsOf(levelId: string): readonly MedalKind[];
   bestTicksOf(levelId: string): number | null;
+  /** Whether a Trick Shot has been solved. */
+  hasSolved(levelId: string): boolean;
 }
 
 export function formatLevelTime(ticks: number): string {
@@ -151,5 +162,11 @@ export function deriveLevelBoard(
     medalsWon: medals.filter(({ won }) => won).length,
     medalsTotal: medals.length,
     daily,
+    // All of them are open, so that nobody is stuck at a hard one.
+    tricks: TRICK_LEVELS.map(({ id, name }) => ({
+      name,
+      solved: records.hasSolved(id),
+      current: id === currentLevelId,
+    })),
   };
 }

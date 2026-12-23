@@ -529,3 +529,26 @@ test("plays the Daily Reef and exports a Replay of it", async ({ page }) => {
   expect(replay.seed).toBe(seed);
   expect(verifyReplay(replay, levels).ok).toBe(true);
 });
+
+test("starts a Trick Shot from the Level Board and lets it be tried again", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await page.getByTestId("title-btn-levels").click();
+  await page.getByTestId("trick-tile-3").click();
+  const pushes = page.getByTestId("hud-pushes");
+  await expect(pushes).toHaveAttribute("aria-label", "2 of 2 pushes left");
+  await expect(page.locator("[data-banner-kind=ready]")).toContainText(
+    "TRICK SHOT 3 · ROUND THE CORNER",
+  );
+  await expect(page.locator("[data-banner-kind=none]")).toBeAttached();
+
+  // Pip starts next to a Bubble.
+  await page.keyboard.down("ArrowRight");
+  await page.keyboard.down("Space");
+  await expect(pushes).toHaveAttribute("aria-label", "1 of 2 pushes left");
+  await page.keyboard.up("Space");
+  await page.keyboard.up("ArrowRight");
+  await page.keyboard.press("r");
+  await expect(pushes).toHaveAttribute("aria-label", "2 of 2 pushes left");
+});
