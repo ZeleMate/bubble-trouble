@@ -55,8 +55,9 @@ const THIRD_PERSON_OPTIONS = {
 
 describe("Modern 3D palette, quality matrix, and camera planner", () => {
   it("gives characters the colours back that the light of a biome lacks", () => {
-    const [shallowsRed] = characterFill(MODERN_THEME_PALETTES.act1_shallows);
-    expect(shallowsRed).toBeCloseTo(0.1);
+    expect(characterFill(MODERN_THEME_PALETTES.act1_shallows)).toEqual([
+      0.1, 0.1, 0.1,
+    ]);
     // Turquoise light has little red, so Pip the orange fish needs it most there.
     const [red, green, blue] = characterFill(
       MODERN_THEME_PALETTES.showcase_biolum,

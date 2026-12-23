@@ -135,20 +135,32 @@ export function luminance(red: number, green: number, blue: number): number {
   return r * red + g * green + b * blue;
 }
 
-/** Sunlight in the shallows, where every character shows its true colours. */
-const FULL_SUN = 4.6;
+/** Red, green and blue of the sunlight in a biome. */
+function sunlightOf({
+  sunColor,
+  sunIntensity,
+}: Pick<ModernThemePalette, "sunColor" | "sunIntensity">): [
+  number,
+  number,
+  number,
+] {
+  const { r, g, b } = new Color(sunColor);
+  return [r * sunIntensity, g * sunIntensity, b * sunIntensity];
+}
 
 /**
- * How much of its own colour a character has to give off, for red, green and blue. The light of
- * some biomes has hardly any red in it, and Pip the orange fish would turn green there.
+ * How much of its own colour a character has to give off, for red, green and blue: a little in
+ * the shallows, where everyone shows their true colours, and more of what other biomes lack.
+ * Some have hardly any red in their light, and Pip the orange fish would turn green there.
  */
 export function characterFill(
   palette: Pick<ModernThemePalette, "sunColor" | "sunIntensity">,
 ): readonly [number, number, number] {
-  const { r, g, b } = new Color(palette.sunColor);
-  const fill = (channel: number): number =>
-    0.1 + 0.42 * Math.max(0, 1 - (channel * palette.sunIntensity) / FULL_SUN);
-  return [fill(r), fill(g), fill(b)];
+  const [r, g, b] = sunlightOf(palette);
+  const [fullR, fullG, fullB] = sunlightOf(MODERN_THEME_PALETTES.act1_shallows);
+  const fill = (light: number, full: number): number =>
+    0.1 + 0.42 * Math.max(0, 1 - light / full);
+  return [fill(r, fullR), fill(g, fullG), fill(b, fullB)];
 }
 
 /**

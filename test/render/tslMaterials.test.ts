@@ -12,6 +12,7 @@ import {
   diffuseColor,
   materialColor,
   materialEmissive,
+  materialOpacity,
   normalGeometry,
   normalView,
   normalWorld,
@@ -529,6 +530,7 @@ describe("createSharedTslMaterials stone, reef and effects", () => {
     const lightOf = (
       part: "body" | "eye",
       view: readonly number[],
+      opacity = 1,
     ): readonly number[] => {
       const source: MeshStandardMaterial & { emissiveNode?: unknown } =
         new MeshStandardMaterial();
@@ -538,6 +540,7 @@ describe("createSharedTslMaterials stone, reef and effects", () => {
         new Map<unknown, Value>([
           [materialEmissive, [0, 0, 0]],
           [diffuseColor, [1, 0.5, 0, 1]],
+          [materialOpacity, opacity],
           [normalView, [0, 0, 1]],
           [normalWorld, [0, 1, 0]],
           [positionViewDirection, view],
@@ -551,9 +554,25 @@ describe("createSharedTslMaterials stone, reef and effects", () => {
     expect(edge).toBeGreaterThan(sunny + 0.4);
     expect(edgeBlue).toBeLessThan(0.3 * edge);
     expect(lightOf("eye", front)[0]).toBeGreaterThan(sunny);
+    // An invisible Pip gives off no light, but the glassy Volt Jelly does.
+    expect(lightOf("body", [1, 0, 0], 0.55)[0]).toBe(0);
+    expect(lightOf("body", front, 0.72)[0]).toBeCloseTo(sunny);
 
     materials.update(0, getModernThemePalette("showcase_biolum"), HIGH);
     expect(lightOf("body", front)[0]).toBeGreaterThan(sunny + 0.25);
+    materials.dispose();
+  });
+
+  it("never shares a shader between the parts of a character", () => {
+    const materials = createSharedTslMaterials(PALETTE, HIGH);
+    const [body, eye, plain] = [0, 1, 2].map(() => new MeshStandardMaterial());
+    if (body === undefined || eye === undefined || plain === undefined) {
+      throw new Error("Expected three materials");
+    }
+    materials.lightCharacter(body, "body");
+    materials.lightCharacter(eye, "eye");
+    const keys = [body, eye, plain].map((mat) => mat.customProgramCacheKey());
+    expect(new Set(keys).size).toBe(3);
     materials.dispose();
   });
 

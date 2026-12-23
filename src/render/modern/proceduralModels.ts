@@ -292,7 +292,29 @@ const CHARACTER_PARTS: Readonly<
   glint: "glint",
 };
 /** Times the size of the window light in an eye, which is a mere dot from above. */
-const GLINT_SIZE = 1.7;
+const GLINT_SIZE = 1.35;
+const FORWARD = new Vector3(1, 0, 0);
+
+/** A larger window light has to lie flat on the round pupil, or its rim hangs in the water. */
+function enlargeGlint(glint: Object3D): void {
+  const pupil = glint.userData.pupil as
+    { readonly x: number; readonly radius: number } | undefined;
+  if (pupil === undefined) {
+    return;
+  }
+  const centre = new Vector3(pupil.x, 0, 0);
+  // Nearer the middle than the small one, so that the pupil's dark rim stays whole.
+  const outward = glint.position
+    .clone()
+    .sub(centre)
+    .normalize()
+    .lerp(FORWARD, 0.25)
+    .normalize();
+  glint.position.copy(centre).addScaledVector(outward, pupil.radius);
+  glint.quaternion.setFromUnitVectors(FORWARD, outward);
+  glint.scale.y *= GLINT_SIZE;
+  glint.scale.z *= GLINT_SIZE;
+}
 
 /**
  * Turn a renderer-neutral `CastSurface` into a Modern PBR material tailored for WebGPU/WebGL2
@@ -571,8 +593,7 @@ export function buildSharedCastActor(
     obj.castShadow = !isTransparentOrGlow;
     obj.receiveShadow = !isTransparentOrGlow;
     if (primary?.userData.characterPart === "glint") {
-      obj.scale.y *= GLINT_SIZE;
-      obj.scale.z *= GLINT_SIZE;
+      enlargeGlint(obj);
     }
     if (primary?.userData.gossamerFin === true) {
       obj.userData.gossamerFin = true;

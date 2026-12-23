@@ -1,4 +1,4 @@
-import { Mesh, MeshStandardMaterial, type Material, type Vector3 } from "three";
+import { Mesh, MeshStandardMaterial, Vector3 } from "three";
 import { describe, expect, it } from "vitest";
 import type { CastSurface } from "../../src/render/cast/castModel.js";
 import {
@@ -43,20 +43,22 @@ describe("light that characters bring along", () => {
     expect(create(surface("skin")).userData.characterPart).toBeUndefined();
   });
 
-  it("puts a window light in each eye that can be seen from above", () => {
-    const glints: Vector3[] = [];
+  it("puts a larger window light flat on each pupil", () => {
+    const glints: Mesh[] = [];
     buildSharedCastActor("pinch_crab").root.traverse((obj) => {
-      if (
-        obj instanceof Mesh &&
-        (obj.material as Material).userData.characterPart === "glint"
-      ) {
-        glints.push(obj.scale);
+      if (obj instanceof Mesh && obj.userData.pupil !== undefined) {
+        glints.push(obj as Mesh);
       }
     });
     expect(glints).toHaveLength(2);
-    for (const scale of glints) {
+    for (const { position, quaternion, scale, userData } of glints) {
+      const pupil = userData.pupil as { x: number; radius: number };
+      const outward = position.clone().sub(new Vector3(pupil.x, 0, 0));
+      expect(outward.length()).toBeCloseTo(pupil.radius);
+      const facing = new Vector3(1, 0, 0).applyQuaternion(quaternion);
+      expect(facing.dot(outward.normalize())).toBeCloseTo(1);
       expect(scale.x).toBeCloseTo(0.3);
-      expect(scale.y).toBeGreaterThan(1.5);
+      expect(scale.y).toBeGreaterThan(1.2);
       expect(scale.z).toBe(scale.y);
     }
   });

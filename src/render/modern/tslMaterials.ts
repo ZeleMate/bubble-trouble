@@ -23,6 +23,7 @@ import {
   diffuseColor,
   materialColor,
   materialEmissive,
+  materialOpacity,
   dot,
   exp,
   float,
@@ -1255,11 +1256,18 @@ export function createSharedTslMaterials(
     normalWorld.y.mul(0.35).add(0.65),
   );
   const uCharacterFill = uniform(new Vector3(...characterFill(initialPalette)));
+  // An invisible Pip fades to violet, and a light in orange would give them away.
+  const solid = smoothstep(0.58, 0.7, materialOpacity);
   const characterLight = {
-    body: materialEmissive
-      .add(diffuseColor.rgb.mul(uCharacterFill))
-      .add(mix(diffuseColor.rgb, vec3(1.0), 0.12).mul(characterEdge.mul(0.7))),
-    eye: materialEmissive.add(diffuseColor.rgb.mul(uCharacterFill.add(0.15))),
+    body: materialEmissive.add(
+      diffuseColor.rgb
+        .mul(uCharacterFill)
+        .add(mix(diffuseColor.rgb, vec3(1.0), 0.12).mul(characterEdge.mul(0.7)))
+        .mul(solid),
+    ),
+    eye: materialEmissive.add(
+      diffuseColor.rgb.mul(uCharacterFill.add(0.15)).mul(solid),
+    ),
   };
   // One node for every hide, so that they all share a shader.
   const krakenHideLight = materialEmissive.add(krakenOutline);
@@ -1394,6 +1402,8 @@ export function createSharedTslMaterials(
       const lit: MeshStandardMaterial & { emissiveNode?: Node | null } =
         material;
       lit.emissiveNode = characterLight[part];
+      // It doesn't look at the node when it shares shaders between ordinary materials.
+      lit.customProgramCacheKey = () => `character_${part}`;
     },
     createKrakenHide(source) {
       const hide = new MeshStandardNodeMaterial({
