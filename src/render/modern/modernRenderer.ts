@@ -45,6 +45,7 @@ import {
 } from "../../sim/index.js";
 import { AIR_PER_TILE, PUFFS_PER_TILE } from "./blastPuffs.js";
 import { ArenaGlow, planGlowSources } from "./arenaGlow.js";
+import { ArenaMirror, planMirroredBodies } from "./arenaMirror.js";
 import {
   RippleField,
   planRippleMovers,
@@ -434,6 +435,7 @@ export class ModernRenderer implements Renderer {
   private readonly ripples = new RippleField();
   private readonly stoneGlow = new ArenaGlow();
   private readonly pearlGlow = new ArenaGlow();
+  private readonly mirror = new ArenaMirror();
   private explosionInstanced: InstancedMesh | null = null;
   private puffState: InstancedBufferAttribute | null = null;
   private particleInstanced: Readonly<
@@ -1199,6 +1201,9 @@ export class ModernRenderer implements Renderer {
     this.materials?.setReefPulses(plan.reefPulses);
     this.stirWater(plan, frame.events, dtSec);
     this.spreadLight(plan);
+    if (this.mirror.paint(planMirroredBodies(plan))) {
+      this.materials?.setFloorMirror(this.mirror.texels);
+    }
     const braziers = planSanctuaryBraziers(
       palette,
       plan.bonusMultiplier,
@@ -3956,6 +3961,7 @@ export class ModernRenderer implements Renderer {
     this.ripples.reset();
     this.stoneGlow.forget();
     this.pearlGlow.forget();
+    this.mirror.forget();
     for (const entry of this.bubblePool.values()) {
       this.disposePoolEntry(entry);
     }

@@ -80,6 +80,13 @@ import {
   GLOW_ROWS,
   STONE_YIELD,
 } from "./arenaGlow.js";
+import {
+  MIRROR_ABOVE,
+  MIRROR_COLS,
+  MIRROR_GLANCING,
+  MIRROR_HEIGHT,
+  MIRROR_ROWS,
+} from "./arenaMirror.js";
 import { RIPPLE_COLS, RIPPLE_ROWS } from "./rippleField.js";
 import type { ProceduralPbrTextureSet } from "./proceduralTextures.js";
 
@@ -144,6 +151,8 @@ export interface SharedTslMaterials {
   setStoneGlow(texels: Uint8Array): void;
   /** Show new coloured light on clear Bubbles, as `ArenaGlow` paints it. */
   setPearlGlow(texels: Uint8Array): void;
+  /** Show new bodies in the polished floor, as `ArenaMirror` paints them. */
+  setFloorMirror(texels: Uint8Array): void;
   /** `direction` points from the scene to the sun. */
   setSunlight(color: Color, intensity: number, direction: Vector3): void;
   update(
@@ -630,9 +639,33 @@ export function createSharedTslMaterials(
 
   // 2. ReefCausticsMaterial: cut stone of the Arena. The caustics come with the sunlight.
   // Keep material color pure white so InstancedMesh.instanceColor supplies exact per-tile albedo.
+  // The wet floor mirrors what stands on it: follow the view ray from the stone up to the
+  // height of a Bubble's middle, and look there in a picture of the Arena from above.
+  const mirrorMap = createArenaTexture(
+    "floor-mirror",
+    MIRROR_COLS,
+    MIRROR_ROWS,
+    0,
+  );
+  const mirrorStep = reflectVector.xz
+    .div(reflectVector.y.max(0.3))
+    .mul(MIRROR_HEIGHT)
+    .add(ripple.xy.mul(0.5));
+  const mirrored = texture(
+    mirrorMap,
+    positionWorld.xz
+      .add(mirrorStep)
+      .div(vec2(ARENA_WIDTH, ARENA_HEIGHT))
+      .add(0.5),
+  )
+    .rgb.mul(mix(MIRROR_GLANCING, MIRROR_ABOVE, smoothstep(0.2, 0.7, facing)))
+    .mul(insideArena)
+    .mul(onFloor);
+
   const buildArenaStone = (
     roughness: number,
     name: string,
+    isFloor = false,
   ): MeshStandardNodeMaterial => {
     const mat = new MeshStandardNodeMaterial({
       color: "#ffffff",
@@ -643,18 +676,21 @@ export function createSharedTslMaterials(
     mat.name = name;
     // Without alpha, or the walls would turn see-through.
     mat.colorNode = materialColor.rgb.mul(stoneShare);
+    const bounced = diffuseColor.rgb.add(BOUNCE_ALBEDO).mul(bounceLight);
     // Mostly the light of the water itself: a pure tint would turn teal stone to mud.
     mat.emissiveNode = pulseLight
       .mul(vec3(0.02, 0.17, 0.2))
       .add(pulseGlow.mul(0.05))
       .add(rippleGlint)
-      .add(diffuseColor.rgb.add(BOUNCE_ALBEDO).mul(bounceLight));
+      // The brighter one, not both, so that Bubbles still stand out from the floor.
+      .add(isFloor ? max(bounced, mirrored) : bounced);
     return mat;
   };
 
   const reefCausticsFloor = buildArenaStone(
     textures !== undefined ? 1.0 : 0.72,
     "ReefCausticsMaterial_Floor",
+    true,
   );
   const reefCausticsWall = buildArenaStone(
     textures !== undefined ? 1.0 : 0.58,
@@ -1305,6 +1341,10 @@ export function createSharedTslMaterials(
       stoneGlowMap.image.data.set(texels);
       stoneGlowMap.needsUpdate = true;
     },
+    setFloorMirror(texels) {
+      mirrorMap.image.data.set(texels);
+      mirrorMap.needsUpdate = true;
+    },
     setPearlGlow(texels) {
       pearlGlowMap.image.data.set(texels);
       pearlGlowMap.needsUpdate = true;
@@ -1357,6 +1397,7 @@ export function createSharedTslMaterials(
       rippleMap.dispose();
       stoneGlowMap.dispose();
       pearlGlowMap.dispose();
+      mirrorMap.dispose();
       airBead.dispose();
       toyGlow.dispose();
       snellsWindowCanopy.dispose();

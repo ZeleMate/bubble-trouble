@@ -120,7 +120,7 @@ export function planGlowSources(
 const linearColors = new Map<string, Color>();
 
 /** Light adds up in linear colours, not in the ones that a palette is written in. */
-function linearColor(hex: string): Color {
+export function linearColor(hex: string): Color {
   let color = linearColors.get(hex);
   if (color === undefined) {
     color = new Color(hex);
