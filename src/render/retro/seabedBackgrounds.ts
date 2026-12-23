@@ -3,6 +3,7 @@ import { THEME_PALETTES } from "./palette.js";
 import { createPixelBuffer } from "./pixelSurface.js";
 import { hexToRgbFloat, mixRgb, type RgbFloat } from "./ray3d.js";
 import type { PixelBuffer } from "./spriteManifest.js";
+import { clamp01, smoothstep } from "../scalar.js";
 
 export const SEABED_TILE_SIZE = 256;
 export const DEFAULT_SEABED_DITHER_STRENGTH = 10 / 255;
@@ -39,15 +40,6 @@ const LIGHT_Y = KEY_LY / KEY_LEN;
 const LIGHT_Z = KEY_LZ / KEY_LEN;
 
 const cachedTiles = new Map<LevelTheme, PixelBuffer>();
-
-function clamp01(v: number): number {
-  return v < 0 ? 0 : v > 1 ? 1 : v;
-}
-
-function smoothstep01(edge0: number, edge1: number, x: number): number {
-  const t = clamp01((x - edge0) / (edge1 - edge0));
-  return t * t * (3 - 2 * t);
-}
 
 function quintic(t: number): number {
   return t * t * t * (t * (t * 6 - 15) + 10);
@@ -371,7 +363,7 @@ function stampNautilusShell3D(
         continue;
       }
       if (r > flare) {
-        const s = smoothstep01(flare + 2.5, flare - 0.5, r);
+        const s = smoothstep(flare + 2.5, flare - 0.5, r);
         blendRgbPixel(buf, size, cx + dx, cy + dy, shadowColor, s * 0.45);
         continue;
       }
@@ -397,7 +389,7 @@ function stampNautilusShell3D(
         brightShell,
         clamp01(groove * 0.45 + bands * 0.25),
       );
-      const aa = smoothstep01(flare, flare - 1.2, r);
+      const aa = smoothstep(flare, flare - 1.2, r);
       blendRgbPixel(buf, size, cx + dx, cy + dy, banded, aa);
     }
   }
@@ -444,7 +436,7 @@ function stampScallopShell3D(
         continue;
       }
       if (r > fanEdge) {
-        const s = smoothstep01(fanEdge + 2, fanEdge - 0.5, r);
+        const s = smoothstep(fanEdge + 2, fanEdge - 0.5, r);
         blendRgbPixel(buf, size, cx + dx, cy + dy, shadowColor, s * 0.42);
         continue;
       }
@@ -465,7 +457,7 @@ function stampScallopShell3D(
         hiIvory,
         clamp01(flute * 0.38 + Math.pow(diff, 2) * 0.3),
       );
-      const aa = smoothstep01(fanEdge, fanEdge - 1.1, r);
+      const aa = smoothstep(fanEdge, fanEdge - 1.1, r);
       blendRgbPixel(buf, size, cx + dx, cy + dy, col, aa);
     }
   }
@@ -508,12 +500,12 @@ function stampVentCluster3D(
           continue;
         }
         if (r > radius) {
-          const ao = smoothstep01(radius + 2, radius - 0.5, r);
+          const ao = smoothstep(radius + 2, radius - 0.5, r);
           blendRgbPixel(buf, size, tx + dx, ty + dy, creviceColor, ao * 0.5);
           continue;
         }
         const q = r / radius;
-        const throat = smoothstep01(0.55, 0.22, q);
+        const throat = smoothstep(0.55, 0.22, q);
         const lip = Math.exp(-(((q - 0.62) / 0.18) ** 2));
         const nz = Math.sqrt(Math.max(0.08, 1 - q * q));
         const nx = (dx / Math.max(1, radius)) * 0.85;
@@ -526,7 +518,7 @@ function stampVentCluster3D(
         let col = mixRgb(darkCopper, copperColor, 0.34 + diff * 0.66);
         col = mixRgb(col, brightCopper, lip * (0.28 + diff * 0.45));
         col = mixRgb(col, creviceColor, throat * 0.84);
-        const aa = smoothstep01(radius, radius - 1.1, r);
+        const aa = smoothstep(radius, radius - 1.1, r);
         blendRgbPixel(buf, size, tx + dx, ty + dy, col, aa);
       }
     }
@@ -551,7 +543,7 @@ function stampKelpReefSilhouette(
     for (let dx = -coreBound; dx <= coreBound; dx += 1) {
       const d = Math.hypot(dx, dy);
       if (d <= coreR) {
-        const aa = smoothstep01(coreR, coreR - 1.2, d);
+        const aa = smoothstep(coreR, coreR - 1.2, d);
         blendRgbPixel(buf, size, cx + dx, cy + dy, silhouetteColor, aa * 0.92);
       }
     }
@@ -577,7 +569,7 @@ function stampKelpReefSilhouette(
             const rimFactor =
               d > thick - 1.15 && ox * LIGHT_X + oy * LIGHT_Y > 0 ? 0.22 : 0;
             const col = mixRgb(silhouetteColor, rimColor, rimFactor);
-            const aa = smoothstep01(thick, thick - 0.9, d);
+            const aa = smoothstep(thick, thick - 0.9, d);
             blendRgbPixel(
               buf,
               size,
@@ -620,7 +612,7 @@ function stampFishSkeleton(
       for (let dx = -rb; dx <= rb; dx += 1) {
         const d = Math.hypot(dx, dy);
         if (d <= radius) {
-          const aa = smoothstep01(radius, Math.max(0, radius - 0.9), d);
+          const aa = smoothstep(radius, Math.max(0, radius - 0.9), d);
           blendRgbPixel(buf, size, wx + dx, wy + dy, col, aa * alpha);
         }
       }
@@ -696,7 +688,7 @@ function stampSpikyUrchin(
     for (let dx = -cb; dx <= cb; dx += 1) {
       const d = Math.hypot(dx, dy);
       if (d <= coreR) {
-        const aa = smoothstep01(coreR, coreR - 1, d);
+        const aa = smoothstep(coreR, coreR - 1, d);
         blendRgbPixel(buf, size, cx + dx, cy + dy, bodyColor, aa * 0.94);
       }
     }
@@ -745,7 +737,7 @@ function bakeAct1Shallows(ditherStrength: number): PixelBuffer {
       const reef = periodicFbm(u + warpX, v + warpY, 4, 4, 101, 0.54);
       const gravel = periodicNoise2(u, v, 24, 24, 211);
       const vor = periodicVoronoi(u + warpX * 0.5, v + warpY * 0.5, 6, 6, 313);
-      const shelf = smoothstep01(0.08, 0.45, vor.edge);
+      const shelf = smoothstep(0.08, 0.45, vor.edge);
       heights[y * size + x] = clamp01(
         reef * 0.68 + shelf * 0.2 + gravel * 0.12,
       );
@@ -801,7 +793,7 @@ function bakeAct2Coral(ditherStrength: number): PixelBuffer {
       const grain = periodicNoise2(u, v, 32, 32, 487);
       const plateVor = periodicVoronoi(u + wx * 0.7, v + wy * 0.7, 4, 4, 509);
       // Basalt plate seams along Voronoi borders (no radial starburst pits)
-      const seam = 1 - smoothstep01(0.02, 0.14, plateVor.edge);
+      const seam = 1 - smoothstep(0.02, 0.14, plateVor.edge);
       creviceMask[y * size + x] = seam;
       heights[y * size + x] = clamp01(
         (rock * 0.78 + grain * 0.22) * (1 - seam * 0.58),
@@ -825,7 +817,7 @@ function bakeAct2Coral(ditherStrength: number): PixelBuffer {
       rgb[idx3 + 2] =
         (rgb[idx3 + 2] ?? 0) * (1 - k * 0.65) + crevice[2] * k * 0.65;
     } else if (h > 0.72) {
-      const glow = smoothstep01(0.72, 0.96, h) * 0.35;
+      const glow = smoothstep(0.72, 0.96, h) * 0.35;
       rgb[idx3] = clamp01((rgb[idx3] ?? 0) + ember[0] * glow);
       rgb[idx3 + 1] = clamp01((rgb[idx3 + 1] ?? 0) + ember[1] * glow);
       rgb[idx3 + 2] = clamp01((rgb[idx3 + 2] ?? 0) + ember[2] * glow);
@@ -1067,7 +1059,7 @@ function bakeShowcaseBiolum(ditherStrength: number): PixelBuffer {
       const wy = periodicFbm(u + 0.5, v + 0.25, 3, 2, 727) * 0.14;
       const vor = periodicVoronoi(u + wx, v + wy, 5, 5, 787);
       if (vor.edge < 0.034) {
-        const vein = smoothstep01(0.034, 0.006, vor.edge) * 0.24;
+        const vein = smoothstep(0.034, 0.006, vor.edge) * 0.24;
         addRgbPixel(rgb, size, x, y, cyanGlow, vein);
       }
     }
@@ -1155,8 +1147,8 @@ function bakeShowcaseVolcanic(ditherStrength: number): PixelBuffer {
         0.88,
       );
 
-      const webA = Math.pow(1 - smoothstep01(0.01, 0.24, vorA.edge), 2.1);
-      const webB = Math.pow(1 - smoothstep01(0.01, 0.26, vorB.edge), 2.3);
+      const webA = Math.pow(1 - smoothstep(0.01, 0.24, vorA.edge), 2.1);
+      const webB = Math.pow(1 - smoothstep(0.01, 0.26, vorB.edge), 2.3);
       const undulate = periodicFbm(u + wx * 0.4, v + wy * 0.4, 4, 3, 991);
 
       let col = mixRgb(crevice, base, undulate * 0.85);

@@ -6,6 +6,15 @@ import {
   type SimEvent,
 } from "../sim/index.js";
 
+/** Vivid 1996 arcade 5-pointed star scatter palette. */
+export const SCATTER_STAR_COLORS = Object.freeze([
+  "#FF384B",
+  "#2CEEFF",
+  "#FF3EA5",
+  "#5EFF4A",
+  "#FFD426",
+] as const);
+
 /** How many tiles away an Enemy sees a sliding Bubble coming. */
 export const DREAD_TILES = 7;
 

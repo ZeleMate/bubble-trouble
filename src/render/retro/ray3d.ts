@@ -1,6 +1,7 @@
 import { hexToRgba } from "./palette.js";
 import { createPixelBuffer } from "./pixelSurface.js";
 import type { PixelBuffer } from "./spriteManifest.js";
+import { clamp01 } from "../scalar.js";
 
 /** 3D vector tuple. */
 export type Vec3 = readonly [number, number, number];
@@ -139,10 +140,6 @@ const BAYER_4X4: readonly (readonly number[])[] = [
   [3, 11, 1, 9],
   [15, 7, 13, 5],
 ];
-
-function clamp01(value: number): number {
-  return value < 0 ? 0 : value > 1 ? 1 : value;
-}
 
 function normalize3(x: number, y: number, z: number): Vec3 {
   const len = Math.hypot(x, y, z);

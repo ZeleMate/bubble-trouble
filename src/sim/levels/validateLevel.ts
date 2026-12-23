@@ -1,3 +1,4 @@
+import { coordKey } from "../grid.js";
 import { ARENA_HEIGHT, ARENA_WIDTH } from "../rules.js";
 import type {
   BossConfig,
@@ -67,10 +68,6 @@ const CARDINAL_DELTAS: readonly GridCoord[] = [
   { x: 0, y: 1 },
   { x: -1, y: 0 },
 ];
-
-function coordKey(x: number, y: number): string {
-  return `${String(x)},${String(y)}`;
-}
 
 function isInBounds(x: number, y: number): boolean {
   return (

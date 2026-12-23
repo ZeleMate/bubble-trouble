@@ -4,6 +4,63 @@ import { defineConfig } from "eslint/config";
 import prettier from "eslint-config-prettier/flat";
 import tseslint from "typescript-eslint";
 
+/**
+ * What each layer may import. Everything points towards the pure simulation core, and only
+ * the app knows how the layers fit together (docs/decisions/0014-deep-modules-inside-layers.md).
+ */
+const LAYER_IMPORTS = {
+  controllers: ["sim"],
+  render: ["sim"],
+  audio: ["sim"],
+  server: ["sim", "controllers"],
+  eval: ["sim", "controllers"],
+  app: ["sim", "controllers", "render", "audio"],
+};
+const LAYERS = ["sim", ...Object.keys(LAYER_IMPORTS)];
+
+/** Retro and Modern are two adapters of one seam: they share src/render/, not each other. */
+const RENDERER_SIBLINGS = {
+  "render/retro": ["modern"],
+  "render/modern": ["retro"],
+  "render/cast": ["retro", "modern"],
+};
+
+/**
+ * @param {string} dir
+ * @param {readonly string[]} forbidden
+ */
+function forbidImports(dir, forbidden) {
+  return {
+    files: [`src/${dir}/**/*.ts`],
+    rules: {
+      /** @type {["error", { patterns: { regex: string, message: string }[] }]} */
+      "no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            {
+              regex: `^\\.\\.?/(.*/)?(${forbidden.join("|")})/`,
+              message: `src/${dir}/ must not depend on ${forbidden.join(", ")} (ADR 0014).`,
+            },
+          ],
+        },
+      ],
+    },
+  };
+}
+
+/** @param {readonly string[]} allowed */
+const layersExcept = (allowed) => LAYERS.filter((l) => !allowed.includes(l));
+
+const layerRules = [
+  ...Object.entries(LAYER_IMPORTS).map(([layer, allowed]) =>
+    forbidImports(layer, layersExcept([layer, ...allowed])),
+  ),
+  ...Object.entries(RENDERER_SIBLINGS).map(([dir, siblings]) =>
+    forbidImports(dir, [...layersExcept(["render", "sim"]), ...siblings]),
+  ),
+];
+
 export default defineConfig(
   {
     ignores: [
@@ -101,6 +158,7 @@ export default defineConfig(
       ],
     },
   },
+  layerRules,
   {
     files: ["**/*.js"],
     extends: [tseslint.configs.disableTypeChecked],

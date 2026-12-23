@@ -1,5 +1,6 @@
-import type { CardinalDir, RunState } from "../../sim/index.js";
+import type { CardinalDir } from "../../sim/index.js";
 import { ARENA_HEIGHT, ARENA_WIDTH } from "../../sim/index.js";
+import { clampAlpha } from "../interpolation.js";
 import { RETRO_TILE_SIZE } from "./spriteManifest.js";
 
 export const OUTER_WALL_THICKNESS_TILES = 0;
@@ -26,31 +27,6 @@ export interface CanvasDisplaySize {
   readonly width: number;
   readonly height: number;
   readonly scale: number;
-}
-
-/** Clamp interpolation factor alpha into [0, 1]. */
-export function clampAlpha(alpha: number): number {
-  if (!Number.isFinite(alpha) || alpha <= 0) {
-    return 0;
-  }
-  if (alpha >= 1) {
-    return 1;
-  }
-  return alpha;
-}
-
-/** Check whether two RunStates represent continuous intra-level motion eligible for interpolation. */
-export function canInterpolateStates(
-  prevState: Readonly<RunState>,
-  currState: Readonly<RunState>,
-): boolean {
-  if (prevState.levelId !== currState.levelId) {
-    return false;
-  }
-  if (prevState.phase === "player_dying" && currState.phase === "playing") {
-    return false;
-  }
-  return currState.tick >= prevState.tick;
 }
 
 /**

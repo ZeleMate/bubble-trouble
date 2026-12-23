@@ -16,6 +16,7 @@ import {
   type RgbFloat,
 } from "./ray3d.js";
 import type { PixelBuffer } from "./spriteManifest.js";
+import { clampByte } from "../scalar.js";
 
 /** Crisp thin black outline edge for hand-drawn HUD lettering. */
 export const HUD_EDGE_COLOR = "#060812";
@@ -284,10 +285,6 @@ function minDistanceToGlyph(
     }
   }
   return minD;
-}
-
-function clampByte(v: number): number {
-  return Math.max(0, Math.min(255, Math.round(v)));
 }
 
 function mixChannel(a: number, b: number, t: number): number {

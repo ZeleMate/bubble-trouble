@@ -15,6 +15,7 @@ import {
   PointLight,
   Sprite,
   Vector3,
+  type Material,
   type Object3D,
   type BufferGeometry,
   type PerspectiveCamera,
@@ -68,6 +69,8 @@ function createFakeMaterials(): {
   ripples: { count: number };
   glow: { peak: number; pearlPeak: number };
   mirror: { peak: number };
+  /** Materials of characters that bring their own light. */
+  lit: Set<Material>;
   materials: SharedTslMaterials;
   isDisposed: () => boolean;
   getUpdateCount: () => number;
@@ -77,6 +80,7 @@ function createFakeMaterials(): {
   const ripples = { count: 0 };
   const glow = { peak: 0, pearlPeak: 0 };
   const mirror = { peak: 0 };
+  const lit = new Set<Material>();
   const bubbleTiers = {
     0: new MeshPhysicalMaterial({
       color: "#E8F7FF",
@@ -174,6 +178,9 @@ function createFakeMaterials(): {
     setStoneGlow: (texels) => {
       glow.peak = Math.max(...texels);
     },
+    lightCharacter: (material) => {
+      lit.add(material);
+    },
     createKrakenHide: () => krakenVolcanicMantle,
     setKrakenHeat: () => undefined,
     setFloorMirror: (texels) => {
@@ -217,6 +224,7 @@ function createFakeMaterials(): {
     ripples,
     glow,
     mirror,
+    lit,
     materials,
     isDisposed: () => disposed,
     getUpdateCount: () => updates,
@@ -841,6 +849,21 @@ describe("Modern 3D VFX planner and ModernRenderer", () => {
       });
       expect(fakeBackend.calls.render).toBe(1);
       expect(fakeMats.getUpdateCount()).toBe(1);
+      // Pip and the Enemies are lit, in the very materials that they wear.
+      const worn = new Set<Material>();
+      captured.scene?.traverse((obj) => {
+        const material: unknown = obj instanceof Mesh ? obj.material : null;
+        if (material instanceof MeshStandardMaterial) {
+          const part: unknown = material.userData.characterPart;
+          if (part === "body" || part === "eye") {
+            worn.add(material);
+          }
+        }
+      });
+      expect(worn.size).toBeGreaterThan(4);
+      expect([...worn].every((material) => fakeMats.lit.has(material))).toBe(
+        true,
+      );
 
       // Advance clock and render Showcase Boss Arena with PEARL drifter & tentacles
       clockMs += 16.67;
@@ -3485,6 +3508,18 @@ describe("Modern 3D VFX planner and ModernRenderer", () => {
       // Pip materials stay transparent across normal, invuln blink, and invisibility.
       const pipHull = scene.getObjectByName("pip_hull") as Mesh;
       const pipHullMat = pipHull.material as MeshStandardMaterial;
+      // The window lights in the eyes fade along.
+      const glintMats: MeshBasicMaterial[] = [];
+      pipHull.parent?.traverse((o) => {
+        const mat: unknown = o instanceof Mesh ? o.material : null;
+        if (
+          mat instanceof MeshBasicMaterial &&
+          mat.userData.characterPart === "glint"
+        ) {
+          glintMats.push(mat);
+        }
+      });
+      expect(glintMats).toHaveLength(2);
       const renderPip = (
         tick: number,
         invulnTicks: number,
@@ -3513,6 +3548,10 @@ describe("Modern 3D VFX planner and ModernRenderer", () => {
       renderPip(18, 0, 200);
       expect(pipHullMat.transparent).toBe(true);
       expect(pipHullMat.opacity).toBeCloseTo(0.45, 2);
+      for (const mat of glintMats) {
+        expect(mat.transparent).toBe(true);
+        expect(mat.opacity).toBeCloseTo(0.45, 2);
+      }
 
       // Sliding clear bubble stays inside instanced_clear_bubbles.
       const slidingState: RunState = {
