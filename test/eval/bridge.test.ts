@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { resolve } from "node:path";
 import { PassThrough } from "node:stream";
 import { describe, expect, it, vi } from "vitest";
@@ -27,8 +27,8 @@ import {
   MAX_BRIDGE_LINE_BYTES,
   MAX_RAW_PLAN_BYTES,
   MAX_RETURNED_EVENTS,
-  RulesConfigSchema,
-} from "../../src/eval/schemas.js";
+} from "../../src/eval/bridge/protocol.js";
+import { RulesConfigSchema } from "../../src/eval/bridge/runStateSchema.js";
 import { CLASSIC_01_AGENT_PLANS } from "../fixtures/classic01AgentPlans.js";
 import { arenaGrid } from "../support/arena.js";
 
@@ -103,15 +103,12 @@ function makeOpenWalkLevel(): ClassicLevelDefinition {
 
 describe("EvalBridgeSession & stdio JSON-lines bridge", () => {
   it("keeps src/eval free of network and subprocess APIs", () => {
-    const bridgeSrc = readFileSync(
-      resolve(process.cwd(), "src/eval/bridge.ts"),
-      "utf8",
-    );
-    const schemasSrc = readFileSync(
-      resolve(process.cwd(), "src/eval/schemas.ts"),
-      "utf8",
-    );
-    for (const source of [bridgeSrc, schemasSrc]) {
+    const root = resolve(process.cwd(), "src/eval");
+    const files = readdirSync(root, { recursive: true, encoding: "utf8" })
+      .filter((file) => file.endsWith(".ts"))
+      .map((file) => readFileSync(resolve(root, file), "utf8"));
+    expect(files.length).toBeGreaterThan(5);
+    for (const source of files) {
       expect(source).not.toMatch(
         /node:(?:http|https|net|tls|dns|dgram|child_process)/,
       );
