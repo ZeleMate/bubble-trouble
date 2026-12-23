@@ -1,7 +1,7 @@
 import "./styles/fonts.css";
 import "./styles/macShell.css";
 import "./styles/modernShell.css";
-import { createClassicMacGameHost } from "./gameHost.js";
+import { createGameHost } from "./gameHost.js";
 
 const root = document.getElementById("app");
 if (!root) {
@@ -12,7 +12,7 @@ const skipTitle =
   typeof window !== "undefined" &&
   new URLSearchParams(window.location.search).get("skipTitle") === "1";
 
-const host = createClassicMacGameHost({
+const host = createGameHost({
   container: root,
   initialScreen: skipTitle ? "playing" : "title",
   seed: Date.now() >>> 0,

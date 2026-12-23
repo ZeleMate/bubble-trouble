@@ -2,11 +2,9 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 
-import {
-  FIXED_TICK_MS,
-  createClassicMacGameHost,
-  type HostWindowTarget,
-} from "../../src/app/gameHost.js";
+import { createGameHost } from "../../src/app/gameHost.js";
+import type { HostWindowTarget } from "../../src/app/host/browserEnvironment.js";
+import { FIXED_TICK_MS } from "../../src/app/host/tickClock.js";
 import type { StorageLike } from "../../src/app/hudState.js";
 import {
   DEFAULT_AUDIO_SETTINGS,
@@ -177,7 +175,7 @@ function makeMicroCrushLevel(): ClassicLevelDefinition {
   };
 }
 
-describe("createClassicMacGameHost", () => {
+describe("createGameHost", () => {
   it("runs fixed-timestep loop across Act 1, triggers 2-frame hit-stop on crush, and skips hit-stop under reducedMotion", async () => {
     const container = document.createElement("div");
     const fakeRenderer = createFakeRenderer();
@@ -199,7 +197,7 @@ describe("createClassicMacGameHost", () => {
       throw new Error("Expected Act 1 levels");
     }
 
-    const host = createClassicMacGameHost({
+    const host = createGameHost({
       container,
       levels: [makeMicroCrushLevel(), lvl2, lvl3],
       seed: 1,
@@ -381,7 +379,7 @@ describe("createClassicMacGameHost", () => {
       enemies: [{ archetype: "urchin", x: 10, y: 5 }],
     };
 
-    const host = createClassicMacGameHost({
+    const host = createGameHost({
       container,
       levels: [
         twoUrchinClear,
@@ -471,7 +469,7 @@ describe("createClassicMacGameHost", () => {
       dispose: disposeSpy,
     };
 
-    const host = createClassicMacGameHost({
+    const host = createGameHost({
       container,
       renderer: slowRenderer,
       audioSink: new NullAudioSink(),
@@ -487,7 +485,7 @@ describe("createClassicMacGameHost", () => {
       .spyOn(window, "matchMedia")
       .mockReturnValue({ matches: true } as MediaQueryList);
     try {
-      const defaultHost = createClassicMacGameHost({
+      const defaultHost = createGameHost({
         container,
         renderer: createFakeRenderer().renderer,
         audioSink: new NullAudioSink(),
@@ -506,7 +504,7 @@ describe("createClassicMacGameHost", () => {
     const audioSink = new NullAudioSink();
     const fakeWin = createFakeWindowTarget();
 
-    const host = createClassicMacGameHost({
+    const host = createGameHost({
       container,
       levels: [makeMicroCrushLevel()],
       seed: 1,
@@ -568,7 +566,7 @@ describe("createClassicMacGameHost", () => {
     const audioSink = new NullAudioSink();
     const fakeWin = createFakeWindowTarget();
 
-    const host = createClassicMacGameHost({
+    const host = createGameHost({
       container,
       seed: 7,
       renderer: fakeRenderer.renderer,
@@ -617,7 +615,7 @@ describe("createClassicMacGameHost", () => {
     const audioSink = new NullAudioSink();
     const fakeWin = createFakeWindowTarget();
 
-    const host = createClassicMacGameHost({
+    const host = createGameHost({
       container,
       seed: 11,
       initialMode: "showcase",
@@ -679,7 +677,7 @@ describe("createClassicMacGameHost", () => {
       ],
     });
 
-    const host = createClassicMacGameHost({
+    const host = createGameHost({
       container,
       seed: 31,
       initialMode: "showcase",
@@ -778,7 +776,7 @@ describe("createClassicMacGameHost", () => {
       },
     ];
 
-    const host = createClassicMacGameHost({
+    const host = createGameHost({
       container,
       levels: twoLevels,
       seed: 1,
@@ -954,7 +952,7 @@ describe("createClassicMacGameHost", () => {
     expect(host.isReplayActive()).toBe(false);
 
     // Also verify a full Classic campaign golden fixture loads and verifies in GameHost!
-    const campaignHost = createClassicMacGameHost({
+    const campaignHost = createGameHost({
       container: document.createElement("div"),
       renderer: createFakeRenderer().renderer,
       audioSink: new NullAudioSink(),
@@ -1037,7 +1035,7 @@ describe("createClassicMacGameHost", () => {
     };
 
     try {
-      const host = createClassicMacGameHost({
+      const host = createGameHost({
         container,
         levels: [makeMicroCrushLevel()],
         seed: 3,
@@ -1292,7 +1290,7 @@ describe("createClassicMacGameHost", () => {
     let retroCount = 0;
     let shouldFailModern = false;
 
-    const host = createClassicMacGameHost({
+    const host = createGameHost({
       container,
       levels: [makeMicroCrushLevel()],
       seed: 9,
@@ -1435,7 +1433,7 @@ describe("createClassicMacGameHost", () => {
       setOptions: vi.fn(),
       dispose: brokenDisposeSpy,
     };
-    const fallbackHost = createClassicMacGameHost({
+    const fallbackHost = createGameHost({
       container: document.createElement("div"),
       levels: [makeMicroCrushLevel()],
       audioSink: new NullAudioSink(),
@@ -1458,7 +1456,7 @@ describe("createClassicMacGameHost", () => {
       resolve: null,
     };
     const delayedModern = makeTrackedRenderer("modern").tracked;
-    const raceHost = createClassicMacGameHost({
+    const raceHost = createGameHost({
       container: document.createElement("div"),
       levels: [makeMicroCrushLevel()],
       audioSink: new NullAudioSink(),
@@ -1493,7 +1491,7 @@ describe("createClassicMacGameHost", () => {
     // 1. KeyV ignored on TEXTAREA, SELECT, repeat, and modifier chords
     const container1 = document.createElement("div");
     const fakeWin1 = createFakeWindowTarget();
-    const host1 = createClassicMacGameHost({
+    const host1 = createGameHost({
       container: container1,
       levels: [makeMicroCrushLevel()],
       renderer: createFakeRenderer().renderer,
@@ -1537,7 +1535,7 @@ describe("createClassicMacGameHost", () => {
     // 3. start() with initialRenderer: "modern" failing createRendererImpl falls back cleanly to retro
     const startFailContainer = document.createElement("div");
     const fallbackRetro1 = createFakeRenderer();
-    const startCreateFailHost = createClassicMacGameHost({
+    const startCreateFailHost = createGameHost({
       container: startFailContainer,
       levels: [makeMicroCrushLevel()],
       initialRenderer: "modern",
@@ -1571,7 +1569,7 @@ describe("createClassicMacGameHost", () => {
       dispose: injectedDispose,
     };
     const fallbackRetro2 = createFakeRenderer();
-    const startMountFailHost = createClassicMacGameHost({
+    const startMountFailHost = createGameHost({
       container: document.createElement("div"),
       levels: [makeMicroCrushLevel()],
       initialRenderer: "modern",
@@ -1608,7 +1606,7 @@ describe("createClassicMacGameHost", () => {
     const retroB = createFakeRenderer();
     let retroIndex = 0;
     const swapContainer = document.createElement("div");
-    const rapidMountHost = createClassicMacGameHost({
+    const rapidMountHost = createGameHost({
       container: swapContainer,
       levels: [makeMicroCrushLevel()],
       audioSink: new NullAudioSink(),
@@ -1651,7 +1649,7 @@ describe("createClassicMacGameHost", () => {
 
     // 6. Pre-start setRenderer() disposes pre-configured renderer
     const preStartDispose = vi.fn();
-    const preStartHost = createClassicMacGameHost({
+    const preStartHost = createGameHost({
       container: document.createElement("div"),
       levels: [makeMicroCrushLevel()],
       renderer: {
@@ -1676,7 +1674,7 @@ describe("createClassicMacGameHost", () => {
       setOptions: vi.fn(),
       dispose: brokenModernDispose,
     };
-    const doubleCreateFailHost = createClassicMacGameHost({
+    const doubleCreateFailHost = createGameHost({
       container: document.createElement("div"),
       levels: [makeMicroCrushLevel()],
       initialRenderer: "modern",
@@ -1698,7 +1696,7 @@ describe("createClassicMacGameHost", () => {
       setOptions: vi.fn(),
       dispose: brokenFallbackDispose,
     };
-    const doubleMountFailHost = createClassicMacGameHost({
+    const doubleMountFailHost = createGameHost({
       container: document.createElement("div"),
       levels: [makeMicroCrushLevel()],
       initialRenderer: "modern",
@@ -1720,7 +1718,7 @@ describe("createClassicMacGameHost", () => {
     const rejectGate: { reject: ((e: Error) => void) | null } = {
       reject: null,
     };
-    const disposeOnRejectHost = createClassicMacGameHost({
+    const disposeOnRejectHost = createGameHost({
       container: document.createElement("div"),
       levels: [makeMicroCrushLevel()],
       initialRenderer: "modern",
@@ -1754,7 +1752,7 @@ describe("createClassicMacGameHost", () => {
       ...createFakeRenderer().renderer,
       dispose: fbDispose,
     };
-    const disposeOnFbCreateHost = createClassicMacGameHost({
+    const disposeOnFbCreateHost = createGameHost({
       container: document.createElement("div"),
       levels: [makeMicroCrushLevel()],
       initialRenderer: "modern",
@@ -1784,7 +1782,7 @@ describe("createClassicMacGameHost", () => {
     // 9. RAF firing after dispose + storage/matchMedia edge cases
     const rafCallbacks: ((ts: number) => void)[] = [];
     const cpContainer = document.createElement("div");
-    const cpHost = createClassicMacGameHost({
+    const cpHost = createGameHost({
       container: cpContainer,
       levels: [makeMicroCrushLevel()],
       seed: 1,
@@ -1821,7 +1819,7 @@ describe("createClassicMacGameHost", () => {
       },
     });
     try {
-      const defHost = createClassicMacGameHost({
+      const defHost = createGameHost({
         container: document.createElement("div"),
         renderer: createFakeRenderer().renderer,
         audioSink: new NullAudioSink(),
@@ -1865,7 +1863,7 @@ describe("createClassicMacGameHost", () => {
       ],
     });
 
-    const host = createClassicMacGameHost({
+    const host = createGameHost({
       container,
       levels: [makeMicroCrushLevel()],
       showcaseLevels: SHOWCASE_LEVELS,
@@ -1984,7 +1982,7 @@ describe("createClassicMacGameHost", () => {
     ): Promise<number> => {
       const hsWin = createFakeWindowTarget();
       const hsRenderer = createFakeRenderer();
-      const hsHost = createClassicMacGameHost({
+      const hsHost = createGameHost({
         container: document.createElement("div"),
         levels: [multiKillLevel],
         seed: 1,
@@ -2045,7 +2043,7 @@ describe("createClassicMacGameHost", () => {
     const audioSink = new NullAudioSink();
     const syncSpy = vi.spyOn(audioSink, "sync");
     const container = document.createElement("div");
-    const host = createClassicMacGameHost({
+    const host = createGameHost({
       container,
       levels: [makeMicroCrushLevel()],
       renderer: createFakeRenderer().renderer,
@@ -2093,10 +2091,10 @@ describe("createClassicMacGameHost", () => {
 
   it("switches to the freeze music for a Freeze but not for an ink-trapped Enemy", async () => {
     const startHost = async (
-      overrides: Partial<Parameters<typeof createClassicMacGameHost>[0]>,
+      overrides: Partial<Parameters<typeof createGameHost>[0]>,
     ) => {
       const audioSink = new NullAudioSink();
-      const host = createClassicMacGameHost({
+      const host = createGameHost({
         container: document.createElement("div"),
         renderer: createFakeRenderer().renderer,
         audioSink,
@@ -2168,7 +2166,7 @@ describe("createClassicMacGameHost", () => {
     const container = document.createElement("div");
     document.body.append(container);
     const modernMount: { fail: boolean } = { fail: false };
-    const host = createClassicMacGameHost({
+    const host = createGameHost({
       container,
       levels: [makeMicroCrushLevel()],
       audioSink: new NullAudioSink(),
@@ -2230,7 +2228,7 @@ describe("createClassicMacGameHost", () => {
 
   it("keeps an active Replay running and verified across a shell swap", async () => {
     const container = document.createElement("div");
-    const host = createClassicMacGameHost({
+    const host = createGameHost({
       container,
       audioSink: new NullAudioSink(),
       createRendererImpl: () => Promise.resolve(createFakeRenderer().renderer),
@@ -2281,7 +2279,7 @@ describe("createClassicMacGameHost", () => {
   it("keeps movement keys held across a pause, and drops a push tapped or released during it", async () => {
     const fakeWin = createFakeWindowTarget();
     const keyboard = new KeyboardController();
-    const host = createClassicMacGameHost({
+    const host = createGameHost({
       container: document.createElement("div"),
       levels: [makeMicroCrushLevel()],
       renderer: createFakeRenderer().renderer,
@@ -2324,7 +2322,7 @@ describe("createClassicMacGameHost", () => {
   it("keeps the Modern reef alive behind the Title Screen, but not the Retro Arena", async () => {
     const container = document.createElement("div");
     const fake = createFakeRenderer();
-    const host = createClassicMacGameHost({
+    const host = createGameHost({
       container,
       initialScreen: "title",
       audioSink: new NullAudioSink(),
@@ -2381,7 +2379,7 @@ describe("createClassicMacGameHost", () => {
       const fake = createFakeRenderer();
       const fakeWin = createFakeWindowTarget();
       const audioSync = vi.spyOn(NullAudioSink.prototype, "sync");
-      const host = createClassicMacGameHost({
+      const host = createGameHost({
         container,
         levels,
         seed: 1,
@@ -2662,7 +2660,7 @@ describe("createClassicMacGameHost", () => {
   it("supports initialScreen='title', pauses sim ticks behind the Title Screen, preserves state across Retro/Modern swaps, and never re-opens mid-Run", async () => {
     const container = document.createElement("div");
     const fakeWin = createFakeWindowTarget();
-    const host = createClassicMacGameHost({
+    const host = createGameHost({
       container,
       initialScreen: "title",
       audioSink: new NullAudioSink(),

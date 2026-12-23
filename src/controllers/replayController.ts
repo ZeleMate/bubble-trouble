@@ -447,6 +447,21 @@ export interface VerifyReplayOptions {
   readonly ignoreRulesVersion?: boolean;
 }
 
+/** How a Run differs from the Replay that should reproduce it. */
+export type ReplayMismatch =
+  | {
+      readonly reason: "checkpoint_hash_mismatch";
+      readonly tick: number;
+      readonly expectedHash: string;
+      readonly actualHash: string;
+    }
+  | { readonly reason: "missing_checkpoint"; readonly tick: number }
+  | {
+      readonly reason: "outcome_mismatch";
+      readonly expected: ReplayExpectedOutcome;
+      readonly actual: ReplayExpectedOutcome;
+    };
+
 export type ReplayVerificationResult =
   | {
       readonly ok: true;
@@ -465,24 +480,62 @@ export type ReplayVerificationResult =
       readonly levelId: string;
       readonly mode: GameMode;
     }
-  | {
-      readonly ok: false;
-      readonly reason: "checkpoint_hash_mismatch";
-      readonly tick: number;
-      readonly expectedHash: string;
-      readonly actualHash: string;
+  | ({ readonly ok: false } & ReplayMismatch);
+
+/** Checks a Run against the checkpoints and outcome of a Replay, one Tick at a time. */
+export class ReplayVerifier {
+  private readonly replay: ReplayArtifact;
+  private readonly hashByTick: ReadonlyMap<number, string>;
+  private readonly visitedTicks = new Set<number>();
+
+  constructor(replay: ReplayArtifact) {
+    this.replay = replay;
+    this.hashByTick = new Map(
+      replay.checkpoints.map((cp) => [cp.tick, cp.stateHash]),
+    );
+  }
+
+  get verifiedCheckpoints(): number {
+    return this.visitedTicks.size;
+  }
+
+  /** Call once per Tick, starting with the initial state. Returns the first difference. */
+  check(state: Readonly<RunState>): ReplayMismatch | null {
+    const expectedHash = this.hashByTick.get(state.tick);
+    if (expectedHash !== undefined) {
+      this.visitedTicks.add(state.tick);
+      const actualHash = hashRunState(state);
+      if (actualHash !== expectedHash) {
+        return {
+          reason: "checkpoint_hash_mismatch",
+          tick: state.tick,
+          expectedHash,
+          actualHash,
+        };
+      }
     }
-  | {
-      readonly ok: false;
-      readonly reason: "missing_checkpoint";
-      readonly tick: number;
+    return state.tick >= this.replay.totalTicks ? this.checkEnd(state) : null;
+  }
+
+  private checkEnd(state: Readonly<RunState>): ReplayMismatch | null {
+    for (const { tick } of this.replay.checkpoints) {
+      if (!this.visitedTicks.has(tick)) {
+        return { reason: "missing_checkpoint", tick };
+      }
     }
-  | {
-      readonly ok: false;
-      readonly reason: "outcome_mismatch";
-      readonly expected: ReplayExpectedOutcome;
-      readonly actual: ReplayExpectedOutcome;
+    const expected = this.replay.expectedOutcome;
+    const actual: ReplayExpectedOutcome = {
+      phase: state.phase,
+      score: state.score,
+      lives: state.lives,
     };
+    return actual.phase === expected.phase &&
+      actual.score === expected.score &&
+      actual.lives === expected.lives
+      ? null
+      : { reason: "outcome_mismatch", expected, actual };
+  }
+}
 
 /** Verify a ReplayArtifact via ReplayController against the current simulation engine. */
 export function verifyReplay(
@@ -523,87 +576,27 @@ export function verifyReplay(
   });
 
   const controller = new ReplayController(replay);
+  const verifier = new ReplayVerifier(replay);
   controller.start(state);
-
-  const expectedByTick = new Map<number, string>();
-  for (const cp of replay.checkpoints) {
-    expectedByTick.set(cp.tick, cp.stateHash);
-  }
-  const visitedTicks = new Set<number>();
-
-  const checkTick = (current: RunState): ReplayVerificationResult | null => {
-    const expectedHash = expectedByTick.get(current.tick);
-    if (expectedHash === undefined) {
-      return null;
+  try {
+    let mismatch = verifier.check(state);
+    while (mismatch === null && state.tick < replay.totalTicks) {
+      const polled = controller.pollIntent(state, state.tick);
+      const intent =
+        polled.kind === "intent" ? polled.intent : { move: null, push: false };
+      state = stepSimulation(state, intent).state;
+      mismatch = verifier.check(state);
     }
-    visitedTicks.add(current.tick);
-    const actualHash = hashRunState(current);
-    if (actualHash !== expectedHash) {
-      return {
-        ok: false,
-        reason: "checkpoint_hash_mismatch",
-        tick: current.tick,
-        expectedHash,
-        actualHash,
-      };
-    }
-    return null;
-  };
-
-  const initialFailure = checkTick(state);
-  if (initialFailure !== null) {
+    return mismatch === null
+      ? {
+          ok: true,
+          finalState: state,
+          verifiedCheckpoints: verifier.verifiedCheckpoints,
+        }
+      : { ok: false, ...mismatch };
+  } finally {
     controller.dispose();
-    return initialFailure;
   }
-
-  for (let step = 0; step < replay.totalTicks; step += 1) {
-    const polled = controller.pollIntent(state, state.tick);
-    const intent =
-      polled.kind === "intent" ? polled.intent : { move: null, push: false };
-    state = stepSimulation(state, intent).state;
-
-    const failure = checkTick(state);
-    if (failure !== null) {
-      controller.dispose();
-      return failure;
-    }
-  }
-
-  controller.dispose();
-
-  for (const cp of replay.checkpoints) {
-    if (!visitedTicks.has(cp.tick)) {
-      return {
-        ok: false,
-        reason: "missing_checkpoint",
-        tick: cp.tick,
-      };
-    }
-  }
-
-  const actualOutcome: ReplayExpectedOutcome = {
-    phase: state.phase,
-    score: state.score,
-    lives: state.lives,
-  };
-  if (
-    actualOutcome.phase !== replay.expectedOutcome.phase ||
-    actualOutcome.score !== replay.expectedOutcome.score ||
-    actualOutcome.lives !== replay.expectedOutcome.lives
-  ) {
-    return {
-      ok: false,
-      reason: "outcome_mismatch",
-      expected: replay.expectedOutcome,
-      actual: actualOutcome,
-    };
-  }
-
-  return {
-    ok: true,
-    finalState: state,
-    verifiedCheckpoints: visitedTicks.size,
-  };
 }
 
 /** Re-execute a ReplayArtifact under the current rules version and regenerate checkpoints/outcome. */

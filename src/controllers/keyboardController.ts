@@ -88,7 +88,7 @@ function getTargetTagName(target: unknown): string | null {
     : null;
 }
 
-function isEditableTarget(target: unknown): boolean {
+export function isEditableTarget(target: unknown): boolean {
   const tag = getTargetTagName(target);
   return (
     tag === "INPUT" ||

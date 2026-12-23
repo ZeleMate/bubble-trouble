@@ -1,0 +1,69 @@
+import {
+  isEditableTarget,
+  isInteractiveControlTarget,
+  type KeyInputEvent,
+} from "../../controllers/index.js";
+
+export type HostCommand =
+  | "skipShot"
+  | "togglePause"
+  | "toggleMute"
+  | "cycleCamera"
+  | "orbitLeft"
+  | "orbitRight";
+
+/** What is on screen decides which hotkeys mean something. */
+export interface HotkeyContext {
+  readonly titleScreenVisible: boolean;
+  readonly shotSkippable: boolean;
+  readonly cameraOrbits: boolean;
+}
+
+/** The host command behind a key press, or null if the key is not for the host. */
+export function hostCommandForKey(
+  event: KeyInputEvent,
+  context: HotkeyContext,
+): HostCommand | null {
+  if (
+    event.ctrlKey === true ||
+    event.metaKey === true ||
+    event.altKey === true ||
+    event.repeat === true ||
+    isEditableTarget(event.target)
+  ) {
+    return null;
+  }
+  const { code } = event;
+  // Letters also match by character, so they stay where the keyboard layout prints them.
+  const key = typeof event.key === "string" ? event.key.toLowerCase() : "";
+
+  if (
+    context.shotSkippable &&
+    (code === "Escape" ||
+      ((code === "Space" || code === "Enter") &&
+        !isInteractiveControlTarget(event.target)))
+  ) {
+    return "skipShot";
+  }
+  if (
+    !context.titleScreenVisible &&
+    (code === "KeyP" || code === "Escape" || key === "p" || key === "escape")
+  ) {
+    return "togglePause";
+  }
+  if (code === "KeyM" || key === "m") {
+    return "toggleMute";
+  }
+  if (code === "KeyV" || key === "v") {
+    return "cycleCamera";
+  }
+  if (!context.titleScreenVisible && context.cameraOrbits) {
+    if (code === "KeyQ" || key === "q") {
+      return "orbitLeft";
+    }
+    if (code === "KeyE" || key === "e") {
+      return "orbitRight";
+    }
+  }
+  return null;
+}
