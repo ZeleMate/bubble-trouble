@@ -11,6 +11,7 @@ import {
   MeshPhysicalMaterial,
   MeshStandardMaterial,
   NumberKeyframeTrack,
+  Light,
   PointLight,
   Sprite,
   Vector3,
@@ -22,6 +23,7 @@ import {
 import { MeshStandardNodeMaterial } from "three/webgpu";
 import { uniform } from "three/tsl";
 import { describe, expect, it, vi } from "vitest";
+import { createArenaLighting } from "../../src/render/modern/arenaLighting.js";
 import {
   arenaTileToWorld,
   CAMERA_FOV_DEG,
@@ -3288,6 +3290,22 @@ describe("Modern 3D VFX planner and ModernRenderer", () => {
         ]),
       ).toEqual({ visible: 7, lit: 7 });
       expect(countAt([makeDrifter(701, 2)])).toEqual({ visible: 5, lit: 5 });
+
+      // With the lighting of the real backend, that count changes no shader.
+      const lightsNode = createArenaLighting(scene).getNode(scene);
+      const shaderKey = (drifters: ReturnType<typeof makeDrifter>[]) => {
+        countAt(drifters);
+        const shown: Light[] = [];
+        scene.traverseVisible((o) => {
+          if (o instanceof Light) shown.push(o);
+        });
+        lightsNode.setLights(shown);
+        return lightsNode.customCacheKey();
+      };
+      expect(shaderKey([makeDrifter(701, 2), makeDrifter(702, 4)])).toBe(
+        shaderKey([]),
+      );
+      expect(lightsNode.getBuiltinLights()).toHaveLength(3);
 
       // Balanced quality keeps exactly 4 dynamic lights visible.
       renderer.setOptions({

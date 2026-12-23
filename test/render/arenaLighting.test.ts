@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   SteadyRimLight,
   SteadySkyLight,
+  SteadySunLight,
   createArenaLighting,
 } from "../../src/render/modern/arenaLighting.js";
 
@@ -22,10 +23,14 @@ describe("arena lighting", () => {
     expect(lighting.getNode(scene)).toBe(node);
   });
 
-  it("leaves the sky and rim light to the usual shader code", () => {
+  it("leaves the sun, sky and rim light to the usual shader code", () => {
     const scene = new Scene();
     const node = createArenaLighting(scene).getNode(scene);
-    const steady = [new SteadySkyLight(), new SteadyRimLight()];
+    const steady = [
+      new SteadySunLight(),
+      new SteadySkyLight(),
+      new SteadyRimLight(),
+    ];
     node.setLights([...steady, new PointLight()]);
     expect(node.getBuiltinLights()).toEqual(steady);
   });

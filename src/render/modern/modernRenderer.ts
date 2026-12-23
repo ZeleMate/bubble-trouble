@@ -64,7 +64,11 @@ import {
   planPipCastPose,
   turnToward,
 } from "./castPosePlanner.js";
-import { SteadyRimLight, SteadySkyLight } from "./arenaLighting.js";
+import {
+  SteadyRimLight,
+  SteadySkyLight,
+  SteadySunLight,
+} from "./arenaLighting.js";
 import {
   ARENA_WORLD_DEPTH,
   ARENA_WORLD_WIDTH,
@@ -353,7 +357,7 @@ function createSunLight(
   sunlight: ShaderNode<"vec3">,
 ): DirectionalLight {
   const sun: DirectionalLight & { colorNode?: ShaderNode<"vec3"> } =
-    new DirectionalLight();
+    new SteadySunLight();
   // Waves focus the light before it reaches the reef.
   sun.colorNode = sunlight;
   sun.position.copy(SUN_POSITION);

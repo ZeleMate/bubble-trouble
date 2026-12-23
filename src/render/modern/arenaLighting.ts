@@ -8,8 +8,10 @@ const MAX_POINT_LIGHTS = 16;
 /**
  * Lights that never switch off. `DynamicLighting` only takes over lights of exactly
  * three's own classes, so these keep their usual shader code: they have nothing to gain
- * from a loop, and its version of the sky light shades the Arena slightly differently.
+ * from a loop, its version of the sky light shades the Arena slightly differently, and it
+ * would drop the caustics that the sun carries whenever shadows are off.
  */
+export class SteadySunLight extends DirectionalLight {}
 export class SteadySkyLight extends HemisphereLight {}
 export class SteadyRimLight extends DirectionalLight {}
 
