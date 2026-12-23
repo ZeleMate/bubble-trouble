@@ -214,6 +214,7 @@ export function createEyeRig(
   // Flat against the pupil, so it never shows as a bead from the side.
   glint.position.set(radius * 1.08, radius * 0.24, -radius * 0.2);
   glint.scale.x = 0.3;
+  glint.userData.pupil = { x: pupil.position.x, radius: radius * 0.56 };
   gaze.add(pupil, glint);
 
   const lidMaterial = material({ role: "skin", color: lidColor, gloss: 0.35 });

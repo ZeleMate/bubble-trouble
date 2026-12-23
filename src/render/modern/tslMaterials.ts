@@ -23,6 +23,7 @@ import {
   diffuseColor,
   materialColor,
   materialEmissive,
+  materialOpacity,
   dot,
   exp,
   float,
@@ -64,6 +65,7 @@ import { CAUSTIC_PEAK } from "./causticTexture.js";
 import type { Vec3Tuple } from "./cameraPlanner.js";
 import {
   BUBBLE_PEARLS,
+  characterFill,
   MODERN_ENTITY_COLORS,
   LUMINANCE_WEIGHTS,
   PEARL_GLOW,
@@ -155,6 +157,11 @@ export interface SharedTslMaterials {
   setPearlGlow(texels: Uint8Array): void;
   /** Show new bodies in the polished floor, as `ArenaMirror` paints them. */
   setFloorMirror(texels: Uint8Array): void;
+  /**
+   * Let Pip or an Enemy bring their own light: an edge in its own colour and a little of that colour
+   * all over, or eyes that stay white in coloured water.
+   */
+  lightCharacter(material: MeshStandardMaterial, part: "body" | "eye"): void;
   /** Dark skin, horn or rock of the Kraken in the look of `source`, with a lit outline. */
   createKrakenHide(source: MeshStandardMaterial): MeshStandardNodeMaterial;
   /** Brightness of the lava in the veins of the Kraken. */
@@ -1244,6 +1251,25 @@ export function createSharedTslMaterials(
   const krakenOutline = smoothstep(0.22, 0.85, facing.oneMinus())
     .mul(normalWorld.y.mul(0.35).add(0.65))
     .mul(vec3(0.8, 0.44, 0.98));
+  // One node per part for the whole cast, so that they share shaders.
+  const characterEdge = smoothstep(0.35, 0.9, facing.oneMinus()).mul(
+    normalWorld.y.mul(0.35).add(0.65),
+  );
+  const uCharacterFill = uniform(new Vector3(...characterFill(initialPalette)));
+  // An invisible Pip fades to violet without a light in orange. It flashes back on while they
+  // blink at the end, to warn that they will be seen.
+  const solid = smoothstep(0.58, 0.7, materialOpacity);
+  const characterLight = {
+    body: materialEmissive.add(
+      diffuseColor.rgb
+        .mul(uCharacterFill)
+        .add(mix(diffuseColor.rgb, vec3(1.0), 0.12).mul(characterEdge.mul(0.7)))
+        .mul(solid),
+    ),
+    eye: materialEmissive.add(
+      diffuseColor.rgb.mul(uCharacterFill.add(0.15)).mul(solid),
+    ),
+  };
   // One node for every hide, so that they all share a shader.
   const krakenHideLight = materialEmissive.add(krakenOutline);
   krakenVolcanicMantle.colorNode = clamp(vCol, vec3(0.0), vec3(1.0));
@@ -1372,6 +1398,14 @@ export function createSharedTslMaterials(
       pearlGlowMap.image.data.set(texels);
       pearlGlowMap.needsUpdate = true;
     },
+    lightCharacter(material, part) {
+      // three.js takes the node over into the node material that it builds from this one.
+      const lit: MeshStandardMaterial & { emissiveNode?: Node | null } =
+        material;
+      lit.emissiveNode = characterLight[part];
+      // It doesn't look at the node when it shares shaders between ordinary materials.
+      lit.customProgramCacheKey = () => `character_${part}`;
+    },
     createKrakenHide(source) {
       const hide = new MeshStandardNodeMaterial({
         color: source.color,
@@ -1403,6 +1437,7 @@ export function createSharedTslMaterials(
       uFlowColor.value.set(palette.currentColor);
       uBiolumColor.value.set(palette.spawnerGlow);
       uReefGlow.value = palette.reefGlow;
+      uCharacterFill.value.set(...characterFill(palette));
       uWaterLight.value.set(palette.waterZenith);
       seabedSand.color.set(palette.seabed);
       uCanopyColor.value.set(palette.canopyColor);
