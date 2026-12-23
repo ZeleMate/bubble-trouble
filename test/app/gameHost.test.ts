@@ -2719,10 +2719,22 @@ describe("createGameHost", () => {
       away();
       expect(ghost()?.byAgent).toBe(true);
       t.host.restartRun(1);
+      t.step(90);
       t.push();
       await untilClear();
       t.step();
-      expect(subtitle()).toMatch(/· AGENT (BEATEN!|\d+\.\d S)$/);
+      const secondsIn = (key: string): string => {
+        const { levels } = JSON.parse(store.get(key) ?? "") as {
+          levels: Record<string, { ticks: number }>;
+        };
+        return ((Object.values(levels)[0]?.ticks ?? 0) / 60).toFixed(1);
+      };
+      const agentTime = secondsIn("tide_poppers_agent_ghosts_v1");
+      const ownTime = secondsIn("tide_poppers_ghosts_v1");
+      expect(Number(ownTime)).toBeGreaterThan(Number(agentTime) + 0.5);
+      expect(subtitle()).toMatch(
+        new RegExp(`· ${ownTime} S · AGENT ${agentTime} S$`),
+      );
 
       t.host.restartRun(1);
       away();

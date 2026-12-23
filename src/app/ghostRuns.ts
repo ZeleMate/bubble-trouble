@@ -221,7 +221,14 @@ export class GhostRuns {
     { state, events }: StepResult,
     byDriver: boolean,
   ): void {
-    const { counts, notes: run } = this.levels.step(before, byDriver);
+    if (this.levels.at(before) === null) {
+      this.reload();
+    }
+    // The clock and the way start after `ready`, so nobody has driven anything until then.
+    const { counts, notes: run } = this.levels.step(
+      before,
+      byDriver || before.phase === "ready",
+    );
     if (before.phase !== "playing" && before.phase !== "player_dying") {
       return;
     }
@@ -294,9 +301,13 @@ export class GhostRuns {
     return this.best.get(levelId)?.ticks ?? null;
   }
 
-  private finish(levelId: string, run: LevelRun): void {
-    // Another tab may have saved some since.
+  /** Another tab may have saved some since. */
+  private reload(): void {
     this.best = fasterOf(this.best, readBestRuns(this.storage, this.key));
+  }
+
+  private finish(levelId: string, run: LevelRun): void {
+    this.reload();
     const bestTicks = this.best.get(levelId)?.ticks ?? null;
     run.result = { ticks: run.ticks, bestTicks };
     if (run.ticks > MAX_GHOST_TICKS || run.ticks >= (bestTicks ?? Infinity)) {

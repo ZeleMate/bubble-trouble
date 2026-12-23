@@ -187,6 +187,34 @@ describe("Ghost Runs", () => {
     expect(player.ghostAt(state, 1, false, agent)).toBeNull();
   });
 
+  it("counts a Level that was handed over before the clock started", () => {
+    const agent = new GhostRuns(null);
+    let state = start();
+    for (let i = 0; i < 200 && state.phase !== "level_clear"; i += 1) {
+      const stepped = stepSimulation(state, {
+        move: i < 10 ? null : "right",
+        push: state.arena.pip.x > 2.9,
+      });
+      agent.observe(state, stepped, state.phase !== "ready");
+      state = stepped.state;
+    }
+    expect(agent.bestTicksOf("classic-01")).not.toBeNull();
+  });
+
+  it("meets a clear that another tab saved, from the next Level start on", () => {
+    const storage = memoryStorage();
+    const here = new GhostRuns(storage);
+    play(new GhostRuns(storage));
+    expect(here.bestTicksOf("classic-01")).toBeNull();
+    const state = start();
+    here.observe(
+      state,
+      stepSimulation(state, { move: null, push: false }),
+      true,
+    );
+    expect(here.bestTicksOf("classic-01")).not.toBeNull();
+  });
+
   it("jumps back with Pip instead of swimming there", () => {
     const point = (x: number): string =>
       (x * 20).toString(36).padStart(2, "0") + "00";
