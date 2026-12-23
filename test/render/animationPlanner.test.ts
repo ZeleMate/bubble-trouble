@@ -5,11 +5,11 @@ import {
   type RenderFrame,
   type ResolvedRendererOptions,
 } from "../../src/render/renderer.js";
+import { planRetroScene } from "../../src/render/retro/animationPlanner.js";
 import {
   INITIAL_RETRO_VFX_STATE,
   advanceVfxState,
-  planRetroScene,
-} from "../../src/render/retro/animationPlanner.js";
+} from "../../src/render/retro/retroEffects.js";
 import { RETRO_FOREGROUND_PALETTE } from "../../src/render/retro/palette.js";
 import {
   ARENA_HEIGHT,

@@ -4,13 +4,15 @@ import {
   type RenderFrame,
 } from "../../src/render/renderer.js";
 import {
-  INITIAL_RETRO_VFX_STATE,
-  advanceVfxState,
   planRetroScene,
   type PlannedEnemyDraw,
   type PlannedPipDraw,
-  type RetroVfxState,
 } from "../../src/render/retro/animationPlanner.js";
+import {
+  INITIAL_RETRO_VFX_STATE,
+  advanceVfxState,
+  type RetroVfxState,
+} from "../../src/render/retro/retroEffects.js";
 import {
   ENEMY_STRIKE_TICKS,
   TURN_STEP_TICKS,
