@@ -109,6 +109,7 @@ Standardized across Ticket `#13`, Ticket `#14`, Ticket `#19`, and `#89`: Retro t
   - A big moment sends a wave of light and motion over the **Arena** and into the reef (`reefPulse.ts`). **Dynamite**, two or more **Enemies** in one push, **Jewel** fusions, a finished **PEARL**, the freeze **Drifter** and the **Abyssal Kraken** also bend the picture at the edge of the wave, by at most `2.4%` of its height (`waterBend.ts`).
   - A crushed **Enemy** is flattened, then tumbles off the board (`knockouts.ts`). An active **Enemy** with a sliding **Bubble** heading for it panics.
   - **Pip** hops, grins and, for the best hits, spins. **Bubbles** wobble when they stop and nudge their neighbours.
+  - The water over the **Arena** is a small wave simulation (`rippleField.ts`, `8` cells per tile, on the CPU, the same with WebGPU and WebGL2). **Pip**, active **Enemies**, sliding **Bubbles** and **Drifters** leave wakes, hits make rings, and the walls send them back. It only changes the light on the floor.
   - A cleared **Level** ends in a party: waves on the beat, bobbing **Bubbles** and stars from the lamps.
   - **Pip** and **Enemies** swing round to a new heading in about `0.12 s`.
 - **`ModelRegistry` Seam & Shared Posable Cast (`src/render/cast/`, `src/render/modern/castPosePlanner.ts`, `#121`)**: `load(manifestUrl?)`, `createInstance(modelId)`, `dispose()`.

@@ -1,8 +1,11 @@
 import {
   AdditiveBlending,
   Color,
+  DataTexture,
   DoubleSide,
   FrontSide,
+  LinearFilter,
+  RGBAFormat,
   Vector2,
   Vector3,
   Vector4,
@@ -53,6 +56,7 @@ import {
   type Node,
   type UniformNode,
 } from "three/webgpu";
+import { ARENA_HEIGHT, ARENA_WIDTH } from "../../sim/index.js";
 import { CAUSTIC_PEAK } from "./causticTexture.js";
 import type { Vec3Tuple } from "./cameraPlanner.js";
 import {
@@ -68,6 +72,7 @@ import {
   REEF_PULSE_WIDTH,
   type PlannedReefPulse,
 } from "./reefPulse.js";
+import { RIPPLE_COLS, RIPPLE_ROWS } from "./rippleField.js";
 import type { ProceduralPbrTextureSet } from "./proceduralTextures.js";
 
 export type TslMaterialFamilyId =
@@ -125,6 +130,8 @@ export interface SharedTslMaterials {
   setAimThreadBounceAccent(isBounce: boolean): void;
   /** Waves of light that run over the Arena and through the reef. */
   setReefPulses(pulses: readonly PlannedReefPulse[]): void;
+  /** Show a new state of the water over the Arena, as `RippleField` paints it. */
+  setRipples(texels: Uint8Array): void;
   /** `direction` points from the scene to the sun. */
   setSunlight(color: Color, intensity: number, direction: Vector3): void;
   update(
@@ -236,6 +243,28 @@ function applyPearlMode(
   mat.needsUpdate = true;
 }
 
+/** How far ripples bend the net of sunlight, in tiles. */
+const RIPPLE_BEND = 0.8;
+/** How much brighter the light under a crest gets. */
+const RIPPLE_LIGHT = 1.5;
+/** How much darker it gets under a hollow. Far below 1, or the light would turn negative. */
+const RIPPLE_SHADE = 0.4;
+/** How brightly a crest glints on the dark stone of the Arena. */
+const RIPPLE_GLINT = 0.5;
+
+/** Flat water, until `setRipples` changes it. */
+function createRippleTexture(): DataTexture & {
+  readonly image: { readonly data: Uint8Array };
+} {
+  const data = new Uint8Array(RIPPLE_COLS * RIPPLE_ROWS * 4).fill(128);
+  const map = new DataTexture(data, RIPPLE_COLS, RIPPLE_ROWS, RGBAFormat);
+  map.name = "ripples";
+  map.magFilter = LinearFilter;
+  map.minFilter = LinearFilter;
+  map.needsUpdate = true;
+  return map as DataTexture & { readonly image: { readonly data: Uint8Array } };
+}
+
 /** Construct the 4 shared TSL node material families using three/webgpu and three/tsl. */
 export function createSharedTslMaterials(
   initialPalette: ModernThemePalette,
@@ -272,11 +301,27 @@ export function createSharedTslMaterials(
     caustics === undefined
       ? vec3(1, 1, 1)
       : texture(caustics, at).rgb.mul(CAUSTIC_PEAK);
-  const onWaterPlane = vec2(positionWorld.x, positionWorld.z).sub(
+  const calmWaterPlane = vec2(positionWorld.x, positionWorld.z).sub(
     vec2(uSunDirection.x, uSunDirection.z).mul(
       positionWorld.y.div(uSunDirection.y),
     ),
   );
+  // Whatever moves in the Arena stirs the water, which bends the net and draws its own lines.
+  const rippleMap = createRippleTexture();
+  const insideArena = smoothstep(9.2, 7.9, abs(positionWorld.x)).mul(
+    smoothstep(6.7, 5.4, abs(positionWorld.z)),
+  );
+  // Only on the floor: on Pip and the Bubbles the hollow they make would look like dirt.
+  const onFloor = smoothstep(0.02, 0.1, positionWorld.y).oneMinus();
+  const ripple = texture(
+    rippleMap,
+    calmWaterPlane.div(vec2(ARENA_WIDTH, ARENA_HEIGHT)).add(0.5),
+  )
+    .xyz.mul(255 / 127)
+    .sub(128 / 127)
+    .mul(insideArena)
+    .mul(onFloor);
+  const onWaterPlane = calmWaterPlane.add(ripple.xy.mul(RIPPLE_BEND));
   /** Slow bending of the net, so it looks alive instead of sliding past. */
   const wobble = (at: Node<"vec2">, phase: number): Node<"vec2"> =>
     vec2(
@@ -288,6 +333,16 @@ export function createSharedTslMaterials(
           .add(phase * 1.7),
       ),
     ).mul(0.16);
+  // The stone of the Arena is dark, so there the crests need some light of their own.
+  const crest = smoothstep(0.02, 0.6, ripple.z);
+  const rippleGlint = mix(
+    vec3(0.1, 0.55, 0.6),
+    vec3(0.5, 0.95, 1).mul(uCausticTint),
+    crest,
+  )
+    .mul(crest)
+    .mul(uSunRadiance.g.mul(0.12).add(0.2))
+    .mul(RIPPLE_GLINT);
   const netA = sampleCaustics(
     onWaterPlane
       .add(wobble(onWaterPlane, 0))
@@ -308,9 +363,6 @@ export function createSharedTslMaterials(
       ? mix(netA, netA.add(netB).mul(0.5), smoothstep(1.2, 1.8, uCausticLayers))
       : netA;
   // The net stays faint on the Arena floor, where it must not hide a threat.
-  const insideArena = smoothstep(9.2, 7.9, abs(positionWorld.x)).mul(
-    smoothstep(6.7, 5.4, abs(positionWorld.z)),
-  );
   const netStrength = uCausticIntensity.mul(
     mix(uCausticOuterGain, uCausticArenaGain, insideArena),
   );
@@ -318,6 +370,8 @@ export function createSharedTslMaterials(
     .mul(uCausticTint)
     .sub(1)
     .mul(netStrength)
+    .add(ripple.z.max(0).mul(RIPPLE_LIGHT))
+    .add(ripple.z.min(0).mul(RIPPLE_SHADE))
     .add(1)
     .mul(uSunRadiance);
 
@@ -515,7 +569,8 @@ export function createSharedTslMaterials(
     // Mostly the light of the water itself: a pure tint would turn teal stone to mud.
     mat.emissiveNode = pulseLight
       .mul(vec3(0.02, 0.17, 0.2))
-      .add(pulseGlow.mul(0.05));
+      .add(pulseGlow.mul(0.05))
+      .add(rippleGlint);
     return mat;
   };
 
@@ -1164,6 +1219,10 @@ export function createSharedTslMaterials(
         color.value.set(pulse?.color ?? "#000000");
       }
     },
+    setRipples(texels) {
+      rippleMap.image.data.set(texels);
+      rippleMap.needsUpdate = true;
+    },
     setSunlight(color, intensity, direction) {
       uSunRadiance.value.copy(color).multiplyScalar(intensity);
       uSunDirection.value.copy(direction).normalize();
@@ -1209,6 +1268,7 @@ export function createSharedTslMaterials(
       seabedSand.dispose();
       planktonGlow.dispose();
       fireball.dispose();
+      rippleMap.dispose();
       airBead.dispose();
       toyGlow.dispose();
       snellsWindowCanopy.dispose();
