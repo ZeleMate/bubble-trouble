@@ -506,6 +506,15 @@ function startCheer(
   return current;
 }
 
+/** Pip jumps with fright after a close call. */
+function startGasp(
+  callouts: RenderFrame["callouts"] = [],
+): ActiveRetroCheer | null {
+  return callouts.some(({ kind }) => kind === "close_call")
+    ? { ageFrames: 0, durationFrames: 0.4 * FRAMES_PER_SEC, spins: 0 }
+    : null;
+}
+
 /** The party after a win: on every beat a wave and stars start from Pip and two corners. */
 function advanceParty(
   stage: EffectStage,
@@ -579,6 +588,11 @@ export function advanceVfxState(
       stage.seed = currState.tick + i * 3;
       showEvent(stage, event, currState);
     }
+    for (const callout of frame.callouts ?? []) {
+      stage.seed = currState.tick;
+      const center = tileCenter(callout);
+      stage.scatterStars(center, callout.kind === "close_call" ? 3 : 5);
+    }
   }
   const party = playful
     ? advanceParty(stage, prev, currState, elapsedFrames)
@@ -597,7 +611,9 @@ export function advanceVfxState(
     scorePopups: stage.scorePopups,
     flashes: stage.flashes,
     knockouts: stage.knockouts,
-    cheer: playful ? startCheer(cheer, events) : null,
+    cheer: playful
+      ? (startGasp(frame.callouts) ?? startCheer(cheer, events))
+      : null,
     ...party,
     ambientTick: prev.ambientTick + (playful && !reset ? elapsedFrames : 0),
     cast: advanceCastMotion(

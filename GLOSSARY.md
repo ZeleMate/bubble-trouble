@@ -62,6 +62,10 @@ _Avoid_: Mob, Monster, Denizen
 A single-bounce projectile fired by an **Ink Squid** that eliminates **Pip** on contact or traps any **Enemy** inside a breakable bubble on rebound.
 _Avoid_: Spit, Trap Shot
 
+**Callout**:
+A short cheer for a moment that the rules don't score: a close call, when **Pip** leaves the lane of a **Bubble** or **Ink Trap** just before it passes, and friendly fire, when a rebounding **Ink Trap** catches an **Enemy** (an own goal if it catches the **Ink Squid** that fired it).
+_Avoid_: Achievement, Bonus, Toast
+
 **Bubble**:
 A pushable grid object in the **Arena**—standard, bounce, **Dynamite**, or **Jewel**—that slides in a cardinal line when launched and crushes **Enemies** and **Pip** alike.
 _Avoid_: Block, Ice Block, Tile

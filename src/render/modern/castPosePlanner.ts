@@ -51,6 +51,20 @@ export function planPipCastPose(
   suppressMotion: boolean,
 ): Partial<CastPose> {
   const pose = planPipMood(pip, elapsedSec, suppressMotion);
+  if (pip.gasp > 0 && !suppressMotion && pip.animState !== "dying") {
+    // Eyes and mouth wide open, puffed up with fright.
+    const toward = (from: number | undefined, to: number): number =>
+      (from ?? 0) + (to - (from ?? 0)) * pip.gasp;
+    return {
+      ...pose,
+      lid: toward(pose.lid, 1),
+      lidTilt: toward(pose.lidTilt, 0.55),
+      mouth: toward(pose.mouth, 1),
+      puff: toward(pose.puff, 1),
+      gazeX: toward(pose.gazeX, 0.35 * Math.sin(elapsedSec * 34)),
+      squash: toward(pose.squash, 0.12),
+    };
+  }
   if (pip.cheer <= 0 || suppressMotion || pip.animState === "dying") {
     return pose;
   }

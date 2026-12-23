@@ -75,6 +75,8 @@ export type AudioCueKind =
   | "pip_died"
   | "multiplier_up"
   | "multiplier_lost"
+  | "close_call"
+  | "friendly_fire"
   | "pip_respawned"
   | "ammo_respawned"
   | "current_deflect"
@@ -879,6 +881,17 @@ export function planAudioStep(
     const multiplierCue = planMultiplierCue(prevState.lastMultiplier, events);
     if (multiplierCue !== null) {
       candidates.push(multiplierCue);
+    }
+    for (const { kind, x, y, ownGoal } of context.callouts ?? []) {
+      candidates.push({
+        kind,
+        priority: "normal",
+        durationMs: kind === "close_call" ? 380 : 620,
+        cooldownMs: DEFAULT_SFX_COOLDOWN_MS,
+        pan: panFromCameraRelative(x, y, settings.profile, context.listener),
+        step: 0,
+        variant: ownGoal === true ? "own_goal" : "",
+      });
     }
 
     candidates.sort(

@@ -365,6 +365,8 @@ describe("pure Modern audio planners (reverb impulse, cues, stingers, and 5 moti
       { kind: "drifter_collected", variant: "invis", step: 0, pan: 0 },
       { kind: "extra_life", variant: "score_threshold", step: 0, pan: 0 },
       { kind: "pip_died", variant: "enemy", step: 0, pan: 0 },
+      { kind: "close_call", variant: "", step: 0, pan: 0 },
+      { kind: "friendly_fire", variant: "own_goal", step: 0, pan: 0 },
       { kind: "pip_respawned", variant: "respawn", step: 0, pan: 0 },
       { kind: "ammo_respawned", variant: "bounce1", step: 0, pan: -0.4 },
       { kind: "current_deflect", variant: "right", step: 2, pan: 0.3 },
