@@ -66,6 +66,7 @@ function createFakeMaterials(): {
   /** How often the water has moved. */
   ripples: { count: number };
   glow: { peak: number; pearlPeak: number };
+  mirror: { peak: number };
   materials: SharedTslMaterials;
   isDisposed: () => boolean;
   getUpdateCount: () => number;
@@ -74,6 +75,7 @@ function createFakeMaterials(): {
   let updates = 0;
   const ripples = { count: 0 };
   const glow = { peak: 0, pearlPeak: 0 };
+  const mirror = { peak: 0 };
   const bubbleTiers = {
     0: new MeshPhysicalMaterial({
       color: "#E8F7FF",
@@ -171,6 +173,9 @@ function createFakeMaterials(): {
     setStoneGlow: (texels) => {
       glow.peak = Math.max(...texels);
     },
+    setFloorMirror: (texels) => {
+      mirror.peak = Math.max(...texels);
+    },
     setPearlGlow: (texels) => {
       glow.pearlPeak = Math.max(...texels);
     },
@@ -208,6 +213,7 @@ function createFakeMaterials(): {
   return {
     ripples,
     glow,
+    mirror,
     materials,
     isDisposed: () => disposed,
     getUpdateCount: () => updates,
@@ -1179,6 +1185,9 @@ describe("Modern 3D VFX planner and ModernRenderer", () => {
       // Its light falls on the stone.
       expect(fakeMats.glow.peak).toBeGreaterThan(80);
       expect(fakeMats.glow.pearlPeak).toBeGreaterThan(80);
+
+      // The floor mirrors what stands on it.
+      expect(fakeMats.mirror.peak).toBeGreaterThan(80);
 
       // A blast bends the picture.
       expect(fakeBackend.waterBends.at(-1)).toBe(0);

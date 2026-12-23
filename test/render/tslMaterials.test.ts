@@ -27,6 +27,10 @@ import {
   resolveQualityPreset,
 } from "../../src/render/modern/palette3d.js";
 import { createProceduralPbrTextureSet } from "../../src/render/modern/proceduralTextures.js";
+import {
+  ArenaMirror,
+  MIRROR_ABOVE,
+} from "../../src/render/modern/arenaMirror.js";
 import { GLOW_COLS, GLOW_ROWS } from "../../src/render/modern/arenaGlow.js";
 import {
   RIPPLE_COLS,
@@ -238,6 +242,13 @@ function countShaderCallNodes(root: unknown): number {
   return count;
 }
 
+/** A camera that looks straight down on a flat floor. */
+const FROM_ABOVE: readonly (readonly [unknown, Value])[] = [
+  [normalView, [0, 0, 1]],
+  [positionViewDirection, [0, 0, 1]],
+  [reflectVector, [0, 1, 0]],
+];
+
 /** Green light all over the Arena, on the stone and on clear Bubbles. */
 function greenGlow(): Uint8Array {
   return new Uint8Array(GLOW_COLS * GLOW_ROWS * 4).map((_, i) =>
@@ -404,6 +415,7 @@ describe("createSharedTslMaterials stone, reef and effects", () => {
         new Map<unknown, Value>([
           [positionWorld, [x, 0, 0]],
           [diffuseColor, [0, 0, 0]],
+          ...FROM_ABOVE,
         ]),
       );
       return typeof glow === "number" ? glow : Math.max(...glow);
@@ -428,6 +440,7 @@ describe("createSharedTslMaterials stone, reef and effects", () => {
         new Map<unknown, Value>([
           [positionWorld, [2, height, 1]],
           [diffuseColor, [0, 0, 0]],
+          ...FROM_ABOVE,
         ]),
       );
       return typeof glow === "number" ? glow : Math.max(...glow);
@@ -471,6 +484,7 @@ describe("createSharedTslMaterials stone, reef and effects", () => {
         new Map<unknown, Value>([
           [positionWorld, at],
           [diffuseColor, [0, 0, 0]],
+          ...FROM_ABOVE,
         ]),
       );
     expect(lightAt([2, 0, 1])).toEqual([0, 0, 0]);
@@ -479,6 +493,45 @@ describe("createSharedTslMaterials stone, reef and effects", () => {
     expect(g).toBeGreaterThan(0.1);
     expect([r, b]).toEqual([0, 0]);
     expect(lightAt([2, 1, 1])).toEqual([0, 0, 0]);
+    materials.dispose();
+  });
+
+  it("mirrors in the floor what stands where the view ray leads", () => {
+    const materials = createSharedTslMaterials(PALETTE, HIGH);
+    const mirror = new ArenaMirror();
+    mirror.paint([{ x: 2, z: -2, color: "#ffffff", radius: 0.4 }]);
+    materials.setFloorMirror(mirror.texels);
+    const seen = (
+      name: "reefCausticsFloor" | "reefCausticsWall",
+      z: number,
+      facing: number,
+      height = 0,
+    ): number => {
+      const flat = Math.sqrt(1 - facing * facing);
+      const light = evaluate(
+        materials[name].emissiveNode,
+        new Map<unknown, Value>([
+          [positionWorld, [2, height, z]],
+          [diffuseColor, [0, 0, 0]],
+          [normalView, [0, 0, 1]],
+          [positionViewDirection, [0, flat, facing]],
+          // The camera is south of the stone, so the ray goes on to the north.
+          [reflectVector, [0, facing, -flat]],
+        ]),
+      );
+      return typeof light === "number" ? light : Math.max(...light);
+    };
+    // Straight down it shows right below, at an angle in front of it.
+    expect(seen("reefCausticsFloor", -2, 1)).toBeCloseTo(MIRROR_ABOVE, 2);
+    expect(seen("reefCausticsFloor", -1.2, 1)).toBe(0);
+    expect(seen("reefCausticsFloor", -1.2, 0.45)).toBeGreaterThan(MIRROR_ABOVE);
+    // A wall one tile deep hides what stands behind it, however low the camera.
+    for (const facing of [0.05, 0.2, 0.45, 0.6]) {
+      expect(seen("reefCausticsFloor", -0.5, facing)).toBe(0);
+    }
+    // Walls and what is above the floor don't mirror.
+    expect(seen("reefCausticsWall", -2, 1)).toBe(0);
+    expect(seen("reefCausticsFloor", -2, 1, 0.2)).toBe(0);
     materials.dispose();
   });
 
