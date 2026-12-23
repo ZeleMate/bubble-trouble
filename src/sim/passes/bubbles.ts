@@ -30,17 +30,11 @@ export function restingBubbleAt(
 
 /** Put a Bubble into its cell, instead of whatever is there. */
 export function placeResting(ctx: TickContext, bubble: RestingBubble): void {
-  const row = ctx.resting[bubble.y];
-  if (row !== undefined) {
-    row[bubble.x] = bubble;
-  }
+  ctx.resting[bubble.y]?.splice(bubble.x, 1, bubble);
 }
 
 export function removeResting(ctx: TickContext, x: number, y: number): void {
-  const row = ctx.resting[y];
-  if (row !== undefined) {
-    row[x] = null;
-  }
+  ctx.resting[y]?.splice(x, 1, null);
 }
 
 /** Report that a Bubble popped. The caller takes it out of the Arena. */

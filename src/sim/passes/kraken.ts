@@ -197,10 +197,14 @@ export function tickSlams(ctx: TickContext): void {
       const ticksRemaining = bossConfig.slamTelegraphTicks;
       boss.slamState = {
         status: "telegraphing",
-        activeLanes: lanes,
+        activeLanes: [...lanes],
         ticksRemaining,
       };
-      emit(ctx, { type: "bossTelegraph", lanes, ticksRemaining });
+      emit(ctx, {
+        type: "bossTelegraph",
+        lanes: [...lanes],
+        ticksRemaining,
+      });
       break;
     }
     case "telegraphing":
@@ -208,7 +212,7 @@ export function tickSlams(ctx: TickContext): void {
       slam.ticksRemaining = BOSS_SLAM_STRIKE_TICKS;
       emit(ctx, {
         type: "bossSlam",
-        lanes: slam.activeLanes,
+        lanes: [...slam.activeLanes],
         tiles: slamTiles(ctx),
       });
       strikePip(ctx);
