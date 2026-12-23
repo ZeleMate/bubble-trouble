@@ -156,9 +156,16 @@ export class HudView {
       [
         { value: "classic", label: "Classic" },
         { value: "showcase", label: "Showcase" },
+        { value: "daily", label: "Daily" },
       ],
       (mode) => {
-        callbacks.onSelectMode?.(mode === "showcase" ? "showcase" : "classic");
+        if (mode === "daily") {
+          callbacks.onStartDaily?.();
+        } else {
+          callbacks.onSelectMode?.(
+            mode === "showcase" ? "showcase" : "classic",
+          );
+        }
       },
       "Game Mode",
     );
@@ -193,7 +200,7 @@ export class HudView {
 
   update(snapshot: HudSnapshot): void {
     const p = this.kit.prefix;
-    setValue(this.modeSelect, snapshot.mode);
+    setValue(this.modeSelect, snapshot.isDaily ? "daily" : snapshot.mode);
     setText(this.score, snapshot.scoreText);
     setText(this.highScore, snapshot.highScoreText);
     setText(this.lives, snapshot.livesText);

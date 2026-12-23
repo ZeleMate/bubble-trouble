@@ -38,6 +38,7 @@
 
 .level-board-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 14px;
 }
@@ -220,17 +221,21 @@
   margin-left: 8px;
 }
 
-.title-menu-levels {
-  grid-column: 1 / -1;
-  justify-self: center;
-}
-
-.title-menu-count {
+.title-menu-note {
+  white-space: nowrap;
   font-size: 0.7em;
   color: #ffd977;
 }
 
-.modern-shell .title-menu-count {
+.modern-shell .title-menu-note {
   font-family: system-ui, sans-serif;
   font-weight: 800;
+}
+
+.title-menu-note:empty {
+  display: none;
+}
+
+.level-board-daily {
+  color: #ffd977;
 }

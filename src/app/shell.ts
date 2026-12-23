@@ -7,6 +7,7 @@ import type {
   ShellUiSettings,
 } from "./shell/contract.js";
 import { ControlKit, blurFocusedElement } from "./shell/controlKit.js";
+import { formatDailyNote, formatMedalCount } from "./levelBoard.js";
 import { LevelBoardView } from "./shell/levelBoardView.js";
 import { HudView } from "./shell/hudView.js";
 import {
@@ -107,6 +108,7 @@ export function mountGameShell(
       onOpenAgent: () => callbacks.onTitleOpenAgent?.(),
       onOpenSettings: () => callbacks.onTitleOpenSettings?.(),
       onOpenLevels: () => callbacks.onOpenLevelBoard?.(),
+      onStartDaily: () => callbacks.onStartDaily?.(),
     },
   });
   titleMount.append(levelBoard.root);
@@ -152,7 +154,11 @@ export function mountGameShell(
     isReplayOpen: () => replay.drawer.open,
     updateLevelBoard: (board) => {
       levelBoard.update(board);
-      titleScreen.setMedalCount(board.medalsWon, board.medalsTotal);
+      titleScreen.setMenuNote(
+        "levels",
+        board.medalsWon > 0 ? formatMedalCount(board) : "",
+      );
+      titleScreen.setMenuNote("daily", formatDailyNote(board.daily));
     },
     setLevelBoardOpen: (open) => {
       levelBoard.setOpen(open);

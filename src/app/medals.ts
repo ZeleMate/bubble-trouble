@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import type { RunState, StepResult } from "../sim/index.js";
+import { withoutOldReefs } from "./dailyReef.js";
 import type { StorageLike } from "./hudState.js";
 import { LevelNotes } from "./levelNotes.js";
 
@@ -41,11 +42,17 @@ function readMedals(storage: StorageLike | null): MedalsByLevel {
   }
 }
 
-function writeMedals(medals: MedalsByLevel, storage: StorageLike | null): void {
+function writeMedals(
+  medals: MedalsByLevel,
+  playedLevelId: string,
+  storage: StorageLike | null,
+): void {
   try {
     storage?.setItem(
       MEDALS_STORAGE_KEY,
-      JSON.stringify(Object.fromEntries(medals)),
+      JSON.stringify(
+        Object.fromEntries(withoutOldReefs(medals, playedLevelId)),
+      ),
     );
   } catch {
     // The Medals still count until the page is closed.
@@ -174,7 +181,7 @@ export class MedalCase {
         mergeMedals(readMedals(this.storage), this.medals),
         new Map([[levelId, level.won]]),
       );
-      writeMedals(this.medals, this.storage);
+      writeMedals(this.medals, levelId, this.storage);
     }
   }
 }

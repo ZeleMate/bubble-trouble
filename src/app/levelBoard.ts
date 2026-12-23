@@ -6,6 +6,7 @@ import {
   type LevelDefinition,
   type LevelTheme,
 } from "../sim/index.js";
+import type { DailyStanding } from "./dailyReef.js";
 import type { StorageLike } from "./hudState.js";
 import { MEDAL_KINDS, type MedalKind } from "./medals.js";
 
@@ -81,6 +82,20 @@ export interface LevelBoardSnapshot {
   readonly entries: readonly LevelBoardEntry[];
   readonly medalsWon: number;
   readonly medalsTotal: number;
+  /** How the player stands in today's reef. */
+  readonly daily: DailyStanding;
+}
+
+export function formatMedalCount({
+  medalsWon,
+  medalsTotal,
+}: Pick<LevelBoardSnapshot, "medalsWon" | "medalsTotal">): string {
+  return `★ ${String(medalsWon)}/${String(medalsTotal)}`;
+}
+
+/** The best score of the day, or that today's reef is still to be played. */
+export function formatDailyNote({ bestScore }: DailyStanding): string {
+  return bestScore === null ? "NEW!" : `★ ${bestScore.toLocaleString("en-US")}`;
 }
 
 /** What the player has done so far, from wherever it is kept. */
@@ -99,6 +114,7 @@ export function deriveLevelBoard(
   levels: Readonly<Record<GameMode, readonly LevelDefinition[]>>,
   records: LevelRecords,
   currentLevelId: string | null,
+  daily: DailyStanding,
 ): LevelBoardSnapshot {
   const hasCleared = (levelId: string): boolean =>
     records.medalsOf(levelId).length > 0 ||
@@ -134,5 +150,6 @@ export function deriveLevelBoard(
     entries,
     medalsWon: medals.filter(({ won }) => won).length,
     medalsTotal: medals.length,
+    daily,
   };
 }

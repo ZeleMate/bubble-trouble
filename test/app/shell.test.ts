@@ -897,7 +897,7 @@ describe("Borderless Retro shell and slim outer utility bar", () => {
         new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }),
       );
       expect(document.activeElement).toBe(
-        mustButton(container, '[data-testid="title-btn-agent"]'),
+        mustButton(container, '[data-testid="title-btn-replay"]'),
       );
 
       // Star trail pointermove + animation step, cleared on reducedMotion

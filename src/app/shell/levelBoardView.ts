@@ -1,4 +1,9 @@
-import type { LevelBoardEntry, LevelBoardSnapshot } from "../levelBoard.js";
+import {
+  formatDailyNote,
+  formatMedalCount,
+  type LevelBoardEntry,
+  type LevelBoardSnapshot,
+} from "../levelBoard.js";
 import type { GameShellCallbacks } from "./contract.js";
 import type { ControlKit } from "./controlKit.js";
 import { drawLevelMap, planLevelMap } from "./levelMap.js";
@@ -24,6 +29,7 @@ function describe(entry: LevelBoardEntry, number: string): string {
 export class LevelBoardView {
   readonly root: HTMLElement;
   private readonly count: HTMLElement;
+  private readonly daily: HTMLButtonElement;
   private readonly groups: HTMLElement;
   /** Column by column, as they are on screen. */
   private columns: readonly (readonly HTMLButtonElement[])[] = [];
@@ -43,10 +49,19 @@ export class LevelBoardView {
     this.root.hidden = true;
     this.count = kit.tagged("span", "level-board-count", "level-board-count");
     this.groups = kit.el("div", "level-board-groups");
+    this.daily = kit.button(
+      "",
+      "level-board-daily",
+      () => {
+        callbacks.onStartDaily?.();
+      },
+      "level-board-daily",
+    );
     const head = kit.el("header", "level-board-head");
     head.append(
       kit.el("h2", "level-board-title", "LEVELS"),
       this.count,
+      this.daily,
       kit.button(
         "Close",
         "level-board-close",
@@ -107,8 +122,13 @@ export class LevelBoardView {
     }
   }
 
-  update({ entries, medalsWon, medalsTotal }: LevelBoardSnapshot): void {
-    this.count.textContent = `★ ${String(medalsWon)}/${String(medalsTotal)}`;
+  update(board: LevelBoardSnapshot): void {
+    const { entries, daily } = board;
+    this.count.textContent = formatMedalCount(board);
+    this.daily.textContent = [
+      `DAILY REEF ${formatDailyNote(daily)}`,
+      ...(daily.streak > 1 ? [`${String(daily.streak)} DAYS IN A ROW`] : []),
+    ].join(" · ");
     this.currentTile = null;
     const byGroup = new Map<string, LevelBoardEntry[]>();
     for (const entry of entries) {
