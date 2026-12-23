@@ -1,5 +1,5 @@
 import { Color } from "three";
-import type { LevelTheme } from "../../sim/index.js";
+import { SIM_TICK_RATE_HZ, type LevelTheme } from "../../sim/index.js";
 import type { RenderFrame } from "../renderer.js";
 import { clamp01, smoothstep } from "../scalar.js";
 import { getModernThemePalette } from "./palette3d.js";
@@ -30,6 +30,8 @@ export interface DiveCurtain {
 
 export interface DiveState {
   readonly levelIndex: number | null;
+  /** The Level that is cleared and about to end, if any. */
+  readonly clearedLevel: number | null;
   readonly theme: LevelTheme;
   /** The biome that the dive leaves. The water starts in its colours. */
   readonly fromTheme: LevelTheme;
@@ -41,6 +43,7 @@ export interface DiveState {
 
 export const NO_DIVE: DiveState = {
   levelIndex: null,
+  clearedLevel: null,
   theme: "act1_shallows",
   fromTheme: "act1_shallows",
   openSec: null,
@@ -48,16 +51,32 @@ export const NO_DIVE: DiveState = {
   curtain: null,
 };
 
-/** Whether this picture is the first one of the Level that follows on `levelIndex`. */
+/** The Level that is cleared and about to end after this picture, if any. */
+export function clearedLevel(
+  prev: number | null,
+  { currState, openingShot, actionShot }: RenderFrame,
+): number | null {
+  if (openingShot === true) {
+    return null;
+  }
+  // A shot shows an older Tick, while the Run still waits at the end of the Level.
+  if (actionShot !== undefined) {
+    return prev;
+  }
+  return currState.phase === "level_clear" ? currState.levelIndex : null;
+}
+
+/** Whether this picture is the first one of the Level that follows on the cleared one. */
 export function isDiveInto(
-  levelIndex: number | null,
-  { currState, openingShot }: RenderFrame,
+  cleared: number | null,
+  { currState, openingShot, simSpeedMultiplier = 1 }: RenderFrame,
 ): boolean {
   return (
-    levelIndex !== null &&
-    currState.levelIndex === levelIndex + 1 &&
+    cleared !== null &&
+    currState.levelIndex === cleared + 1 &&
     currState.phase === "ready" &&
-    openingShot !== true
+    openingShot !== true &&
+    simSpeedMultiplier <= 1
   );
 }
 
@@ -74,26 +93,33 @@ export function advanceDive(
   prev: DiveState,
   frame: RenderFrame,
   dtSec: number,
-  suppressMotion: boolean,
+  reducedMotion: boolean,
 ): DiveState {
-  const { levelIndex, arena } = frame.currState;
+  const { levelIndex, arena, phase, phaseTicksRemaining } = frame.currState;
   const isMenu = frame.openingShot === true;
   const here = {
     levelIndex: isMenu ? null : levelIndex,
+    clearedLevel: clearedLevel(prev.clearedLevel, frame),
     theme: arena.theme,
     fromTheme: arena.theme,
   };
-  if (suppressMotion || isMenu) {
+  if (reducedMotion || isMenu || (frame.simSpeedMultiplier ?? 1) > 1) {
     return { ...NO_DIVE, ...here };
   }
   const dt = Math.min(MAX_STEP_SEC, Math.max(0, dtSec));
   const rise = prev.rise + dt * RISE_PER_SEC;
 
-  const starts = isDiveInto(prev.levelIndex, frame);
-  const isSameLevel = prev.levelIndex === levelIndex;
-  if (starts || (isSameLevel && prev.openSec !== null)) {
+  const starts = isDiveInto(prev.clearedLevel, frame);
+  const isOpening =
+    prev.openSec !== null &&
+    prev.levelIndex === levelIndex &&
+    phase === "ready";
+  if (starts || isOpening) {
     const fromTheme = starts ? prev.theme : prev.fromTheme;
-    const openSec = starts ? 0 : (prev.openSec ?? 0) + dt;
+    // However slow the pictures come, the Arena is clear before play starts.
+    const latest =
+      DIVE_HOLD_SEC + DIVE_OPEN_SEC - phaseTicksRemaining / SIM_TICK_RATE_HZ;
+    const openSec = starts ? 0 : Math.max((prev.openSec ?? 0) + dt, latest);
     const share = (openSec - DIVE_HOLD_SEC) / DIVE_OPEN_SEC;
     if (share >= 1) {
       return { ...NO_DIVE, ...here };

@@ -1330,6 +1330,9 @@ describe("Modern 3D VFX planner and ModernRenderer", () => {
       };
       renderer.render(almostOver);
       expect(fakeBackend.dives.at(-1)).toBe(true);
+      // Another setting draws the same picture again, bubbles included.
+      renderer.setOptions(DEFAULT_RENDERER_OPTIONS);
+      expect(fakeBackend.dives.at(-1)).toBe(true);
       renderer.setOptions({ ...DEFAULT_RENDERER_OPTIONS, reducedMotion: true });
       renderer.render(almostOver);
       expect(fakeBackend.dives.at(-1)).toBe(false);

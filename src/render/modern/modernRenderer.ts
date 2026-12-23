@@ -753,8 +753,11 @@ export class ModernRenderer implements Renderer {
       ...(frame.actionShot !== undefined
         ? { actionShot: frame.actionShot }
         : {}),
+      ...(frame.nextLevelInSec !== undefined
+        ? { nextLevelInSec: frame.nextLevelInSec }
+        : {}),
     };
-    this.drawFrame(frame, dtSec * (frame.actionShot?.timeScale ?? 1));
+    this.drawFrame(frame, dtSec);
   }
 
   dispose(): void {
@@ -1228,7 +1231,9 @@ export class ModernRenderer implements Renderer {
     this.syncCathedralBiome(palette, preset);
   }
 
-  private drawFrame(frame: RenderFrame, dtSec: number): void {
+  /** `realSec` is the time since the last picture. Shots run slower than that. */
+  private drawFrame(frame: RenderFrame, realSec: number): void {
+    const dtSec = realSec * (frame.actionShot?.timeScale ?? 1);
     const scene = this.scene;
     const camera = this.camera;
     const backend = this.backend;
@@ -1255,8 +1260,8 @@ export class ModernRenderer implements Renderer {
     this.dive = advanceDive(
       this.dive,
       frame,
-      dtSec,
-      this.options.reducedMotion || (frame.simSpeedMultiplier ?? 1) > 1,
+      realSec,
+      this.options.reducedMotion,
     );
     backend.setDive?.(this.dive.curtain);
     this.vfxState = advanceModernVfxState(

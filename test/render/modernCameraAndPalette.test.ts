@@ -210,14 +210,19 @@ describe("Modern 3D palette, quality matrix, and camera planner", () => {
       };
       return { prevState: state, currState: state, alpha: 0, events: [] };
     };
+    const cleared: RenderFrame = {
+      ...at(1),
+      currState: { ...at(1).currState, phase: "level_clear" },
+    };
     for (const cameraMode of ["diorama", "third_person"] as const) {
       const options = { ...DEFAULT_RENDERER_OPTIONS, cameraMode };
-      const enter = (levelIndex: number, reducedMotion = false) => {
+      const enter = (levelIndex: number, reducedMotion = false, speed = 1) => {
         const opts = { ...options, reducedMotion };
         let state = createInitialCameraState(cameraMode, reducedMotion);
         state = advanceCameraState(state, at(1), 0.016, opts);
-        state = advanceCameraState(state, at(1), 2, opts);
-        return advanceCameraState(state, at(levelIndex), 0.016, opts);
+        state = advanceCameraState(state, cleared, 2, opts);
+        const next = { ...at(levelIndex), simSpeedMultiplier: speed };
+        return advanceCameraState(state, next, 0.016, opts);
       };
       const poseOf = (state: ModernCameraState) =>
         computeCameraPose(state, 16 / 9, false);
@@ -241,6 +246,7 @@ describe("Modern 3D palette, quality matrix, and camera planner", () => {
         3,
       );
       expect(enter(2, true).isDive).toBe(false);
+      expect(enter(2, false, 2).isDive).toBe(false);
     }
   });
 

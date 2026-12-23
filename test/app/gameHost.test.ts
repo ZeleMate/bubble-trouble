@@ -2559,6 +2559,27 @@ describe("createClassicMacGameHost", () => {
       t.host.dispose();
     });
 
+    it("announces nothing when a Replay ends before the next Level", async () => {
+      // Without the last Ticks the Replay stops in the cleared Level.
+      const short = recordReplay(LEVELS, {
+        levelId: "classic-01",
+        mode: "classic",
+        seed: 1,
+        intents: [
+          { move: "right" as const, push: true },
+          ...Array.from({ length: 45 }, () => ({ move: null, push: false })),
+        ],
+      }).replay;
+      const t = await setUp("retro");
+      expect(t.host.loadReplayJson(serializeReplay(short)).ok).toBe(true);
+      t.step(200);
+      expect(t.host.getState().phase).toBe("level_clear");
+      expect(t.fake.frames.every((f) => f.nextLevelInSec === undefined)).toBe(
+        true,
+      );
+      t.host.dispose();
+    });
+
     it("counts the Ticks of a cleared Level when no shot comes", async () => {
       const t = await setUp("retro");
       t.push();

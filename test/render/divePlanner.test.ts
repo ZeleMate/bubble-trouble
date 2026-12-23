@@ -143,6 +143,10 @@ describe("dive to the next Level", () => {
     expect(isDiveInto(at + 3, INTO)).toBe(false);
     expect(isDiveInto(at, { ...INTO, openingShot: true })).toBe(false);
     expect(isDiveInto(at, frameOf(at + 1, "playing"))).toBe(false);
+    expect(isDiveInto(at, { ...INTO, simSpeedMultiplier: 2 })).toBe(false);
+    // A Replay of the next Level can be loaded in the middle of this one.
+    const playing = advanceDive(NO_DIVE, frameOf(at, "playing"), DT, false);
+    expect(open(playing)[0]?.curtain).toBeNull();
     // Back to the title screen and into another Level: no dive.
     const menu = advanceDive(
       mustLast(close()),
@@ -152,6 +156,42 @@ describe("dive to the next Level", () => {
     );
     expect(menu.curtain).toBeNull();
     expect(open(menu)[0]?.curtain).toBeNull();
+  });
+
+  it("still follows a shot, which shows an older Tick", () => {
+    const shot = frameOf(LAST_SHALLOWS, "playing", {
+      actionShot: {
+        target: { x: 1, y: 1 },
+        subject: { x: 1, y: 1 },
+        dir: "right",
+        blast: false,
+        progress: 1,
+        timeScale: 0.5,
+      },
+    });
+    const state = advanceDive(mustLast(close()), shot, DT, false);
+    expect(open(state)[0]?.curtain).not.toBeNull();
+  });
+
+  it("is over before play starts, however slowly the pictures come", () => {
+    let state = mustLast(close());
+    const covered: number[] = [];
+    for (let left = 90; left >= 0; left -= 6) {
+      const { currState } = INTO;
+      const now = { ...currState, phaseTicksRemaining: left };
+      state = advanceDive(state, { ...INTO, currState: now }, 0.05, false);
+      covered.push(state.curtain === null ? 0 : 1);
+    }
+    expect(covered[0]).toBe(1);
+    expect(covered.at(-1)).toBe(0);
+    const play = frameOf(LAST_SHALLOWS + 1, "playing");
+    const early = open(mustLast(close()))[3] ?? NO_DIVE;
+    expect(advanceDive(early, play, DT, false).curtain).toBeNull();
+  });
+
+  it("stays away in fast-forward", () => {
+    const fast = { ...FROM, nextLevelInSec: 0.1, simSpeedMultiplier: 2 };
+    expect(advanceDive(NO_DIVE, fast, DT, false).curtain).toBeNull();
   });
 
   it("stays away when motion is reduced", () => {

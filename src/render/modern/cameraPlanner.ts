@@ -12,7 +12,7 @@ import {
   type ResolvedRendererOptions,
 } from "../renderer.js";
 import { clamp01, smoothstep } from "../scalar.js";
-import { isDiveInto } from "./divePlanner.js";
+import { clearedLevel, isDiveInto } from "./divePlanner.js";
 
 export const THIRD_PERSON_PITCH_DEG = 18;
 export const THIRD_PERSON_FOV_DEG = 57;
@@ -84,7 +84,8 @@ export interface ModernCameraState {
   readonly bossFocusWeight: number;
   readonly bossWorldPos: Vec3Tuple;
   readonly flyInElapsedSec: number;
-  readonly levelIndex: number | null;
+  /** The Level that is cleared and about to end, if any. */
+  readonly clearedLevel: number | null;
   /** The fly-in comes down from high above the Arena, after the dive from the last Level. */
   readonly isDive: boolean;
   readonly trauma: number;
@@ -133,7 +134,7 @@ export function createInitialCameraState(
     bossFocusWeight: 0,
     bossWorldPos: { x: 0, y: 0.8, z: 0 },
     flyInElapsedSec: reducedMotion ? FLY_IN_DURATION_SEC : 0,
-    levelIndex: null,
+    clearedLevel: null,
     isDive: false,
     trauma: 0,
     fovPunchDeg: 0,
@@ -429,7 +430,7 @@ export function advanceCameraState(
       bossFocusWeight: bossAlive ? 1 : 0,
       bossWorldPos: targetBossPos,
       flyInElapsedSec: FLY_IN_DURATION_SEC,
-      levelIndex: currState.levelIndex,
+      clearedLevel: null,
       isDive: false,
       trauma: 0,
       fovPunchDeg: 0,
@@ -523,8 +524,8 @@ export function advanceCameraState(
     bossFocusWeight,
     bossWorldPos: targetBossPos,
     flyInElapsedSec,
-    levelIndex: opening ? null : currState.levelIndex,
-    isDive: reset ? isDiveInto(prev.levelIndex, frame) : prev.isDive,
+    clearedLevel: clearedLevel(prev.clearedLevel, frame),
+    isDive: reset ? isDiveInto(prev.clearedLevel, frame) : prev.isDive,
     trauma: nextTrauma,
     fovPunchDeg: nextFovPunch,
     shakeClockSec: reset ? 0 : prev.shakeClockSec + safeDt,
