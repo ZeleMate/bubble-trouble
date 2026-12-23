@@ -53,6 +53,7 @@ import {
 } from "./rippleField.js";
 import { mineSparkPoint, type ToyMaterial } from "./toyModels.js";
 import { planWaterBends } from "./waterBend.js";
+import { advanceDive, NO_DIVE } from "./divePlanner.js";
 import {
   createKrakenShieldModel,
   type CastMaterialFactory,
@@ -537,6 +538,7 @@ export class ModernRenderer implements Renderer {
   private bossRefs: BossRigRefs | null = null;
   private bossShieldModel: CastModel | null = null;
   private tentaclePool: ModelInstance[] = [];
+  private dive = NO_DIVE;
   private bubblePool = new Map<number, PooledEntityEntry>();
   private enemyPool = new Map<number, PooledEntityEntry>();
   private inkTrapPool = new Map<number, PooledEntityEntry>();
@@ -1250,6 +1252,13 @@ export class ModernRenderer implements Renderer {
         }
       }
     }
+    this.dive = advanceDive(
+      this.dive,
+      frame,
+      dtSec,
+      this.options.reducedMotion || (frame.simSpeedMultiplier ?? 1) > 1,
+    );
+    backend.setDive?.(this.dive.curtain);
     this.vfxState = advanceModernVfxState(
       this.vfxState,
       frame,

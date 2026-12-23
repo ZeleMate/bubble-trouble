@@ -611,6 +611,23 @@ export function createClassicMacGameHost(
     !isReducedMotion() &&
     getActiveSpeedMultiplier() === 1;
 
+  /** For the picture only: when the next Level comes, once a shot can't come first. */
+  const nextLevelCue = (): { nextLevelInSec?: number } => {
+    const { phase, phaseTicksRemaining, levelIndex, levels } = currState;
+    if (
+      phase !== "level_clear" ||
+      levelIndex + 1 >= levels.length ||
+      (shotPlayer === null && canShowShot() && shotRecorder.hasShot)
+    ) {
+      return {};
+    }
+    return {
+      nextLevelInSec:
+        shotPlayer?.remainingSec ??
+        (phaseTicksRemaining * FIXED_TICK_MS) / 1000,
+    };
+  };
+
   const endShot = (): void => {
     if (shotPlayer === null) {
       return;
@@ -1596,7 +1613,7 @@ export function createClassicMacGameHost(
     if (shotPlayer !== null) {
       if (canShowShot() && !shotPlayer.done) {
         const frame = shotPlayer.advance(deltaMs);
-        activeRenderer?.render(frame);
+        activeRenderer?.render({ ...frame, ...nextLevelCue() });
         syncAudio(audibleShotEvents(frame.events), frame.currState);
         return;
       }
@@ -1683,6 +1700,7 @@ export function createClassicMacGameHost(
       alpha,
       events: frameEvents,
       simSpeedMultiplier: speedMultiplier,
+      ...nextLevelCue(),
     });
     syncHudAndAudio(frameEvents);
   };

@@ -31,6 +31,11 @@ export interface RenderFrame {
   readonly openingShot?: boolean;
   /** A hit is shown again: Modern films it from close by. Retro ignores it. */
   readonly actionShot?: ActionShotCue;
+  /**
+   * Seconds until the next Level takes the place of this one, once nothing else comes in
+   * between. Modern hides the change behind a wall of bubbles. Retro ignores it.
+   */
+  readonly nextLevelInSec?: number;
 }
 
 /** Supported camera viewing modes across the Modern 3D renderer and UI settings. */

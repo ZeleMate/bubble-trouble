@@ -11,7 +11,8 @@ import {
   type RenderFrame,
   type ResolvedRendererOptions,
 } from "../renderer.js";
-import { clamp01 } from "../scalar.js";
+import { clamp01, smoothstep } from "../scalar.js";
+import { isDiveInto } from "./divePlanner.js";
 
 export const THIRD_PERSON_PITCH_DEG = 18;
 export const THIRD_PERSON_FOV_DEG = 57;
@@ -29,6 +30,11 @@ export const FLY_IN_DURATION_SEC = 1.5;
 export const CAMERA_TRANSITION_DURATION_SEC = 0.35;
 /** How long the camera takes from the opening shot down to the Arena. Fits in the ready phase. */
 export const OPENING_SWOOP_SEC = 1.4;
+/** How far the camera sinks at the end of a dive, and how far its gaze sinks with it. */
+const DIVE_DROP = 6;
+const DIVE_LOOK_DROP = 3.4;
+/** It arrives before play starts, so that Pip is in the picture in time. */
+const DIVE_SINK_SEC = 1.2;
 const OPENING_FOV_DEG = 52;
 const SHOT_FOV_DEG = 46;
 /** How far the camera of a shot stands from the action, before and during the hit. */
@@ -78,6 +84,9 @@ export interface ModernCameraState {
   readonly bossFocusWeight: number;
   readonly bossWorldPos: Vec3Tuple;
   readonly flyInElapsedSec: number;
+  readonly levelIndex: number | null;
+  /** The fly-in comes down from high above the Arena, after the dive from the last Level. */
+  readonly isDive: boolean;
   readonly trauma: number;
   readonly fovPunchDeg: number;
   readonly shakeClockSec: number;
@@ -124,6 +133,8 @@ export function createInitialCameraState(
     bossFocusWeight: 0,
     bossWorldPos: { x: 0, y: 0.8, z: 0 },
     flyInElapsedSec: reducedMotion ? FLY_IN_DURATION_SEC : 0,
+    levelIndex: null,
+    isDive: false,
     trauma: 0,
     fovPunchDeg: 0,
     shakeClockSec: 0,
@@ -418,6 +429,8 @@ export function advanceCameraState(
       bossFocusWeight: bossAlive ? 1 : 0,
       bossWorldPos: targetBossPos,
       flyInElapsedSec: FLY_IN_DURATION_SEC,
+      levelIndex: currState.levelIndex,
+      isDive: false,
       trauma: 0,
       fovPunchDeg: 0,
       shakeClockSec: 0,
@@ -510,6 +523,8 @@ export function advanceCameraState(
     bossFocusWeight,
     bossWorldPos: targetBossPos,
     flyInElapsedSec,
+    levelIndex: opening ? null : currState.levelIndex,
+    isDive: reset ? isDiveInto(prev.levelIndex, frame) : prev.isDive,
     trauma: nextTrauma,
     fovPunchDeg: nextFovPunch,
     shakeClockSec: reset ? 0 : prev.shakeClockSec + safeDt,
@@ -581,6 +596,11 @@ export function computeCameraPose(
     ? 1
     : easeOutCubic(state.flyInElapsedSec / FLY_IN_DURATION_SEC);
   const flyRemaining = 1 - flyT;
+  // Sinking moves the camera and what it looks at, so the Arena rises into the picture.
+  // It still sinks while the bubbles clear, so it eases in as well as out.
+  const sink = state.isDive
+    ? 1 - smoothstep(0, 1, state.flyInElapsedSec / DIVE_SINK_SEC)
+    : 0;
 
   let shakeX = 0;
   let shakeY = 0;
@@ -604,12 +624,12 @@ export function computeCameraPose(
   const orthoTheta = degToRad(orthoPitchDeg);
   const orthoLook: Vec3Tuple = {
     x: shakeX * 0.35,
-    y: 0.12 + shakeY * 0.25,
+    y: 0.12 + sink * DIVE_LOOK_DROP + shakeY * 0.25,
     z: 0.15,
   };
   const orthoPos: Vec3Tuple = {
     x: lateralSweepX + shakeX,
-    y: orthoDistance * Math.sin(orthoTheta) + shakeY,
+    y: orthoDistance * Math.sin(orthoTheta) + sink * DIVE_DROP + shakeY,
     z: orthoDistance * Math.cos(orthoTheta) + orthoLook.z,
   };
 
@@ -639,7 +659,7 @@ export function computeCameraPose(
       fwdX * (tpHorizDist + flyRemaining * 3.2) +
       rightX * Math.sin(flyRemaining * Math.PI * 0.5) * 1.6 +
       shakeX,
-    y: tpCamHeight + flyRemaining * 2.4 + shakeY,
+    y: tpCamHeight + flyRemaining * 2.4 + sink * DIVE_DROP + shakeY,
     z:
       anchorZ -
       fwdZ * (tpHorizDist + flyRemaining * 3.2) +
@@ -650,7 +670,7 @@ export function computeCameraPose(
   const tpLookBaseZ = anchorZ + fwdZ * tpLookForwardDist;
   const tpLook: Vec3Tuple = {
     x: lerpNum(tpLookBaseX, state.bossWorldPos.x, bossPull) + shakeX * 0.25,
-    y: 1.98 + bossPull * 0.22 + shakeY * 0.25,
+    y: 1.98 + bossPull * 0.22 + sink * DIVE_LOOK_DROP + shakeY * 0.25,
     z: lerpNum(tpLookBaseZ, state.bossWorldPos.z, bossPull * 0.45),
   };
 
