@@ -44,6 +44,7 @@ import {
   type PearlLetter,
 } from "../../sim/index.js";
 import { AIR_PER_TILE, PUFFS_PER_TILE } from "./blastPuffs.js";
+import { ArenaGlow, planGlowSources } from "./arenaGlow.js";
 import {
   RippleField,
   planRippleMovers,
@@ -431,6 +432,7 @@ export class ModernRenderer implements Renderer {
   private calderaUnderLight: PointLight | null = null;
   private appliedCalderaHigh: boolean | null = null;
   private readonly ripples = new RippleField();
+  private readonly arenaGlow = new ArenaGlow();
   private explosionInstanced: InstancedMesh | null = null;
   private puffState: InstancedBufferAttribute | null = null;
   private particleInstanced: Readonly<
@@ -1195,6 +1197,9 @@ export class ModernRenderer implements Renderer {
     );
     this.materials?.setReefPulses(plan.reefPulses);
     this.stirWater(plan, frame.events, dtSec);
+    if (this.arenaGlow.paint(planGlowSources(plan))) {
+      this.materials?.setArenaGlow(this.arenaGlow.texels);
+    }
     const braziers = planSanctuaryBraziers(
       palette,
       plan.bonusMultiplier,
@@ -3940,6 +3945,7 @@ export class ModernRenderer implements Renderer {
 
   private teardownSceneObjectsOnly(): void {
     this.ripples.reset();
+    this.arenaGlow.forget();
     for (const entry of this.bubblePool.values()) {
       this.disposePoolEntry(entry);
     }

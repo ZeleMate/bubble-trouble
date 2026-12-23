@@ -103,6 +103,8 @@ export const MODERN_ENTITY_COLORS = Object.freeze({
   telegraphDanger: "#FF3B30",
   blastCore: "#FFF7A8",
   blastOuter: "#FF4D29",
+  /** The light of a blast or a burning fuse on what is around it. */
+  blastLight: "#FF9838",
 });
 
 /**
@@ -124,9 +126,13 @@ const PEARL_VEILS = Object.freeze({
   peach: Object.freeze([1.18, 0.96, 0.7] as const),
 });
 
+/** Shares of red, green and blue in how bright a linear colour looks. */
+export const LUMINANCE_WEIGHTS = [0.2126, 0.7152, 0.0722] as const;
+
 /** Relative luminance of a linear colour. */
 export function luminance(red: number, green: number, blue: number): number {
-  return 0.2126 * red + 0.7152 * green + 0.0722 * blue;
+  const [r, g, b] = LUMINANCE_WEIGHTS;
+  return r * red + g * green + b * blue;
 }
 
 /**

@@ -65,6 +65,7 @@ import {
 function createFakeMaterials(): {
   /** How often the water has moved. */
   ripples: { count: number };
+  glow: { peak: number };
   materials: SharedTslMaterials;
   isDisposed: () => boolean;
   getUpdateCount: () => number;
@@ -72,6 +73,7 @@ function createFakeMaterials(): {
   let disposed = false;
   let updates = 0;
   const ripples = { count: 0 };
+  const glow = { peak: 0 };
   const bubbleTiers = {
     0: new MeshPhysicalMaterial({
       color: "#E8F7FF",
@@ -166,6 +168,9 @@ function createFakeMaterials(): {
     setRipples: () => {
       ripples.count += 1;
     },
+    setArenaGlow: (texels) => {
+      glow.peak = Math.max(...texels);
+    },
     setSunlight: () => undefined,
     update: () => {
       updates += 1;
@@ -199,6 +204,7 @@ function createFakeMaterials(): {
 
   return {
     ripples,
+    glow,
     materials,
     isDisposed: () => disposed,
     getUpdateCount: () => updates,
@@ -1166,6 +1172,9 @@ describe("Modern 3D VFX planner and ModernRenderer", () => {
       expect(fire instanceof InstancedMesh ? fire.count : 0).toBe(
         ARENA_WIDTH * ARENA_HEIGHT * PUFFS_PER_TILE,
       );
+
+      // Its light falls on the stone.
+      expect(fakeMats.glow.peak).toBeGreaterThan(100);
 
       // A blast bends the picture.
       expect(fakeBackend.waterBends.at(-1)).toBe(0);
@@ -3256,12 +3265,24 @@ describe("Modern 3D VFX planner and ModernRenderer", () => {
       seed: 1,
       startLevelIndex: 1,
     });
-    const makeDrifter = (entityId: number, x: number) => ({
-      entityId,
-      kind: "freeze" as const,
-      x,
-      y: 2,
-      spawnTick: 0,
+    /** The Arena with that many lit Dynamites in its third row. */
+    const withFuses = (fuses: number): RunState["arena"]["bubbles"] => ({
+      ...base.arena.bubbles,
+      resting: base.arena.bubbles.resting.map((row, y) =>
+        y === 2
+          ? row.map((cell, x) =>
+              x < fuses
+                ? {
+                    entityId: 700 + x,
+                    kind: "dynamite_std" as const,
+                    x,
+                    y,
+                    fuseTicksRemaining: 40,
+                  }
+                : cell,
+            )
+          : row,
+      ),
     });
 
     vi.stubGlobal("document", doc);
@@ -3312,11 +3333,14 @@ describe("Modern 3D VFX planner and ModernRenderer", () => {
       };
 
       // A light that is off would still cost time on every pixel of the Arena.
-      const countAt = (drifters: ReturnType<typeof makeDrifter>[]) => {
+      const countAt = (fuses: number) => {
         const state: RunState = {
           ...base,
           phase: "playing",
-          arena: { ...base.arena, drifters },
+          arena: {
+            ...base.arena,
+            bubbles: withFuses(fuses),
+          },
         };
         renderer.render({
           prevState: state,
@@ -3330,7 +3354,7 @@ describe("Modern 3D VFX planner and ModernRenderer", () => {
           lit: lights.filter((l) => l.intensity > 0).length,
         };
       };
-      expect(countAt([])).toEqual({ visible: 4, lit: 4 });
+      expect(countAt(0)).toEqual({ visible: 1, lit: 1 });
       for (const meshName of [
         "instanced_floor_tiles",
         "instanced_outer_walls",
@@ -3346,19 +3370,13 @@ describe("Modern 3D VFX planner and ModernRenderer", () => {
         expect(inst.visible, meshName).toBe(true);
         expect(inst.count, meshName).toBeGreaterThan(0);
       }
-      expect(
-        countAt([
-          makeDrifter(701, 2),
-          makeDrifter(702, 4),
-          makeDrifter(703, 6),
-        ]),
-      ).toEqual({ visible: 7, lit: 7 });
-      expect(countAt([makeDrifter(701, 2)])).toEqual({ visible: 5, lit: 5 });
+      expect(countAt(7)).toEqual({ visible: 7, lit: 7 });
+      expect(countAt(2)).toEqual({ visible: 2, lit: 2 });
 
       // With the lighting of the real backend, that count changes no shader.
       const lightsNode = createArenaLighting(scene).getNode(scene);
-      const shaderKey = (drifters: ReturnType<typeof makeDrifter>[]) => {
-        countAt(drifters);
+      const shaderKey = (fuses: number) => {
+        countAt(fuses);
         const shown: Light[] = [];
         scene.traverseVisible((o) => {
           if (o instanceof Light) shown.push(o);
@@ -3366,12 +3384,11 @@ describe("Modern 3D VFX planner and ModernRenderer", () => {
         lightsNode.setLights(shown);
         return lightsNode.customCacheKey();
       };
-      expect(shaderKey([makeDrifter(701, 2), makeDrifter(702, 4)])).toBe(
-        shaderKey([]),
-      );
+      expect(shaderKey(3)).toBe(shaderKey(0));
       expect(lightsNode.getBuiltinLights()).toHaveLength(3);
 
-      // Balanced quality keeps exactly 4 dynamic lights visible.
+      // Balanced quality shows at most 4 dynamic lights.
+      countAt(6);
       renderer.setOptions({
         ...DEFAULT_RENDERER_OPTIONS,
         quality: "balanced",

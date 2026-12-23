@@ -2654,11 +2654,10 @@ function planAmbientBubbles3d(
   return bubbles;
 }
 
+/** Lights of what blazes. Smaller glows are painted by `ArenaGlow`, which costs far less. */
 function planDynamicLights3d(
   theme: LevelTheme,
   bubbles: readonly PlannedBubble3d[],
-  enemies: readonly PlannedEnemy3d[],
-  drifters: readonly PlannedDrifter3d[],
   boss: PlannedBoss3d | null,
   explosions: readonly PlannedExplosion3d[],
   maxLights: number,
@@ -2706,48 +2705,7 @@ function planDynamicLights3d(
         distance: 4.5,
         priority: 80 + b.fuseUrgency * 10,
       });
-    } else if (b.modelId === "jewel") {
-      candidates.push({
-        x: b.x,
-        y: 0.65,
-        z: b.z,
-        color: MODERN_ENTITY_COLORS.jewel,
-        intensity: 1.35,
-        distance: 3.8,
-        priority: 40,
-      });
     }
-  }
-
-  for (const e of enemies) {
-    if (e.archetype === "jelly" && e.lifecycle === "active") {
-      candidates.push({
-        x: e.x,
-        y: 0.75,
-        z: e.z,
-        color: MODERN_ENTITY_COLORS.jellyBody,
-        intensity: 1.45,
-        distance: 4.0,
-        priority: 50,
-      });
-    }
-  }
-
-  for (const d of drifters) {
-    candidates.push({
-      x: d.x,
-      y: d.y + 0.5,
-      z: d.z,
-      color:
-        d.modelId === "drifter_pearl"
-          ? MODERN_ENTITY_COLORS.pearlGold
-          : d.modelId === "drifter_freeze"
-            ? MODERN_ENTITY_COLORS.freezeCyan
-            : MODERN_ENTITY_COLORS.invisViolet,
-      intensity: 1.4,
-      distance: 4.0,
-      priority: 45,
-    });
   }
 
   if (candidates.length === 0) {
@@ -2848,8 +2806,6 @@ export function planModernScene(
     dynamicLights: planDynamicLights3d(
       frame.currState.arena.theme,
       bubbles,
-      enemies,
-      drifters,
       boss,
       explosions,
       preset.maxDynamicLights,
