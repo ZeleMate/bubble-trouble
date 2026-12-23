@@ -1,3 +1,4 @@
+import { Group } from "three";
 import { describe, expect, it } from "vitest";
 import {
   BOSS_FALL_SEC,
@@ -11,6 +12,7 @@ import {
 } from "../../src/render/modern/bossDrama.js";
 import { burstParticleAt } from "../../src/render/modern/burstPlanner.js";
 import { planKrakenCastPose } from "../../src/render/modern/castPosePlanner.js";
+import { rigArmorPlates } from "../../src/render/modern/modernRenderer.js";
 import {
   INITIAL_MODERN_VFX_STATE,
   advanceModernVfxState,
@@ -189,6 +191,22 @@ describe("Kraken armour", () => {
     expect(later?.up).toBeGreaterThan(0.3);
     expect(planLoosePlate(LOOSE_PLATE_SEC - 0.01)?.scale).toBeLessThan(0.05);
     expect(planLoosePlate(LOOSE_PLATE_SEC)).toBeNull();
+  });
+
+  it("keeps the number, size and side of the plates of a custom model", () => {
+    const root = new Group();
+    const third = new Group();
+    third.name = "armor_plate_3";
+    third.scale.setScalar(0.01);
+    const second = new Group();
+    second.name = "armor_plate_2";
+    second.position.set(0.3, 0.5, 0.4);
+    root.add(third, second);
+    const plates = rigArmorPlates(root);
+    expect(plates.map((plate) => plate.index)).toEqual([1, 2]);
+    expect(plates[0]?.outward.toArray()).toEqual([0.6, 0, 0.8]);
+    expect(plates[1]?.outward.toArray()).toEqual([-1, 0, 0]);
+    expect(plates[1]?.homeScale.x).toBe(0.01);
   });
 
   it("breaks off the plate that the hit has cost", () => {

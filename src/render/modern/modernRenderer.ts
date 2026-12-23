@@ -201,6 +201,12 @@ const MAX_EXPLOSION_INSTANCES = ARENA_WIDTH * ARENA_HEIGHT * PUFFS_PER_TILE * 2;
 const MAX_PARTICLE_INSTANCES = 448 + ARENA_WIDTH * ARENA_HEIGHT * AIR_PER_TILE;
 /** Times the size that the crystal shield is modelled in. */
 const BOSS_SHIELD_SIZE = 1.06;
+/** Where the armour plates of the Kraken sit: left, right and back. */
+const PLATE_SIDES = [
+  [0, 1],
+  [0, -1],
+  [-1, 0],
+] as const;
 /** Too small to see, but drawn all the same. */
 const REHEARSAL_SIZE = 0.0001;
 const MAX_TOY_INSTANCES = 192;
@@ -339,17 +345,49 @@ function neverCull(root: Object3D): void {
   });
 }
 
+interface ArmorPlateRig {
+  readonly object: Object3D;
+  /** 0 is `armor_plate_1`. A custom model may leave some out. */
+  readonly index: number;
+  readonly home: Vector3;
+  readonly homeRotation: Euler;
+  readonly homeScale: Vector3;
+  /** Level, and away from the middle of the head. */
+  readonly outward: Vector3;
+}
+
+/** Find the armour plates of the Kraken, and remember how they sit. */
+export function rigArmorPlates(root: Object3D): ArmorPlateRig[] {
+  return PLATE_SIDES.flatMap(([x, z], index) => {
+    const object = root.getObjectByName(`armor_plate_${String(index + 1)}`);
+    if (object === undefined) {
+      return [];
+    }
+    const outward = new Vector3(object.position.x, 0, object.position.z);
+    if (outward.length() < 0.05) {
+      // The plate of a custom model may have its pivot in the middle of the head.
+      outward.set(x, 0, z);
+    }
+    return [
+      {
+        object,
+        index,
+        home: object.position.clone(),
+        homeRotation: object.rotation.clone(),
+        homeScale: object.scale.clone(),
+        outward: outward.normalize(),
+      },
+    ];
+  });
+}
+
 interface BossRigRefs {
   readonly volcanicMaterials: readonly (
     MeshStandardMaterial | MeshStandardNodeMaterial
   )[];
   readonly bronzeMaterials: readonly MeshStandardMaterial[];
   readonly plateCrackMaterials: readonly MeshStandardMaterial[];
-  readonly armorPlates: readonly {
-    readonly object: Object3D;
-    readonly home: Vector3;
-    readonly homeRotation: Euler;
-  }[];
+  readonly armorPlates: readonly ArmorPlateRig[];
   readonly crownGem: Mesh | null;
   appliedBronze: boolean | null;
   appliedVolcanic: boolean | null;
@@ -3359,20 +3397,7 @@ export class ModernRenderer implements Renderer {
           volcanicMaterials: [...volcanicSet],
           bronzeMaterials: [...bronzeSet],
           plateCrackMaterials: [...plateCrackSet],
-          armorPlates: [1, 2, 3].flatMap((i) => {
-            const object = inst.root.getObjectByName(
-              `armor_plate_${String(i)}`,
-            );
-            return object === undefined
-              ? []
-              : [
-                  {
-                    object,
-                    home: object.position.clone(),
-                    homeRotation: object.rotation.clone(),
-                  },
-                ];
-          }),
+          armorPlates: rigArmorPlates(inst.root),
           crownGem: gemObj instanceof Mesh ? gemObj : null,
           appliedBronze: null,
           appliedVolcanic: null,
@@ -3425,24 +3450,22 @@ export class ModernRenderer implements Renderer {
         }
 
         if (refs !== null) {
-          for (const [
-            i,
-            { object, home, homeRotation },
-          ] of refs.armorPlates.entries()) {
+          for (const plate of refs.armorPlates) {
+            const { object, index } = plate;
             const loose =
-              b.loosePlate?.index === i
+              b.loosePlate?.index === index
                 ? planLoosePlate(b.loosePlate.ageSec)
                 : null;
-            object.visible = i < b.hp || loose !== null;
-            const out = 1 + (loose?.out ?? 0) / Math.max(0.1, home.length());
-            object.position.set(
-              home.x * out,
-              home.y + (loose?.up ?? 0),
-              home.z * out,
-            );
-            object.rotation.copy(homeRotation);
+            object.visible = index < b.hp || loose !== null;
+            object.position
+              .copy(plate.home)
+              .addScaledVector(plate.outward, loose?.out ?? 0);
+            object.position.y += loose?.up ?? 0;
+            object.rotation.copy(plate.homeRotation);
             object.rotation.z += loose?.turn ?? 0;
-            object.scale.setScalar(loose?.scale ?? 1);
+            object.scale
+              .copy(plate.homeScale)
+              .multiplyScalar(loose?.scale ?? 1);
             if (loose !== null) {
               this.freeFromFall(object, root, fall);
             }
