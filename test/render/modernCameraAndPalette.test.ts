@@ -28,6 +28,8 @@ import {
   QUALITY_PRESETS,
   getModernBounceColor,
   getModernThemePalette,
+  luminance,
+  pearlVeils,
   resolveQualityPreset,
   resolveSceneResolutionScale,
 } from "../../src/render/modern/palette3d.js";
@@ -460,21 +462,38 @@ describe("Modern 3D palette, quality matrix, and camera planner", () => {
   it.each(Object.values(MODERN_THEME_PALETTES))(
     "keeps every Bubble at least 3:1 brighter than the floor of $theme",
     (palette) => {
-      const luminance = (hex: string): number => {
+      const luminanceOf = (hex: string): number => {
         const { r, g, b } = new Color(hex);
-        return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+        return luminance(r, g, b);
       };
       const floor = Math.max(
-        luminance(palette.floorPrimary),
-        luminance(palette.floorAlt),
+        luminanceOf(palette.floorPrimary),
+        luminanceOf(palette.floorAlt),
       );
       for (const color of [
         ...Object.values(BUBBLE_PEARLS).map(({ core }) => core),
         ...Object.values(DYNAMITE_HULLS),
         MODERN_ENTITY_COLORS.jewel,
       ]) {
-        const contrast = (luminance(color) + 0.05) / (floor + 0.05);
+        const contrast = (luminanceOf(color) + 0.05) / (floor + 0.05);
         expect(contrast, color).toBeGreaterThanOrEqual(3);
+      }
+    },
+  );
+
+  it.each(Object.values(BUBBLE_PEARLS))(
+    "tints the pearl $core without making it any darker",
+    ({ core, veil }) => {
+      const { r, g, b } = new Color(core);
+      const plain = luminance(r, g, b);
+      const veils = Object.values(pearlVeils(core));
+      expect(new Set(veils.map((c) => c.toArray().join())).size).toBe(4);
+      for (const tint of veils) {
+        const seen = new Color(1, 1, 1).lerp(tint, veil);
+        expect(luminance(r * seen.r, g * seen.g, b * seen.b)).toBeCloseTo(
+          plain,
+          6,
+        );
       }
     },
   );

@@ -1,3 +1,4 @@
+import { Color } from "three";
 import type { LevelTheme } from "../../sim/index.js";
 
 export type OverheadCanopyKind =
@@ -104,13 +105,49 @@ export const MODERN_ENTITY_COLORS = Object.freeze({
   blastOuter: "#FF4D29",
 });
 
-/** Core and rim colours of a pearl Bubble, by remaining bounces. */
+/**
+ * Core and rim colours of a pearl Bubble, by remaining bounces, and how strongly the veils
+ * inside it show. Bounce Bubbles keep to their own colour, which tells them apart.
+ */
 export const BUBBLE_PEARLS = Object.freeze({
-  0: Object.freeze({ core: "#DCDCF0", rim: "#6A74D2" }),
-  1: Object.freeze({ core: "#74BEFA", rim: "#0F55BE" }),
-  2: Object.freeze({ core: "#C09BF8", rim: "#5A16BE" }),
-  3: Object.freeze({ core: "#EDB138", rim: "#B86606" }),
+  0: Object.freeze({ core: "#DCDCF0", rim: "#6A74D2", veil: 0.85 }),
+  1: Object.freeze({ core: "#74BEFA", rim: "#0F55BE", veil: 0.4 }),
+  2: Object.freeze({ core: "#C09BF8", rim: "#5A16BE", veil: 0.4 }),
+  3: Object.freeze({ core: "#EDB138", rim: "#B86606", veil: 0.3 }),
 });
+
+/** Tints of the veils inside a pearl, as linear factors. `pearlVeils` fits them to a pearl. */
+const PEARL_VEILS = Object.freeze({
+  aqua: Object.freeze([0.62, 0.95, 1.12] as const),
+  rose: Object.freeze([1.14, 0.74, 0.98] as const),
+  lavender: Object.freeze([0.84, 0.78, 1.2] as const),
+  peach: Object.freeze([1.18, 0.96, 0.7] as const),
+});
+
+/** Relative luminance of a linear colour. */
+export function luminance(red: number, green: number, blue: number): number {
+  return 0.2126 * red + 0.7152 * green + 0.0722 * blue;
+}
+
+/**
+ * The tints of the veils inside a pearl, scaled so that each one leaves the pearl exactly as
+ * bright as it was: a Bubble is a wall of the maze and has to stand out from the floor.
+ */
+export function pearlVeils(
+  core: string,
+): Readonly<Record<keyof typeof PEARL_VEILS, Color>> {
+  const { r, g, b } = new Color(core);
+  const fit = ([red, green, blue]: readonly [number, number, number]): Color =>
+    new Color(red, green, blue).multiplyScalar(
+      luminance(r, g, b) / luminance(r * red, g * green, b * blue),
+    );
+  return {
+    aqua: fit(PEARL_VEILS.aqua),
+    rose: fit(PEARL_VEILS.rose),
+    lavender: fit(PEARL_VEILS.lavender),
+    peach: fit(PEARL_VEILS.peach),
+  };
+}
 
 /** Hull colours of Dynamite: as bright as the pearls, since it is a wall of the maze too. */
 export const DYNAMITE_HULLS = Object.freeze({

@@ -13,6 +13,9 @@ import {
   attribute,
   clamp,
   cos,
+  cross,
+  dFdx,
+  dFdy,
   diffuseColor,
   dot,
   exp,
@@ -57,6 +60,7 @@ import {
   BUBBLE_PEARLS,
   MODERN_ENTITY_COLORS,
   PEARL_GLOW,
+  pearlVeils,
   type ModernThemePalette,
   type QualityPresetConfig,
 } from "./palette3d.js";
@@ -377,41 +381,99 @@ export function createSharedTslMaterials(
   );
   const milk = swirl.mul(0.5).add(0.5);
 
+  // Depth inside the pearl. How the normal changes from pixel to pixel ties the view to
+  // the pearl's own surface, whichever way it has rolled, so what lies under the shell can
+  // slide behind it as the camera or the Bubble moves.
+  const normalStepX = dFdx(normalView);
+  const normalStepY = dFdy(normalView);
+  const stepPlane = cross(normalStepX, normalStepY);
+  const stepArea = max(dot(stepPlane, stepPlane), 1e-20);
+  const sideways = positionViewDirection.sub(
+    normalView.mul(dot(normalView, positionViewDirection)),
+  );
+  const viewOnPearl = dFdx(onPearl)
+    .mul(dot(cross(sideways, normalStepY), stepPlane).div(stepArea))
+    .add(
+      dFdy(onPearl).mul(
+        dot(cross(normalStepX, sideways), stepPlane).div(stepArea),
+      ),
+    );
+  /** The point that the eye meets `depth` of a radius under the shell. */
+  const underShell = (depth: number): Node<"vec3"> =>
+    normalize(onPearl.sub(viewOnPearl.mul(depth)));
+  // Two soft veils of opal colour at different depths. They tint without darkening, since
+  // a pearl has to stay brighter than the floor.
+  const drift = flow.mul(0.25);
+  const veil = (depth: number, phase: number): Node<"float"> => {
+    const at = underShell(depth);
+    return sin(
+      at.x
+        .mul(2.9)
+        .add(sin(at.y.mul(2.6).add(drift).add(phase)).mul(1.3))
+        .add(
+          sin(
+            at.z
+              .mul(3.1)
+              .sub(drift)
+              .add(phase * 1.7),
+          ).mul(1.3),
+        ),
+    )
+      .mul(0.5)
+      .add(0.5);
+  };
+  const deepVeil = veil(0.75, 0);
+  const shallowVeil = veil(0.4, 2.1);
+  // Sunlight that enters on one side gathers on the other.
+  const gathered = pow(
+    clamp(dot(normalWorld, uSunDirection).negate().mul(0.75).add(0.5), 0, 1),
+    2,
+  ).mul(smoothstep(0.1, 0.6, facing));
+
+  const tintNode = ({ r, g, b }: Color): Node<"vec3"> => vec3(r, g, b);
   const buildPearlMat = (
-    coreHex: string,
-    rimHex: string,
+    pearl: (typeof BUBBLE_PEARLS)[keyof typeof BUBBLE_PEARLS],
     filmStrength: number,
   ): MeshPhysicalNodeMaterial => {
-    const core = new Color(coreHex);
-    const rim = new Color(rimHex);
+    const core = new Color(pearl.core);
+    const rim = new Color(pearl.rim);
     const mat = new MeshPhysicalNodeMaterial({
-      color: coreHex,
+      color: pearl.core,
       side: FrontSide,
       roughness: 0.3,
       metalness: 0,
       clearcoatRoughness: 0.04,
     });
     applyPearlMode(mat, initialPreset.bubbleMaterialMode);
-    mat.name = `BubblePearlMaterial_${coreHex}`;
+    mat.name = `BubblePearlMaterial_${pearl.core}`;
     const nacre = vec3(core.r, core.g, core.b)
       .mul(milk.mul(0.2).add(0.88))
       .mul(film.mul(filmStrength).add(1));
-    const surface = mix(nacre, vec3(rim.r, rim.g, rim.b), pearlRim);
+    const rimColor = vec3(rim.r, rim.g, rim.b);
+    const veils = pearlVeils(pearl.core);
+    const opal = mix(
+      mix(tintNode(veils.aqua), tintNode(veils.rose), deepVeil),
+      mix(tintNode(veils.lavender), tintNode(veils.peach), deepVeil),
+      shallowVeil,
+    );
+    const inside = nacre.mul(mix(vec3(1, 1, 1), opal, pearl.veil));
+    const surface = mix(inside, rimColor, pearlRim);
     mat.colorNode = surface;
     // Light passing through the milk keeps the shaded side from going dark.
     mat.emissiveNode = surface
       .mul(PEARL_GLOW)
       .add(film.mul(0.5).add(0.5).mul(pearlRim.mul(filmStrength)))
+      .add(inside.mul(uSunRadiance).mul(gathered.mul(0.09)))
       .add(uCanopyColor.mul(windowReflection.mul(0.4)));
     mat.opacityNode = cameraRayFadeNode;
     return mat;
   };
 
   const bubbleTiers = {
-    0: buildPearlMat(BUBBLE_PEARLS[0].core, BUBBLE_PEARLS[0].rim, 0.13),
-    1: buildPearlMat(BUBBLE_PEARLS[1].core, BUBBLE_PEARLS[1].rim, 0.1),
-    2: buildPearlMat(BUBBLE_PEARLS[2].core, BUBBLE_PEARLS[2].rim, 0.1),
-    3: buildPearlMat(BUBBLE_PEARLS[3].core, BUBBLE_PEARLS[3].rim, 0.07),
+    0: buildPearlMat(BUBBLE_PEARLS[0], 0.13),
+    1: buildPearlMat(BUBBLE_PEARLS[1], 0.1),
+    2: buildPearlMat(BUBBLE_PEARLS[2], 0.1),
+    3: buildPearlMat(BUBBLE_PEARLS[3], 0.07),
   } as const;
 
   // Clear glass for a Bubble with an Enemy inside, which has to stay visible.
