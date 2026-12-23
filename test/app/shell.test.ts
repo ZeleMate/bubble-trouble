@@ -1,6 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { deriveHudSnapshot } from "../../src/app/hudState.js";
+import {
+  createDefaultAgentHudSnapshot,
+  deriveHudSnapshot,
+} from "../../src/app/hudState.js";
 import { deriveReefRadarSnapshot } from "../../src/app/reefRadar.js";
 import {
   mountClassicMacShell,
@@ -1080,5 +1083,48 @@ describe("Borderless Retro shell and slim outer utility bar", () => {
     } finally {
       container.remove();
     }
+  });
+
+  it("reuses existing plan-list <li> nodes when updateAgentHud receives unchanged planSteps", () => {
+    const container = document.createElement("div");
+    const shell = mountModernGlassShell(container);
+    const planList = mustEl(container, '[data-testid="agent-plan-list"]');
+
+    const base = createDefaultAgentHudSnapshot();
+    const first = {
+      ...base,
+      planSteps: [
+        { label: "Move right", active: true },
+        { label: "Push bubble", active: false },
+      ],
+    };
+    shell.updateAgentHud(first);
+    const firstNode = planList.children[0];
+    expect(firstNode).toBeDefined();
+
+    // New array with identical entries keeps the exact same DOM nodes.
+    shell.updateAgentHud({
+      ...base,
+      planSteps: [
+        { label: "Move right", active: true },
+        { label: "Push bubble", active: false },
+      ],
+    });
+    expect(planList.children[0]).toBe(firstNode);
+
+    // Changing active state rebuilds the list cleanly.
+    shell.updateAgentHud({
+      ...base,
+      planSteps: [
+        { label: "Move right", active: false },
+        { label: "Push bubble", active: true },
+      ],
+    });
+    expect(planList.children[0]).not.toBe(firstNode);
+    expect(planList.children[1]?.className).toContain(
+      "modern-agent-plan-step--active",
+    );
+
+    shell.dispose();
   });
 });

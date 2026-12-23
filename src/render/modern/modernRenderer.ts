@@ -189,6 +189,8 @@ const MAX_COLONNADE_COLUMNS = 32;
 const MAX_PLANKTON_MOTES = 64;
 const MAX_MANTA_INSTANCES = 4;
 const MAX_REEF_FISH_INSTANCES = 96;
+const MAX_PARKED_PER_MODEL = 8;
+const Y_AXIS = new Vector3(0, 1, 0);
 
 /** Optional dependency injection hooks for ModernRenderer testing and custom hosts. */
 export interface ModernRendererConfig {
@@ -291,7 +293,6 @@ interface PipAlphaMaterialState {
   readonly baseEmissiveHex: string;
   readonly baseEmissiveIntensity: number;
   readonly baseOpacity: number;
-  readonly baseTransparent: boolean;
 }
 
 interface PipRigRefs {
@@ -446,6 +447,8 @@ export class ModernRenderer implements Renderer {
   private enemyPool = new Map<number, PooledEntityEntry>();
   private inkTrapPool = new Map<number, PooledEntityEntry>();
   private drifterPool = new Map<number, PooledEntityEntry>();
+  private readonly parkedEntries = new Map<ModelId, PooledEntityEntry[]>();
+  private warmUpMeshes: Mesh[] = [];
   private pearlTextures = new Map<PearlLetter, Texture>();
   private pearlMaterials = new Map<PearlLetter, MeshStandardMaterial>();
   private scorePopupTextures = new Map<string, Texture>();
@@ -603,6 +606,7 @@ export class ModernRenderer implements Renderer {
 
     container.replaceChildren(backend.canvas);
     backend.applyOptions(this.options);
+    this.warmUpPipelines();
 
     this.cleanupResize = this.observeResize(container, () => {
       this.handleResize();
@@ -737,6 +741,10 @@ export class ModernRenderer implements Renderer {
       palette.ambientIntensity,
     );
     const sun = createSunLight(preset.shadowMapSize, mats.sunlight);
+    sun.color.set(palette.sunColor);
+    sun.intensity = palette.sunIntensity;
+    sun.castShadow = preset.shadowsEnabled;
+    mats.setSunlight(sun.color, palette.sunIntensity, SUN_POSITION);
 
     const rim = new DirectionalLight(
       palette.rimLightColor,
@@ -748,11 +756,12 @@ export class ModernRenderer implements Renderer {
     this.hemiLight = hemi;
     this.sunLight = sun;
     this.rimLight = rim;
+    this.bindReefLights(mats);
 
     this.dynamicLights = [];
     for (let i = 0; i < MAX_DYNAMIC_LIGHT_POOL; i += 1) {
       const pl = new PointLight("#ffffff", 0, 6, 2);
-      pl.visible = false;
+      pl.visible = i < preset.maxDynamicLights;
       scene.add(pl);
       this.dynamicLights.push(pl);
     }
@@ -1184,7 +1193,7 @@ export class ModernRenderer implements Renderer {
     this.syncActorContactShadows(plan);
     this.syncBossAndTentacles(plan, preset, dtSec);
     this.syncArcadeVfx(plan);
-    this.syncDynamicLights(plan);
+    this.syncDynamicLights(plan, preset);
 
     const pose = this.applyCameraPose(this.getViewportAspect());
     const focus = this.cameraState.shot?.focus;
@@ -1362,22 +1371,7 @@ export class ModernRenderer implements Renderer {
         previous.dispose();
       }
       if (this.reefLitBy !== this.sunLight) {
-        // The lamps and blasts of the Arena hardly reach the reef, but every light costs
-        // time on every pixel it covers.
-        this.reefLitBy = this.sunLight;
-        const reefLights = lights(
-          [this.hemiLight, this.sunLight, this.rimLight].filter(
-            (light) => light !== null,
-          ),
-        );
-        for (const material of [
-          mats.reefSolid,
-          mats.reefFlora,
-          mats.seabedSand,
-        ]) {
-          material.lightsNode = reefLights;
-          material.needsUpdate = true;
-        }
+        this.bindReefLights(mats);
       }
       this.sunLight.color.set(palette.sunColor);
       this.sunLight.intensity = palette.sunIntensity;
@@ -1387,6 +1381,27 @@ export class ModernRenderer implements Renderer {
     if (this.rimLight !== null) {
       this.rimLight.color.set(palette.rimLightColor);
       this.rimLight.intensity = palette.rimLightIntensity;
+    }
+  }
+
+  private bindReefLights(mats: SharedTslMaterials): void {
+    // The lamps and blasts of the Arena hardly reach the reef, but every light costs
+    // time on every pixel it covers.
+    this.reefLitBy = this.sunLight;
+    const reefLights = lights(
+      [this.hemiLight, this.sunLight, this.rimLight].filter(
+        (light) => light !== null,
+      ),
+    );
+    for (const material of [
+      mats.reefSolid,
+      mats.reefFlora,
+      mats.seabedSand,
+      mats.mantaGlide,
+      mats.fishSwim,
+    ]) {
+      material.lightsNode = reefLights;
+      material.needsUpdate = true;
     }
   }
 
@@ -2039,9 +2054,17 @@ export class ModernRenderer implements Renderer {
     const existing = pool.get(id);
     if (existing !== undefined) {
       if (existing.modelId === modelId) {
+        existing.instance.root.visible = true;
         return existing;
       }
-      this.disposePoolEntry(existing);
+      this.parkPoolEntry(existing);
+    }
+
+    const parked = this.parkedEntries.get(modelId)?.pop();
+    if (parked !== undefined) {
+      parked.instance.root.visible = true;
+      pool.set(id, parked);
+      return parked;
     }
 
     const instance = this.modelRegistry.createInstance(modelId);
@@ -2225,6 +2248,30 @@ export class ModernRenderer implements Renderer {
     return entry;
   }
 
+  private parkPoolEntry(entry: PooledEntityEntry): void {
+    entry.instance.root.visible = false;
+    if (entry.extraRing !== null) {
+      entry.extraRing.visible = false;
+    }
+    if (entry.trappedBubble !== null) {
+      entry.trappedBubble.visible = false;
+    }
+    if (entry.instance.subGroups.telegraph !== null) {
+      entry.instance.subGroups.telegraph.visible = false;
+    }
+    const bucket = this.parkedEntries.get(entry.modelId);
+    if (bucket !== undefined) {
+      if (bucket.length < MAX_PARKED_PER_MODEL) {
+        bucket.push(entry);
+        return;
+      }
+    } else {
+      this.parkedEntries.set(entry.modelId, [entry]);
+      return;
+    }
+    this.disposePoolEntry(entry);
+  }
+
   private disposePoolEntry(entry: PooledEntityEntry): void {
     entry.mixer?.dispose();
     entry.instance.dispose();
@@ -2242,7 +2289,7 @@ export class ModernRenderer implements Renderer {
   ): void {
     for (const [id, entry] of pool.entries()) {
       if (!activeIds.has(id)) {
-        this.disposePoolEntry(entry);
+        this.parkPoolEntry(entry);
         pool.delete(id);
       }
     }
@@ -2323,12 +2370,22 @@ export class ModernRenderer implements Renderer {
       seenIds.add(b.entityId);
       const roll = this.rollBubble(b, plan.suppressMotion);
       if (
-        b.isInstancedClear &&
+        b.modelId === "bubble_clear" &&
         this.restingClearBubbleInstanced !== null &&
         clearInstCount < MAX_BUBBLE_INSTANCES
       ) {
-        this.dummyMatrix.makeScale(b.scaleX, b.scaleY, b.scaleZ);
-        this.dummyMatrix.setPosition(b.x, b.y, b.z);
+        this.dummyPos.set(b.x, b.y, b.z);
+        this.dummyQuat.setFromAxisAngle(Y_AXIS, b.yaw);
+        this.dummyScale.set(b.scaleX, b.scaleY, b.scaleZ);
+        this.dummyMatrix.compose(
+          this.dummyPos,
+          this.dummyQuat,
+          this.dummyScale,
+        );
+        if (b.yaw !== 0) {
+          this.rollMatrix.makeRotationY(-b.yaw);
+          this.dummyMatrix.multiply(this.rollMatrix);
+        }
         this.rollMatrix
           .makeRotationFromQuaternion(roll)
           .setPosition(0, BUBBLE_RADIUS, 0);
@@ -2676,12 +2733,14 @@ export class ModernRenderer implements Renderer {
           alphaMat = rawMat;
         }
         if (alphaMat !== null && !alphaMap.has(alphaMat)) {
+          // Keep Pip's materials in the transparent queue permanently so invuln blinking
+          // never flips WebGPU's material cache key and evicts/recompiles pipelines.
+          alphaMat.transparent = true;
           alphaMap.set(alphaMat, {
             mat: alphaMat,
             baseEmissiveHex: `#${alphaMat.emissive.getHexString()}`,
             baseEmissiveIntensity: alphaMat.emissiveIntensity,
             baseOpacity: alphaMat.opacity,
-            baseTransparent: alphaMat.transparent,
           });
         }
       });
@@ -2783,12 +2842,7 @@ export class ModernRenderer implements Renderer {
       }
       for (const state of refs.alphaMaterials) {
         const targetOpacity = state.baseOpacity * pip.alpha;
-        const wantTrans = state.baseTransparent || targetOpacity < 1;
-        if (
-          state.mat.transparent !== wantTrans ||
-          state.mat.opacity !== targetOpacity
-        ) {
-          state.mat.transparent = wantTrans;
+        if (state.mat.opacity !== targetOpacity) {
           state.mat.opacity = targetOpacity;
         }
         if (pip.isInvisible) {
@@ -3385,6 +3439,301 @@ export class ModernRenderer implements Renderer {
     return tex;
   }
 
+  private ensureCaptureRingPool(count: number): void {
+    const scene = this.scene;
+    if (scene === null || count <= 0) {
+      return;
+    }
+    if (this.captureRingGeo === null) {
+      this.captureRingGeo = new PlaneGeometry(1.1, 1.1);
+      this.captureRingGeo.rotateX(-Math.PI / 2);
+    }
+    while (this.captureRingPool.length < count) {
+      const mat = new MeshBasicMaterial({
+        color: "#ffffff",
+        transparent: true,
+        opacity: 1,
+        depthWrite: false,
+      });
+      mat.map = this.impactTextures.ring;
+      mat.blending = AdditiveBlending;
+      const mesh = new Mesh(this.captureRingGeo, mat);
+      mesh.name = "vfx_capture_ring";
+      mesh.visible = false;
+      scene.add(mesh);
+      this.captureRingPool.push(mesh);
+    }
+  }
+
+  private ensureScorchPool(count: number): void {
+    const scene = this.scene;
+    if (scene === null || count <= 0) {
+      return;
+    }
+    if (this.scorchGeo === null) {
+      this.scorchGeo = new PlaneGeometry(2, 2);
+      this.scorchGeo.rotateX(-Math.PI / 2);
+    }
+    while (this.scorchPool.length < count) {
+      const mat = new MeshBasicMaterial({
+        color: "#FF6A1A",
+        transparent: true,
+        opacity: 0.65,
+        depthWrite: false,
+      });
+      mat.map = this.impactTextures.scorch;
+      const mesh = new Mesh(this.scorchGeo, mat);
+      mesh.name = "vfx_blast_scorch";
+      mesh.visible = false;
+      scene.add(mesh);
+      this.scorchPool.push(mesh);
+    }
+  }
+
+  private ensureCaptureBurstPool(count: number): void {
+    const scene = this.scene;
+    if (scene === null || count <= 0) {
+      return;
+    }
+    while (this.captureBurstPool.length < count) {
+      const sprite = new Sprite(
+        new SpriteMaterial({
+          map: this.impactTextures.star,
+          transparent: true,
+          depthTest: false,
+          depthWrite: false,
+        }),
+      );
+      sprite.name = "vfx_white_burst";
+      sprite.visible = false;
+      sprite.renderOrder = 2;
+      scene.add(sprite);
+      this.captureBurstPool.push(sprite);
+    }
+  }
+
+  private ensureScorePopupSprites(count: number): void {
+    const scene = this.scene;
+    if (scene === null || count <= 0) {
+      return;
+    }
+    while (this.scorePopupSprites.length < count) {
+      const mat = new SpriteMaterial({
+        transparent: true,
+        depthTest: false,
+        depthWrite: false,
+      });
+      const sprite = new Sprite(mat);
+      sprite.name = "vfx_score_popup";
+      sprite.visible = false;
+      scene.add(sprite);
+      this.scorePopupSprites.push(sprite);
+    }
+  }
+
+  private warmUpPipelines(): void {
+    const backend = this.backend;
+    const scene = this.scene;
+    const mats = this.materials;
+    if (backend?.warmUp === undefined || scene === null || mats === null) {
+      return;
+    }
+
+    const restoreInstanced: {
+      readonly inst: InstancedMesh;
+      readonly visible: boolean;
+    }[] = [];
+    const warmInstanced = (
+      inst: InstancedMesh | null,
+      withColor: boolean,
+    ): void => {
+      if (inst === null) {
+        return;
+      }
+      if (inst.count > 0) {
+        return;
+      }
+      restoreInstanced.push({ inst, visible: inst.visible });
+      this.setInstanceTransform(
+        inst,
+        0,
+        0,
+        -50,
+        0,
+        0,
+        0,
+        0,
+        0.0001,
+        0.0001,
+        0.0001,
+        withColor ? "#ffffff" : undefined,
+      );
+      inst.count = 1;
+      inst.visible = true;
+      inst.instanceMatrix.needsUpdate = true;
+      if (withColor && inst.instanceColor !== null) {
+        inst.instanceColor.needsUpdate = true;
+      }
+    };
+
+    warmInstanced(this.floorInstanced, true);
+    warmInstanced(this.outerWallInstanced, true);
+    warmInstanced(this.innerWallInstanced, true);
+    warmInstanced(this.currentInstanced, false);
+    warmInstanced(this.spawnerInstanced, false);
+    warmInstanced(this.restingClearBubbleInstanced, false);
+    warmInstanced(this.bubbleCausticPuddleInstanced, true);
+    warmInstanced(this.actorContactShadowInstanced, false);
+    warmInstanced(this.telegraphInstanced, true);
+    warmInstanced(this.explosionInstanced, false);
+    if (this.puffState !== null) {
+      this.puffState.setXYZW(0, 1, 0, 0, 0.01);
+      this.puffState.needsUpdate = true;
+    }
+    if (this.particleInstanced !== null) {
+      for (const shape of PARTICLE_SHAPES) {
+        warmInstanced(this.particleInstanced[shape], true);
+      }
+    }
+    warmInstanced(this.planktonInstanced, true);
+    warmInstanced(this.mantaInstanced, true);
+    warmInstanced(this.fishInstanced, true);
+
+    this.ensureCaptureRingPool(1);
+    this.ensureScorchPool(1);
+    this.ensureCaptureBurstPool(1);
+    this.ensureScorePopupSprites(1);
+
+    const savedObjects: {
+      readonly obj: Object3D;
+      readonly visible: boolean;
+      readonly frustumCulled: boolean;
+      readonly px: number;
+      readonly py: number;
+      readonly pz: number;
+      readonly sx: number;
+      readonly sy: number;
+      readonly sz: number;
+    }[] = [];
+    const stageWarmObject = (obj: Object3D | null | undefined): void => {
+      if (obj === null || obj === undefined) {
+        return;
+      }
+      savedObjects.push({
+        obj,
+        visible: obj.visible,
+        frustumCulled: obj.frustumCulled,
+        px: obj.position.x,
+        py: obj.position.y,
+        pz: obj.position.z,
+        sx: obj.scale.x,
+        sy: obj.scale.y,
+        sz: obj.scale.z,
+      });
+      obj.position.set(0, -50, 0);
+      obj.scale.setScalar(0.0001);
+      obj.frustumCulled = false;
+      obj.visible = true;
+    };
+
+    stageWarmObject(this.aimThreadMesh);
+    stageWarmObject(this.aimTargetRippleMesh);
+    stageWarmObject(this.calderaRiftMesh);
+    stageWarmObject(this.calderaRimMesh);
+    stageWarmObject(this.captureRingPool[0]);
+    stageWarmObject(this.scorchPool[0]);
+    stageWarmObject(this.captureBurstPool[0]);
+    const popupSprite = this.scorePopupSprites[0];
+    if (popupSprite !== undefined) {
+      popupSprite.material.map = this.getScorePopupTexture(
+        "100",
+        "#FFFFFF",
+        "normal",
+      );
+      popupSprite.material.needsUpdate = true;
+      stageWarmObject(popupSprite);
+    }
+
+    const warmSphereGeo = new SphereGeometry(0.01, 4, 4);
+    const warmTorusGeo = new TorusGeometry(0.01, 0.002, 4, 6);
+    const warmExtraMat = new MeshBasicMaterial({
+      color: "#ffffff",
+      transparent: true,
+    });
+    const addWarmMesh = (geo: BufferGeometry, mat: Material): void => {
+      const mesh = new Mesh(geo, mat);
+      mesh.position.set(0, -50, 0);
+      mesh.frustumCulled = false;
+      mesh.visible = true;
+      scene.add(mesh);
+      this.warmUpMeshes.push(mesh);
+    };
+    addWarmMesh(warmSphereGeo, mats.trappedShell);
+    addWarmMesh(warmSphereGeo, mats.incubatingShell);
+    addWarmMesh(warmSphereGeo, mats.getBubbleTierMaterial(1));
+    addWarmMesh(warmSphereGeo, mats.getBubbleTierMaterial(2));
+    addWarmMesh(warmSphereGeo, mats.getBubbleTierMaterial(3));
+    addWarmMesh(warmTorusGeo, warmExtraMat);
+
+    const warmCulledChildren: {
+      readonly obj: Object3D;
+      readonly frustumCulled: boolean;
+    }[] = [];
+    const warmEntities: PooledEntityEntry[] = [];
+    const stageWarmEntity = (
+      pool: Map<number, PooledEntityEntry>,
+      id: number,
+      modelId: ModelId,
+    ): PooledEntityEntry => {
+      const entry = this.acquirePoolEntry(pool, id, modelId);
+      entry.instance.root.position.set(0, -50, 0);
+      entry.instance.root.scale.setScalar(0.0001);
+      entry.instance.root.visible = true;
+      entry.instance.root.traverse((child) => {
+        warmCulledChildren.push({
+          obj: child,
+          frustumCulled: child.frustumCulled,
+        });
+        child.frustumCulled = false;
+      });
+      warmEntities.push(entry);
+      return entry;
+    };
+
+    stageWarmEntity(this.inkTrapPool, -1, "ink_trap");
+    const warmPearl = stageWarmEntity(this.drifterPool, -2, "drifter_pearl");
+    const decal = warmPearl.instance.root.getObjectByName("pearl_decal");
+    if (decal instanceof Mesh) {
+      decal.material = this.getPearlLetterMaterial("P");
+    }
+    stageWarmEntity(this.drifterPool, -3, "drifter_freeze");
+    stageWarmEntity(this.drifterPool, -4, "drifter_invis");
+
+    backend.warmUp();
+
+    for (const { inst, visible } of restoreInstanced) {
+      inst.count = 0;
+      inst.visible = visible;
+    }
+    for (const saved of savedObjects) {
+      saved.obj.position.set(saved.px, saved.py, saved.pz);
+      saved.obj.scale.set(saved.sx, saved.sy, saved.sz);
+      saved.obj.frustumCulled = saved.frustumCulled;
+      saved.obj.visible = saved.visible;
+    }
+    for (const mesh of this.warmUpMeshes) {
+      mesh.visible = false;
+    }
+    for (const child of warmCulledChildren) {
+      child.obj.frustumCulled = child.frustumCulled;
+    }
+    for (const entry of warmEntities) {
+      entry.instance.root.scale.setScalar(1);
+    }
+    this.pruneUnusedPool(this.inkTrapPool, new Set());
+    this.pruneUnusedPool(this.drifterPool, new Set());
+  }
+
   private syncArcadeVfx(plan: ModernScenePlan): void {
     const scene = this.scene;
     if (scene === null) {
@@ -3400,28 +3749,7 @@ export class ModernRenderer implements Renderer {
     const bursts = plan.captureFlashes.filter((f) => f.kind === "white_burst");
     const scorches = plan.captureFlashes.filter((f) => f.kind === "scorch");
 
-    if (rings.length > 0 && this.captureRingGeo === null) {
-      this.captureRingGeo = new PlaneGeometry(1.1, 1.1);
-      this.captureRingGeo.rotateX(-Math.PI / 2);
-    }
-    while (
-      this.captureRingPool.length <
-        Math.min(rings.length, MAX_CAPTURE_FLASH_POOL) &&
-      this.captureRingGeo !== null
-    ) {
-      const mat = new MeshBasicMaterial({
-        color: "#ffffff",
-        transparent: true,
-        opacity: 1,
-        depthWrite: false,
-      });
-      mat.map = this.impactTextures.ring;
-      mat.blending = AdditiveBlending;
-      const mesh = new Mesh(this.captureRingGeo, mat);
-      mesh.name = "vfx_capture_ring";
-      scene.add(mesh);
-      this.captureRingPool.push(mesh);
-    }
+    this.ensureCaptureRingPool(Math.min(rings.length, MAX_CAPTURE_FLASH_POOL));
     for (let i = 0; i < this.captureRingPool.length; i += 1) {
       const mesh = this.captureRingPool[i];
       const spec = rings[i];
@@ -3439,27 +3767,7 @@ export class ModernRenderer implements Renderer {
       }
     }
 
-    if (scorches.length > 0 && this.scorchGeo === null) {
-      this.scorchGeo = new PlaneGeometry(2, 2);
-      this.scorchGeo.rotateX(-Math.PI / 2);
-    }
-    while (
-      this.scorchPool.length <
-        Math.min(scorches.length, MAX_CAPTURE_FLASH_POOL) &&
-      this.scorchGeo !== null
-    ) {
-      const mat = new MeshBasicMaterial({
-        color: "#FF6A1A",
-        transparent: true,
-        opacity: 0.65,
-        depthWrite: false,
-      });
-      mat.map = this.impactTextures.scorch;
-      const mesh = new Mesh(this.scorchGeo, mat);
-      mesh.name = "vfx_blast_scorch";
-      scene.add(mesh);
-      this.scorchPool.push(mesh);
-    }
+    this.ensureScorchPool(Math.min(scorches.length, MAX_CAPTURE_FLASH_POOL));
     for (let i = 0; i < this.scorchPool.length; i += 1) {
       const mesh = this.scorchPool[i];
       const spec = scorches[i];
@@ -3480,23 +3788,9 @@ export class ModernRenderer implements Renderer {
       }
     }
 
-    while (
-      this.captureBurstPool.length <
-      Math.min(bursts.length, MAX_CAPTURE_FLASH_POOL)
-    ) {
-      const sprite = new Sprite(
-        new SpriteMaterial({
-          map: this.impactTextures.star,
-          transparent: true,
-          depthTest: false,
-          depthWrite: false,
-        }),
-      );
-      sprite.name = "vfx_white_burst";
-      sprite.renderOrder = 2;
-      scene.add(sprite);
-      this.captureBurstPool.push(sprite);
-    }
+    this.ensureCaptureBurstPool(
+      Math.min(bursts.length, MAX_CAPTURE_FLASH_POOL),
+    );
     for (const [i, sprite] of this.captureBurstPool.entries()) {
       const spec = bursts[i];
       sprite.visible = spec !== undefined;
@@ -3510,20 +3804,9 @@ export class ModernRenderer implements Renderer {
       sprite.material.opacity = Math.min(1, spec.opacity * 2.2);
     }
 
-    while (
-      this.scorePopupSprites.length <
-      Math.min(plan.scorePopups.length, MAX_SCORE_POPUP_POOL)
-    ) {
-      const mat = new SpriteMaterial({
-        transparent: true,
-        depthTest: false,
-        depthWrite: false,
-      });
-      const sprite = new Sprite(mat);
-      sprite.name = "vfx_score_popup";
-      scene.add(sprite);
-      this.scorePopupSprites.push(sprite);
-    }
+    this.ensureScorePopupSprites(
+      Math.min(plan.scorePopups.length, MAX_SCORE_POPUP_POOL),
+    );
     const camPos = this.camera?.position;
     for (let i = 0; i < this.scorePopupSprites.length; i += 1) {
       const sprite = this.scorePopupSprites[i];
@@ -3571,17 +3854,22 @@ export class ModernRenderer implements Renderer {
     }
   }
 
-  private syncDynamicLights(plan: ModernScenePlan): void {
+  private syncDynamicLights(
+    plan: ModernScenePlan,
+    preset: ReturnType<typeof resolveQualityPreset>,
+  ): void {
     for (let i = 0; i < this.dynamicLights.length; i += 1) {
       const light = this.dynamicLights[i];
       const spec = plan.dynamicLights[i];
       if (light === undefined) continue;
-      if (spec === undefined) {
-        light.visible = false;
+      // Keep every in-budget PointLight visible at intensity 0 when unused so WebGPU's
+      // LightsNode cache key never changes mid-gameplay and triggers pipeline evictions.
+      const inBudget = i < preset.maxDynamicLights;
+      light.visible = inBudget;
+      if (!inBudget || spec === undefined) {
         light.intensity = 0;
         continue;
       }
-      light.visible = true;
       light.position.set(spec.x, spec.y, spec.z);
       light.color.set(spec.color);
       light.intensity = spec.intensity;
@@ -3609,6 +3897,15 @@ export class ModernRenderer implements Renderer {
       this.disposePoolEntry(entry);
     }
     this.drifterPool.clear();
+
+    for (const bucket of this.parkedEntries.values()) {
+      for (const entry of bucket) {
+        this.disposePoolEntry(entry);
+      }
+    }
+    this.parkedEntries.clear();
+
+    this.warmUpMeshes = [];
 
     for (const inst of this.tentaclePool) {
       inst.dispose();

@@ -119,7 +119,7 @@ export function createVoltJellyModel(
       () => boltMaterial,
     );
     body.add(bolt.mesh);
-    return { bolt, angle: (i / BOLT_COUNT) * Math.PI * 2 };
+    return { bolt, angle: (i / BOLT_COUNT) * Math.PI * 2, atRest: false };
   });
 
   let lastBellPhase = Number.NaN;
@@ -210,13 +210,18 @@ export function createVoltJellyModel(
         });
       }
 
-      bolts.forEach(({ bolt, angle }, i) => {
+      bolts.forEach((entry, i) => {
+        const { bolt, angle } = entry;
         // The bolts jump to a new place and length twice per cycle.
         const lit = glow > 0.05;
+        bolt.mesh.visible = lit;
+        if (!lit && entry.atRest) {
+          return;
+        }
+        entry.atRest = !lit;
         const step = lit ? Math.floor(pose.phase * 8 + i) % 8 : 0;
         const at = angle + step * 1.3;
         const length = glow * (0.42 + 0.12 * ((step * 3 + i) % 3));
-        bolt.mesh.visible = lit;
         bolt.bend((t, out) => {
           const zigzag = (Math.round(t * 5) % 2 === 0 ? 1 : -1) * 0.13 * glow;
           const reach = width * 0.86 + t * length;

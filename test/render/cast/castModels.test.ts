@@ -1,5 +1,6 @@
 import {
   Box3,
+  BoxGeometry,
   Mesh,
   MeshStandardMaterial,
   Vector3,
@@ -8,6 +9,11 @@ import {
   type Object3D,
 } from "three";
 import { describe, expect, it, vi } from "vitest";
+import {
+  computeVertexNormalsFast,
+  createTentacle,
+  createWeldedSphere,
+} from "../../../src/render/cast/castParts.js";
 import {
   BUBBLE_SHELL_RADIUS,
   createAmmoSpawnerModel,
@@ -374,5 +380,54 @@ describe("cast shading helpers", () => {
       gloss: 1,
     });
     expect(glint.type).toBe("MeshBasicMaterial");
+  });
+
+  it("matches Three.js computeVertexNormals on indexed meshes and falls back on non-indexed ones", () => {
+    const sphere = createWeldedSphere(16, 12);
+    const refSphere = sphere.clone();
+    refSphere.computeVertexNormals();
+    computeVertexNormalsFast(sphere);
+
+    const fastNorm = sphere.getAttribute("normal") as BufferAttribute;
+    const refNorm = refSphere.getAttribute("normal") as BufferAttribute;
+    expect(fastNorm.count).toBe(refNorm.count);
+    for (let i = 0; i < fastNorm.array.length; i += 1) {
+      expect(fastNorm.array[i]).toBeCloseTo(refNorm.array[i] ?? 0, 5);
+    }
+
+    const tentacle = createTentacle(
+      {
+        rootRadius: 0.2,
+        tipRadius: 0.05,
+        rootColor: "#ff0000",
+        tipColor: "#00ff00",
+        segments: 8,
+        sides: 6,
+      },
+      createPhongCastMaterial,
+    );
+    tentacle.bend((t, out) => {
+      out.set(t, Math.sin(t * Math.PI) * 0.4, Math.cos(t * Math.PI) * 0.2);
+    });
+    const refTentacle = tentacle.mesh.geometry.clone();
+    refTentacle.computeVertexNormals();
+    const tFast = tentacle.mesh.geometry.getAttribute(
+      "normal",
+    ) as BufferAttribute;
+    const tRef = refTentacle.getAttribute("normal") as BufferAttribute;
+    for (let i = 0; i < tFast.array.length; i += 1) {
+      expect(tFast.array[i]).toBeCloseTo(tRef.array[i] ?? 0, 5);
+    }
+
+    const nonIndexed = new BoxGeometry(1, 1, 1).toNonIndexed();
+    nonIndexed.deleteAttribute("normal");
+    computeVertexNormalsFast(nonIndexed);
+    expect(nonIndexed.getAttribute("normal")).toBeDefined();
+
+    sphere.dispose();
+    refSphere.dispose();
+    tentacle.mesh.geometry.dispose();
+    refTentacle.dispose();
+    nonIndexed.dispose();
   });
 });

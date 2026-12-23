@@ -898,5 +898,30 @@ describe("WebAudioSink and RetroSoundBank", () => {
       expect(oscillators()).toBe(0);
       sink.dispose();
     });
+
+    it("skips redundant musicFilter updates when freezeTimbre is unchanged", async () => {
+      const { fake, sink } = setup();
+      await sink.unlock();
+      const musicFilter = fake.getStats().filters[0];
+      if (musicFilter === undefined) {
+        throw new Error("Expected musicFilter");
+      }
+      const initialCount = musicFilter.freqValues.length;
+
+      sink.sync({ ...READY, phase: "playing", freezeActive: false }, []);
+      sink.sync({ ...READY, phase: "playing", freezeActive: false }, []);
+      expect(musicFilter.freqValues).toHaveLength(initialCount + 1);
+      expect(musicFilter.type).toBe("lowpass");
+
+      sink.sync({ ...READY, phase: "playing", freezeActive: true }, []);
+      sink.sync({ ...READY, phase: "playing", freezeActive: true }, []);
+      expect(musicFilter.freqValues).toHaveLength(initialCount + 2);
+      expect(musicFilter.type).toBe("highpass");
+
+      sink.sync({ ...READY, phase: "playing", freezeActive: false }, []);
+      expect(musicFilter.freqValues).toHaveLength(initialCount + 3);
+      expect(musicFilter.type).toBe("lowpass");
+      sink.dispose();
+    });
   });
 });

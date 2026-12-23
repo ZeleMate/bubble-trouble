@@ -105,6 +105,7 @@ export class WebAudioSink implements AudioSink {
   private paused = false;
   private hidden = false;
   private lastDucked = false;
+  private lastFreezeTimbre: boolean | null = null;
   private musicState: PlannedMusicState = {
     active: false,
     track: "act1",
@@ -319,6 +320,7 @@ export class WebAudioSink implements AudioSink {
       musicGain.disconnect();
       compressor.disconnect();
       masterGain.disconnect();
+      this.lastFreezeTimbre = null;
       void ctx.close().catch(() => undefined);
     }
   }
@@ -513,6 +515,10 @@ export class WebAudioSink implements AudioSink {
   }
 
   private applyFreezeFilter(graph: AudioGraph, freezeTimbre: boolean): void {
+    if (this.lastFreezeTimbre === freezeTimbre) {
+      return;
+    }
+    this.lastFreezeTimbre = freezeTimbre;
     const now = graph.ctx.currentTime;
     if (freezeTimbre) {
       graph.musicFilter.type = "highpass";
