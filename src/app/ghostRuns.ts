@@ -15,6 +15,7 @@ import type { StorageLike } from "./hudState.js";
 import { LevelNotes } from "./levelNotes.js";
 
 export const GHOSTS_STORAGE_KEY = "tide_poppers_ghosts_v1";
+export const AGENT_GHOSTS_STORAGE_KEY = "tide_poppers_agent_ghosts_v1";
 
 /** One point of the way is kept every so many Ticks. */
 const SAMPLE_TICKS = 4;
@@ -71,11 +72,11 @@ const storedGhostsSchema = z.object({
 });
 
 /** The rules version changes with every Level, so an old ghost never swims through walls. */
-function readBestRuns(storage: StorageLike | null): BestRuns {
+function readBestRuns(storage: StorageLike | null, key: string): BestRuns {
   const best = new Map<string, BestRun>();
   try {
     const parsed = storedGhostsSchema.safeParse(
-      JSON.parse(storage?.getItem(GHOSTS_STORAGE_KEY) ?? "null"),
+      JSON.parse(storage?.getItem(key) ?? "null"),
     );
     for (const [levelId, run] of Object.entries(parsed.data?.levels ?? {})) {
       if (run !== null) {
@@ -92,10 +93,11 @@ function writeBestRuns(
   best: BestRuns,
   playedLevelId: string,
   storage: StorageLike | null,
+  key: string,
 ): void {
   try {
     storage?.setItem(
-      GHOSTS_STORAGE_KEY,
+      key,
       JSON.stringify({
         rulesVersion: SIM_RULES_VERSION,
         levels: Object.fromEntries(withoutOldReefs(best, playedLevelId)),
@@ -163,7 +165,7 @@ class GhostSwim {
     );
   }
 
-  at(ticks: number): Omit<GhostPip, "opacity"> | null {
+  at(ticks: number): Omit<GhostPip, "opacity" | "byAgent"> | null {
     const position = Math.max(0, ticks) / SAMPLE_TICKS;
     const i = Math.min(Math.floor(position), this.points.length - 1);
     const from = this.points[i];
@@ -193,8 +195,9 @@ class GhostSwim {
 }
 
 /**
- * Keeps the player's fastest clear of each Level and lets it swim along as a ghost. It only
- * watches the Run. A Level counts only if the player drove all of it.
+ * Keeps the fastest clears of one driver, the player or the Agent, and lets one of them swim
+ * along as a ghost. It only watches the Run. A Level counts only if that driver drove all
+ * of it.
  */
 export class GhostRuns {
   private best: BestRuns;
@@ -205,17 +208,20 @@ export class GhostRuns {
     result: null,
   }));
 
-  constructor(private readonly storage: StorageLike | null) {
-    this.best = readBestRuns(storage);
+  constructor(
+    private readonly storage: StorageLike | null,
+    private readonly key = GHOSTS_STORAGE_KEY,
+  ) {
+    this.best = readBestRuns(storage, key);
   }
 
-  /** Watch one Tick. `byPlayer` is false while an Agent or a Replay drives it. */
+  /** Watch one Tick. `byDriver` is false while somebody else drives it. */
   observe(
     before: Readonly<RunState>,
     { state, events }: StepResult,
-    byPlayer: boolean,
+    byDriver: boolean,
   ): void {
-    const { playerOnly, notes: run } = this.levels.step(before, byPlayer);
+    const { counts, notes: run } = this.levels.step(before, byDriver);
     if (before.phase !== "playing" && before.phase !== "player_dying") {
       return;
     }
@@ -229,26 +235,27 @@ export class GhostRuns {
       }
     }
     run.ticks += 1;
-    if (cleared && playerOnly) {
+    if (cleared && counts) {
       this.finish(before.levelId, run);
     }
   }
 
-  /** The ghost at this moment, or null when there is nobody to race. */
+  /** The ghost of an opponent at this moment, or null when there is nobody to race. */
   ghostAt(
     state: Readonly<RunState>,
     alpha: number,
-    byPlayer: boolean,
-  ): GhostPip | null {
+    byDriver: boolean,
+    opponent: GhostRuns = this,
+  ): Omit<GhostPip, "byAgent"> | null {
     const level = this.levels.at(state);
     if (
-      !byPlayer ||
-      level?.playerOnly !== true ||
+      !byDriver ||
+      level?.counts !== true ||
       (state.phase !== "playing" && state.phase !== "player_dying")
     ) {
       return null;
     }
-    const best = this.best.get(state.levelId);
+    const best = opponent.best.get(state.levelId);
     if (best === undefined) {
       return null;
     }
@@ -268,10 +275,10 @@ export class GhostRuns {
     return opacity > 0 ? { ...place, opacity } : null;
   }
 
-  /** The times of the current Level, or null if an Agent or a Replay drives it. */
-  timeOf(state: Readonly<RunState>, byPlayer: boolean): LevelTime | null {
+  /** The times of the current Level, or null if somebody else drives it. */
+  timeOf(state: Readonly<RunState>, byDriver: boolean): LevelTime | null {
     const level = this.levels.at(state);
-    if (!byPlayer || level?.playerOnly === false) {
+    if (!byDriver || level?.counts === false) {
       return null;
     }
     return (
@@ -282,14 +289,14 @@ export class GhostRuns {
     );
   }
 
-  /** The player's fastest clear of a Level. */
+  /** The fastest clear of a Level. */
   bestTicksOf(levelId: string): number | null {
     return this.best.get(levelId)?.ticks ?? null;
   }
 
   private finish(levelId: string, run: LevelRun): void {
     // Another tab may have saved some since.
-    this.best = fasterOf(this.best, readBestRuns(this.storage));
+    this.best = fasterOf(this.best, readBestRuns(this.storage, this.key));
     const bestTicks = this.best.get(levelId)?.ticks ?? null;
     run.result = { ticks: run.ticks, bestTicks };
     if (run.ticks > MAX_GHOST_TICKS || run.ticks >= (bestTicks ?? Infinity)) {
@@ -299,6 +306,6 @@ export class GhostRuns {
       ticks: run.ticks,
       path: encodePath(run.points),
     });
-    writeBestRuns(this.best, levelId, this.storage);
+    writeBestRuns(this.best, levelId, this.storage, this.key);
   }
 }

@@ -48,9 +48,11 @@ They are a reaction, never a rule ([ADR 0012](../decisions/0012-living-reef-and-
 
 ### Ghost and best time (`src/app/ghostRuns.ts`)
 
-The host keeps the player's fastest clear of each **Level**, counted from the end of `ready`. The banner names the best time when a **Level** starts and compares with it when the **Level** ends. The next time, a **Ghost** swims the same way beside **Pip**: blue light in Modern (`ghostGeometry.ts`), **Pip**'s own sprites at half strength in Retro. It makes room when it comes within a tile of **Pip**, and fades when its clear is over. The Settings can switch it off.
+The host keeps the player's fastest clear of each **Level**, counted from the end of `ready`. The banner names the best time when a **Level** starts and compares with it when the **Level** ends. The next time, a **Ghost** swims the same way beside **Pip**: blue light in Modern (`ghostGeometry.ts`), **Pip**'s own sprites at half strength in Retro. It makes room when it comes within a tile of **Pip**, and fades when its clear is over.
 
 The host passes it on as `RenderFrame.ghost`, so the simulation knows nothing of it. The rules for who counts are those of the **Medals**: no **Agent Run**, no **Replay**. One position every `4` **Ticks** is kept in `localStorage` (`tide_poppers_ghosts_v1`), about `4 KB` for a minute (a clear slower than `5` minutes is not kept), and checked with a schema when read back. A new `rulesVersion` drops all ghosts, because the walls may have moved.
+
+The host keeps the fastest clears of the **Agent** in the same way, apart from the player's (`tide_poppers_agent_ghosts_v1`), so a player can race the **Agent**. Its **Ghost** is green in Modern, and has a green ring in Retro. The Settings choose the opponent: **My best**, **Agent** or **Off**. If the chosen one has not cleared the **Level**, the other one swims along. The banner names the **Agent**'s time too, and says when it is beaten. Times are counted in **Ticks**, so in Tactical pacing the **Agent** has all the time it wants to think. A **Level** counts for the **Agent** only if it drove all of it.
 
 ### Level Board (`src/app/levelBoard.ts`, `src/app/shell/levelBoardView.ts`)
 

@@ -3143,6 +3143,7 @@ export class ModernRenderer implements Renderer {
       ghost.opacity,
       suppressMotion ? 0 : ghost.moving ? 0.1 : 0.03,
       this.ghostSwimPhase,
+      ghost.byAgent,
     );
   }
 
