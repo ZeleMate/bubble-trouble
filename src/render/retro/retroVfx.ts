@@ -4,10 +4,10 @@ import { createPixelBuffer } from "./pixelSurface.js";
 import {
   HUD_EDGE_COLOR,
   HUD_RAINBOW_COLORS,
+  asHudDigit,
   getHudGlyphBuffer,
-  type HudGlyphChar,
   type HudTiltSlot,
-} from "./retroHud.js";
+} from "./hud/markerGlyphs.js";
 import { RETRO_TILE_SIZE, type PixelBuffer } from "./spriteManifest.js";
 import { SCATTER_STAR_COLORS } from "../reactions.js";
 import { clampByte } from "../scalar.js";
@@ -750,7 +750,7 @@ export function getPanicBadgeBuffer(): PixelBuffer {
 }
 
 /**
- * Plan black-outlined multi-colored compact floating score pop-up glyphs using retroHud's rasterizer.
+ * Plan black-outlined multi-colored compact floating score pop-up glyphs in the lettering of the HUD.
  */
 export function planScorePopupGlyphs(
   points: number,
@@ -763,9 +763,7 @@ export function planScorePopupGlyphs(
   const result: PlannedScorePopupGlyph[] = [];
 
   for (let i = 0; i < text.length; i += 1) {
-    const ch = text[i] ?? "0";
-    const digit: HudGlyphChar =
-      ch >= "0" && ch <= "9" ? (ch as HudGlyphChar) : "0";
+    const digit = asHudDigit(text[i] ?? "0");
     const tilt: HudTiltSlot = i % 2 === 0 ? -1 : 1;
     const color =
       HUD_RAINBOW_COLORS[

@@ -31,6 +31,7 @@ import {
   type RetroVfxState,
 } from "./retroEffects.js";
 import { BufferCanvases } from "./bufferCanvases.js";
+import { getKrakenHealthBar } from "./hud/hudIcons.js";
 import {
   HUD_DIVIDER_Y,
   LOGICAL_CANVAS_HEIGHT,
@@ -48,7 +49,6 @@ import {
   HUD_DIVIDER_LOWER_GLOW,
   HUD_DIVIDER_UPPER_GLOW,
   HUD_SCRIM_COLOR,
-  getKrakenHealthBar,
   planRetroHud,
 } from "./retroHud.js";
 import {
