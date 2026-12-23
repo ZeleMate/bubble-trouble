@@ -6,6 +6,7 @@ import {
   MAX_CONSECUTIVE_AGENT_FAILURES,
   MAX_SESSION_USD,
   PINNED_AGENT_MODELS,
+  positiveIntOr,
   resolveReasoningEffort,
   type AgentPlanRequest,
   type PinnedAgentModel,
@@ -122,16 +123,6 @@ function resolveSessionCapUsd(explicit?: number): number {
   return MAX_SESSION_USD;
 }
 
-function resolvePositiveInt(
-  value: number | undefined,
-  fallback: number,
-): number {
-  if (value === undefined || !Number.isFinite(value) || value <= 0) {
-    return fallback;
-  }
-  return Math.max(1, Math.round(value));
-}
-
 /** Check everything about a plan request that needs no key and no money. */
 async function readPlanRequest(
   req: IncomingMessage,
@@ -201,28 +192,28 @@ export function createAgentProxy(
 ): AgentProxyController {
   const nowMs = options.nowMs ?? Date.now;
   const onLog = options.onLog ?? defaultLog;
-  const maxRequestBytes = resolvePositiveInt(
+  const maxRequestBytes = positiveIntOr(
     options.maxRequestBytes,
     MAX_PROXY_REQUEST_BYTES,
   );
-  const keyCacheTtlMs = resolvePositiveInt(
+  const keyCacheTtlMs = positiveIntOr(
     options.keyCacheTtlMs,
     DEFAULT_KEY_CACHE_TTL_MS,
   );
   const openRouter = new OpenRouterClient({
     fetchImpl: options.fetchImpl ?? defaultProxyFetch,
-    requestTimeoutMs: resolvePositiveInt(
+    requestTimeoutMs: positiveIntOr(
       options.requestTimeoutMs,
       DEFAULT_REQUEST_TIMEOUT_MS,
     ),
   });
   const ledger = new SpendLedger(resolveSessionCapUsd(options.sessionCapUsd));
   const breaker = new CircuitBreaker({
-    maxFailures: resolvePositiveInt(
+    maxFailures: positiveIntOr(
       options.maxConsecutiveFailures,
       MAX_CONSECUTIVE_AGENT_FAILURES,
     ),
-    cooldownMs: resolvePositiveInt(
+    cooldownMs: positiveIntOr(
       options.circuitBreakerCooldownMs,
       DEFAULT_CIRCUIT_BREAKER_COOLDOWN_MS,
     ),

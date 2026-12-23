@@ -5,3 +5,4 @@ export * from "./agentTransport.js";
 export * from "./agentRunAdapter.js";
 export * from "./keyboardController.js";
 export * from "./replayController.js";
+export * from "./positiveInt.js";
