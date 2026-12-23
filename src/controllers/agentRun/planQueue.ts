@@ -63,14 +63,17 @@ export class PlanQueue {
     else this.play(queued);
   }
 
+  /** Go on to the waiting Plan if the current one is over. True when that happened. */
+  advance(): boolean {
+    if (this.isPlaying || this.next === null) return false;
+    this.play(this.next);
+    this.next = null;
+    return true;
+  }
+
   /** The Intent for this Tick, or null when there is no Plan left to play. */
   take(): TakenIntent | null {
-    let isNewAction = false;
-    if (!this.isPlaying && this.next !== null) {
-      this.play(this.next);
-      this.next = null;
-      isNewAction = true;
-    }
+    let isNewAction = this.advance();
     const entry = this.current?.intents[this.cursor];
     if (entry === undefined) return null;
 

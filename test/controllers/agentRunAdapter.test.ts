@@ -1297,4 +1297,81 @@ describe("AgentRunAdapter", () => {
     adapter.resume();
     expect(adapter.getTelemetry().status).toBe("halted");
   });
+
+  it("plays only the waiting Plan when Step is pressed between two Plans", async () => {
+    const state = createInitialRunState(ACT1_CLASSIC_LEVELS, {
+      mode: "classic",
+      seed: 1,
+      rulesOverrides: { readyTicks: 0 },
+    });
+    const transport = new MockAgentTransport({
+      responses: ["first", "second", "third"].map((thought) => ({
+        thought,
+        actions: [{ action: "wait", dir: "none", amount: 3 }],
+      })),
+    });
+    const adapter = new AgentRunAdapter({ transport, pacing: "arcade_live" });
+    adapter.start(state);
+    adapter.pollIntent(state, 0);
+    await adapter.waitForPendingDecision();
+    // The first poll of the first Plan asks for the second one.
+    adapter.pollIntent(state, 1);
+    await adapter.waitForPendingDecision();
+    adapter.pollIntent(state, 2);
+    adapter.pollIntent(state, 3);
+    expect(adapter.getTelemetry().thought).toBe("first");
+    adapter.pause();
+
+    adapter.stepDecision();
+    for (let tick = 4; tick < 7; tick += 1) {
+      expect(adapter.pollIntent(state, tick).kind).toBe("intent");
+      await adapter.waitForPendingDecision();
+    }
+    expect(adapter.getTelemetry().thought).toBe("second");
+    expect(adapter.pollIntent(state, 7).kind).toBe("waiting");
+    expect(adapter.getTelemetry().status).toBe("paused");
+    expect(transport.requests).toHaveLength(2);
+  });
+
+  it("keeps a fatal halt when a cancelled request later goes over the budget", async () => {
+    const state = createInitialRunState(ACT1_CLASSIC_LEVELS, {
+      mode: "classic",
+      seed: 1,
+      rulesOverrides: { readyTicks: 0 },
+    });
+    const answers: ((result: AgentPlanResult) => void)[] = [];
+    const adapter = new AgentRunAdapter({
+      transport: {
+        requestPlan: () =>
+          new Promise((resolve) => {
+            answers.push(resolve);
+          }),
+      },
+      maxRunUsd: 0.1,
+    });
+    adapter.start(state);
+    adapter.pollIntent(state, 0);
+    const cancelled = adapter.waitForPendingDecision();
+    adapter.pause();
+    adapter.resume();
+    adapter.pollIntent(state, 1);
+    const refused = adapter.waitForPendingDecision();
+    answers[1]?.({ ok: false, retryable: false, reason: "Key rejected." });
+    await refused;
+    answers[0]?.({
+      ok: false,
+      retryable: true,
+      reason: "aborted",
+      costUsd: 0.2,
+    });
+    await cancelled;
+
+    adapter.setMaxRunUsd(0.5);
+    adapter.resume();
+    expect(adapter.getTelemetry()).toMatchObject({
+      status: "halted",
+      haltReason: "Key rejected.",
+      spentUsd: 0.2,
+    });
+  });
 });

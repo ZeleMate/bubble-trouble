@@ -200,6 +200,7 @@ export class AgentRunAdapter implements InputController {
   /** Play one Decision, or what is left of the current one, and then pause. */
   stepDecision(): void {
     if (this.stopped || !this.liftBudgetHalt()) return;
+    this.plans.advance();
     if (this.plans.isPlaying) {
       this.cancelInFlight();
       this.singleStep = "playing";
@@ -461,6 +462,11 @@ export class AgentRunAdapter implements InputController {
   }
 
   private haltRun(halt: "budget" | "fatal", reason: string): void {
+    if (this.halt === "fatal") {
+      // The first reason is the one to show, but the cost may be new.
+      this.emitTelemetry();
+      return;
+    }
     this.cancelInFlight();
     this.halt = halt;
     this.showHalt(reason);
