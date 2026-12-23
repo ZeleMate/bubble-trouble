@@ -362,18 +362,23 @@ export function createModernCastMaterialFactory(
       } else if (modelId === "abyssal_kraken" && !vertexColors) {
         mat.userData.volcanicMap = true;
       }
+      if (modelId === "abyssal_kraken" && !isGoldTrim) {
+        mat.userData.krakenHide = true;
+      }
       return mat;
     }
 
     if (surface.role === "spine") {
       const isUrchin = modelId === "drift_urchin";
-      return new MeshStandardMaterial({
+      const mat = new MeshStandardMaterial({
         color: baseColor,
         vertexColors,
         roughness: isUrchin ? 0.24 : 0.3,
         metalness: isUrchin ? 0.14 : 0.24,
         ...(isUrchin ? { emissive: "#7c1248", emissiveIntensity: 0.34 } : {}),
       });
+      mat.userData.krakenHide = modelId === "abyssal_kraken";
+      return mat;
     }
 
     // Default: "skin" or "bubble"

@@ -2,6 +2,7 @@ import {
   Color,
   DataTexture,
   FrontSide,
+  MeshStandardMaterial,
   Vector2,
   Vector3,
   Vector4,
@@ -10,6 +11,7 @@ import {
   instanceIndex,
   diffuseColor,
   materialColor,
+  materialEmissive,
   normalGeometry,
   normalView,
   normalWorld,
@@ -493,6 +495,32 @@ describe("createSharedTslMaterials stone, reef and effects", () => {
     expect(g).toBeGreaterThan(0.1);
     expect([r, b]).toEqual([0, 0]);
     expect(lightAt([2, 1, 1])).toEqual([0, 0, 0]);
+    materials.dispose();
+  });
+
+  it("lights the outline of the Kraken, but not its middle", () => {
+    const materials = createSharedTslMaterials(PALETTE, HIGH);
+    const source = new MeshStandardMaterial({
+      color: "#2a1826",
+      roughness: 0.3,
+    });
+    const hide = materials.createKrakenHide(source);
+    expect(hide.color.getHexString()).toBe("2a1826");
+    expect(hide.roughness).toBe(0.3);
+    const lightOf = (node: unknown, view: readonly number[]): number =>
+      Math.max(
+        ...(evaluate(
+          node,
+          new Map<unknown, Value>([
+            [materialEmissive, [0, 0, 0]],
+            [normalView, [0, 0, 1]],
+            [normalWorld, [0, 1, 0]],
+            [positionViewDirection, view],
+          ]),
+        ) as readonly number[]),
+      );
+    expect(lightOf(hide.emissiveNode, [0, 0, 1])).toBe(0);
+    expect(lightOf(hide.emissiveNode, [1, 0, 0])).toBeGreaterThan(0.5);
     materials.dispose();
   });
 

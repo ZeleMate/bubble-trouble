@@ -382,7 +382,23 @@ export function planKrakenCastPose(
   suppressMotion: boolean,
 ): Partial<CastPose> {
   const t = boss.animPhase;
-  const phaseGlow = boss.phase === 1 ? 0.56 : boss.phase === 2 ? 0.8 : 1.0;
+  if (boss.fallSec !== null) {
+    // Eyes wide open, arms up in the air, and then the light goes out.
+    return {
+      heading: 0,
+      phase: (t * 1.6) % 1,
+      amplitude: 1.7,
+      glow: 1,
+      lid: 0.25 + 0.75 * boss.presence,
+      lidTilt: 0.5,
+      gazeY: 0.6,
+      mouth: 1,
+      raise: 1,
+      squash: -0.08 * boss.presence,
+      scale: 1,
+    };
+  }
+  const phaseGlow = boss.phase === 1 ? 0.52 : boss.phase === 2 ? 0.76 : 1.0;
   const phaseAmp = boss.phase === 1 ? 0.85 : boss.phase === 2 ? 1.0 : 1.15;
   const phaseLid = boss.phase === 1 ? 0.62 : boss.phase === 2 ? 0.76 : 0.9;
   const phaseTilt = boss.phase === 1 ? -0.18 : boss.phase === 2 ? -0.3 : -0.42;

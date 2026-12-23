@@ -134,6 +134,7 @@ import {
   type PlannedColumn3d,
   aimGodRay,
 } from "./environmentPlanner.js";
+import { planKrakenFall, planLoosePlate } from "./bossDrama.js";
 import type { ParticleShape } from "./burstPlanner.js";
 import {
   createImpactStarTexture,
@@ -324,10 +325,16 @@ interface PipRigRefs {
 }
 
 interface BossRigRefs {
-  readonly volcanicMaterials: readonly MeshStandardMaterial[];
+  readonly volcanicMaterials: readonly (
+    MeshStandardMaterial | MeshStandardNodeMaterial
+  )[];
   readonly bronzeMaterials: readonly MeshStandardMaterial[];
   readonly plateCrackMaterials: readonly MeshStandardMaterial[];
-  readonly armorPlates: readonly (Object3D | undefined)[];
+  readonly armorPlates: readonly {
+    readonly object: Object3D;
+    readonly home: Vector3;
+    readonly turn: number;
+  }[];
   readonly crownGem: Mesh | null;
   appliedBronze: boolean | null;
   appliedVolcanic: boolean | null;
@@ -3275,7 +3282,9 @@ export class ModernRenderer implements Renderer {
         this.scene.add(inst.root);
         this.bossInstance = inst;
 
-        const volcanicSet = new Set<MeshStandardMaterial>();
+        const volcanicSet = new Set<
+          MeshStandardMaterial | MeshStandardNodeMaterial
+        >();
         const bronzeSet = new Set<MeshStandardMaterial>();
         const plateCrackSet = new Set<MeshStandardMaterial>();
         const krakenMantleClone =
@@ -3283,6 +3292,8 @@ export class ModernRenderer implements Renderer {
             ? this.materials.krakenVolcanicMantle.clone()
             : null;
         const detachedBossMats = new Set<Material>();
+        const hides = new Map<Material, MeshStandardNodeMaterial>();
+        const worn = new Set<Material>();
         inst.root.traverse((obj) => {
           if (!(obj instanceof Mesh)) {
             return;
@@ -3297,6 +3308,23 @@ export class ModernRenderer implements Renderer {
               }
             }
             obj.material = krakenMantleClone;
+            worn.add(krakenMantleClone);
+            return;
+          }
+          const plain: unknown = obj.material;
+          if (
+            plain instanceof MeshStandardMaterial &&
+            plain.userData.krakenHide === true &&
+            this.materials !== null
+          ) {
+            const hide =
+              hides.get(plain) ?? this.materials.createKrakenHide(plain);
+            hides.set(plain, hide);
+            detachedBossMats.add(plain);
+            obj.material = hide;
+            if (obj.userData.volcanicMap === true) {
+              volcanicSet.add(hide);
+            }
             return;
           }
           if (obj.material instanceof MeshStandardMaterial) {
@@ -3314,17 +3342,28 @@ export class ModernRenderer implements Renderer {
         for (const m of detachedBossMats) {
           m.dispose();
         }
-        if (krakenMantleClone !== null && detachedBossMats.size === 0) {
-          krakenMantleClone.dispose();
+        if (worn.size === 0) {
+          krakenMantleClone?.dispose();
         }
         const gemObj = inst.root.getObjectByName("kraken_crown_gem");
         this.bossRefs = {
           volcanicMaterials: [...volcanicSet],
           bronzeMaterials: [...bronzeSet],
           plateCrackMaterials: [...plateCrackSet],
-          armorPlates: [1, 2, 3].map((i) =>
-            inst.root.getObjectByName(`armor_plate_${String(i)}`),
-          ),
+          armorPlates: [1, 2, 3].flatMap((i) => {
+            const object = inst.root.getObjectByName(
+              `armor_plate_${String(i)}`,
+            );
+            return object === undefined
+              ? []
+              : [
+                  {
+                    object,
+                    home: object.position.clone(),
+                    turn: object.rotation.z,
+                  },
+                ];
+          }),
           crownGem: gemObj instanceof Mesh ? gemObj : null,
           appliedBronze: null,
           appliedVolcanic: null,
@@ -3339,8 +3378,11 @@ export class ModernRenderer implements Renderer {
         const { root, subGroups, castModel } = this.bossInstance;
         const refs = this.bossRefs;
         root.visible = true;
-        root.position.set(b.x, b.y, b.z);
+        const fall = planKrakenFall(b.fallSec ?? 0);
+        root.position.set(b.x + fall.x, b.y + fall.y, b.z);
         root.rotation.y = Math.sin(b.animPhase * 1.4) * 0.08;
+        root.rotation.z = fall.tilt;
+        this.materials?.setKrakenHeat(b.heat);
 
         if (castModel !== undefined) {
           castModel.pose(
@@ -3374,11 +3416,23 @@ export class ModernRenderer implements Renderer {
         }
 
         if (refs !== null) {
-          for (let i = 0; i < 3; i += 1) {
-            const plate = refs.armorPlates[i];
-            if (plate !== undefined) {
-              plate.visible = i + 1 <= b.hp;
-            }
+          for (const [
+            i,
+            { object, home, turn },
+          ] of refs.armorPlates.entries()) {
+            const loose =
+              b.loosePlate?.index === i
+                ? planLoosePlate(b.loosePlate.ageSec)
+                : null;
+            object.visible = i < b.hp || loose !== null;
+            const out = 1 + (loose?.out ?? 0) / Math.max(0.1, home.length());
+            object.position.set(
+              home.x * out,
+              home.y + (loose?.up ?? 0),
+              home.z * out,
+            );
+            object.rotation.z = turn + (loose?.turn ?? 0);
+            object.scale.setScalar(loose?.scale ?? 1);
           }
           for (const mat of refs.volcanicMaterials) {
             mat.emissiveIntensity = b.hurtFlash
@@ -3420,7 +3474,7 @@ export class ModernRenderer implements Renderer {
             this.bossShieldModel.pose({
               heading: 0,
               phase: plan.suppressMotion ? 0 : (plan.elapsedSec * 0.45) % 1,
-              scale: 0.96 + b.shieldPulse * 0.08,
+              scale: b.shieldScale,
             });
           }
         }

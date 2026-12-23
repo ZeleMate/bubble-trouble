@@ -173,6 +173,8 @@ function createFakeMaterials(): {
     setStoneGlow: (texels) => {
       glow.peak = Math.max(...texels);
     },
+    createKrakenHide: () => krakenVolcanicMantle,
+    setKrakenHeat: () => undefined,
     setFloorMirror: (texels) => {
       mirror.peak = Math.max(...texels);
     },
@@ -553,7 +555,7 @@ describe("Modern 3D VFX planner and ModernRenderer", () => {
       DEFAULT_RENDERER_OPTIONS,
       false,
     );
-    expect(defeatedPlan.boss).toBeNull();
+    expect(defeatedPlan.boss?.fallSec).toBe(0);
     expect(defeatedPlan.ammoSpawners).toEqual([]);
     expect(highPlan.floorTelegraphs.length).toBeGreaterThan(4);
     expect(highPlan.particles.length).toBeGreaterThan(10);
@@ -945,9 +947,25 @@ describe("Modern 3D VFX planner and ModernRenderer", () => {
         prevState: bossPlaying,
         currState: clearedBossState,
         alpha: 0.5,
-        events: [],
+        events: [
+          {
+            type: "bossDamaged",
+            tick: 21,
+            hpRemaining: 0,
+            source: "ricochet_bubble",
+            x: 7,
+            y: 5,
+          },
+          { type: "bossDefeated", tick: 21, score: 50000 },
+        ],
       });
       expect(fakeBackend.calls.render).toBe(3);
+      // Only the plate that has just broken off is still there.
+      const platesShown = [1, 2, 3].map(
+        (i) =>
+          captured.scene?.getObjectByName(`armor_plate_${String(i)}`)?.visible,
+      );
+      expect(platesShown).toEqual([true, false, false]);
 
       // Re-render Classic theme after Showcase theme + spawn new sliding bubble replacing an ID's modelId
       const classicReenter: RunState = {

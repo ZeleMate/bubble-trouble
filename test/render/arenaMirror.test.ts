@@ -140,7 +140,7 @@ describe("planMirroredBodies", () => {
     const at = { x: 0, z: 0 };
     const parts = {
       drifters: [{ modelId: "drifter_pearl", ...at } as PlannedDrifter3d],
-      boss: at as PlannedBoss3d,
+      boss: { ...at, presence: 1 } as PlannedBoss3d,
       inkTraps: [at as PlannedInkTrap3d],
       tentacles: [at as PlannedTentacle3d],
     };
