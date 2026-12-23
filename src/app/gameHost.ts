@@ -204,6 +204,8 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
   let highScore = readHighScore(env.storage);
   let paused = false;
   let titleScreenVisible = config.initialScreen === "title";
+  /** The controller had no Intent for the last Tick, for example at the end of a Replay. */
+  let isRunWaiting = false;
   let hitStopRemainingFrames = 0;
   let shotPlayer: LevelShotPlayer | null = null;
 
@@ -377,6 +379,26 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
     slot.kind === "modern" &&
     !isReducedMotion() &&
     replay.speedMultiplier === 1;
+
+  /** For the picture only: when the next Level comes, once a shot can't come first. */
+  const nextLevelCue = (): { nextLevelInSec?: number } => {
+    const { phase, phaseTicksRemaining, levelIndex, levels } = currState;
+    if (
+      phase !== "level_clear" ||
+      levelIndex + 1 >= levels.length ||
+      // A Replay can end before the next Level.
+      replay.endsBefore(currState.tick + phaseTicksRemaining)
+    ) {
+      return {};
+    }
+    if (shotPlayer !== null) {
+      return { nextLevelInSec: shotPlayer.remainingSec };
+    }
+    if (isRunWaiting || (canShowShot() && shotRecorder.hasShot)) {
+      return {};
+    }
+    return { nextLevelInSec: clock.msUntilTick(phaseTicksRemaining) / 1000 };
+  };
 
   const endShot = (): void => {
     if (shotPlayer !== null) {
@@ -862,7 +884,7 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
       return false;
     }
     const frame = shotPlayer.advance(deltaMs);
-    slot.render(frame);
+    slot.render({ ...frame, ...nextLevelCue() });
     syncAudio(audibleShotEvents(frame.events), frame.currState);
     return true;
   };
@@ -882,6 +904,7 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
         break;
       }
       const polled = controller.pollIntent(currState, currState.tick);
+      isRunWaiting = polled.kind === "waiting";
       if (polled.kind === "waiting") {
         prevState = currState;
         clock.dropBacklog();
@@ -940,6 +963,7 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
         alpha: 1,
         events: [],
         simSpeedMultiplier,
+        ...nextLevelCue(),
       });
       syncPresentation();
       return;
@@ -953,6 +977,7 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
       alpha: hitStopRemainingFrames > 0 ? 1 : clock.alpha,
       events,
       simSpeedMultiplier,
+      ...nextLevelCue(),
     });
     syncPresentation(events);
   };

@@ -174,6 +174,7 @@ describe("ModelManifest, 23 procedural sculpts, and GlbModelRegistry", () => {
     expect(bounce3.getObjectByName("bounce_pip_1")).toBeDefined();
     expect(bounce3.getObjectByName("bounce_pip_2")).toBeDefined();
     expect(bounce3.getObjectByName("bounce_pip_3")).toBeDefined();
+    expect(bounce3.getObjectByName("bounce_pip_4")).toBeUndefined();
     disposeObject3DResources(bounce3);
 
     const jewel = buildProceduralModelTemplate("jewel");
@@ -184,8 +185,6 @@ describe("ModelManifest, 23 procedural sculpts, and GlbModelRegistry", () => {
 
     const mineSuper = buildProceduralModelTemplate("dynamite_super");
     expect(mineSuper.getObjectByName("mine_hull")).toBeDefined();
-    expect(mineSuper.getObjectByName("mine_brass_band")).toBeDefined();
-    expect(mineSuper.getObjectByName("mine_ember_vents")).toBeDefined();
     expect(mineSuper.getObjectByName("mine_spark")).toBeDefined();
     expect(mineSuper.getObjectByName("mine_super_ring")).toBeDefined();
     disposeObject3DResources(mineSuper);

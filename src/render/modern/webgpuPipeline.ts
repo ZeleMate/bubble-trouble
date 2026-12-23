@@ -43,6 +43,8 @@ import {
 } from "./palette3d.js";
 import { clampAnisotropy } from "./proceduralTextures.js";
 import { MAX_REEF_PULSES } from "./reefPulse.js";
+import { createDiveCurtainPass } from "./diveCurtain.js";
+import type { DiveCurtain } from "./divePlanner.js";
 import type { WaterBend } from "./waterBend.js";
 
 const {
@@ -92,6 +94,8 @@ export interface ModernRenderBackend {
   warmUp?(): void;
   /** Bend the pictures from now on where pressure waves pass through the water. */
   setWaterBends?(bends: readonly WaterBend[]): void;
+  /** Draw a wall of bubbles over the pictures from now on, or none. */
+  setDive?(curtain: DiveCurtain | null): void;
   /** `shotFocus` is the distance of the action in a shot, for depth of field. */
   render(shotFocus?: number): void;
   setSize(width: number, height: number, dpr: number): void;
@@ -420,6 +424,8 @@ export async function createWebGpuRenderBackend(
     camera.updateProjectionMatrix();
   };
 
+  const divePass = createDiveCurtainPass();
+
   let activeOptions = options;
   applyPresetSizing(options, initialW, initialH);
 
@@ -462,6 +468,10 @@ export async function createWebGpuRenderBackend(
         shotPipeline.render();
       }
       renderPipeline.render();
+      divePass.warmUp(renderer);
+    },
+    setDive(curtain) {
+      divePass.set(curtain);
     },
     setWaterBends(bends) {
       for (const [i, wave] of bendUniforms.entries()) {
@@ -487,9 +497,10 @@ export async function createWebGpuRenderBackend(
       if (shotFocus !== undefined && shotPipelineReady) {
         shotFocusDistance.value = shotFocus;
         shotPipeline.render();
-        return;
+      } else {
+        renderPipeline.render();
       }
-      renderPipeline.render();
+      divePass.render(renderer);
     },
     setSize(width, height, dpr) {
       if (disposed) {
@@ -514,6 +525,7 @@ export async function createWebGpuRenderBackend(
       disposableNodes = [];
       renderPipeline.dispose();
       shotPipeline.dispose();
+      divePass.dispose();
       void renderer.dispose();
       canvas.remove();
     },

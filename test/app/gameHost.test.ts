@@ -2371,14 +2371,17 @@ describe("createGameHost", () => {
       { ...makeMicroCrushLevel(), id: "classic-02" },
     ];
 
-    async function setUp(renderer: "retro" | "modern" = "modern") {
+    async function setUp(
+      renderer: "retro" | "modern" = "modern",
+      levels = LEVELS,
+    ) {
       const container = document.createElement("div");
       const fake = createFakeRenderer();
       const fakeWin = createFakeWindowTarget();
       const audioSync = vi.spyOn(NullAudioSink.prototype, "sync");
       const host = createGameHost({
         container,
-        levels: LEVELS,
+        levels,
         seed: 1,
         audioSink: new NullAudioSink(),
         createRendererImpl: () => Promise.resolve(fake.renderer),
@@ -2513,6 +2516,80 @@ describe("createGameHost", () => {
         expect(t.host.getState().levelId).toBe("classic-02");
         t.host.dispose();
       }
+    });
+
+    it("tells the renderer when the next Level comes, but never before a shot", async () => {
+      const t = await setUp();
+      const cue = (): number | undefined =>
+        t.fake.frames.at(-1)?.nextLevelInSec;
+      t.push();
+      for (let i = 0; i < 200 && !t.inShot(); i += 1) {
+        // The picture before the shot may already count the shot's own time.
+        expect(cue() ?? Infinity).toBeGreaterThan(1);
+        t.step();
+      }
+      // The shot counts down to its own end.
+      let last = Infinity;
+      while (t.inShot()) {
+        expect(cue()).toBeLessThanOrEqual(last);
+        last = cue() ?? NaN;
+        t.step();
+      }
+      expect(last).toBeLessThan(0.1);
+      // Then only the last Tick of the Level is left.
+      while (t.host.getState().levelId === "classic-01") {
+        expect(cue()).toBeLessThan(0.05);
+        t.step();
+      }
+      expect(cue()).toBeUndefined();
+      t.host.dispose();
+    });
+
+    it("announces nothing after the last Level", async () => {
+      const t = await setUp("modern", LEVELS.slice(0, 1));
+      t.push();
+      t.step(400);
+      const cleared = t.fake.frames.filter(
+        (f) => f.currState.phase === "level_clear",
+      );
+      expect(cleared.length).toBeGreaterThan(40);
+      expect(cleared.every((f) => f.nextLevelInSec === undefined)).toBe(true);
+      t.host.dispose();
+    });
+
+    it("announces nothing when a Replay ends before the next Level", async () => {
+      // Without the last Ticks the Replay stops in the cleared Level.
+      const short = recordReplay(LEVELS, {
+        levelId: "classic-01",
+        mode: "classic",
+        seed: 1,
+        intents: [
+          { move: "right" as const, push: true },
+          ...Array.from({ length: 45 }, () => ({ move: null, push: false })),
+        ],
+      }).replay;
+      const t = await setUp("retro");
+      expect(t.host.loadReplayJson(serializeReplay(short)).ok).toBe(true);
+      t.step(200);
+      expect(t.host.getState().phase).toBe("level_clear");
+      expect(t.fake.frames.every((f) => f.nextLevelInSec === undefined)).toBe(
+        true,
+      );
+      t.host.dispose();
+    });
+
+    it("counts the Ticks of a cleared Level when no shot comes", async () => {
+      const t = await setUp("retro");
+      t.push();
+      t.step(200);
+      const cues = t.fake.frames.flatMap((f) =>
+        f.nextLevelInSec === undefined ? [] : [f.nextLevelInSec],
+      );
+      expect(cues.length).toBeGreaterThan(40);
+      expect(cues[0]).toBeCloseTo(50 / 60, 1);
+      expect(cues.at(-1)).toBeLessThan(0.05);
+      expect([...cues].sort((a, b) => b - a)).toEqual(cues);
+      t.host.dispose();
     });
 
     it("never plays in Retro, under reduced motion or in a fast Replay", async () => {

@@ -102,6 +102,11 @@ export class ReplaySession {
     return this.playback === null ? 1 : this.chosenSpeed;
   }
 
+  /** True while a Replay plays that has no Intents left by this Tick. */
+  endsBefore(tick: number): boolean {
+    return this.playback !== null && this.playback.controller.totalTicks < tick;
+  }
+
   setSpeed(speed: ReplaySpeed): void {
     this.error = null;
     this.chosenSpeed = speed;

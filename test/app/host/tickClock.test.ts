@@ -32,6 +32,13 @@ describe("TickClock", () => {
     expect(clock.alpha).toBeCloseTo(0.5);
   });
 
+  it("counts down to a later Tick and stops at zero", () => {
+    const clock = new TickClock();
+    clock.accrue(FIXED_TICK_MS / 2);
+    expect(clock.msUntilTick(3)).toBeCloseTo(FIXED_TICK_MS * 2.5);
+    expect(clock.msUntilTick(0)).toBe(0);
+  });
+
   it("drops owed time without losing track of the display", () => {
     const clock = new TickClock();
     clock.beginFrame(0);

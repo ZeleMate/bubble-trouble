@@ -39,6 +39,11 @@ export class TickClock {
     return Math.min(1, this.backlogMs / FIXED_TICK_MS);
   }
 
+  /** Real time at normal speed until this many more Ticks are done. */
+  msUntilTick(ticks: number): number {
+    return Math.max(0, ticks * FIXED_TICK_MS - this.backlogMs);
+  }
+
   /** Drop owed time without losing track of the display. */
   dropBacklog(): void {
     this.backlogMs = 0;
