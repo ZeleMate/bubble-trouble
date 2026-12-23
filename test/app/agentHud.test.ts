@@ -1,11 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
 
-import {
-  FIXED_TICK_MS,
-  createClassicMacGameHost,
-  type HostFetch,
-  type HostWindowTarget,
-} from "../../src/app/gameHost.js";
+import { createGameHost } from "../../src/app/gameHost.js";
+import type {
+  HostFetch,
+  HostWindowTarget,
+} from "../../src/app/host/browserEnvironment.js";
+import { FIXED_TICK_MS } from "../../src/app/host/tickClock.js";
 import {
   AGENT_STRATEGY_PRESETS,
   createDefaultAgentHudSnapshot,
@@ -569,7 +569,7 @@ describe("Agent Run HUD state, Classic Mac drawer, and live Human Takeover", () 
       throw new Error("Expected Act 1 levels");
     }
 
-    const host = createClassicMacGameHost({
+    const host = createGameHost({
       container,
       levels: [makeMicroCrushLevel(), lvl2, lvl3],
       seed: 1,
@@ -705,7 +705,7 @@ describe("Agent Run HUD state, Classic Mac drawer, and live Human Takeover", () 
       ],
     });
 
-    const host = createClassicMacGameHost({
+    const host = createGameHost({
       container,
       levels: [makeMicroCrushLevel()],
       seed: 2,
@@ -816,7 +816,7 @@ describe("Agent Run HUD state, Classic Mac drawer, and live Human Takeover", () 
     const fakeWin = createFakeWindowTarget();
     let healthPhase: "bad_schema" | "reject" | "slow_abort" = "bad_schema";
 
-    const host = createClassicMacGameHost({
+    const host = createGameHost({
       container,
       levels: [makeMicroCrushLevel()],
       seed: 3,
@@ -888,7 +888,7 @@ describe("Agent Run HUD state, Classic Mac drawer, and live Human Takeover", () 
     try {
       const termContainer = document.createElement("div");
       const termWin = createFakeWindowTarget();
-      const termHost = createClassicMacGameHost({
+      const termHost = createGameHost({
         container: termContainer,
         levels: [oneEnemyLevel],
         seed: 1,
@@ -921,7 +921,7 @@ describe("Agent Run HUD state, Classic Mac drawer, and live Human Takeover", () 
 
       // Active Agent Run reaching run_won keeps [data-testid="agent-start"] enabled and restarts via click!
       const agentWinContainer = document.createElement("div");
-      const agentWinHost = createClassicMacGameHost({
+      const agentWinHost = createGameHost({
         container: agentWinContainer,
         levels: [oneEnemyLevel],
         seed: 1,

@@ -1,4 +1,3 @@
-import { z } from "zod";
 import {
   DEFAULT_AUDIO_SETTINGS,
   WebAudioSink,
@@ -9,28 +8,11 @@ import {
   type AudioSink,
 } from "../audio/index.js";
 import {
-  AgentRunAdapter,
-  DEFAULT_STRATEGY_PROMPT,
   HttpAgentTransport,
   KeyboardController,
-  isInteractiveControlTarget,
-  MAX_REPLAY_JSON_BYTES,
-  MAX_REPLAY_TICKS,
-  PinnedAgentModelSchema,
-  ReplayController,
-  deserializeReplay,
-  isReplayJsonWithinByteLimit,
-  recordReplay,
-  serializeReplay,
-  type AgentPacingMode,
   type AgentTelemetrySnapshot,
   type AgentTransport,
-  type AgentTransportResponse,
   type KeyInputEvent,
-  type KeyboardListenerHost,
-  type PinnedAgentModel,
-  type ReasoningEffort,
-  type ReplayArtifact,
 } from "../controllers/index.js";
 import {
   DEFAULT_RENDERER_OPTIONS,
@@ -38,6 +20,7 @@ import {
   createRenderer,
   nextCameraMode,
   planHitStopFrames,
+  type RenderFrame,
   type Renderer,
   type RendererKind,
   type RendererOptions,
@@ -45,27 +28,34 @@ import {
 import {
   CLASSIC_CAMPAIGN_LEVELS,
   SHOWCASE_LEVELS,
-  SIM_RULES_VERSION,
-  SIM_TICK_RATE_HZ,
   createInitialRunState,
-  hashRunState,
   stepSimulation,
   type GameMode,
   type InputController,
-  type Intent,
   type LevelDefinition,
   type RunState,
   type SimEvent,
 } from "../sim/index.js";
+import { AgentSession } from "./host/agentSession.js";
 import {
-  deriveAgentHudSnapshot,
+  resolveHostEnvironment,
+  type HostEnvironment,
+} from "./host/browserEnvironment.js";
+import { hostCommandForKey, type HostCommand } from "./host/hotkeys.js";
+import { RendererSlot } from "./host/rendererSlot.js";
+import {
+  ReplaySession,
+  type ExportedReplayResult,
+  type ReplayLoadResult,
+} from "./host/replaySession.js";
+import { captureShellCarryOver } from "./host/shellCarryOver.js";
+import { TickClock } from "./host/tickClock.js";
+import {
   deriveHudSnapshot,
   readHighScore,
   writeHighScore,
-  type AgentHealthCheckState,
   type AgentHealthStatus,
   type ControlMode,
-  type StorageLike,
 } from "./hudState.js";
 import {
   LevelShotPlayer,
@@ -81,59 +71,12 @@ import {
   type ShellUiSettings,
 } from "./shell.js";
 
-export const FIXED_TICK_MS = 1000 / SIM_TICK_RATE_HZ;
-export const MAX_FRAME_DELTA_MS = 100;
-export const MAX_SUBSTEPS_PER_FRAME = 5;
-const TICK_EPSILON_MS = 1e-4;
-const MAX_STATUS_TEXT_LENGTH = 140;
-/** Some browsers read the blob after click() returns; revoking early cancels the download. */
-const REPLAY_URL_REVOKE_DELAY_MS = 30_000;
+const MAX_TICKS_PER_FRAME = 5;
+const QUARTER_TURN_RAD = Math.PI * 0.5;
 
-export interface ExportedReplayResult {
-  readonly filename: string;
-  readonly json: string;
-  readonly replay: ReplayArtifact;
-}
-
-export type ReplayLoadResult =
-  | { readonly ok: true; readonly replay: ReplayArtifact }
-  | { readonly ok: false; readonly error: string };
-
-const AgentHealthStatusSchema = z.object({
-  configured: z.boolean(),
-  allowlistedModels: z.array(PinnedAgentModelSchema),
-  sessionSpendUsd: z.number().min(0),
-  sessionCapUsd: z.number().positive(),
-  keyRemainingUsd: z.number().min(0).optional(),
-});
-
-export interface HostWindowTarget extends KeyboardListenerHost {
-  addEventListener(
-    type: "keydown" | "keyup",
-    listener: (event: KeyInputEvent) => void,
-  ): void;
-  addEventListener(type: "blur" | "pointerdown", listener: () => void): void;
-  removeEventListener(
-    type: "keydown" | "keyup",
-    listener: (event: KeyInputEvent) => void,
-  ): void;
-  removeEventListener(type: "blur" | "pointerdown", listener: () => void): void;
-}
-
-export interface HostFetchRequestInit {
-  readonly method: string;
-  readonly headers: Readonly<Record<string, string>>;
-  readonly body?: string;
-  readonly signal: AbortSignal;
-}
-
-export type HostFetch = (
-  input: string,
-  init: HostFetchRequestInit,
-) => Promise<AgentTransportResponse>;
-
-export interface ClassicMacHostConfig {
+export interface GameHostConfig extends Partial<HostEnvironment> {
   readonly container: HTMLElement;
+  /** Levels of a single mode. Prefer `classicLevels` and `showcaseLevels` for both. */
   readonly levels?: readonly LevelDefinition[];
   readonly classicLevels?: readonly LevelDefinition[];
   readonly showcaseLevels?: readonly LevelDefinition[];
@@ -148,16 +91,9 @@ export interface ClassicMacHostConfig {
   readonly agentTransport?: AgentTransport;
   readonly agentActEndpoint?: string;
   readonly agentHealthEndpoint?: string;
-  readonly fetchImpl?: HostFetch;
-  readonly storage?: StorageLike | null;
-  readonly requestFrame?: (cb: (timestampMs: number) => void) => number;
-  readonly cancelFrame?: (handle: number) => void;
-  readonly matchReducedMotion?: () => boolean;
-  readonly windowTarget?: HostWindowTarget | null;
-  readonly downloadReplay?: (filename: string, json: string) => void;
 }
 
-export interface ClassicMacHostHandle {
+export interface GameHostHandle {
   start(): Promise<void>;
   stepFrame(timestampMs: number): void;
   togglePause(): void;
@@ -187,203 +123,95 @@ export interface ClassicMacHostHandle {
   dispose(): void;
 }
 
-function isEditableEventTarget(target: unknown): boolean {
-  if (typeof target !== "object" || target === null) {
-    return false;
-  }
-  const candidate = target as {
-    readonly tagName?: unknown;
-    readonly isContentEditable?: unknown;
-  };
-  if (candidate.isContentEditable === true) {
-    return true;
-  }
-  const tag =
-    typeof candidate.tagName === "string"
-      ? candidate.tagName.toUpperCase()
-      : "";
-  return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
-}
-
-function defaultMatchReducedMotion(): boolean {
-  if (
-    typeof window === "undefined" ||
-    typeof window.matchMedia !== "function"
-  ) {
-    return false;
-  }
-  return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-}
-
-function defaultStorage(): StorageLike | null {
-  try {
-    return typeof localStorage !== "undefined" ? localStorage : null;
-  } catch {
-    return null;
-  }
-}
-
-function defaultWindowTarget(): HostWindowTarget | null {
-  if (typeof window === "undefined") {
-    return null;
-  }
-  return window;
-}
-
-function defaultHostFetch(
-  input: string,
-  init: HostFetchRequestInit,
-): Promise<AgentTransportResponse> {
-  return globalThis.fetch(input, {
-    method: init.method,
-    headers: { ...init.headers },
-    ...(init.body !== undefined ? { body: init.body } : {}),
-    signal: init.signal,
-  });
-}
-
-function defaultDownloadReplay(filename: string, json: string): void {
-  if (
-    typeof document === "undefined" ||
-    typeof Blob === "undefined" ||
-    typeof URL === "undefined" ||
-    typeof URL.createObjectURL !== "function"
-  ) {
-    return;
-  }
-  const blob = new Blob([json], { type: "application/json" });
-  const objectUrl = URL.createObjectURL(blob);
-  const link = document.createElement("a");
-  link.href = objectUrl;
-  link.download = filename;
-  link.style.display = "none";
-  document.body.append(link);
-  try {
-    link.click();
-  } finally {
-    link.remove();
-    setTimeout(() => {
-      URL.revokeObjectURL(objectUrl);
-    }, REPLAY_URL_REVOKE_DELAY_MS);
-  }
-}
-
-function sanitizeStatusText(text: string): string {
-  const cleaned = text.replace(/[\r\n\t]+/g, " ").trim();
-  if (cleaned.length <= MAX_STATUS_TEXT_LENGTH) {
-    return cleaned;
-  }
-  return `${cleaned.slice(0, MAX_STATUS_TEXT_LENGTH - 3)}...`;
-}
-
-export type GameHostConfig = ClassicMacHostConfig;
-export type GameHostHandle = ClassicMacHostHandle;
-
-/**
- * Create the playable browser host connecting KeyboardController,
- * AgentRunAdapter (via HttpAgentTransport or injected AgentTransport), ReplayController
- * playback/export, pure 60 Hz stepSimulation, Retro/Modern Renderer, WebAudioSink,
- * retro/modern outer HTML shells, and tiered host-side hit-stop across Classic and Showcase levels.
- */
-export function createClassicMacGameHost(
-  config: ClassicMacHostConfig,
-): ClassicMacHostHandle {
-  const inferredMode: GameMode =
-    config.initialMode ?? config.levels?.[0]?.mode ?? "classic";
-  const classicLevels =
-    config.classicLevels ??
-    (config.levels?.[0]?.mode === "classic"
-      ? config.levels
-      : CLASSIC_CAMPAIGN_LEVELS);
-  const showcaseLevels =
-    config.showcaseLevels ??
-    (config.levels?.[0]?.mode === "showcase" ? config.levels : SHOWCASE_LEVELS);
-  let currentMode: GameMode = inferredMode;
-  const getActiveLevels = (): readonly LevelDefinition[] =>
-    currentMode === "showcase" ? showcaseLevels : classicLevels;
-  const baseSeed = config.seed ?? 1;
-  let currentRendererKind: RendererKind = config.initialRenderer ?? "retro";
-  let targetRendererKind: RendererKind = currentRendererKind;
-  let activeRenderer: Renderer | null = config.renderer ?? null;
-  let inFlightRenderer: Renderer | null = null;
-  const createRendererFn =
-    config.createRendererImpl ?? ((kind: RendererKind) => createRenderer(kind));
-  let rendererSwapToken = 0;
-
-  const cancelInFlightRenderer = (): void => {
-    if (inFlightRenderer !== null) {
-      const pending = inFlightRenderer;
-      inFlightRenderer = null;
-      pending.dispose();
-    }
-  };
-  const audioSink = config.audioSink ?? new WebAudioSink();
-  const keyboardController = config.inputController ?? new KeyboardController();
-  const hostFetch = config.fetchImpl ?? defaultHostFetch;
-  const agentActEndpoint = config.agentActEndpoint ?? "/api/agent/act";
-  const agentHealthEndpoint = config.agentHealthEndpoint ?? "/api/agent/health";
-  const agentTransport: AgentTransport =
-    config.agentTransport ??
-    new HttpAgentTransport({
-      endpoint: agentActEndpoint,
-      fetchImpl: (input, init) => hostFetch(input, init),
-    });
-  const canProbeDefaultHealth =
+function createAgentSession(
+  config: GameHostConfig,
+  env: HostEnvironment,
+  hooks: {
+    readonly onTelemetry: () => void;
+    readonly onHealthChange: () => void;
+  },
+): AgentSession {
+  // An injected transport has no proxy behind it, unless the caller says where it is.
+  const hasProxy =
     config.agentTransport === undefined ||
     config.fetchImpl !== undefined ||
     config.agentHealthEndpoint !== undefined;
+  return new AgentSession({
+    transport:
+      config.agentTransport ??
+      new HttpAgentTransport({
+        endpoint: config.agentActEndpoint ?? "/api/agent/act",
+        fetchImpl: (input, init) => env.fetchImpl(input, init),
+      }),
+    health: hasProxy
+      ? {
+          endpoint: config.agentHealthEndpoint ?? "/api/agent/health",
+          fetchImpl: env.fetchImpl,
+        }
+      : null,
+    ...hooks,
+  });
+}
 
-  const storage =
-    config.storage !== undefined ? config.storage : defaultStorage();
-  const requestFrame =
-    config.requestFrame ?? ((cb) => globalThis.requestAnimationFrame(cb));
-  const cancelFrame =
-    config.cancelFrame ??
-    ((id) => {
-      globalThis.cancelAnimationFrame(id);
-    });
-  const matchReducedMotion =
-    config.matchReducedMotion ?? defaultMatchReducedMotion;
-  const windowTarget =
-    config.windowTarget !== undefined
-      ? config.windowTarget
-      : defaultWindowTarget();
-  const downloadReplay = config.downloadReplay ?? defaultDownloadReplay;
+function resolveLevels(
+  config: GameHostConfig,
+): Readonly<Record<GameMode, readonly LevelDefinition[]>> {
+  const levelsOf = (
+    mode: GameMode,
+    fallback: readonly LevelDefinition[],
+  ): readonly LevelDefinition[] =>
+    config.levels?.[0]?.mode === mode ? config.levels : fallback;
+  return {
+    classic:
+      config.classicLevels ?? levelsOf("classic", CLASSIC_CAMPAIGN_LEVELS),
+    showcase: config.showcaseLevels ?? levelsOf("showcase", SHOWCASE_LEVELS),
+  };
+}
 
+function isRunOver(state: Readonly<RunState>): boolean {
+  return state.phase === "run_won" || state.phase === "game_over";
+}
+
+/**
+ * Create the playable browser host. It owns the Run and the Frame loop, and connects the
+ * pure simulation to whoever drives it (keyboard, Agent or Replay) and to what presents it
+ * (the Retro or Modern Renderer, its shell and the AudioSink).
+ */
+export function createGameHost(config: GameHostConfig): GameHostHandle {
+  const env = resolveHostEnvironment(config);
+  const levels = resolveLevels(config);
+  const baseSeed = config.seed ?? 1;
+  const audioSink = config.audioSink ?? new WebAudioSink();
+  const keyboard = config.inputController ?? new KeyboardController();
+  const clock = new TickClock();
+  const replay = new ReplaySession();
+  const shotRecorder = new LevelShotRecorder();
+
+  let started = false;
+  let disposed = false;
+  let rafId: number | null = null;
+
+  // The Run
+  let currentMode: GameMode =
+    config.initialMode ?? config.levels?.[0]?.mode ?? "classic";
   let runCount = 0;
   let activeSeed = baseSeed;
-  let highScore = readHighScore(storage);
-  let prevState = createInitialRunState(getActiveLevels(), {
+  let prevState = createInitialRunState(levels[currentMode], {
     mode: currentMode,
     seed: activeSeed,
   });
   let currState = prevState;
-  let recordedIntents: Intent[] = [];
-  let replayController: ReplayController | null = null;
-  let replaySpeed: ReplaySpeed = 1;
-  let replayCheckpointByTick = new Map<number, string>();
-  let replayVisitedCheckpoints = new Set<number>();
-  let replayStatusMessage = "Live run";
-  let replayLoadError: string | null = null;
-  let replayVerificationError: string | null = null;
+  let highScore = readHighScore(env.storage);
   let paused = false;
   let titleScreenVisible = config.initialScreen === "title";
-  let disposed = false;
-  let started = false;
-  let rafId: number | null = null;
-  let lastTimestampMs: number | null = null;
-  let accumulatorMs = 0;
   let hitStopRemainingFrames = 0;
-  const shotRecorder = new LevelShotRecorder();
   let shotPlayer: LevelShotPlayer | null = null;
+
+  // The presentation
+  const initialRendererKind = config.initialRenderer ?? "retro";
   let cameraYawSteps = 0;
-
-  let controlMode: ControlMode = "human";
-  let strategyPromptText = DEFAULT_STRATEGY_PROMPT;
-  let agentHealth: AgentHealthStatus | null = null;
-  let agentHealthState: AgentHealthCheckState = "unknown";
-  let healthAbortController: AbortController | null = null;
-
+  let frozenEnemyIds: ReadonlySet<number> = new Set<number>();
+  let lastRadarInputs: readonly unknown[] = [];
   let uiSettings: ShellUiSettings = {
     scaling: "fit",
     scanlines: false,
@@ -391,193 +219,116 @@ export function createClassicMacGameHost(
     masterVolume: DEFAULT_AUDIO_SETTINGS.masterVolume,
     musicVolume: DEFAULT_AUDIO_SETTINGS.musicVolume,
     sfxVolume: DEFAULT_AUDIO_SETTINGS.sfxVolume,
-    renderer: currentRendererKind,
+    renderer: initialRendererKind,
     cameraMode: DEFAULT_RENDERER_OPTIONS.cameraMode,
     quality: DEFAULT_RENDERER_OPTIONS.quality,
     showRadar: true,
   };
   let audioSettings: AudioSettings = resolveAudioSettings({
     ...DEFAULT_AUDIO_SETTINGS,
-    profile: currentRendererKind,
+    profile: initialRendererKind,
   });
 
-  let lastAgentTelemetry: AgentTelemetrySnapshot;
-
-  const isAgentThinking = (): boolean =>
-    controlMode === "agent" &&
-    lastAgentTelemetry.pacing === "tactical" &&
-    lastAgentTelemetry.status === "thinking";
-
-  const applyAudioProfile = (kind: RendererKind): void => {
-    if (audioSettings.profile === kind) {
-      return;
-    }
-    audioSettings = resolveAudioSettings({
-      ...audioSettings,
-      profile: kind,
-    });
-    audioSink.setSettings(audioSettings);
-  };
-
-  const syncAgentHudOnly = (): void => {
-    mountedShell.updateAgentHud(
-      deriveAgentHudSnapshot({
-        controlMode,
-        telemetry: lastAgentTelemetry,
-        strategyPrompt: strategyPromptText,
-        health: agentHealth,
-        healthState: agentHealthState,
-        runPhase: currState.phase,
-      }),
-    );
-  };
-
-  const agentAdapter = new AgentRunAdapter({
-    transport: agentTransport,
-    strategyPrompt: strategyPromptText,
-    onTelemetry: (telemetry) => {
-      lastAgentTelemetry = telemetry;
-      if (!disposed && started) {
-        const agentThinking = isAgentThinking();
-        syncAgentHudOnly();
-        mountedShell.updateHud(
-          deriveHudSnapshot(currState, highScore, {
-            paused,
-            muted: audioSettings.muted,
-            agentThinking,
-            agentModel: telemetry.model,
-          }),
-        );
-        // Audio is left to the frame's syncHudAndAudio(): telemetry can arrive between two
-        // substeps, where a sync would play a phase stinger before the frame's events do.
+  const agent = createAgentSession(config, env, {
+    // Audio is left to the Frame's syncPresentation(): telemetry can arrive between two
+    // Ticks, where a sync would play a phase stinger before the Frame's events do.
+    onTelemetry: () => {
+      if (started && !disposed) {
+        syncAgentHud();
+        syncHud();
+      }
+    },
+    onHealthChange: () => {
+      if (started && !disposed) {
+        syncAgentHud();
       }
     },
   });
-  lastAgentTelemetry = agentAdapter.getTelemetry();
 
   const activeController = (): InputController =>
-    replayController ??
-    (controlMode === "agent" ? agentAdapter : keyboardController);
+    replay.controller ?? (agent.inControl ? agent.adapter : keyboard);
 
-  const isReducedMotion = (): boolean => {
-    if (uiSettings.reducedMotion === "on") {
-      return true;
-    }
-    if (uiSettings.reducedMotion === "off") {
-      return false;
-    }
-    return matchReducedMotion();
-  };
+  // --- Camera and renderer options ---
+
+  const isReducedMotion = (): boolean =>
+    uiSettings.reducedMotion === "auto"
+      ? env.matchReducedMotion()
+      : uiSettings.reducedMotion === "on";
+
+  const cameraMode = (): RendererOptions["cameraMode"] =>
+    uiSettings.cameraMode ?? DEFAULT_RENDERER_OPTIONS.cameraMode;
 
   const isModernThirdPerson = (): boolean =>
-    currentRendererKind === "modern" &&
-    (uiSettings.cameraMode ?? DEFAULT_RENDERER_OPTIONS.cameraMode) ===
-      "third_person";
+    slot.kind === "modern" && cameraMode() === "third_person";
 
-  const getEffectiveYawSteps = (): number =>
+  /** Only the 3rd-person camera orbits. The others always look north. */
+  const effectiveYawSteps = (): number =>
     isModernThirdPerson() ? cameraYawSteps : 0;
 
-  const syncCameraYawToControls = (): void => {
-    keyboardController.setCameraYawSteps(getEffectiveYawSteps());
+  const setCameraYaw = (steps: number): void => {
+    cameraYawSteps = steps;
+    keyboard.setCameraYawSteps(effectiveYawSteps());
   };
 
-  let lastRadarState: Readonly<RunState> | null = null;
-  let lastRadarYawSteps = -1;
-  let lastRadarVisible: boolean | null = null;
-  let lastRadarReducedMotion: boolean | null = null;
-
-  const syncRadarUi = (): void => {
-    if (currentRendererKind !== "modern") {
-      return;
-    }
-    const showRadar = uiSettings.showRadar ?? true;
-    const effYawSteps = getEffectiveYawSteps();
-    const reduced = isReducedMotion();
-    if (
-      lastRadarState === currState &&
-      lastRadarYawSteps === effYawSteps &&
-      lastRadarVisible === showRadar &&
-      lastRadarReducedMotion === reduced
-    ) {
-      return;
-    }
-    lastRadarState = currState;
-    lastRadarYawSteps = effYawSteps;
-    lastRadarVisible = showRadar;
-    lastRadarReducedMotion = reduced;
-    mountedShell.updateRadar?.(
-      deriveReefRadarSnapshot(currState, effYawSteps * (Math.PI * 0.5), {
-        includeMap: showRadar,
-      }),
-      showRadar,
-      reduced,
-    );
-  };
-
-  const buildRendererOptions = (): RendererOptions => ({
+  const rendererOptions = (): RendererOptions => ({
     ...DEFAULT_RENDERER_OPTIONS,
     reducedMotion: isReducedMotion(),
-    cameraMode: uiSettings.cameraMode ?? DEFAULT_RENDERER_OPTIONS.cameraMode,
-    cameraYawSteps: getEffectiveYawSteps(),
+    cameraMode: cameraMode(),
+    cameraYawSteps: effectiveYawSteps(),
     quality: uiSettings.quality ?? DEFAULT_RENDERER_OPTIONS.quality,
     scanlines: uiSettings.scanlines,
     retroScaling: uiSettings.scaling,
   });
 
-  const getActiveSpeedMultiplier = (): ReplaySpeed =>
-    replayController !== null ? replaySpeed : 1;
+  /** The current state as a picture without motion. */
+  const stillFrame = (): RenderFrame => ({
+    prevState,
+    currState,
+    alpha: 0,
+    events: [],
+    simSpeedMultiplier: replay.speedMultiplier,
+  });
 
-  const computeReplayStatusText = (): string => {
-    if (replayLoadError !== null) {
-      return sanitizeStatusText(replayLoadError);
-    }
-    if (replayController === null) {
-      return replayStatusMessage;
-    }
-    if (replayVerificationError !== null) {
-      return sanitizeStatusText(replayVerificationError);
-    }
-    if (replayController.isFinished(currState.tick)) {
-      return sanitizeStatusText(
-        `Replay done (${String(currState.tick)}/${String(replayController.totalTicks)}) · ${String(replaySpeed)}×`,
-      );
-    }
-    return sanitizeStatusText(
-      `Replay ${String(currState.tick)}/${String(replayController.totalTicks)} · ${String(replaySpeed)}×`,
+  // --- Keeping the shell and the sound in step with the Run ---
+
+  const syncAgentHud = (): void => {
+    shell.updateAgentHud(agent.hudSnapshot(currState.phase));
+  };
+
+  const syncHud = (): void => {
+    shell.updateHud(
+      deriveHudSnapshot(currState, highScore, {
+        paused,
+        muted: audioSettings.muted,
+        agentThinking: agent.holdsTheRun,
+        agentModel: agent.telemetry.model,
+      }),
     );
   };
 
   const syncReplayUi = (): void => {
-    mountedShell.updateReplay({
-      active: replayController !== null,
-      speed: replaySpeed,
-      statusText: computeReplayStatusText(),
-    });
+    shell.updateReplay(replay.uiState(currState.tick));
   };
 
-  let frozenEnemyIds: ReadonlySet<number> = new Set<number>();
-
-  const syncHudAndAudio = (events: readonly SimEvent[]): void => {
-    if (replayController === null && currState.score > highScore) {
-      highScore = writeHighScore(currState.score, storage);
+  const syncRadar = (): void => {
+    if (slot.kind !== "modern") {
+      return;
     }
-    const agentThinking = isAgentThinking();
-    mountedShell.updateHud(
-      deriveHudSnapshot(currState, highScore, {
-        paused,
-        muted: audioSettings.muted,
-        agentThinking,
-        agentModel: lastAgentTelemetry.model,
+    const showRadar = uiSettings.showRadar ?? true;
+    const yawSteps = effectiveYawSteps();
+    const reducedMotion = isReducedMotion();
+    const inputs = [currState, yawSteps, showRadar, reducedMotion];
+    if (inputs.every((input, i) => input === lastRadarInputs[i])) {
+      return;
+    }
+    lastRadarInputs = inputs;
+    shell.updateRadar?.(
+      deriveReefRadarSnapshot(currState, yawSteps * QUARTER_TURN_RAD, {
+        includeMap: showRadar,
       }),
+      showRadar,
+      reducedMotion,
     );
-    syncAgentHudOnly();
-    frozenEnemyIds = trackFrozenEnemies(frozenEnemyIds, currState, events);
-    if (shotPlayer !== null) {
-      mountedShell.setShotVisible(true, paused);
-    }
-    syncAudio(events);
-    syncRadarUi();
-    syncReplayUi();
   };
 
   /** A shot is heard from where Pip stood then, by a camera that looks north. */
@@ -585,19 +336,18 @@ export function createClassicMacGameHost(
     events: readonly SimEvent[],
     shot?: Readonly<RunState>,
   ): void => {
-    const effYawRad =
-      shot === undefined ? getEffectiveYawSteps() * (Math.PI * 0.5) : 0;
     const { pip } = (shot ?? currState).arena;
     audioSink.sync(
       deriveAudioSyncState(currState, {
         paused,
-        simSpeedMultiplier: getActiveSpeedMultiplier(),
-        agentWaiting: isAgentThinking(),
+        simSpeedMultiplier: replay.speedMultiplier,
+        agentWaiting: agent.holdsTheRun,
         frozenEnemyIds,
         listener: {
           x: pip.x,
           y: pip.y,
-          cameraYawRad: effYawRad,
+          cameraYawRad:
+            shot === undefined ? effectiveYawSteps() * QUARTER_TURN_RAD : 0,
           thirdPerson: isModernThirdPerson(),
         },
       }),
@@ -605,19 +355,35 @@ export function createClassicMacGameHost(
     );
   };
 
+  const syncPresentation = (events: readonly SimEvent[] = []): void => {
+    if (!replay.active && currState.score > highScore) {
+      highScore = writeHighScore(currState.score, env.storage);
+    }
+    syncHud();
+    syncAgentHud();
+    frozenEnemyIds = trackFrozenEnemies(frozenEnemyIds, currState, events);
+    if (shotPlayer !== null) {
+      shell.setShotVisible(true, paused);
+    }
+    syncAudio(events);
+    syncRadar();
+    syncReplayUi();
+  };
+
+  // --- Shot of the Level ---
+
   /** Shots need the Modern camera, and are motion that nobody asked for. */
   const canShowShot = (): boolean =>
-    currentRendererKind === "modern" &&
+    slot.kind === "modern" &&
     !isReducedMotion() &&
-    getActiveSpeedMultiplier() === 1;
+    replay.speedMultiplier === 1;
 
   const endShot = (): void => {
-    if (shotPlayer === null) {
-      return;
+    if (shotPlayer !== null) {
+      shotPlayer = null;
+      clock.dropBacklog();
+      shell.setShotVisible(false);
     }
-    shotPlayer = null;
-    accumulatorMs = 0;
-    mountedShell.setShotVisible(false);
   };
 
   /** Forget the Level so far, for example because another Run starts. */
@@ -626,7 +392,7 @@ export function createClassicMacGameHost(
     shotRecorder.reset();
   };
 
-  /** The last tick of a cleared Level waits until its best hit has been shown again. */
+  /** The last Tick of a cleared Level waits until its best hit has been shown again. */
   const startShotIfDue = (): boolean => {
     if (
       currState.phase !== "level_clear" ||
@@ -640,891 +406,346 @@ export function createClassicMacGameHost(
       return false;
     }
     shotPlayer = new LevelShotPlayer(shot);
-    mountedShell.setShotVisible(true);
+    shell.setShotVisible(true);
     return true;
   };
 
-  const clearReplayController = (): void => {
-    if (replayController !== null) {
-      replayController.dispose();
-      replayController = null;
-    }
-    replayCheckpointByTick = new Map<number, string>();
-    replayVisitedCheckpoints = new Set<number>();
-    replayLoadError = null;
-    replayVerificationError = null;
+  // --- Runs ---
+
+  const setTitleScreenVisible = (visible: boolean): void => {
+    titleScreenVisible = visible;
+    shell.setTitleScreenVisible(visible);
   };
 
-  const verifyCurrentReplayTick = (state: Readonly<RunState>): void => {
-    if (replayController === null || replayVerificationError !== null) {
-      return;
-    }
-    const expectedHash = replayCheckpointByTick.get(state.tick);
-    if (expectedHash !== undefined) {
-      replayVisitedCheckpoints.add(state.tick);
-      if (hashRunState(state) !== expectedHash) {
-        replayVerificationError = `Hash mismatch at tick ${String(state.tick)}.`;
-        return;
-      }
-    }
-
-    if (replayController.isFinished(state.tick)) {
-      for (const cp of replayController.artifact.checkpoints) {
-        if (!replayVisitedCheckpoints.has(cp.tick)) {
-          replayVerificationError = `Missing checkpoint at tick ${String(cp.tick)}.`;
-          return;
-        }
-      }
-      const expected = replayController.artifact.expectedOutcome;
-      if (
-        state.phase !== expected.phase ||
-        state.score !== expected.score ||
-        state.lives !== expected.lives
-      ) {
-        replayVerificationError = "Replay outcome mismatch.";
-      }
-    }
+  /** Go on from the current state, without the keys and the time from before. */
+  const freshenInput = (): void => {
+    clock.reset();
+    keyboard.clear();
+    keyboard.start(currState);
   };
 
-  const refreshAgentHealth = async (): Promise<AgentHealthStatus | null> => {
-    if (disposed || !canProbeDefaultHealth) {
-      return agentHealth;
-    }
-    healthAbortController?.abort();
-    const controller = new AbortController();
-    healthAbortController = controller;
-    agentHealthState = "checking";
-    if (started) {
-      syncAgentHudOnly();
-    }
-
-    try {
-      const response = await hostFetch(agentHealthEndpoint, {
-        method: "GET",
-        headers: { Accept: "application/json" },
-        signal: controller.signal,
-      });
-      if (isDisposed() || controller.signal.aborted) {
-        return agentHealth;
-      }
-      if (!response.ok) {
-        agentHealthState = "error";
-        if (started) {
-          syncAgentHudOnly();
-        }
-        return agentHealth;
-      }
-      const body = await response.json();
-      const parsed = AgentHealthStatusSchema.safeParse(body);
-      if (!parsed.success) {
-        agentHealthState = "error";
-        if (started) {
-          syncAgentHudOnly();
-        }
-        return agentHealth;
-      }
-      const data = parsed.data;
-      agentHealth = {
-        configured: data.configured,
-        allowlistedModels: data.allowlistedModels,
-        sessionSpendUsd: data.sessionSpendUsd,
-        sessionCapUsd: data.sessionCapUsd,
-        ...(data.keyRemainingUsd !== undefined
-          ? { keyRemainingUsd: data.keyRemainingUsd }
-          : {}),
-      };
-      agentHealthState = "ready";
-      if (started) {
-        syncAgentHudOnly();
-      }
-      return agentHealth;
-    } catch {
-      if (!isDisposed() && !controller.signal.aborted) {
-        agentHealthState = "error";
-        if (started) {
-          syncAgentHudOnly();
-        }
-      }
-      return agentHealth;
-    } finally {
-      if (healthAbortController === controller) {
-        healthAbortController = null;
-      }
-    }
-  };
-
-  const togglePause = (): void => {
-    if (
-      disposed ||
-      currState.phase === "run_won" ||
-      currState.phase === "game_over"
-    ) {
-      return;
-    }
-    paused = !paused;
-    accumulatorMs = 0;
-    lastTimestampMs = null;
-    if (!paused) {
-      // Keys held across the pause stay held (keyup is still tracked while paused);
-      // only a push tapped during the pause is dropped.
-      keyboardController.start(currState);
-    }
-    syncHudAndAudio([]);
-  };
-
-  const toggleMute = (): void => {
-    if (disposed) {
-      return;
-    }
-    audioSettings = resolveAudioSettings({
-      ...audioSettings,
-      muted: !audioSettings.muted,
-    });
-    audioSink.setSettings(audioSettings);
-    syncHudAndAudio([]);
+  /** Put a new Run on screen. Its driver has to be started by the caller. */
+  const showNewRun = (initialState: RunState): void => {
+    setTitleScreenVisible(false);
+    prevState = initialState;
+    currState = initialState;
+    hitStopRemainingFrames = 0;
+    setCameraYaw(0);
+    paused = false;
+    freshenInput();
   };
 
   const restartRun = (nextSeed?: number): void => {
     if (disposed) {
       return;
     }
-    titleScreenVisible = false;
-    mountedShell.setTitleScreenVisible(false);
     resetShots();
-    clearReplayController();
-    replayStatusMessage = "Live run";
+    replay.beginLiveRun();
     runCount += 1;
     activeSeed = nextSeed ?? (baseSeed + runCount) >>> 0;
-    recordedIntents = [];
-    prevState = createInitialRunState(getActiveLevels(), {
-      mode: currentMode,
-      seed: activeSeed,
-    });
-    currState = prevState;
-    paused = false;
-    accumulatorMs = 0;
-    lastTimestampMs = null;
-    hitStopRemainingFrames = 0;
-    cameraYawSteps = 0;
-    syncCameraYawToControls();
-    keyboardController.clear();
-    keyboardController.start(currState);
-    if (controlMode === "agent") {
-      agentAdapter.start(currState);
-      lastAgentTelemetry = agentAdapter.getTelemetry();
+    showNewRun(
+      createInitialRunState(levels[currentMode], {
+        mode: currentMode,
+        seed: activeSeed,
+      }),
+    );
+    agent.beginRun(currState);
+    slot.render(stillFrame());
+    syncPresentation();
+  };
+
+  const setMode = (mode: GameMode, nextSeed?: number): void => {
+    if (!disposed) {
+      currentMode = mode;
+      restartRun(nextSeed);
     }
-    activeRenderer?.render({
-      prevState,
-      currState,
-      alpha: 0,
-      events: [],
-      simSpeedMultiplier: getActiveSpeedMultiplier(),
-    });
-    syncHudAndAudio([]);
+  };
+
+  /** The menu starts the Run that already waits behind it, or a new one. */
+  const startFromTitle = (mode: GameMode): void => {
+    setTitleScreenVisible(false);
+    const untouched = currState.tick === 0;
+    if (untouched && currentMode === mode && !replay.active) {
+      freshenInput();
+    } else {
+      setMode(mode, untouched ? activeSeed : undefined);
+    }
+  };
+
+  const togglePause = (): void => {
+    if (disposed || isRunOver(currState)) {
+      return;
+    }
+    paused = !paused;
+    clock.reset();
+    if (!paused) {
+      // Keys held across the pause stay held (keyup is still tracked while paused);
+      // only a push tapped during the pause is dropped.
+      keyboard.start(currState);
+    }
+    syncPresentation();
   };
 
   const startAgentRun = (): void => {
     if (disposed) {
       return;
     }
-    titleScreenVisible = false;
-    mountedShell.setTitleScreenVisible(false);
-    if (
-      replayController !== null ||
-      currState.phase === "run_won" ||
-      currState.phase === "game_over"
-    ) {
-      controlMode = "agent";
+    agent.engage();
+    if (replay.active || isRunOver(currState)) {
       restartRun();
-      void refreshAgentHealth();
-      return;
+    } else {
+      setTitleScreenVisible(false);
+      paused = false;
+      clock.reset();
+      keyboard.clear();
+      agent.beginRun(currState);
+      syncPresentation();
     }
-    paused = false;
-    accumulatorMs = 0;
-    lastTimestampMs = null;
-    keyboardController.clear();
-    controlMode = "agent";
-    agentAdapter.start(currState);
-    lastAgentTelemetry = agentAdapter.getTelemetry();
-    syncHudAndAudio([]);
-    void refreshAgentHealth();
+    void agent.refreshHealth();
   };
 
   const takeOverHuman = (): void => {
     if (disposed) {
       return;
     }
-    if (controlMode === "agent") {
-      agentAdapter.stop();
-      lastAgentTelemetry = agentAdapter.getTelemetry();
-      controlMode = "human";
-    }
+    agent.release();
     paused = false;
-    accumulatorMs = 0;
-    lastTimestampMs = null;
-    keyboardController.clear();
-    keyboardController.start(currState);
-    syncHudAndAudio([]);
+    freshenInput();
+    syncPresentation();
   };
 
-  const setMode = (mode: GameMode, nextSeed?: number): void => {
-    if (disposed) {
-      return;
-    }
-    currentMode = mode;
-    restartRun(nextSeed);
-  };
+  // --- Replays ---
 
   const exportReplay = (): ExportedReplayResult => {
-    replayLoadError = null;
-    let replay: ReplayArtifact;
-    if (replayController !== null) {
-      replay = replayController.artifact;
-      syncReplayUi();
-    } else {
-      const activeLevels = getActiveLevels();
-      const startLevel = activeLevels[0];
-      if (startLevel === undefined) {
-        throw new RangeError("Cannot export replay without loaded levels.");
-      }
-      replay = recordReplay(activeLevels, {
-        levelId: startLevel.id,
-        mode: currentMode,
-        seed: activeSeed,
-        intents: recordedIntents,
-      }).replay;
-      replayStatusMessage = sanitizeStatusText(
-        `Exported ${replay.levelId} (${String(replay.totalTicks)}t)`,
-      );
-      syncReplayUi();
-    }
-
-    const json = serializeReplay(replay);
-    const filename = `tide-poppers-${replay.levelId}-seed${String(replay.seed)}.replay.json`;
-    downloadReplay(filename, json);
-    return { filename, json, replay };
+    const exported = replay.export({
+      levels: levels[currentMode],
+      mode: currentMode,
+      seed: activeSeed,
+    });
+    syncReplayUi();
+    env.downloadReplay(exported.filename, exported.json);
+    return exported;
   };
 
   const loadReplayJson = (json: string): ReplayLoadResult => {
     if (disposed) {
       return { ok: false, error: "Game host is disposed." };
     }
-    if (!isReplayJsonWithinByteLimit(json)) {
-      const error = `Replay JSON exceeds ${String(MAX_REPLAY_JSON_BYTES)} bytes.`;
-      replayStatusMessage = sanitizeStatusText(error);
-      replayLoadError = replayStatusMessage;
+    const loaded = replay.load(json, (mode) => levels[mode]);
+    if (!loaded.ok) {
       syncReplayUi();
-      return { ok: false, error };
+      return loaded;
     }
-
-    const parsed = deserializeReplay(json);
-    if (!parsed.ok) {
-      const firstIssue = parsed.issues[0];
-      const error = sanitizeStatusText(
-        firstIssue !== undefined
-          ? `Invalid replay (${firstIssue.path}): ${firstIssue.message}`
-          : "Invalid replay JSON.",
-      );
-      replayStatusMessage = error;
-      replayLoadError = error;
-      syncReplayUi();
-      return { ok: false, error };
-    }
-
-    const replay = parsed.replay;
-    if (replay.rulesVersion !== SIM_RULES_VERSION) {
-      const error = sanitizeStatusText(
-        `Rules mismatch: ${replay.rulesVersion} != ${SIM_RULES_VERSION}`,
-      );
-      replayStatusMessage = error;
-      replayLoadError = error;
-      syncReplayUi();
-      return { ok: false, error };
-    }
-
-    const targetLevels =
-      replay.mode === "showcase" ? showcaseLevels : classicLevels;
-    const startLevelIndex = targetLevels.findIndex(
-      (level) => level.id === replay.levelId && level.mode === replay.mode,
-    );
-    if (startLevelIndex < 0) {
-      const error = sanitizeStatusText(
-        `Level "${replay.levelId}" (${replay.mode}) not found.`,
-      );
-      replayStatusMessage = error;
-      replayLoadError = error;
-      syncReplayUi();
-      return { ok: false, error };
-    }
-
-    const initialState = createInitialRunState(targetLevels, {
-      mode: replay.mode,
-      seed: replay.seed,
-      startLevelIndex,
-    });
-    const checkpointMap = new Map<number, string>();
-    for (const cp of replay.checkpoints) {
-      checkpointMap.set(cp.tick, cp.stateHash);
-    }
-
-    const tickZeroHash = checkpointMap.get(0);
-    if (
-      tickZeroHash !== undefined &&
-      hashRunState(initialState) !== tickZeroHash
-    ) {
-      const error = "Checkpoint hash mismatch at tick 0.";
-      replayStatusMessage = error;
-      replayLoadError = error;
-      syncReplayUi();
-      return { ok: false, error };
-    }
-
     resetShots();
-    clearReplayController();
-    titleScreenVisible = false;
-    mountedShell.setTitleScreenVisible(false);
-    currentMode = replay.mode;
-    if (controlMode === "agent") {
-      agentAdapter.stop();
-      lastAgentTelemetry = agentAdapter.getTelemetry();
-      controlMode = "human";
-    }
-    replayController = new ReplayController(replay);
-    replayCheckpointByTick = checkpointMap;
-    replayVisitedCheckpoints = new Set<number>();
-    replayVerificationError = null;
-    replayController.start(initialState);
-    verifyCurrentReplayTick(initialState);
-
-    prevState = initialState;
-    currState = initialState;
-    paused = false;
-    accumulatorMs = 0;
-    lastTimestampMs = null;
-    hitStopRemainingFrames = 0;
-    cameraYawSteps = 0;
-    syncCameraYawToControls();
-    keyboardController.clear();
-
-    activeRenderer?.render({
-      prevState,
-      currState,
-      alpha: 0,
-      events: [],
-      simSpeedMultiplier: getActiveSpeedMultiplier(),
-    });
-    syncHudAndAudio([]);
-    return { ok: true, replay };
+    agent.release();
+    currentMode = loaded.replay.mode;
+    showNewRun(loaded.initialState);
+    slot.render(stillFrame());
+    syncPresentation();
+    return { ok: true, replay: loaded.replay };
   };
 
   const setReplaySpeed = (speed: ReplaySpeed): void => {
     if (disposed) {
       return;
     }
-    replayLoadError = null;
-    replaySpeed = speed;
-    if (replayController !== null && speed > 1) {
+    replay.setSpeed(speed);
+    if (replay.speedMultiplier > 1) {
       hitStopRemainingFrames = 0;
     }
-    syncHudAndAudio([]);
+    syncPresentation();
   };
 
   const stopReplay = (): void => {
-    if (disposed || replayController === null) {
-      return;
-    }
-    restartRun();
-  };
-
-  const commitMountedRenderer = (
-    rendererInstance: Renderer,
-    kind: RendererKind,
-  ): void => {
-    activeRenderer = rendererInstance;
-    currentRendererKind = kind;
-    targetRendererKind = kind;
-    uiSettings = { ...uiSettings, renderer: kind };
-    applyAudioProfile(kind);
-    mountedShell.arenaMount.setAttribute("data-renderer", kind);
-    activeRenderer.setOptions(buildRendererOptions());
-    activeRenderer.render({
-      prevState,
-      currState,
-      alpha: 0,
-      events: [],
-      simSpeedMultiplier: getActiveSpeedMultiplier(),
-      ...(kind === "modern" && titleScreenVisible ? { openingShot: true } : {}),
-    });
-    mountedShell.updateSettings(uiSettings);
-  };
-
-  const mountSingleRenderer = async (
-    candidate: Renderer,
-    token: number,
-  ): Promise<boolean> => {
-    if (activeRenderer !== null && activeRenderer !== candidate) {
-      activeRenderer.dispose();
-      activeRenderer = null;
-    }
-    inFlightRenderer = candidate;
-    try {
-      await candidate.mount(mountedShell.arenaMount);
-    } catch (mountErr) {
-      if (inFlightRenderer === candidate) {
-        inFlightRenderer = null;
-      }
-      candidate.dispose();
-      throw mountErr;
-    }
-    if (inFlightRenderer === candidate) {
-      inFlightRenderer = null;
-    }
-    if (isDisposed() || token !== rendererSwapToken) {
-      candidate.dispose();
-      return false;
-    }
-    return true;
-  };
-
-  const swapShellIfNeeded = (kind: RendererKind): void => {
-    cameraYawSteps = 0;
-    syncCameraYawToControls();
-    if (disposed || kind === mountedShellKind) {
-      return;
-    }
-    const prevSettingsOpen = mountedShell.isSettingsOpen();
-    const prevAgentOpen = mountedShell.isAgentDrawerOpen();
-    const prevReplayOpen = mountedShell.isReplayOpen();
-    const doc = config.container.ownerDocument;
-    const activeEl = doc.activeElement;
-    const focusedPrompt =
-      activeEl instanceof HTMLTextAreaElement &&
-      activeEl.getAttribute("data-testid") === "agent-strategy-prompt"
-        ? {
-            selectionStart: activeEl.selectionStart,
-            selectionEnd: activeEl.selectionEnd,
-            selectionDirection: activeEl.selectionDirection,
-            scrollTop: activeEl.scrollTop,
-            value: activeEl.value,
-          }
-        : null;
-    if (focusedPrompt !== null) {
-      strategyPromptText = focusedPrompt.value;
-      agentAdapter.setStrategyPrompt(strategyPromptText);
-    }
-    mountedShell.dispose();
-    mountedShellKind = kind;
-    mountedShell = mountGameShell(kind, config.container, shellCallbacks);
-    lastRadarState = null;
-    lastRadarYawSteps = -1;
-    lastRadarVisible = null;
-    lastRadarReducedMotion = null;
-    mountedShell.setTitleScreenVisible(titleScreenVisible);
-    mountedShell.setSettingsOpen(prevSettingsOpen);
-    mountedShell.setAgentDrawerOpen(prevAgentOpen);
-    mountedShell.setReplayOpen(prevReplayOpen);
-    mountedShell.updateSettings(uiSettings);
-    syncHudAndAudio([]);
-    if (focusedPrompt !== null) {
-      const nextTextarea = config.container.querySelector(
-        '[data-testid="agent-strategy-prompt"]',
-      );
-      if (nextTextarea instanceof HTMLTextAreaElement) {
-        nextTextarea.focus();
-        nextTextarea.setSelectionRange(
-          focusedPrompt.selectionStart,
-          focusedPrompt.selectionEnd,
-          focusedPrompt.selectionDirection,
-        );
-        nextTextarea.scrollTop = focusedPrompt.scrollTop;
-      }
-    } else if (
-      doc.activeElement instanceof HTMLElement &&
-      doc.activeElement !== doc.body
-    ) {
-      doc.activeElement.blur();
+    if (replay.active) {
+      restartRun();
     }
   };
 
-  const mountKindWithFallback = async (
-    kind: RendererKind,
-    token: number,
-    prebuilt?: Renderer,
-  ): Promise<void> => {
-    try {
-      const nextRenderer = prebuilt ?? (await createRendererFn(kind));
-      if (isDisposed() || token !== rendererSwapToken) {
-        nextRenderer.dispose();
-        return;
-      }
-      if (activeRenderer !== null && activeRenderer !== nextRenderer) {
-        activeRenderer.dispose();
-        activeRenderer = null;
-      }
-      swapShellIfNeeded(kind);
-      if (!(await mountSingleRenderer(nextRenderer, token))) {
-        return;
-      }
-      commitMountedRenderer(nextRenderer, kind);
-    } catch {
-      if (isDisposed() || token !== rendererSwapToken) {
-        return;
-      }
-      if (activeRenderer === null) {
-        const fallback = await createRendererFn("retro").catch(() => null);
-        if (isDisposed() || token !== rendererSwapToken) {
-          fallback?.dispose();
-          return;
-        }
-        swapShellIfNeeded("retro");
-        if (fallback !== null) {
-          let mounted: boolean;
-          try {
-            mounted = await mountSingleRenderer(fallback, token);
-          } catch {
-            mounted = false;
-          }
-          if (mounted) {
-            commitMountedRenderer(fallback, "retro");
-            return;
-          }
-          if (isDisposed() || token !== rendererSwapToken) {
-            return;
-          }
-        }
-        currentRendererKind = "retro";
-      }
-      targetRendererKind = currentRendererKind;
-      swapShellIfNeeded(currentRendererKind);
-      applyAudioProfile(currentRendererKind);
-      uiSettings = { ...uiSettings, renderer: currentRendererKind };
-      mountedShell.arenaMount.setAttribute(
-        "data-renderer",
-        currentRendererKind,
-      );
-      mountedShell.updateSettings(uiSettings);
+  // --- Settings ---
+
+  const applyAudioSettings = (patch: Partial<AudioSettings>): void => {
+    audioSettings = resolveAudioSettings({ ...audioSettings, ...patch });
+    audioSink.setSettings(audioSettings);
+  };
+
+  const toggleMute = (): void => {
+    if (!disposed) {
+      applyAudioSettings({ muted: !audioSettings.muted });
+      syncPresentation();
     }
   };
 
-  const setRenderer = async (kind: RendererKind): Promise<void> => {
-    if (disposed) {
-      return;
-    }
-    if (
-      kind === targetRendererKind &&
-      (activeRenderer !== null || inFlightRenderer !== null) &&
-      started
-    ) {
-      return;
-    }
-    targetRendererKind = kind;
-    rendererSwapToken += 1;
-    const token = rendererSwapToken;
-    cancelInFlightRenderer();
-
-    if (!started) {
-      currentRendererKind = kind;
-      if (activeRenderer !== null) {
-        activeRenderer.dispose();
-        activeRenderer = null;
-      }
-      uiSettings = { ...uiSettings, renderer: kind };
-      swapShellIfNeeded(kind);
-      applyAudioProfile(kind);
-      mountedShell.updateSettings(uiSettings);
-      return;
-    }
-
-    if (kind === currentRendererKind && activeRenderer !== null) {
-      uiSettings = { ...uiSettings, renderer: kind };
-      swapShellIfNeeded(kind);
-      applyAudioProfile(kind);
-      mountedShell.updateSettings(uiSettings);
-      return;
-    }
-
-    await mountKindWithFallback(kind, token);
-  };
-
-  const applyUiSettingsPatch = (patch: Partial<ShellUiSettings>): void => {
-    if (patch.cameraMode !== undefined && patch.cameraMode !== "third_person") {
-      cameraYawSteps = 0;
-    }
-    uiSettings = {
-      ...uiSettings,
-      ...patch,
-    };
-    syncCameraYawToControls();
-    audioSettings = resolveAudioSettings({
-      ...audioSettings,
+  const changeSettings = (patch: Partial<ShellUiSettings>): void => {
+    uiSettings = { ...uiSettings, ...patch };
+    const leavesOrbit =
+      patch.cameraMode !== undefined && patch.cameraMode !== "third_person";
+    setCameraYaw(leavesOrbit ? 0 : cameraYawSteps);
+    slot.setOptions(rendererOptions());
+    applyAudioSettings({
       masterVolume: uiSettings.masterVolume,
       musicVolume: uiSettings.musicVolume,
       sfxVolume: uiSettings.sfxVolume,
-      profile: currentRendererKind,
     });
-    activeRenderer?.setOptions(buildRendererOptions());
-    audioSink.setSettings(audioSettings);
-    mountedShell.updateSettings(uiSettings);
-    syncRadarUi();
+    shell.updateSettings(uiSettings);
+    syncRadar();
   };
 
-  const cycleCameraMode = (): void => {
-    const nextCam = nextCameraMode(
-      uiSettings.cameraMode ?? DEFAULT_RENDERER_OPTIONS.cameraMode,
-    );
-    applyUiSettingsPatch({ cameraMode: nextCam });
+  const orbitCamera = (steps: number): void => {
+    setCameraYaw((cameraYawSteps + steps + 4) % 4);
+    slot.setOptions(rendererOptions());
+    syncRadar();
   };
+
+  // --- Commands from the shell and the keyboard ---
+
+  const runCommand = (command: HostCommand): void => {
+    switch (command) {
+      case "skipShot":
+        endShot();
+        break;
+      case "togglePause":
+        togglePause();
+        break;
+      case "toggleMute":
+        toggleMute();
+        break;
+      case "cycleCamera":
+        changeSettings({ cameraMode: nextCameraMode(cameraMode()) });
+        break;
+      case "orbitLeft":
+        orbitCamera(1);
+        break;
+      case "orbitRight":
+        orbitCamera(-1);
+        break;
+    }
+  };
+
+  /** Browsers allow sound only after a gesture, so every click on a control may unlock it. */
+  const onGesture =
+    <Args extends readonly unknown[]>(action: (...args: Args) => void) =>
+    (...args: Args): void => {
+      void audioSink.unlock();
+      action(...args);
+    };
 
   const shellCallbacks: GameShellCallbacks = {
-    onTogglePause: () => {
-      void audioSink.unlock();
-      togglePause();
-    },
-    onToggleMute: () => {
-      void audioSink.unlock();
-      toggleMute();
-    },
-    onRestartRun: () => {
-      void audioSink.unlock();
+    onTogglePause: onGesture(togglePause),
+    onToggleMute: onGesture(toggleMute),
+    onRestartRun: onGesture(() => {
       restartRun();
-    },
-    onCycleCamera: () => {
-      void audioSink.unlock();
-      cycleCameraMode();
-    },
-    onSkipShot: () => {
-      endShot();
-    },
-    onBannerAction: () => {
-      void audioSink.unlock();
-      if (currState.phase === "run_won" || currState.phase === "game_over") {
+    }),
+    onCycleCamera: onGesture(() => {
+      runCommand("cycleCamera");
+    }),
+    onSkipShot: endShot,
+    onBannerAction: onGesture(() => {
+      if (isRunOver(currState)) {
         restartRun();
       } else if (paused) {
         togglePause();
       }
-    },
-    onSelectMode: (mode) => {
-      void audioSink.unlock();
+    }),
+    onSelectMode: onGesture((mode) => {
       setMode(mode);
-    },
-    onSelectRenderer: (kind) => {
-      void audioSink.unlock();
+    }),
+    onSelectRenderer: onGesture((kind) => {
       void setRenderer(kind);
-    },
-    onChangeSettings: (patch) => {
-      void audioSink.unlock();
-      applyUiSettingsPatch(patch);
-    },
-    onToggleAgentDrawer: (open) => {
-      void audioSink.unlock();
+    }),
+    onChangeSettings: onGesture(changeSettings),
+    onToggleAgentDrawer: onGesture((open) => {
       if (open) {
-        void refreshAgentHealth();
+        void agent.refreshHealth();
       }
-    },
-    onAgentStart: () => {
-      void audioSink.unlock();
-      startAgentRun();
-    },
-    onAgentPauseToggle: () => {
-      void audioSink.unlock();
-      if (controlMode !== "agent") {
+    }),
+    onAgentStart: onGesture(startAgentRun),
+    onAgentPauseToggle: onGesture(() => {
+      if (!agent.inControl) {
         return;
       }
-      const status = agentAdapter.getTelemetry().status;
+      const { status } = agent.adapter.getTelemetry();
       if (status === "paused" || status === "halted") {
         paused = false;
-        agentAdapter.resume();
+        agent.adapter.resume();
       } else {
-        agentAdapter.pause();
+        agent.adapter.pause();
       }
-      syncHudAndAudio([]);
-    },
-    onAgentStep: () => {
-      void audioSink.unlock();
-      if (controlMode !== "agent") {
-        return;
+      syncPresentation();
+    }),
+    onAgentStep: onGesture(() => {
+      if (agent.inControl) {
+        paused = false;
+        agent.adapter.stepDecision();
+        syncPresentation();
       }
-      paused = false;
-      agentAdapter.stepDecision();
-      syncHudAndAudio([]);
-    },
-    onAgentStop: () => {
-      void audioSink.unlock();
-      if (controlMode !== "agent") {
-        return;
+    }),
+    onAgentStop: onGesture(() => {
+      if (agent.inControl) {
+        agent.adapter.stop();
+        syncPresentation();
       }
-      agentAdapter.stop();
-      syncHudAndAudio([]);
+    }),
+    onAgentTakeOver: onGesture(takeOverHuman),
+    onAgentChangeModel: (model) => {
+      agent.adapter.setModel(model);
     },
-    onAgentTakeOver: () => {
-      void audioSink.unlock();
-      takeOverHuman();
+    onAgentChangeReasoning: (effort) => {
+      agent.adapter.setReasoningEffort(effort);
     },
-    onAgentChangeModel: (model: PinnedAgentModel) => {
-      agentAdapter.setModel(model);
+    onAgentChangePacing: (pacing) => {
+      agent.adapter.setPacing(pacing);
     },
-    onAgentChangeReasoning: (effort: ReasoningEffort) => {
-      agentAdapter.setReasoningEffort(effort);
+    onAgentChangeStrategyPrompt: (prompt) => {
+      agent.setStrategyPrompt(prompt);
     },
-    onAgentChangePacing: (pacing: AgentPacingMode) => {
-      agentAdapter.setPacing(pacing);
+    onAgentChangeMaxRunUsd: (maxRunUsd) => {
+      agent.adapter.setMaxRunUsd(maxRunUsd);
     },
-    onAgentChangeStrategyPrompt: (prompt: string) => {
-      strategyPromptText = prompt;
-      agentAdapter.setStrategyPrompt(prompt);
-    },
-    onAgentChangeMaxRunUsd: (maxRunUsd: number) => {
-      agentAdapter.setMaxRunUsd(maxRunUsd);
-    },
-    onExportReplay: () => {
-      void audioSink.unlock();
+    onExportReplay: onGesture(() => {
       exportReplay();
-    },
-    onLoadReplayJson: (json) => {
-      void audioSink.unlock();
+    }),
+    onLoadReplayJson: onGesture((json) => {
       loadReplayJson(json);
-    },
+    }),
     onLoadReplayError: (message) => {
-      replayStatusMessage = sanitizeStatusText(message);
-      replayLoadError = replayStatusMessage;
+      replay.fail(message);
       syncReplayUi();
     },
-    onChangeReplaySpeed: (speed) => {
-      void audioSink.unlock();
-      setReplaySpeed(speed);
-    },
-    onStopReplay: () => {
-      void audioSink.unlock();
-      stopReplay();
-    },
-    onTitleStartClassic: () => {
-      void audioSink.unlock();
-      titleScreenVisible = false;
-      mountedShell.setTitleScreenVisible(false);
-      if (
-        currentMode === "classic" &&
-        currState.tick === 0 &&
-        replayController === null
-      ) {
-        lastTimestampMs = null;
-        accumulatorMs = 0;
-        keyboardController.clear();
-        keyboardController.start(currState);
-        return;
-      }
-      setMode("classic", currState.tick === 0 ? activeSeed : undefined);
-    },
-    onTitleStartShowcase: () => {
-      void audioSink.unlock();
-      titleScreenVisible = false;
-      mountedShell.setTitleScreenVisible(false);
-      if (
-        currentMode === "showcase" &&
-        currState.tick === 0 &&
-        replayController === null
-      ) {
-        lastTimestampMs = null;
-        accumulatorMs = 0;
-        keyboardController.clear();
-        keyboardController.start(currState);
-        return;
-      }
-      setMode("showcase", currState.tick === 0 ? activeSeed : undefined);
-    },
-    onTitleOpenReplay: () => {
-      void audioSink.unlock();
-      titleScreenVisible = false;
-      mountedShell.setTitleScreenVisible(false);
-      mountedShell.setReplayOpen(true);
-      lastTimestampMs = null;
-      accumulatorMs = 0;
-      keyboardController.clear();
-      keyboardController.start(currState);
-    },
-    onTitleOpenAgent: () => {
-      void audioSink.unlock();
-      titleScreenVisible = false;
-      mountedShell.setTitleScreenVisible(false);
-      mountedShell.setAgentDrawerOpen(true);
-      void refreshAgentHealth();
-      lastTimestampMs = null;
-      accumulatorMs = 0;
-      keyboardController.clear();
-    },
-    onTitleOpenSettings: () => {
-      void audioSink.unlock();
-      mountedShell.setSettingsOpen(!mountedShell.isSettingsOpen());
-    },
+    onChangeReplaySpeed: onGesture(setReplaySpeed),
+    onStopReplay: onGesture(stopReplay),
+    onTitleStartClassic: onGesture(() => {
+      startFromTitle("classic");
+    }),
+    onTitleStartShowcase: onGesture(() => {
+      startFromTitle("showcase");
+    }),
+    onTitleOpenReplay: onGesture(() => {
+      setTitleScreenVisible(false);
+      shell.setReplayOpen(true);
+      freshenInput();
+    }),
+    onTitleOpenAgent: onGesture(() => {
+      setTitleScreenVisible(false);
+      shell.setAgentDrawerOpen(true);
+      void agent.refreshHealth();
+      freshenInput();
+    }),
+    onTitleOpenSettings: onGesture(() => {
+      shell.setSettingsOpen(!shell.isSettingsOpen());
+    }),
   };
-
-  let mountedShellKind: RendererKind = currentRendererKind;
-  let mountedShell: GameShellHandle = mountGameShell(
-    mountedShellKind,
-    config.container,
-    shellCallbacks,
-  );
-  mountedShell.setTitleScreenVisible(titleScreenVisible);
-  mountedShell.updateSettings(uiSettings);
 
   const onHostKeyDown = (event: KeyInputEvent): void => {
     void audioSink.unlock();
-    if (
-      event.ctrlKey === true ||
-      event.metaKey === true ||
-      event.altKey === true ||
-      isEditableEventTarget(event.target) ||
-      event.repeat === true
-    ) {
-      return;
-    }
-    const keyLower =
-      typeof event.key === "string" ? event.key.toLowerCase() : "";
-    if (
-      shotPlayer !== null &&
-      !paused &&
-      (event.code === "Escape" ||
-        ((event.code === "Space" || event.code === "Enter") &&
-          !isInteractiveControlTarget(event.target)))
-    ) {
+    const command = hostCommandForKey(event, {
+      titleScreenVisible,
+      shotSkippable: shotPlayer !== null && !paused,
+      cameraOrbits: isModernThirdPerson(),
+    });
+    if (command !== null) {
       event.preventDefault?.();
-      endShot();
-      return;
-    }
-    if (
-      !titleScreenVisible &&
-      (event.code === "KeyP" ||
-        event.code === "Escape" ||
-        keyLower === "p" ||
-        keyLower === "escape")
-    ) {
-      event.preventDefault?.();
-      togglePause();
-      return;
-    }
-    if (event.code === "KeyM" || keyLower === "m") {
-      event.preventDefault?.();
-      toggleMute();
-      return;
-    }
-    if (event.code === "KeyV" || keyLower === "v") {
-      event.preventDefault?.();
-      cycleCameraMode();
-      return;
-    }
-    if (
-      !titleScreenVisible &&
-      isModernThirdPerson() &&
-      (event.code === "KeyQ" ||
-        keyLower === "q" ||
-        event.code === "KeyE" ||
-        keyLower === "e")
-    ) {
-      event.preventDefault?.();
-      const delta = event.code === "KeyQ" || keyLower === "q" ? 1 : -1;
-      cameraYawSteps = (((cameraYawSteps + delta) % 4) + 4) % 4;
-      syncCameraYawToControls();
-      activeRenderer?.setOptions(buildRendererOptions());
-      syncRadarUi();
+      runCommand(command);
     }
   };
 
@@ -1532,118 +753,138 @@ export function createClassicMacGameHost(
     void audioSink.unlock();
   };
 
-  let detachKeyboard: (() => void) | null = null;
-  let listenersAttached = false;
-
+  let detachListeners = (): void => undefined;
   const attachListeners = (): void => {
-    if (listenersAttached || windowTarget === null) {
+    const { windowTarget } = env;
+    if (windowTarget === null) {
       return;
     }
-    listenersAttached = true;
-    detachKeyboard = keyboardController.attach(windowTarget);
+    const detachKeyboard = keyboard.attach(windowTarget);
     windowTarget.addEventListener("keydown", onHostKeyDown);
     windowTarget.addEventListener("pointerdown", onHostPointerDown);
-  };
-
-  const detachListeners = (): void => {
-    if (detachKeyboard !== null) {
+    detachListeners = () => {
       detachKeyboard();
-      detachKeyboard = null;
-    }
-    if (listenersAttached && windowTarget !== null) {
       windowTarget.removeEventListener("keydown", onHostKeyDown);
       windowTarget.removeEventListener("pointerdown", onHostPointerDown);
-      listenersAttached = false;
+    };
+  };
+
+  // --- Shell and renderer ---
+
+  let shellKind: RendererKind = initialRendererKind;
+  let shell: GameShellHandle = mountGameShell(
+    shellKind,
+    config.container,
+    shellCallbacks,
+  );
+
+  const showShell = (kind: RendererKind): void => {
+    setCameraYaw(0);
+    if (disposed || kind === shellKind) {
+      return;
+    }
+    const carryOver = captureShellCarryOver(shell, config.container);
+    if (carryOver.promptDraft !== null) {
+      agent.setStrategyPrompt(carryOver.promptDraft);
+    }
+    shell.dispose();
+    shellKind = kind;
+    shell = mountGameShell(kind, config.container, shellCallbacks);
+    lastRadarInputs = [];
+    shell.setTitleScreenVisible(titleScreenVisible);
+    carryOver.reopenDrawers(shell);
+    shell.updateSettings(uiSettings);
+    syncPresentation();
+    carryOver.restoreFocus();
+  };
+
+  const slot: RendererSlot = new RendererSlot(
+    initialRendererKind,
+    config.renderer ?? null,
+    {
+      createRenderer:
+        config.createRendererImpl ?? ((kind) => createRenderer(kind)),
+      showShell,
+      arenaMount: () => shell.arenaMount,
+      onKindSettled: (kind) => {
+        uiSettings = { ...uiSettings, renderer: kind };
+        if (audioSettings.profile !== kind) {
+          applyAudioSettings({ profile: kind });
+        }
+        shell.arenaMount.setAttribute("data-renderer", kind);
+        shell.updateSettings(uiSettings);
+      },
+      firstFrame: () => ({
+        options: rendererOptions(),
+        frame: {
+          ...stillFrame(),
+          ...(titleScreenVisible && slot.kind === "modern"
+            ? { openingShot: true }
+            : {}),
+        },
+      }),
+    },
+  );
+
+  shell.setTitleScreenVisible(titleScreenVisible);
+  shell.updateSettings(uiSettings);
+
+  const setRenderer = async (kind: RendererKind): Promise<void> => {
+    if (!disposed) {
+      await slot.select(kind);
     }
   };
 
-  const isDisposed = (): boolean => disposed;
+  // --- The Frame loop ---
 
-  const stepFrame = (timestampMs: number): void => {
-    if (disposed) {
-      return;
-    }
-
-    lastTimestampMs ??= timestampMs;
-    const rawDelta = timestampMs - lastTimestampMs;
-    lastTimestampMs = timestampMs;
-    const deltaMs =
-      Number.isFinite(rawDelta) && rawDelta > 0
-        ? Math.min(rawDelta, MAX_FRAME_DELTA_MS)
-        : 0;
-
-    if (titleScreenVisible) {
-      lastTimestampMs = null;
-      accumulatorMs = 0;
-      mountedShell.stepTitleAnimation();
-      if (currentRendererKind === "modern") {
-        // The reef lives on behind the menu. The simulation stays where it is.
-        activeRenderer?.render({
-          prevState: currState,
-          currState,
-          alpha: 1,
-          events: [],
-          openingShot: true,
-        });
-      }
-      return;
-    }
-
-    if (paused) {
-      return;
-    }
-
-    if (shotPlayer !== null) {
-      if (canShowShot() && !shotPlayer.done) {
-        const frame = shotPlayer.advance(deltaMs);
-        activeRenderer?.render(frame);
-        syncAudio(audibleShotEvents(frame.events), frame.currState);
-        return;
-      }
-      endShot();
-    }
-
-    const speedMultiplier = getActiveSpeedMultiplier();
-    const hitStopCtx = {
-      renderer: currentRendererKind,
-      reducedMotion: isReducedMotion(),
-      speedMultiplier,
-    };
-
-    const hitStopStep = advanceHitStop(hitStopRemainingFrames, [], hitStopCtx);
-    hitStopRemainingFrames = hitStopStep.nextRemainingFrames;
-
-    if (hitStopStep.freezeSim) {
-      accumulatorMs = 0;
-      activeRenderer?.render({
+  const stepTitleFrame = (): void => {
+    clock.reset();
+    shell.stepTitleAnimation();
+    if (slot.kind === "modern") {
+      // The reef lives on behind the menu. The simulation stays where it is.
+      slot.render({
         prevState: currState,
         currState,
         alpha: 1,
         events: [],
-        simSpeedMultiplier: speedMultiplier,
+        openingShot: true,
       });
-      syncHudAndAudio([]);
-      return;
     }
+  };
 
-    accumulatorMs += deltaMs * speedMultiplier;
-    const frameEvents: SimEvent[] = [];
-    let substeps = 0;
-    const maxSubsteps = MAX_SUBSTEPS_PER_FRAME * speedMultiplier;
+  /** Show the next picture of a running shot. False if there is none, or it just ended. */
+  const stepShotFrame = (deltaMs: number): boolean => {
+    if (shotPlayer === null) {
+      return false;
+    }
+    if (!canShowShot() || shotPlayer.done) {
+      endShot();
+      return false;
+    }
+    const frame = shotPlayer.advance(deltaMs);
+    slot.render(frame);
+    syncAudio(audibleShotEvents(frame.events), frame.currState);
+    return true;
+  };
+
+  /** Run every Tick that is due, up to a pause for thought, a shot or a hit-stop. */
+  const stepDueTicks = (): SimEvent[] => {
+    const speedMultiplier = replay.speedMultiplier;
     const controller = activeController();
-
-    while (
-      accumulatorMs + TICK_EPSILON_MS >= FIXED_TICK_MS &&
-      substeps < maxSubsteps
+    const events: SimEvent[] = [];
+    for (
+      let budget = MAX_TICKS_PER_FRAME * speedMultiplier;
+      budget > 0 && clock.tickDue;
+      budget -= 1
     ) {
       if (startShotIfDue()) {
-        accumulatorMs = 0;
+        clock.dropBacklog();
         break;
       }
       const polled = controller.pollIntent(currState, currState.tick);
       if (polled.kind === "waiting") {
         prevState = currState;
-        accumulatorMs = 0;
+        clock.dropBacklog();
         break;
       }
 
@@ -1651,75 +892,97 @@ export function createClassicMacGameHost(
       shotRecorder.record(currState, polled.intent, stepped);
       prevState = currState;
       currState = stepped.state;
-      frameEvents.push(...stepped.events);
-      if (replayController === null && controlMode === "agent") {
-        agentAdapter.recordSimEvents(stepped.events);
+      events.push(...stepped.events);
+      clock.consumeTick();
+      if (!replay.active && agent.inControl) {
+        agent.adapter.recordSimEvents(stepped.events);
       }
-      accumulatorMs = Math.max(0, accumulatorMs - FIXED_TICK_MS);
-      substeps += 1;
+      replay.observeTick(polled.intent, currState);
 
-      if (replayController !== null) {
-        verifyCurrentReplayTick(currState);
-      } else if (recordedIntents.length < MAX_REPLAY_TICKS) {
-        recordedIntents.push(polled.intent);
-      }
-
-      const triggered = planHitStopFrames(stepped.events, hitStopCtx);
-      if (triggered > 0) {
-        hitStopRemainingFrames = triggered;
-        accumulatorMs = 0;
+      hitStopRemainingFrames = planHitStopFrames(stepped.events, {
+        renderer: slot.kind,
+        reducedMotion: isReducedMotion(),
+        speedMultiplier,
+      });
+      if (hitStopRemainingFrames > 0) {
+        clock.dropBacklog();
         break;
       }
     }
+    return events;
+  };
 
-    const alpha =
-      hitStopRemainingFrames > 0
-        ? 1
-        : Math.max(0, Math.min(1, accumulatorMs / FIXED_TICK_MS));
+  const stepFrame = (timestampMs: number): void => {
+    if (disposed) {
+      return;
+    }
+    const deltaMs = clock.beginFrame(timestampMs);
+    if (titleScreenVisible) {
+      stepTitleFrame();
+      return;
+    }
+    if (paused || stepShotFrame(deltaMs)) {
+      return;
+    }
 
-    activeRenderer?.render({
+    const simSpeedMultiplier = replay.speedMultiplier;
+    const hitStop = advanceHitStop(hitStopRemainingFrames, [], {
+      renderer: slot.kind,
+      reducedMotion: isReducedMotion(),
+      speedMultiplier: simSpeedMultiplier,
+    });
+    hitStopRemainingFrames = hitStop.nextRemainingFrames;
+    if (hitStop.freezeSim) {
+      clock.dropBacklog();
+      slot.render({
+        prevState: currState,
+        currState,
+        alpha: 1,
+        events: [],
+        simSpeedMultiplier,
+      });
+      syncPresentation();
+      return;
+    }
+
+    clock.accrue(deltaMs * simSpeedMultiplier);
+    const events = stepDueTicks();
+    slot.render({
       prevState,
       currState,
-      alpha,
-      events: frameEvents,
-      simSpeedMultiplier: speedMultiplier,
+      alpha: hitStopRemainingFrames > 0 ? 1 : clock.alpha,
+      events,
+      simSpeedMultiplier,
     });
-    syncHudAndAudio(frameEvents);
+    syncPresentation(events);
   };
 
   const scheduleNextFrame = (): void => {
     if (disposed) {
       return;
     }
-    rafId = requestFrame((ts) => {
+    rafId = env.requestFrame((timestampMs) => {
       rafId = null;
-      if (disposed) {
-        return;
-      }
-      stepFrame(ts);
+      stepFrame(timestampMs);
       scheduleNextFrame();
     });
   };
 
+  const isDisposed = (): boolean => disposed;
+
   return {
-    async start(): Promise<void> {
-      if (isDisposed() || started) {
+    async start() {
+      if (disposed || started) {
         return;
       }
       started = true;
-      rendererSwapToken += 1;
-      const token = rendererSwapToken;
-      const initialRenderer = activeRenderer ?? undefined;
-      activeRenderer = null;
-
-      await mountKindWithFallback(currentRendererKind, token, initialRenderer);
+      await slot.start();
       if (isDisposed()) {
         return;
       }
-
-      keyboardController.start(currState);
+      keyboard.start(currState);
       audioSink.setSettings(audioSettings);
-      syncHudAndAudio([]);
+      syncPresentation();
       attachListeners();
       scheduleNextFrame();
     },
@@ -1728,80 +991,47 @@ export function createClassicMacGameHost(
     toggleMute,
     restartRun,
     setMode,
-    getMode(): GameMode {
-      return currentMode;
-    },
+    getMode: () => currentMode,
     exportReplay,
     loadReplayJson,
     setReplaySpeed,
-    getReplaySpeed(): ReplaySpeed {
-      return replaySpeed;
-    },
-    isReplayActive(): boolean {
-      return replayController !== null;
-    },
+    getReplaySpeed: () => replay.speed,
+    isReplayActive: () => replay.active,
     stopReplay,
     setRenderer,
-    getRendererKind(): RendererKind {
-      return currentRendererKind;
-    },
-    getRendererOptions(): RendererOptions {
-      return buildRendererOptions();
-    },
-    getState(): Readonly<RunState> {
-      return currState;
-    },
-    isPaused(): boolean {
-      return paused;
-    },
-    isMuted(): boolean {
-      return audioSettings.muted;
-    },
-    getControlMode(): ControlMode {
-      return controlMode;
-    },
-    getAgentTelemetry(): AgentTelemetrySnapshot {
-      return lastAgentTelemetry;
-    },
+    getRendererKind: () => slot.kind,
+    getRendererOptions: rendererOptions,
+    getState: () => currState,
+    isPaused: () => paused,
+    isMuted: () => audioSettings.muted,
+    getControlMode: () => agent.controlMode,
+    getAgentTelemetry: () => agent.telemetry,
     startAgentRun,
     takeOverHuman,
-    refreshAgentHealth,
-    isTitleScreenVisible(): boolean {
-      return titleScreenVisible;
-    },
-    showTitleScreen(): void {
-      if (disposed) {
-        return;
+    refreshAgentHealth: () => agent.refreshHealth(),
+    isTitleScreenVisible: () => titleScreenVisible,
+    showTitleScreen() {
+      if (!disposed) {
+        resetShots();
+        clock.reset();
+        setTitleScreenVisible(true);
       }
-      resetShots();
-      titleScreenVisible = true;
-      lastTimestampMs = null;
-      accumulatorMs = 0;
-      mountedShell.setTitleScreenVisible(true);
     },
-    dispose(): void {
+    dispose() {
       if (disposed) {
         return;
       }
       disposed = true;
-      rendererSwapToken += 1;
-      cancelInFlightRenderer();
       if (rafId !== null) {
-        cancelFrame(rafId);
-        rafId = null;
+        env.cancelFrame(rafId);
       }
-      healthAbortController?.abort();
-      healthAbortController = null;
-      clearReplayController();
       detachListeners();
-      agentAdapter.dispose();
-      keyboardController.dispose();
-      activeRenderer?.dispose();
-      activeRenderer = null;
+      replay.stop();
+      agent.dispose();
+      keyboard.dispose();
+      slot.dispose();
       audioSink.dispose();
-      mountedShell.dispose();
+      shell.dispose();
     },
   };
 }
-
-export const createGameHost = createClassicMacGameHost;
