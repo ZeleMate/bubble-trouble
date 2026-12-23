@@ -1,3 +1,4 @@
+import { pairWithPrevious } from "../../interpolation.js";
 import type { DrifterState } from "../../../sim/index.js";
 import { planRisingAirBubbles } from "../airBubbles.js";
 import {
@@ -21,7 +22,6 @@ import type {
 } from "./plannedDraws.js";
 import {
   loopFrame,
-  pairWithPrevious,
   placeMoving,
   plainSprite,
   playOnceFrame,

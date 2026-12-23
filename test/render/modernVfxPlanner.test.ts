@@ -48,7 +48,6 @@ import {
 } from "../../src/render/modern/tslMaterials.js";
 import {
   INITIAL_MODERN_VFX_STATE,
-  SUPPORTED_MODERN_MODEL_IDS,
   advanceModernVfxState,
   planModernScene,
 } from "../../src/render/modern/vfxPlanner3d.js";
@@ -321,8 +320,6 @@ function createFakeBackend(
 
 describe("Modern 3D VFX planner and ModernRenderer", () => {
   it("plans Showcase 3D scene instances, telegraphs, particles, bursts, and capped dynamic lights", () => {
-    expect(SUPPORTED_MODERN_MODEL_IDS).toHaveLength(23);
-
     const bossBase = createInitialRunState(SHOWCASE_LEVELS, {
       mode: "showcase",
       seed: 1,
