@@ -29,6 +29,7 @@ import { createArenaLighting } from "../../src/render/modern/arenaLighting.js";
 import {
   worldToArenaTile,
   arenaTileToWorld,
+  yawForCardinalDir,
   CAMERA_FOV_DEG,
 } from "../../src/render/modern/cameraPlanner.js";
 import { planLoosePlate } from "../../src/render/modern/bossDrama.js";
@@ -75,6 +76,7 @@ function createFakeMaterials(): {
   mirror: { peak: number };
   /** The colour of the way of a pushed Bubble. */
   aim: { tint: AimTint | null };
+  ghost: { opacity: number };
   /** Materials of characters that bring their own light. */
   lit: Set<Material>;
   materials: SharedTslMaterials;
@@ -88,6 +90,7 @@ function createFakeMaterials(): {
   const mirror = { peak: 0 };
   const lit = new Set<Material>();
   const aim: { tint: AimTint | null } = { tint: null };
+  const ghost = { opacity: 0 };
   const bubbleTiers = {
     0: new MeshPhysicalMaterial({
       color: "#E8F7FF",
@@ -119,6 +122,8 @@ function createFakeMaterials(): {
   const current = new MeshBasicMaterial({ color: "#74F2FF" }) as never;
   const biolum = new MeshStandardMaterial({ color: "#38F2D6" }) as never;
   const aimThread = new MeshBasicMaterial({ color: "#6BF4FF" }) as never;
+  const ghostPip = new MeshBasicMaterial({ color: "#8CD8FF" }) as never;
+  const ghostDepth = new MeshBasicMaterial() as never;
   const aimTargetRipple = new MeshBasicMaterial({ color: "#6BF4FF" }) as never;
   const telegraphFissure = new MeshBasicMaterial({ color: "#FF4D29" }) as never;
   const finGossamerSss = new MeshStandardMaterial({
@@ -167,6 +172,8 @@ function createFakeMaterials(): {
     mantaGlide: reefSolid,
     fishSwim: reefSolid,
     aimThread,
+    ghostPip,
+    ghostDepth,
     aimTargetRipple,
     telegraphFissure,
     finGossamerSss,
@@ -181,6 +188,9 @@ function createFakeMaterials(): {
     },
     setAimTint: (tint) => {
       aim.tint = tint;
+    },
+    setGhost: (opacity) => {
+      ghost.opacity = opacity;
     },
     setReefPulses: () => undefined,
     setRipples: () => {
@@ -237,6 +247,7 @@ function createFakeMaterials(): {
     mirror,
     lit,
     aim,
+    ghost,
     materials,
     isDisposed: () => disposed,
     getUpdateCount: () => updates,
@@ -3023,6 +3034,20 @@ describe("Modern 3D VFX planner and ModernRenderer", () => {
         );
       }
       expect(puddleInst.count).toBeGreaterThanOrEqual(6);
+
+      expect(scene?.getObjectByName("ghost_pip")?.visible).toBe(false);
+      renderer.render({
+        prevState: currState,
+        currState,
+        alpha: 0,
+        events: [],
+        ghost: { x: 9, y: 5, facing: "left", moving: true, opacity: 0.5 },
+      });
+      const ghost = scene?.getObjectByName("ghost_pip");
+      expect(ghost?.visible).toBe(true);
+      expect(ghost?.position.x).toBeCloseTo(arenaTileToWorld(9, 5, 0).x);
+      expect(ghost?.rotation.y).toBeCloseTo(yawForCardinalDir("left"));
+      expect(fakeMats.ghost.opacity).toBe(0.5);
 
       expect(aimThread?.visible).toBe(true);
       if (!(aimRipple instanceof InstancedMesh)) {

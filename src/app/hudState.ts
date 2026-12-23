@@ -16,6 +16,7 @@ import {
   type PearlLetter,
   type RunState,
 } from "../sim/index.js";
+import type { LevelTime } from "./ghostRuns.js";
 import type { MedalView } from "./medals.js";
 
 export const HIGH_SCORE_STORAGE_KEY = "tide_poppers_high_score_v1";
@@ -131,6 +132,8 @@ export interface DeriveHudOptions {
   readonly agentThinking?: boolean;
   readonly agentModel?: PinnedAgentModel;
   readonly medals?: readonly MedalView[];
+  /** How fast the player is in this Level, or null if somebody else plays. */
+  readonly levelTime?: LevelTime | null;
 }
 
 export interface AgentHudStepView {
@@ -216,12 +219,36 @@ function formatScore(value: number): string {
   return Math.max(0, Math.floor(value)).toLocaleString("en-US");
 }
 
+function formatTime(ticks: number, state: Readonly<RunState>): string {
+  return `${(ticks / Math.max(1, state.rules.tickRateHz)).toFixed(1)} S`;
+}
+
+/** The time of this clear, next to the best one before it. */
+function describeClear(
+  state: Readonly<RunState>,
+  time: LevelTime | null,
+): string {
+  const score = `SCORE ${formatScore(state.score)}`;
+  if (time?.ticks == null) {
+    return score;
+  }
+  const { ticks, bestTicks } = time;
+  const compared =
+    bestTicks === null
+      ? ""
+      : ticks < bestTicks
+        ? " · NEW BEST!"
+        : ` · BEST ${formatTime(bestTicks, state)}`;
+  return `${score} · ${formatTime(ticks, state)}${compared}`;
+}
+
 function deriveBanner(
   state: Readonly<RunState>,
   levelName: string,
   options: DeriveHudOptions,
 ): HudBannerView {
   const medals = options.medals ?? [];
+  const levelTime = options.levelTime ?? null;
   if (state.phase === "run_won") {
     const title =
       state.mode === "showcase"
@@ -269,7 +296,10 @@ function deriveBanner(
       kind: "ready",
       position: "top_strip",
       title: `LEVEL ${String(state.levelIndex + 1)} · ${levelName.toUpperCase()}`,
-      subtitle: "READY!",
+      subtitle:
+        levelTime?.bestTicks == null
+          ? "READY!"
+          : `READY! · BEST ${formatTime(levelTime.bestTicks, state)}`,
       showAction: false,
       actionLabel: "",
       medals,
@@ -281,7 +311,7 @@ function deriveBanner(
       kind: "level_clear",
       position: "top_strip",
       title: "LEVEL CLEAR!",
-      subtitle: `SCORE ${formatScore(state.score)}`,
+      subtitle: describeClear(state, levelTime),
       showAction: false,
       actionLabel: "",
       medals,

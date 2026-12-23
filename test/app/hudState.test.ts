@@ -70,6 +70,32 @@ describe("HUD state helpers and high-score persistence", () => {
     expect(shown("run_won")).toBe(0);
   });
 
+  it("names the best time at the start of a Level and compares it at the end", () => {
+    const base = createInitialRunState(ACT1_CLASSIC_LEVELS, {
+      mode: "classic",
+      seed: 1,
+    });
+    const subtitle = (
+      phase: RunState["phase"],
+      ticks: number | null,
+      bestTicks: number | null,
+    ): string =>
+      deriveHudSnapshot({ ...base, phase }, 0, {
+        paused: false,
+        muted: false,
+        levelTime: { ticks, bestTicks },
+      }).banner.subtitle;
+    expect(subtitle("ready", null, null)).toBe("READY!");
+    expect(subtitle("ready", null, 1260)).toBe("READY! · BEST 21.0 S");
+    expect(subtitle("level_clear", 1446, null)).toBe("SCORE 0 · 24.1 S");
+    expect(subtitle("level_clear", 1446, 1260)).toBe(
+      "SCORE 0 · 24.1 S · BEST 21.0 S",
+    );
+    expect(subtitle("level_clear", 1200, 1260)).toBe(
+      "SCORE 0 · 20.0 S · NEW BEST!",
+    );
+  });
+
   it("derives HUD counters, P-E-A-R-L progress, low-time flag, and non-obscuring vs modal banners", () => {
     const base = createInitialRunState(ACT1_CLASSIC_LEVELS, {
       mode: "classic",

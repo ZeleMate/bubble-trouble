@@ -5,6 +5,7 @@ import {
   type RenderFrame,
   type ResolvedRendererOptions,
 } from "../../src/render/renderer.js";
+import type { GhostPip } from "../../src/render/ghost.js";
 import { planRetroScene } from "../../src/render/retro/animationPlanner.js";
 import {
   INITIAL_RETRO_VFX_STATE,
@@ -46,6 +47,49 @@ function emptyRestingGrid(): (RestingBubble | null)[][] {
 }
 
 describe("retro animation, bounce pip, telegraph, and VFX planner", () => {
+  it("draws the ghost in Pip's sprites, see-through and only when there is one", () => {
+    const state = createInitialRunState(ACT1_CLASSIC_LEVELS, {
+      mode: "classic",
+      seed: 1,
+    });
+    const ghostOf = (ghost?: GhostPip) =>
+      planRetroScene(
+        {
+          prevState: state,
+          currState: state,
+          alpha: 0.5,
+          events: [],
+          ...(ghost === undefined ? {} : { ghost }),
+        },
+        INITIAL_RETRO_VFX_STATE,
+        DEFAULT_RENDERER_OPTIONS,
+      ).ghost;
+    expect(ghostOf()).toBeNull();
+    const swimming = ghostOf({
+      x: 2.5,
+      y: 3,
+      facing: "left",
+      moving: true,
+      opacity: 1,
+    });
+    expect(swimming).toMatchObject({
+      spriteId: "pip_swim_h",
+      flipX: true,
+      x: 100,
+      y: 120,
+    });
+    expect(swimming?.alpha).toBeLessThan(0.6);
+    const leaving = ghostOf({
+      x: 2,
+      y: 3,
+      facing: "up",
+      moving: false,
+      opacity: 0.5,
+    });
+    expect(leaving?.spriteId).toBe("pip_idle_up");
+    expect(leaving?.alpha).toBe((swimming?.alpha ?? 0) / 2);
+  });
+
   it("plans every tile of the borderless 16x11 Arena across inner walls and checkerboard floor", () => {
     // Act 1 has no inner walls any more, so give classic-01 one at cell (1, 0).
     const [classic01] = ACT1_CLASSIC_LEVELS;

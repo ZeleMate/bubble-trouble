@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import type { RunState, StepResult } from "../sim/index.js";
 import type { StorageLike } from "./hudState.js";
+import { LevelNotes } from "./levelNotes.js";
 
 export const MEDALS_STORAGE_KEY = "tide_poppers_medals_v1";
 
@@ -76,10 +77,6 @@ function medalLabel(kind: MedalKind, state: Readonly<RunState>): string {
 
 /** What happened in the Level so far. */
 interface LevelRecord {
-  readonly levelId: string;
-  /** The Tick that has to come next. Any other one belongs to another Run. */
-  nextTick: number;
-  playerOnly: boolean;
   lifeLost: boolean;
   double: boolean;
   /** Enemies in the blast that is still burning. */
@@ -93,7 +90,12 @@ interface LevelRecord {
  */
 export class MedalCase {
   private medals: MedalsByLevel;
-  private level: LevelRecord | null = null;
+  private readonly levels = new LevelNotes<LevelRecord>(() => ({
+    lifeLost: false,
+    double: false,
+    blastKills: 0,
+    won: [],
+  }));
 
   constructor(private readonly storage: StorageLike | null) {
     this.medals = readMedals(storage);
@@ -105,9 +107,7 @@ export class MedalCase {
     { state, events }: StepResult,
     byPlayer: boolean,
   ): void {
-    const level = this.recordOf(before);
-    level.nextTick = before.tick + 1;
-    level.playerOnly &&= byPlayer;
+    const { playerOnly, notes: level } = this.levels.step(before, byPlayer);
     const { explosions } = state.arena;
     if (explosions.length === 0) {
       level.blastKills = 0;
@@ -124,7 +124,7 @@ export class MedalCase {
         }
         level.double ||=
           Math.max(event.comboCount, level.blastKills) >= DOUBLE_ENEMIES;
-      } else if (event.type === "levelCleared" && level.playerOnly) {
+      } else if (event.type === "levelCleared" && playerOnly) {
         this.award(level, before);
       }
     }
@@ -132,11 +132,7 @@ export class MedalCase {
 
   /** The Medals of the current Level, or none if this Level can't win any. */
   view(state: Readonly<RunState>, byPlayer: boolean): readonly MedalView[] {
-    const level = this.level;
-    const current =
-      level?.levelId === state.levelId && level.nextTick === state.tick
-        ? level
-        : null;
+    const current = this.levels.at(state);
     if (!byPlayer || current?.playerOnly === false) {
       return [];
     }
@@ -145,7 +141,7 @@ export class MedalCase {
       kind,
       label: medalLabel(kind, state),
       status:
-        current?.won.includes(kind) === true
+        current?.notes.won.includes(kind) === true
           ? "new"
           : held?.includes(kind) === true
             ? "won"
@@ -153,28 +149,16 @@ export class MedalCase {
     }));
   }
 
-  private recordOf({ levelId, tick }: Readonly<RunState>): LevelRecord {
-    if (this.level?.levelId !== levelId || this.level.nextTick !== tick) {
-      this.level = {
-        levelId,
-        nextTick: tick,
-        playerOnly: true,
-        lifeLost: false,
-        double: false,
-        blastKills: 0,
-        won: [],
-      };
-    }
-    return this.level;
-  }
-
-  private award(level: LevelRecord, { arena }: Readonly<RunState>): void {
+  private award(
+    level: LevelRecord,
+    { levelId, arena }: Readonly<RunState>,
+  ): void {
     const earned: Readonly<Record<MedalKind, boolean>> = {
       swift: arena.levelTicksRemaining >= arena.parTicks * SWIFT_TIME_LEFT,
       safe: !level.lifeLost,
       double: level.double,
     };
-    const held = this.medals.get(level.levelId) ?? [];
+    const held = this.medals.get(levelId) ?? [];
     level.won = MEDAL_KINDS.filter(
       (kind) => earned[kind] && !held.includes(kind),
     );
@@ -182,7 +166,7 @@ export class MedalCase {
       // Another tab may have saved some since.
       this.medals = mergeMedals(
         mergeMedals(readMedals(this.storage), this.medals),
-        new Map([[level.levelId, level.won]]),
+        new Map([[levelId, level.won]]),
       );
       writeMedals(this.medals, this.storage);
     }

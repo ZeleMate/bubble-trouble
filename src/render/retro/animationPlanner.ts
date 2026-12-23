@@ -24,7 +24,7 @@ import {
 } from "./scene/planFloor.js";
 import { planBoss, planTentacles } from "./scene/planKraken.js";
 import type { RetroScenePlan } from "./scene/plannedDraws.js";
-import { planPip } from "./scene/planPip.js";
+import { planGhost, planPip } from "./scene/planPip.js";
 import { createSceneContext, type FrameCounter } from "./scene/sceneContext.js";
 import { SPRITE_DEFINITIONS } from "./spriteManifest.js";
 
@@ -57,6 +57,7 @@ export function planRetroScene(
     knockouts: planKnockouts(ctx),
     inkTraps: planInkTraps(ctx),
     pip: planPip(ctx),
+    ghost: planGhost(ctx),
     drifters: planDrifters(ctx),
     tentacles: planTentacles(ctx),
     explosions: planExplosions(ctx),

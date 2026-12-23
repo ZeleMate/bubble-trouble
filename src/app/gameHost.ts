@@ -22,6 +22,7 @@ import {
   nextCameraMode,
   planHitStopFrames,
   type Callout,
+  type GhostPip,
   type RenderFrame,
   type Renderer,
   type RendererKind,
@@ -64,6 +65,7 @@ import {
   LevelShotRecorder,
   audibleShotEvents,
 } from "./levelShot.js";
+import { GhostRuns } from "./ghostRuns.js";
 import { MedalCase } from "./medals.js";
 import { deriveReefRadarSnapshot } from "./reefRadar.js";
 import {
@@ -191,6 +193,7 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
   const shotRecorder = new LevelShotRecorder();
   const calloutWatcher = new CalloutWatcher();
   const medalCase = new MedalCase(env.storage);
+  const ghostRuns = new GhostRuns(env.storage);
 
   let started = false;
   let disposed = false;
@@ -230,6 +233,7 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
     cameraMode: DEFAULT_RENDERER_OPTIONS.cameraMode,
     quality: DEFAULT_RENDERER_OPTIONS.quality,
     showRadar: true,
+    showGhost: true,
   };
   let audioSettings: AudioSettings = resolveAudioSettings({
     ...DEFAULT_AUDIO_SETTINGS,
@@ -289,6 +293,15 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
     retroScaling: uiSettings.scaling,
   });
 
+  /** The ghost to race, for a picture between the last two Ticks. */
+  const ghostCue = (alpha: number): { ghost?: GhostPip } => {
+    const ghost =
+      (uiSettings.showGhost ?? true)
+        ? ghostRuns.ghostAt(currState, alpha, isPlayerDriving())
+        : null;
+    return ghost === null ? {} : { ghost };
+  };
+
   /** The current state as a picture without motion. */
   const stillFrame = (): RenderFrame => ({
     prevState,
@@ -296,6 +309,7 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
     alpha: 0,
     events: [],
     simSpeedMultiplier: replay.speedMultiplier,
+    ...ghostCue(0),
   });
 
   // --- Keeping the shell and the sound in step with the Run ---
@@ -312,6 +326,7 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
         agentThinking: agent.holdsTheRun,
         agentModel: agent.telemetry.model,
         medals: medalCase.view(currState, isPlayerDriving()),
+        levelTime: ghostRuns.timeOf(currState, isPlayerDriving()),
       }),
     );
   };
@@ -624,6 +639,15 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
     });
     shell.updateSettings(uiSettings);
     syncRadar();
+    if (
+      patch.showGhost !== undefined &&
+      paused &&
+      shotPlayer === null &&
+      !titleScreenVisible
+    ) {
+      // No other picture comes until the Run goes on.
+      slot.render(stillFrame());
+    }
   };
 
   const orbitCamera = (steps: number): void => {
@@ -931,6 +955,7 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
       const stepped = stepSimulation(currState, polled.intent);
       shotRecorder.record(currState, polled.intent, stepped);
       medalCase.observe(currState, stepped, isPlayerDriving());
+      ghostRuns.observe(currState, stepped, isPlayerDriving());
       callouts.push(
         ...calloutWatcher.observe(currState, stepped.state, stepped.events),
       );
@@ -984,6 +1009,7 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
         alpha: 1,
         events: [],
         simSpeedMultiplier,
+        ...ghostCue(1),
         ...nextLevelCue(),
       });
       syncPresentation();
@@ -992,13 +1018,15 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
 
     clock.accrue(deltaMs * simSpeedMultiplier);
     const { events, callouts } = stepDueTicks();
+    const alpha = hitStopRemainingFrames > 0 ? 1 : clock.alpha;
     slot.render({
       prevState,
       currState,
-      alpha: hitStopRemainingFrames > 0 ? 1 : clock.alpha,
+      alpha,
       events,
       callouts,
       simSpeedMultiplier,
+      ...ghostCue(alpha),
       ...nextLevelCue(),
     });
     syncPresentation(events, callouts);

@@ -28,6 +28,7 @@ export class SettingsDrawer {
   private readonly scaling: HTMLSelectElement;
   private readonly scanlines: HTMLInputElement;
   private readonly radar: HTMLInputElement;
+  private readonly ghost: HTMLInputElement;
   private readonly motion: HTMLSelectElement;
   private readonly volumes = new Map<VolumeKey, HTMLInputElement>();
 
@@ -115,6 +116,11 @@ export class SettingsDrawer {
     if (p === "mac") {
       radar.row.hidden = true;
     }
+    const ghost = kit.checkboxRow("Ghost", "setting-ghost", (checked) => {
+      this.change({ showGhost: checked });
+    });
+    this.ghost = ghost.input;
+    this.ghost.checked = true;
     this.motion = kit.select(
       "setting-motion",
       `${p}-select`,
@@ -136,6 +142,7 @@ export class SettingsDrawer {
       kit.settingRow("Zoom", this.scaling),
       scanlines.row,
       radar.row,
+      ghost.row,
       kit.settingRow("Motion", this.motion),
       this.volumeRow("Master", "setting-master-vol", "masterVolume"),
       this.volumeRow("Music", "setting-music-vol", "musicVolume"),
@@ -153,6 +160,7 @@ export class SettingsDrawer {
     this.scaling.value = settings.scaling;
     this.scanlines.checked = settings.scanlines;
     this.radar.checked = settings.showRadar ?? true;
+    this.ghost.checked = settings.showGhost ?? true;
     this.motion.value = settings.reducedMotion;
     for (const [key, input] of this.volumes) {
       input.value = String(Math.round(settings[key] * 100));

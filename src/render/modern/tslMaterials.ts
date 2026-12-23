@@ -149,6 +149,8 @@ export interface SharedTslMaterials {
   readonly mantaGlide: MeshStandardNodeMaterial;
   readonly fishSwim: MeshStandardNodeMaterial;
   readonly aimThread: MeshBasicNodeMaterial;
+  readonly ghostPip: MeshBasicNodeMaterial;
+  readonly ghostDepth: MeshBasicNodeMaterial;
   readonly aimTargetRipple: MeshBasicNodeMaterial;
   readonly telegraphFissure: MeshBasicNodeMaterial;
   readonly finGossamerSss: MeshStandardNodeMaterial;
@@ -176,6 +178,8 @@ export interface SharedTslMaterials {
   setCameraRayTargets(camPos: Vec3Tuple, pipPos: Vec3Tuple): void;
   /** The colour of the way that a pushed Bubble will take. */
   setAimTint(tint: AimTint): void;
+  /** How visible the ghost is, how far its tail swings and where in the swing it is. */
+  setGhost(opacity: number, sway: number, phase: number): void;
   /** Waves of light that run over the Arena and through the reef. */
   setReefPulses(pulses: readonly PlannedReefPulse[]): void;
   /** Show a new state of the water over the Arena, as `RippleField` paints it. */
@@ -1248,6 +1252,57 @@ export function createSharedTslMaterials(
     .mul(threadFlow)
     .mul(0.72);
 
+  // 9b. Ghost Pip: see-through blue light. An unseen copy fills the depth first, so that only
+  // the front of the body shows and not every part inside it.
+  const uGhostOpacity = uniform(0);
+  const uGhostSway = uniform(0);
+  const uGhostPhase = uniform(0);
+  // The back half swings from side to side, like the tail of the real one.
+  const ghostPosition = positionLocal.add(
+    vec3(
+      sin(positionGeometry.z.mul(5).add(uGhostPhase))
+        .mul(smoothstep(0.05, -0.45, positionGeometry.z))
+        .mul(uGhostSway),
+      0,
+      0,
+    ),
+  );
+  const ghostDepth = new MeshBasicNodeMaterial({
+    transparent: true,
+    colorWrite: false,
+    // Fins are single sheets, seen from both sides.
+    side: DoubleSide,
+    forceSinglePass: true,
+  });
+  ghostDepth.name = "GhostDepthMaterial";
+  ghostDepth.positionNode = ghostPosition;
+  const ghostPip = new MeshBasicNodeMaterial({
+    color: "#ffffff",
+    transparent: true,
+    depthWrite: false,
+    side: DoubleSide,
+    forceSinglePass: true,
+  });
+  ghostPip.name = "GhostPipMaterial";
+  ghostPip.positionNode = ghostPosition;
+  const ghostRim = smoothstep(
+    0.3,
+    1,
+    abs(dot(normalView, positionViewDirection)).oneMinus(),
+  );
+  const ghostShade = attribute("ghostShade", "float");
+  const ghostTint = mix(
+    mix(
+      vec3(0.005, 0.01, 0.06),
+      vec3(0.06, 0.36, 1),
+      smoothstep(0.2, 0.55, ghostShade),
+    ),
+    vec3(0.9, 0.98, 1),
+    smoothstep(0.8, 1, ghostShade),
+  );
+  ghostPip.colorNode = mix(ghostTint, vec3(0.62, 0.92, 1), ghostRim.mul(0.8));
+  ghostPip.opacityNode = ghostRim.mul(0.25).add(0.6).mul(uGhostOpacity);
+
   const aimTargetRipple = new MeshBasicNodeMaterial({
     color: "#ffffff",
     transparent: true,
@@ -1486,6 +1541,8 @@ export function createSharedTslMaterials(
     mantaGlide,
     fishSwim,
     aimThread,
+    ghostPip,
+    ghostDepth,
     aimTargetRipple,
     telegraphFissure,
     finGossamerSss,
@@ -1500,6 +1557,11 @@ export function createSharedTslMaterials(
     },
     setAimTint(tint) {
       uAimTint.value.setRGB(...AIM_TINTS[tint]);
+    },
+    setGhost(opacity, sway, phase) {
+      uGhostOpacity.value = opacity;
+      uGhostSway.value = sway;
+      uGhostPhase.value = phase;
     },
     setReefPulses(pulses) {
       for (const [i, { place, color }] of pulseUniforms.entries()) {
@@ -1612,6 +1674,8 @@ export function createSharedTslMaterials(
       mantaGlide.dispose();
       fishSwim.dispose();
       aimThread.dispose();
+      ghostPip.dispose();
+      ghostDepth.dispose();
       aimTargetRipple.dispose();
       telegraphFissure.dispose();
       finGossamerSss.dispose();
