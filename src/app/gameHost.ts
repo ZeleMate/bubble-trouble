@@ -66,6 +66,11 @@ import {
   type ControlMode,
   type StorageLike,
 } from "./hudState.js";
+import {
+  LevelShotPlayer,
+  LevelShotRecorder,
+  audibleShotEvents,
+} from "./levelShot.js";
 import { deriveReefRadarSnapshot } from "./reefRadar.js";
 import {
   mountGameShell,
@@ -368,6 +373,8 @@ export function createClassicMacGameHost(
   let lastTimestampMs: number | null = null;
   let accumulatorMs = 0;
   let hitStopRemainingFrames = 0;
+  const shotRecorder = new LevelShotRecorder();
+  let shotPlayer: LevelShotPlayer | null = null;
   let cameraYawSteps = 0;
 
   let controlMode: ControlMode = "human";
@@ -547,12 +554,18 @@ export function createClassicMacGameHost(
     );
     syncAgentHudOnly();
     frozenEnemyIds = trackFrozenEnemies(frozenEnemyIds, currState, events);
+    syncAudio(events);
+    syncRadarUi();
+    syncReplayUi();
+  };
+
+  const syncAudio = (events: readonly SimEvent[]): void => {
     const effYawRad = getEffectiveYawSteps() * (Math.PI * 0.5);
     audioSink.sync(
       deriveAudioSyncState(currState, {
         paused,
         simSpeedMultiplier: getActiveSpeedMultiplier(),
-        agentWaiting: agentThinking,
+        agentWaiting: isAgentThinking(),
         frozenEnemyIds,
         listener: {
           x: currState.arena.pip.x,
@@ -563,8 +576,45 @@ export function createClassicMacGameHost(
       }),
       events,
     );
-    syncRadarUi();
-    syncReplayUi();
+  };
+
+  /** Shots need the Modern camera, and are motion that nobody asked for. */
+  const canShowShot = (): boolean =>
+    currentRendererKind === "modern" &&
+    !isReducedMotion() &&
+    getActiveSpeedMultiplier() === 1;
+
+  const endShot = (): void => {
+    if (shotPlayer === null) {
+      return;
+    }
+    shotPlayer = null;
+    accumulatorMs = 0;
+    mountedShell.setShotVisible(false);
+  };
+
+  /** Forget the Level so far, for example because another Run starts. */
+  const resetShots = (): void => {
+    endShot();
+    shotRecorder.reset();
+  };
+
+  /** The last tick of a cleared Level waits until its best hit has been shown again. */
+  const startShotIfDue = (): boolean => {
+    if (
+      currState.phase !== "level_clear" ||
+      currState.phaseTicksRemaining > 1 ||
+      !canShowShot()
+    ) {
+      return false;
+    }
+    const shot = shotRecorder.take();
+    if (shot === null) {
+      return false;
+    }
+    shotPlayer = new LevelShotPlayer(shot);
+    mountedShell.setShotVisible(true);
+    return true;
   };
 
   const clearReplayController = (): void => {
@@ -713,6 +763,7 @@ export function createClassicMacGameHost(
     }
     titleScreenVisible = false;
     mountedShell.setTitleScreenVisible(false);
+    resetShots();
     clearReplayController();
     replayStatusMessage = "Live run";
     runCount += 1;
@@ -901,6 +952,7 @@ export function createClassicMacGameHost(
       return { ok: false, error };
     }
 
+    resetShots();
     clearReplayController();
     titleScreenVisible = false;
     mountedShell.setTitleScreenVisible(false);
@@ -1209,6 +1261,9 @@ export function createClassicMacGameHost(
       void audioSink.unlock();
       cycleCameraMode();
     },
+    onSkipShot: () => {
+      endShot();
+    },
     onBannerAction: () => {
       void audioSink.unlock();
       if (currState.phase === "run_won" || currState.phase === "game_over") {
@@ -1394,6 +1449,17 @@ export function createClassicMacGameHost(
     const keyLower =
       typeof event.key === "string" ? event.key.toLowerCase() : "";
     if (
+      shotPlayer !== null &&
+      !paused &&
+      (event.code === "Space" ||
+        event.code === "Enter" ||
+        event.code === "Escape")
+    ) {
+      event.preventDefault?.();
+      endShot();
+      return;
+    }
+    if (
       !titleScreenVisible &&
       (event.code === "KeyP" ||
         event.code === "Escape" ||
@@ -1496,6 +1562,16 @@ export function createClassicMacGameHost(
       return;
     }
 
+    if (shotPlayer !== null) {
+      if (canShowShot() && !shotPlayer.done) {
+        const frame = shotPlayer.advance(deltaMs);
+        activeRenderer?.render(frame);
+        syncAudio(audibleShotEvents(frame.events));
+        return;
+      }
+      endShot();
+    }
+
     const speedMultiplier = getActiveSpeedMultiplier();
     const hitStopCtx = {
       renderer: currentRendererKind,
@@ -1529,6 +1605,10 @@ export function createClassicMacGameHost(
       accumulatorMs + TICK_EPSILON_MS >= FIXED_TICK_MS &&
       substeps < maxSubsteps
     ) {
+      if (startShotIfDue()) {
+        accumulatorMs = 0;
+        break;
+      }
       const polled = controller.pollIntent(currState, currState.tick);
       if (polled.kind === "waiting") {
         prevState = currState;
@@ -1537,6 +1617,7 @@ export function createClassicMacGameHost(
       }
 
       const stepped = stepSimulation(currState, polled.intent);
+      shotRecorder.record(currState, polled.intent, stepped);
       prevState = currState;
       currState = stepped.state;
       frameEvents.push(...stepped.events);
@@ -1661,6 +1742,7 @@ export function createClassicMacGameHost(
       if (disposed) {
         return;
       }
+      resetShots();
       titleScreenVisible = true;
       lastTimestampMs = null;
       accumulatorMs = 0;

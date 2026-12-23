@@ -44,6 +44,10 @@ _Avoid_: Callback, Hook, Signal
 A deterministic recording of a **Run**'s initial **Level**, seed, rules version, and **Tick**-aligned **Intents** that reproduces the exact sequence of simulation states and **Sim Events**.
 _Avoid_: Recording, Demo, Trace
 
+**Shot of the Level**:
+The best hit of a cleared **Level**, shown again in slow motion from close up before the **Run** goes on.
+_Avoid_: Replay, Killcam, Highlight
+
 ## Cast & Arena Mechanics
 
 **Pip**:

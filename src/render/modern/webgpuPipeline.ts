@@ -11,6 +11,7 @@ import {
 } from "three";
 import { ao } from "three/addons/tsl/display/GTAONode.js";
 import { bloom } from "three/addons/tsl/display/BloomNode.js";
+import { dof } from "three/addons/tsl/display/DepthOfFieldNode.js";
 import { fsr1 } from "three/addons/tsl/display/FSR1Node.js";
 import {
   PMREMGenerator,
@@ -46,6 +47,7 @@ const {
   rtt,
   screenUV,
   smoothstep,
+  uniform,
 } = TSL;
 
 /** In stops below FSR1's maximum sharpening; higher is softer. */
@@ -53,6 +55,10 @@ const FSR1_SHARPNESS = 0.7;
 
 /** Share of the light that is missing in the corners of the picture. */
 const VIGNETTE = 0.42;
+
+/** Tiles away from the action at which a shot is fully out of focus. */
+const SHOT_FOCUS_RANGE = 11;
+const SHOT_BOKEH_SCALE = 2.4;
 
 /** Imperative WebGPU / WebGL2 pipeline seam allowing headless testing of ModernRenderer. */
 export interface ModernRenderBackend {
@@ -62,7 +68,8 @@ export interface ModernRenderBackend {
   applyOptions(options: ResolvedRendererOptions): void;
   /** Bake/bind per-biome studio PMREM reflection dome and exposure. */
   setEnvironmentTheme(palette: ModernThemePalette): void;
-  render(): void;
+  /** `shotFocus` is the distance of the action in a shot, for depth of field. */
+  render(shotFocus?: number): void;
   setSize(width: number, height: number, dpr: number): void;
   dispose(): void;
 }
@@ -203,6 +210,10 @@ export async function createWebGpuRenderBackend(
   );
 
   const renderPipeline = new RenderPipeline(renderer);
+  const shotPipeline = new RenderPipeline(renderer);
+  const shotFocusDistance = uniform(5);
+  let shotPipelineReady = false;
+  let shotPipelineWarm = false;
   let disposableNodes: { dispose(): void }[] = [];
   let activePipelineKey = "";
 
@@ -230,7 +241,7 @@ export async function createWebGpuRenderBackend(
 
     // @types/three models TSL Node via a NodeClass & interface intersection
     /* eslint-disable @typescript-eslint/no-unsafe-class-instance-assignment */
-    let composed: Node<"vec4"> = scenePassColor;
+    let glow: Node<"vec4"> | null = null;
     if (preset.bloomEnabled) {
       scenePass.setMRT(mrt({ output, emissive }));
       const bloomPass = bloom(
@@ -241,14 +252,8 @@ export async function createWebGpuRenderBackend(
       );
       bloomPass.setResolutionScale((isWebGLFallback ? 0.25 : 0.5) * scale);
       disposableNodes.push(bloomPass);
-      composed = scenePassColor.add(bloomPass);
+      glow = bloomPass;
     }
-
-    // Dimmer corners draw the eye to the Arena.
-    const fromMiddle = screenUV.sub(0.5).length();
-    composed = composed.mul(
-      smoothstep(0.38, 0.86, fromMiddle).mul(VIGNETTE).oneMinus(),
-    );
 
     if (preset.gtaoEnabled) {
       // Occlusion is computed at half resolution from opaque surfaces, so this pass
@@ -273,21 +278,49 @@ export async function createWebGpuRenderBackend(
     // FSR1 works on the final display colours, so tone mapping has to come first. The
     // explicit render target keeps its input small: `fsr1` alone would resize it.
     const upscaled = scale < 1;
-    renderPipeline.outputColorTransform = !upscaled;
-    if (upscaled) {
-      const smallPicture = rtt(
-        renderOutput(composed, renderer.toneMapping, renderer.outputColorSpace),
-        null,
-        null,
-        { depthBuffer: false, resolutionScale: scale },
+    const finish = (pipeline: RenderPipeline, picture: Node<"vec4">): void => {
+      let composed = glow === null ? picture : picture.add(glow);
+      // Dimmer corners draw the eye to the Arena.
+      const fromMiddle = screenUV.sub(0.5).length();
+      composed = composed.mul(
+        smoothstep(0.38, 0.86, fromMiddle).mul(VIGNETTE).oneMinus(),
       );
-      const fsrPass = fsr1(smallPicture, FSR1_SHARPNESS);
-      disposableNodes.push(smallPicture, fsrPass);
-      composed = fsrPass;
+      pipeline.outputColorTransform = !upscaled;
+      if (upscaled) {
+        const smallPicture = rtt(
+          renderOutput(
+            composed,
+            renderer.toneMapping,
+            renderer.outputColorSpace,
+          ),
+          null,
+          null,
+          { depthBuffer: false, resolutionScale: scale },
+        );
+        const fsrPass = fsr1(smallPicture, FSR1_SHARPNESS);
+        disposableNodes.push(smallPicture, fsrPass);
+        composed = fsrPass;
+      }
+      pipeline.outputNode = composed;
+      pipeline.needsUpdate = true;
+    };
+    finish(renderPipeline, scenePassColor);
+
+    shotPipelineReady = preset.shotDepthOfField;
+    shotPipelineWarm = false;
+    if (shotPipelineReady) {
+      const blurred = dof(
+        scenePassColor,
+        scenePass.getViewZNode(),
+        shotFocusDistance,
+        SHOT_FOCUS_RANGE,
+        SHOT_BOKEH_SCALE,
+      );
+      disposableNodes.push(blurred);
+      // Its type leaves out that the node is a vec4.
+      finish(shotPipeline, blurred as unknown as Node<"vec4">);
     }
-    renderPipeline.outputNode = composed;
     /* eslint-enable @typescript-eslint/no-unsafe-class-instance-assignment */
-    renderPipeline.needsUpdate = true;
   };
 
   const applyPresetSizing = (
@@ -348,8 +381,19 @@ export async function createWebGpuRenderBackend(
       scene.environmentIntensity = palette.environmentIntensity;
       renderer.toneMappingExposure = palette.toneMappingExposure;
     },
-    render() {
+    render(shotFocus) {
       if (disposed) {
+        return;
+      }
+      if (shotPipelineReady && !shotPipelineWarm) {
+        // Build its shaders together with the others, or the first shot would stutter. This
+        // picture is never seen: the first one that the blur makes is empty.
+        shotPipelineWarm = true;
+        shotPipeline.render();
+      }
+      if (shotFocus !== undefined && shotPipelineReady) {
+        shotFocusDistance.value = shotFocus;
+        shotPipeline.render();
         return;
       }
       renderPipeline.render();
@@ -376,6 +420,7 @@ export async function createWebGpuRenderBackend(
       }
       disposableNodes = [];
       renderPipeline.dispose();
+      shotPipeline.dispose();
       void renderer.dispose();
       canvas.remove();
     },
