@@ -207,9 +207,9 @@ describe("Showcase level blueprints & Classic regression protection", () => {
 
   it("preserves exact Classic baseline replay hashes with zero Classic state leakage", () => {
     const expectedBaselines: [number, string, string][] = [
-      [0, "a3fc973247ba913a", "dff00d3d8d151c6f"],
-      [1, "4b5b818d96c77048", "1c37f7c095683937"],
-      [2, "6d1ed9e36cc4f413", "25d3c39615f1739b"],
+      [0, "00620de2483ab801", "573fa3093694708c"],
+      [1, "6ae3b91751705005", "f8f60a2fe670a60a"],
+      [2, "272251daeb92e2c2", "8f90e79258de7be6"],
     ];
     const dirs: readonly CardinalDir[] = ["up", "right", "down", "left"];
 

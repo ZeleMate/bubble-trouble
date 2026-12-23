@@ -10,11 +10,11 @@ import {
 describe("headless simulation bootstrap exports", () => {
   it("exports 60 Hz simulation metadata", () => {
     expect(SIM_TICK_RATE_HZ).toBe(60);
-    expect(SIM_RULES_VERSION).toBe("0.2.4");
+    expect(SIM_RULES_VERSION).toBe("0.3.0");
     expect(getSimBootstrapInfo()).toEqual({
       title: "Tide Poppers",
       tickRateHz: 60,
-      rulesVersion: "0.2.4",
+      rulesVersion: "0.3.0",
     });
   });
 

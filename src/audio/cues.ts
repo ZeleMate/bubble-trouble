@@ -213,7 +213,7 @@ export function cueForEvent(
         priority: "high",
         durationMs: 220,
         cooldownMs: 30,
-        step: Math.max(0, Math.min(4, event.comboCount - 1)),
+        step: Math.max(0, Math.min(4, event.comboCount - 1 + event.bounces)),
         variant: event.archetype,
         at: event,
       };

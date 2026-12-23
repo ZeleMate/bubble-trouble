@@ -49,6 +49,7 @@ function crushEvent(comboCount = 1, x = 4, y = 4, entityId = 11): SimEvent {
     y,
     comboCount,
     points: 100 * comboCount,
+    bounces: 0,
     multiplier: 1,
   };
 }

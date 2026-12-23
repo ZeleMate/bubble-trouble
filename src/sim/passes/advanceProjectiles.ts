@@ -72,6 +72,11 @@ function fly(
   return true;
 }
 
+/** How often a Bubble has rebounded since it was pushed. */
+function bouncesOf({ kind, remainingBounces }: WorkingSlidingBubble): number {
+  return initialBouncesForKind(kind) - remainingBounces;
+}
+
 /** Turn a Bubble that crosses a Current. It can only turn a limited number of times. */
 function deflect(
   ctx: TickContext,
@@ -258,8 +263,7 @@ function advanceBubble(
       bubble.kind !== "jewel"
     ) {
       const isRicocheted =
-        bubble.remainingBounces < initialBouncesForKind(bubble.kind) ||
-        bubble.currentDeflections > 0;
+        bouncesOf(bubble) > 0 || bubble.currentDeflections > 0;
       ctx.bossBubbleHits.push({ bubble, tile: next, isRicocheted });
       return "ended";
     }
@@ -280,7 +284,8 @@ function advanceBubble(
 
   return fly(bubble, distance, onCenter, (sweep) => {
     const launchGraceActive = bubble.launchGraceTicks > 0;
-    ctx.bubbleSweeps.push({ ...sweep, bubble, launchGraceActive });
+    const bounces = bouncesOf(bubble);
+    ctx.bubbleSweeps.push({ ...sweep, bubble, launchGraceActive, bounces });
   });
 }
 

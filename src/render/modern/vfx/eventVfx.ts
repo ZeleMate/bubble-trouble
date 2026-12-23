@@ -16,6 +16,9 @@ type EventVfx = {
 
 const { pearlGold, telegraphWarn, krakenGlow } = MODERN_ENTITY_COLORS;
 
+/** A Bank Shot after one, two or three rebounds. */
+const BANK_NAMES = ["BANK", "DOUBLE BANK", "TRIPLE BANK"] as const;
+
 /** What each event looks like. Events that are not here have no effect of their own. */
 const EVENT_VFX: EventVfx = {
   bubbleStopped({ entityId, x, y }, stage) {
@@ -52,7 +55,7 @@ const EVENT_VFX: EventVfx = {
     }
   },
 
-  enemyCrushed({ x, y, points, comboCount }, stage) {
+  enemyCrushed({ x, y, points, comboCount, bounces }, stage) {
     const at = arenaTileToWorld(x, y, 0.45);
     const color = comboCount >= 3 ? pearlGold : telegraphWarn;
     if (comboCount >= 3) stage.celebrate();
@@ -75,7 +78,17 @@ const EVENT_VFX: EventVfx = {
     if (points <= 0) return;
     const above = { ...at, y: at.y + 0.4 };
     const combo = String(comboCount);
-    if (comboCount < 2) {
+    if (comboCount < 2 && bounces > 0) {
+      const bank = BANK_NAMES[bounces - 1] ?? "BANK";
+      stage.popup(above, {
+        points,
+        label: `+${points.toLocaleString("en-US")} ${bank}!`,
+        // The longer names need the wider sticker to stay readable.
+        emphasis: bounces > 1 ? "mega" : "combo",
+        color: MODERN_ENTITY_COLORS.pearlGold,
+        durationSec: 0.95,
+      });
+    } else if (comboCount < 2) {
       stage.popup(above, {
         points,
         emphasis: "normal",
@@ -86,7 +99,7 @@ const EVENT_VFX: EventVfx = {
       const isMega = comboCount >= 5;
       stage.popup(above, {
         points,
-        label: isMega ? `MEGA ×${combo}!` : `×${combo}!`,
+        label: `${isMega ? "MEGA " : bounces > 0 ? "BANK " : ""}×${combo}!`,
         emphasis: isMega ? "mega" : "combo",
         color,
         durationSec: 0.88,

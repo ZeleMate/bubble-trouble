@@ -43,14 +43,18 @@ function hitWithBubbles(
   reach: number,
 ): void {
   for (const sweep of ctx.bubbleSweeps) {
-    const { bubble, launchGraceActive } = sweep;
+    const { bubble, launchGraceActive, bounces } = sweep;
     for (const enemy of enemies) {
       if (
         (enemy.state === "active" || enemy.state === "trapped") &&
         sweepHits(sweep, enemy, reach)
       ) {
         bubble.slideKills += 1;
-        crushEnemy(ctx, enemy, bubble.slideKills, bubble.startMultiplier);
+        crushEnemy(ctx, enemy, {
+          comboCount: bubble.slideKills,
+          multiplierAtLaunch: bubble.startMultiplier,
+          bounces,
+        });
       }
     }
     if (

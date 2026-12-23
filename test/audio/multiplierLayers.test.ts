@@ -44,6 +44,7 @@ const crushed = (multiplier: BonusMultiplier): SimEvent => ({
   y: 4,
   points: 300,
   comboCount: 3,
+  bounces: 0,
   multiplier,
 });
 

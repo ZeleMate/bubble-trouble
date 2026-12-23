@@ -366,6 +366,7 @@ describe("serializeArenaSnapshot and ArenaSnapshotSchema", () => {
         y: 4,
         points: 100,
         comboCount: 1,
+        bounces: 0,
         multiplier: 1,
       },
       {

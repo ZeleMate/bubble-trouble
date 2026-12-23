@@ -290,6 +290,7 @@ export const SimEventSchema = z.discriminatedUnion("type", [
     ...PositionShape,
     points: NonNegIntSchema,
     comboCount: NonNegIntSchema,
+    bounces: NonNegIntSchema,
     multiplier: BonusMultiplierSchema,
   }),
   event("enemyTrapped", {

@@ -53,6 +53,7 @@ describe("hit-stop planner", () => {
         y: 4,
         points: 100,
         comboCount: 1,
+        bounces: 0,
         multiplier: 1,
       },
     ];
@@ -89,6 +90,7 @@ describe("hit-stop planner", () => {
         y: 1,
         points: 400,
         comboCount: 3,
+        bounces: 0,
         multiplier: 2,
       },
       {
@@ -142,6 +144,7 @@ describe("hit-stop planner", () => {
         y: 3,
         points: 500,
         comboCount: 4,
+        bounces: 0,
         multiplier: 3,
       },
     ];
@@ -165,6 +168,7 @@ describe("hit-stop planner", () => {
         y: 1,
         points: 100,
         comboCount: 1,
+        bounces: 0,
         multiplier: 1,
       },
     ];

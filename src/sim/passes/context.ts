@@ -36,6 +36,8 @@ export interface Sweep {
 export interface BubbleSweep extends Sweep {
   readonly bubble: WorkingSlidingBubble;
   readonly launchGraceActive: boolean;
+  /** Rebounds before this piece of the path. */
+  readonly bounces: number;
 }
 
 export interface InkTrapSweep extends Sweep {

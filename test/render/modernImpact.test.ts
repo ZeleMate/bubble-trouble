@@ -63,6 +63,7 @@ function crush(comboCount = 1, x = 5, y = 5): SimEvent {
     y,
     points: 100 * comboCount,
     comboCount,
+    bounces: 0,
     multiplier: 1,
   };
 }

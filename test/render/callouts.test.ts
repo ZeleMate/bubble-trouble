@@ -423,6 +423,7 @@ describe("the reaction to a callout", () => {
       y: 5,
       points: 400,
       comboCount: 4,
+      bounces: 0,
       multiplier: 3,
     } as const;
     const both = advanceVfxState(INITIAL_RETRO_VFX_STATE, {

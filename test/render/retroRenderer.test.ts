@@ -950,6 +950,7 @@ describe("RetroRenderer and createRenderer seam", () => {
             y: 5,
             points: 200,
             comboCount: 2,
+            bounces: 0,
             multiplier: 2,
           },
           {

@@ -34,11 +34,14 @@ export interface CheerSpec {
 /** The cheer triggered by a simulation event, or null if the moment is ordinary. */
 export function cheerSpecForEvent(event: SimEvent): CheerSpec | null {
   switch (event.type) {
-    case "enemyCrushed":
+    case "enemyCrushed": {
+      const { comboCount, bounces } = event;
+      const feat = Math.min(4, comboCount + bounces);
       return {
-        durationSec: 0.5 + Math.min(4, event.comboCount) * 0.18,
-        spins: event.comboCount >= 4 ? 2 : event.comboCount >= 2 ? 1 : 0,
+        durationSec: 0.5 + feat * 0.18,
+        spins: comboCount >= 4 ? 2 : feat >= 2 ? 1 : 0,
       };
+    }
     case "jewelFused":
       return { durationSec: 1.4, spins: 2 };
     case "bossDamaged":

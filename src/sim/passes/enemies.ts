@@ -95,15 +95,27 @@ function multiplierAfterKill(
   return clampBonusMultiplier(Math.max(current, atLaunch + steps, steps + 1));
 }
 
+/** How a Bubble got to the Enemy that it crushes. */
+interface BubbleHit {
+  /** The Enemies that it has crushed in this slide, with this one. */
+  readonly comboCount: number;
+  readonly multiplierAtLaunch: BonusMultiplier;
+  /** Its rebounds before the hit. */
+  readonly bounces: number;
+}
+
 /**
- * Crush an Enemy for points. `comboCount` counts the Enemies that the same Bubble has
- * crushed in this slide.
+ * Crush an Enemy for points. Every rebound of a Bank Shot adds the base points once more.
+ * The multiplier leaves that part alone, so that one lucky shot is never worth a life.
  */
 export function crushEnemy(
   ctx: TickContext,
   enemy: WorkingEnemy,
-  comboCount = 1,
-  multiplierAtLaunch = ctx.bonusMultiplier,
+  { comboCount, multiplierAtLaunch, bounces }: BubbleHit = {
+    comboCount: 1,
+    multiplierAtLaunch: ctx.bonusMultiplier,
+    bounces: 0,
+  },
 ): void {
   eliminateEnemy(enemy);
   const multiplier = multiplierAfterKill(
@@ -114,7 +126,8 @@ export function crushEnemy(
   ctx.bonusMultiplier = multiplier;
   const { entityId, archetype, x, y } = enemy;
   const points =
-    enemyBasePoints(archetype) * (comboCount === 2 ? 2 : 1) * multiplier;
+    enemyBasePoints(archetype) *
+    ((comboCount === 2 ? 2 : 1) * multiplier + bounces);
   addScore(ctx, points);
   emit(ctx, {
     type: "enemyCrushed",
@@ -124,6 +137,7 @@ export function crushEnemy(
     y,
     points,
     comboCount,
+    bounces,
     multiplier,
   });
 }
