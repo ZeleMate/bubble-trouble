@@ -23,6 +23,7 @@ import {
 } from "three/webgpu";
 import type { LevelTheme } from "../../sim/index.js";
 import type { ResolvedRendererOptions } from "../renderer.js";
+import { createArenaLighting } from "./arenaLighting.js";
 import {
   FALLBACK_VIEWPORT_HEIGHT,
   FALLBACK_VIEWPORT_WIDTH,
@@ -186,6 +187,8 @@ export async function createWebGpuRenderBackend(
   // Keeps corals and Pip as colourful in bright light as they are in the shade.
   renderer.toneMapping = NeutralToneMapping;
   renderer.toneMappingExposure = 1.1;
+
+  renderer.lighting = createArenaLighting(scene);
 
   await renderer.init();
 

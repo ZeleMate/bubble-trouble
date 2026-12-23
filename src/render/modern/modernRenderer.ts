@@ -65,6 +65,11 @@ import {
   turnToward,
 } from "./castPosePlanner.js";
 import {
+  SteadyRimLight,
+  SteadySkyLight,
+  SteadySunLight,
+} from "./arenaLighting.js";
+import {
   ARENA_WORLD_DEPTH,
   ARENA_WORLD_WIDTH,
   FALLBACK_VIEWPORT_HEIGHT,
@@ -352,7 +357,7 @@ function createSunLight(
   sunlight: ShaderNode<"vec3">,
 ): DirectionalLight {
   const sun: DirectionalLight & { colorNode?: ShaderNode<"vec3"> } =
-    new DirectionalLight();
+    new SteadySunLight();
   // Waves focus the light before it reaches the reef.
   sun.colorNode = sunlight;
   sun.position.copy(SUN_POSITION);
@@ -738,7 +743,7 @@ export class ModernRenderer implements Renderer {
       return;
     }
 
-    const hemi = new HemisphereLight(
+    const hemi = new SteadySkyLight(
       palette.ambientSkyColor,
       palette.ambientGroundColor,
       palette.ambientIntensity,
@@ -749,7 +754,7 @@ export class ModernRenderer implements Renderer {
     sun.castShadow = preset.shadowsEnabled;
     mats.setSunlight(sun.color, palette.sunIntensity, SUN_POSITION);
 
-    const rim = new DirectionalLight(
+    const rim = new SteadyRimLight(
       palette.rimLightColor,
       palette.rimLightIntensity,
     );
@@ -764,7 +769,7 @@ export class ModernRenderer implements Renderer {
     this.dynamicLights = [];
     for (let i = 0; i < MAX_DYNAMIC_LIGHT_POOL; i += 1) {
       const pl = new PointLight("#ffffff", 0, 6, 2);
-      pl.visible = i < preset.maxDynamicLights;
+      pl.visible = false;
       scene.add(pl);
       this.dynamicLights.push(pl);
     }
@@ -3879,11 +3884,10 @@ export class ModernRenderer implements Renderer {
       const light = this.dynamicLights[i];
       const spec = plan.dynamicLights[i];
       if (light === undefined) continue;
-      // Keep every in-budget PointLight visible at intensity 0 when unused so WebGPU's
-      // LightsNode cache key never changes mid-gameplay and triggers pipeline evictions.
-      const inBudget = i < preset.maxDynamicLights;
-      light.visible = inBudget;
-      if (!inBudget || spec === undefined) {
+      // Every visible light costs time on every pixel of the Arena, even when it is dark.
+      // The count may change during play: `DynamicLighting` does not recompile for it.
+      light.visible = i < preset.maxDynamicLights && spec !== undefined;
+      if (spec === undefined || !light.visible) {
         light.intensity = 0;
         continue;
       }

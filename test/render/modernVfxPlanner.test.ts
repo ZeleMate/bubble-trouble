@@ -11,6 +11,7 @@ import {
   MeshPhysicalMaterial,
   MeshStandardMaterial,
   NumberKeyframeTrack,
+  Light,
   PointLight,
   Sprite,
   Vector3,
@@ -22,6 +23,7 @@ import {
 import { MeshStandardNodeMaterial } from "three/webgpu";
 import { uniform } from "three/tsl";
 import { describe, expect, it, vi } from "vitest";
+import { createArenaLighting } from "../../src/render/modern/arenaLighting.js";
 import {
   arenaTileToWorld,
   CAMERA_FOV_DEG,
@@ -3173,7 +3175,7 @@ describe("Modern 3D VFX planner and ModernRenderer", () => {
     }
   });
 
-  it("keeps in-budget dynamic lights visible, stabilizes Pip transparency, keeps clear bubbles instanced, reuses parked entries, and warms up pipelines", async () => {
+  it("shows only the dynamic lights that are lit, stabilizes Pip transparency, keeps clear bubbles instanced, reuses parked entries, and warms up pipelines", async () => {
     const win = new Window();
     const doc = win.document as unknown as Document;
     const container = doc.createElement("div");
@@ -3245,7 +3247,7 @@ describe("Modern 3D VFX planner and ModernRenderer", () => {
         return lights;
       };
 
-      // Dynamic light count changes (0 -> 3 -> 1) keep all 8 High lights visible.
+      // A light that is off would still cost time on every pixel of the Arena.
       const countAt = (drifters: ReturnType<typeof makeDrifter>[]) => {
         const state: RunState = {
           ...base,
@@ -3264,7 +3266,7 @@ describe("Modern 3D VFX planner and ModernRenderer", () => {
           lit: lights.filter((l) => l.intensity > 0).length,
         };
       };
-      expect(countAt([])).toEqual({ visible: 8, lit: 4 });
+      expect(countAt([])).toEqual({ visible: 4, lit: 4 });
       for (const meshName of [
         "instanced_floor_tiles",
         "instanced_outer_walls",
@@ -3286,8 +3288,24 @@ describe("Modern 3D VFX planner and ModernRenderer", () => {
           makeDrifter(702, 4),
           makeDrifter(703, 6),
         ]),
-      ).toEqual({ visible: 8, lit: 7 });
-      expect(countAt([makeDrifter(701, 2)])).toEqual({ visible: 8, lit: 5 });
+      ).toEqual({ visible: 7, lit: 7 });
+      expect(countAt([makeDrifter(701, 2)])).toEqual({ visible: 5, lit: 5 });
+
+      // With the lighting of the real backend, that count changes no shader.
+      const lightsNode = createArenaLighting(scene).getNode(scene);
+      const shaderKey = (drifters: ReturnType<typeof makeDrifter>[]) => {
+        countAt(drifters);
+        const shown: Light[] = [];
+        scene.traverseVisible((o) => {
+          if (o instanceof Light) shown.push(o);
+        });
+        lightsNode.setLights(shown);
+        return lightsNode.customCacheKey();
+      };
+      expect(shaderKey([makeDrifter(701, 2), makeDrifter(702, 4)])).toBe(
+        shaderKey([]),
+      );
+      expect(lightsNode.getBuiltinLights()).toHaveLength(3);
 
       // Balanced quality keeps exactly 4 dynamic lights visible.
       renderer.setOptions({
