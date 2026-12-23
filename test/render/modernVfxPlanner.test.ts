@@ -14,6 +14,7 @@ import {
   Light,
   PointLight,
   Sprite,
+  Matrix4,
   Vector3,
   type Material,
   type Object3D,
@@ -26,6 +27,7 @@ import { uniform } from "three/tsl";
 import { describe, expect, it, vi } from "vitest";
 import { createArenaLighting } from "../../src/render/modern/arenaLighting.js";
 import {
+  worldToArenaTile,
   arenaTileToWorld,
   CAMERA_FOV_DEG,
 } from "../../src/render/modern/cameraPlanner.js";
@@ -39,6 +41,7 @@ import {
   type ModernThemePalette,
 } from "../../src/render/modern/palette3d.js";
 import {
+  type AimTint,
   createSharedTslMaterials,
   type SharedTslMaterials,
 } from "../../src/render/modern/tslMaterials.js";
@@ -55,6 +58,7 @@ import {
   type RenderFrame,
 } from "../../src/render/renderer.js";
 import {
+  type RestingBubble,
   ARENA_HEIGHT,
   ARENA_WIDTH,
   ACT1_CLASSIC_LEVELS,
@@ -69,6 +73,8 @@ function createFakeMaterials(): {
   ripples: { count: number };
   glow: { peak: number; pearlPeak: number };
   mirror: { peak: number };
+  /** The colour of the way of a pushed Bubble. */
+  aim: { tint: AimTint | null };
   /** Materials of characters that bring their own light. */
   lit: Set<Material>;
   materials: SharedTslMaterials;
@@ -81,6 +87,7 @@ function createFakeMaterials(): {
   const glow = { peak: 0, pearlPeak: 0 };
   const mirror = { peak: 0 };
   const lit = new Set<Material>();
+  const aim: { tint: AimTint | null } = { tint: null };
   const bubbleTiers = {
     0: new MeshPhysicalMaterial({
       color: "#E8F7FF",
@@ -153,6 +160,8 @@ function createFakeMaterials(): {
     fireball: toyGlow,
     airBead,
     toyGlow,
+    mine: toyGlow,
+    bounceRing: toyGlow,
     snellsWindowCanopy: canopy,
     godRayCurtain: godRay,
     mantaGlide: reefSolid,
@@ -170,7 +179,9 @@ function createFakeMaterials(): {
       uCamPos.value.set(camPos.x, camPos.y, camPos.z);
       uPipPos.value.set(pipPos.x, pipPos.y, pipPos.z);
     },
-    setAimThreadBounceAccent: () => undefined,
+    setAimTint: (tint) => {
+      aim.tint = tint;
+    },
     setReefPulses: () => undefined,
     setRipples: () => {
       ripples.count += 1;
@@ -225,6 +236,7 @@ function createFakeMaterials(): {
     glow,
     mirror,
     lit,
+    aim,
     materials,
     isDisposed: () => disposed,
     getUpdateCount: () => updates,
@@ -256,11 +268,14 @@ function createFakeBackend(
   envThemes: ModernThemePalette["theme"][];
   /** How many waves bend each picture. */
   waterBends: number[];
+  /** Whether bubbles hide each picture. */
+  dives: boolean[];
 } {
   const canvas = doc.createElement("canvas");
   const calls = { render: 0, applyOptions: 0, setSize: 0, dispose: 0 };
   const envThemes: ModernThemePalette["theme"][] = [];
   const waterBends: number[] = [];
+  const dives: boolean[] = [];
 
   const backend: ModernRenderBackend = {
     canvas,
@@ -275,6 +290,9 @@ function createFakeBackend(
     setWaterBends: (bends) => {
       waterBends.push(bends.length);
     },
+    setDive: (curtain) => {
+      dives.push(curtain !== null);
+    },
     render: () => {
       calls.render += 1;
     },
@@ -287,7 +305,7 @@ function createFakeBackend(
     },
   };
 
-  return { backend, calls, envThemes, waterBends };
+  return { backend, calls, envThemes, waterBends, dives };
 }
 
 describe("Modern 3D VFX planner and ModernRenderer", () => {
@@ -1309,6 +1327,25 @@ describe("Modern 3D VFX planner and ModernRenderer", () => {
       renderer.setOptions({ ...DEFAULT_RENDERER_OPTIONS, reducedMotion: true });
       renderer.setOptions({ ...DEFAULT_RENDERER_OPTIONS, reducedMotion: true });
       expect(fakeMats.ripples.count).toBe(stirred + 2);
+      renderer.setOptions(DEFAULT_RENDERER_OPTIONS);
+
+      // Bubbles hide the change to the next Level, unless motion is reduced.
+      expect(fakeBackend.dives.at(-1)).toBe(false);
+      const almostOver = {
+        prevState: classicBase,
+        currState: { ...classicBase, phase: "level_clear" as const },
+        alpha: 0,
+        events: [],
+        nextLevelInSec: 0.1,
+      };
+      renderer.render(almostOver);
+      expect(fakeBackend.dives.at(-1)).toBe(true);
+      // Another setting draws the same picture again, bubbles included.
+      renderer.setOptions(DEFAULT_RENDERER_OPTIONS);
+      expect(fakeBackend.dives.at(-1)).toBe(true);
+      renderer.setOptions({ ...DEFAULT_RENDERER_OPTIONS, reducedMotion: true });
+      renderer.render(almostOver);
+      expect(fakeBackend.dives.at(-1)).toBe(false);
       renderer.setOptions(DEFAULT_RENDERER_OPTIONS);
 
       // Waves don't follow the player into another Level or back in time.
@@ -2579,9 +2616,9 @@ describe("Modern 3D VFX planner and ModernRenderer", () => {
     const plan = planModernScene(frame, vfx, DEFAULT_RENDERER_OPTIONS, false);
 
     // Push-lane aim-thread points from (4, 5) to (7, 5)
-    expect(plan.pushAimLane).not.toBeNull();
-    expect(plan.pushAimLane?.length).toBeCloseTo(3, 5);
-    expect(plan.pushAimLane?.isBounceRelic).toBe(false);
+    expect(plan.pushPath?.out[0]).toEqual({ x: 4, y: 5 });
+    expect(plan.pushPath?.out.at(-1)).toEqual({ x: 7, y: 5 });
+    expect(plan.pushPath?.back).toEqual([]);
 
     const clearPlanned = plan.bubbles.find((b) => b.entityId === 901);
     const slidingBouncePlanned = plan.bubbles.find((b) => b.entityId === 906);
@@ -2614,8 +2651,7 @@ describe("Modern 3D VFX planner and ModernRenderer", () => {
       DEFAULT_RENDERER_OPTIONS,
       false,
     );
-    expect(bounceAimPlan.pushAimLane).not.toBeNull();
-    expect(bounceAimPlan.pushAimLane?.isBounceRelic).toBe(true);
+    expect(bounceAimPlan.pushPath?.back.length).toBeGreaterThan(1);
 
     const blockedAimState: RunState = {
       ...currState,
@@ -2635,7 +2671,7 @@ describe("Modern 3D VFX planner and ModernRenderer", () => {
       DEFAULT_RENDERER_OPTIONS,
       false,
     );
-    expect(blockedPlan.pushAimLane).toBeNull();
+    expect(blockedPlan.pushPath).toBeNull();
 
     // bubblePushBlocked creates springy blocked deform, pushes nudged clear bubble out of InstancedMesh,
     // and reducedMotion / fast-forward suppresses deformations, sliding stretch & prop particles
@@ -2725,7 +2761,148 @@ describe("Modern 3D VFX planner and ModernRenderer", () => {
     expect(ffVfx.bubbleDeforms).toHaveLength(0);
   });
 
+  it("burns down the fuse of Dynamite and lets the rings of a Bounce Bubble fly off", async () => {
+    const win = new Window();
+    const doc = win.document as unknown as Document;
+    let scene: Scene | null = null;
+    let nowMs = 0;
+    vi.stubGlobal("document", doc);
+    try {
+      const renderer = new ModernRenderer({
+        loadManifestOnMount: false,
+        nowMs: () => nowMs,
+        options: { ...DEFAULT_RENDERER_OPTIONS, quality: "high" },
+        createBackend: (_el, created) => {
+          scene = created;
+          return Promise.resolve(createFakeBackend(doc, false).backend);
+        },
+        createMaterials: () => createFakeMaterials().materials,
+        observeResize: () => () => undefined,
+      });
+      await renderer.mount(doc.createElement("div"));
+      const base = createInitialRunState(ACT1_CLASSIC_LEVELS, {
+        mode: "classic",
+        seed: 7,
+      });
+
+      // The spark eats the fuse, and a mine that isn't lit has none.
+      const showToys = (
+        resting: RunState["arena"]["bubbles"]["resting"][number][number],
+        sliding: RunState["arena"]["bubbles"]["sliding"] = [],
+        tick = 1,
+      ): void => {
+        const state: RunState = {
+          ...base,
+          phase: "playing",
+          tick,
+          arena: {
+            ...base.arena,
+            bubbles: {
+              resting: base.arena.bubbles.resting.map((row, ry) =>
+                row.map((_, rx) => (ry === 4 && rx === 4 ? resting : null)),
+              ),
+              sliding,
+            },
+          },
+        };
+        nowMs += 100;
+        renderer.render({
+          prevState: state,
+          currState: state,
+          alpha: 1,
+          events: [],
+        });
+      };
+      const mine = (fuseTicksRemaining?: number) =>
+        ({
+          entityId: 912,
+          kind: "dynamite_super",
+          x: 4,
+          y: 4,
+          ...(fuseTicksRemaining === undefined ? {} : { fuseTicksRemaining }),
+        }) as const;
+      const partOf = (name: string): Object3D => {
+        const found = scene?.getObjectByName(name);
+        if (found === undefined) {
+          throw new Error(`Expected ${name}`);
+        }
+        return found;
+      };
+      showToys(mine());
+      expect(partOf("mine_spark").visible).toBe(false);
+      expect(partOf("mine_hull").userData.burnt).toBe(0);
+      showToys(mine(90));
+      const top = partOf("mine_spark").position.y;
+      expect(partOf("mine_spark").visible).toBe(true);
+      showToys(mine(45));
+      expect(partOf("mine_hull").userData.burnt).toBeCloseTo(0.5);
+      expect(partOf("mine_spark").position.y).toBeLessThan(top - 0.1);
+
+      // A ring flies off with a bounce, in the colour it had, and comes back at rest.
+      const gold = { entityId: 920, kind: "bounce3" } as const;
+      const slide = (remainingBounces: number) =>
+        [
+          {
+            ...gold,
+            x: 6,
+            y: 6,
+            dir: "right",
+            remainingBounces,
+            launchGraceTicks: 0,
+            startMultiplier: 1,
+            slideKills: 0,
+            currentDeflections: 0,
+          },
+        ] as const;
+      const rings = () =>
+        [1, 2, 3].map((i) => partOf(`bounce_pip_${String(i)}`));
+      showToys(null, slide(3));
+      expect(rings().map((r) => r.userData.loose as number)).toEqual([0, 0, 0]);
+      showToys(null, slide(2));
+      const [first, , last] = rings();
+      expect(first?.userData).toMatchObject({ loose: 0, tier: 2 });
+      expect(last?.userData.tier).toBe(3);
+      expect(last?.userData.loose).toBeGreaterThan(0);
+      expect(last?.userData.loose).toBeLessThan(1);
+      expect(last?.scale.x).toBeGreaterThan(1);
+      for (let i = 0; i < 8; i += 1) showToys(null, slide(2));
+      expect(last?.visible).toBe(false);
+      for (let i = 0; i < 8; i += 1) showToys({ ...gold, x: 4, y: 4 });
+      expect(rings().map((r) => r.visible)).toEqual([true, true, true]);
+      expect(last?.scale.x).toBe(1);
+
+      // After a jump back in time they are in place at once.
+      showToys(null, slide(1), 9);
+      showToys(null, slide(1), 10);
+      showToys(null, slide(3), 2);
+      expect(rings().map((r) => r.userData.loose as number)).toEqual([0, 0, 0]);
+
+      // The parts of a custom model stay where its author put them.
+      const spark = partOf("mine_spark");
+      const authored = rings()[2];
+      delete spark.userData.toyMaterial;
+      delete authored?.userData.toyMaterial;
+      spark.position.set(1, 2, 3);
+      authored?.scale.setScalar(0.5);
+      showToys(mine(45), slide(3));
+      expect(spark.position.toArray()).toEqual([1, 2, 3]);
+      expect(authored?.scale.x).toBe(0.5);
+      expect(authored?.visible).toBe(true);
+
+      // With reduced motion it is simply gone.
+      renderer.setOptions({ ...DEFAULT_RENDERER_OPTIONS, reducedMotion: true });
+      showToys(null, slide(1));
+      expect(rings().map((r) => r.visible)).toEqual([true, false, false]);
+
+      renderer.dispose();
+    } finally {
+      vi.unstubAllGlobals();
+      win.close();
+    }
+  });
+
   it("batches resting Clear Bubbles and caustic floor puddles via InstancedMesh and toggles bronze PBR maps across presets", async () => {
+    const fakeMats = createFakeMaterials();
     const win = new Window();
     const doc = win.document as unknown as Document;
     const container = doc.createElement("div");
@@ -2741,7 +2918,7 @@ describe("Modern 3D VFX planner and ModernRenderer", () => {
           captured.scene = scene;
           return Promise.resolve(backend);
         },
-        createMaterials: () => createFakeMaterials().materials,
+        createMaterials: () => fakeMats.materials,
         observeResize: () => () => undefined,
       });
       await renderer.mount(container);
@@ -2804,9 +2981,8 @@ describe("Modern 3D VFX planner and ModernRenderer", () => {
         "instanced_bubble_caustic_puddles",
       );
       const aimThread = scene?.getObjectByName("vfx_push_aim_thread");
-      const aimRipple = scene?.getObjectByName("vfx_push_aim_ripple");
-      const brassBand = scene?.getObjectByName("mine_brass_band");
-      const astrolabeRing = scene?.getObjectByName("bounce_pip_1");
+      const aimRipple = scene?.getObjectByName("vfx_push_aim_ripples");
+      const filigree = scene?.getObjectByName("jewel_filigree");
 
       expect(clearInst).toBeInstanceOf(InstancedMesh);
       if (!(clearInst instanceof InstancedMesh)) {
@@ -2823,35 +2999,76 @@ describe("Modern 3D VFX planner and ModernRenderer", () => {
       expect(puddleInst.count).toBeGreaterThanOrEqual(6);
 
       expect(aimThread?.visible).toBe(true);
-      expect(aimRipple?.visible).toBe(true);
-
-      expect(brassBand).toBeInstanceOf(Mesh);
-      if (
-        !(brassBand instanceof Mesh) ||
-        !(brassBand.material instanceof MeshStandardMaterial)
-      ) {
-        throw new Error("Expected mine_brass_band MeshStandardMaterial");
+      if (!(aimRipple instanceof InstancedMesh)) {
+        throw new Error("Expected vfx_push_aim_ripples InstancedMesh");
       }
-      expect(brassBand.material.normalMap).not.toBeNull();
-      expect(brassBand.material.roughnessMap).not.toBeNull();
+      expect(aimRipple.count).toBe(1);
+      expect(fakeMats.aim.tint).toBe("plain");
 
-      expect(astrolabeRing).toBeInstanceOf(Mesh);
-      if (
-        !(astrolabeRing instanceof Mesh) ||
-        !(astrolabeRing.material instanceof MeshStandardMaterial)
-      ) {
-        throw new Error("Expected bounce_pip_1 MeshStandardMaterial");
+      // A Jewel that will fuse gets a ring, and so do the two that it meets.
+      const jewels = base.arena.bubbles.resting.map(
+        (row): (RestingBubble | null)[] => row.map(() => null),
+      );
+      const met = [
+        [4, 5],
+        [9, 4],
+        [9, 3],
+        [10, 5],
+      ] as const;
+      for (const [i, [x, y]] of met.entries()) {
+        const row = jewels[y];
+        if (row !== undefined) {
+          const kind = i < 3 ? "jewel" : "clear";
+          row[x] = { entityId: 970 + i, kind, x, y };
+        }
       }
-      expect(astrolabeRing.material.normalMap).not.toBeNull();
+      const fusing: RunState = {
+        ...currState,
+        arena: {
+          ...currState.arena,
+          bubbles: { resting: jewels, sliding: [] },
+        },
+      };
+      const aimed = { prevState: fusing, alpha: 1, events: [] };
+      renderer.render({ ...aimed, currState: fusing });
+      expect(fakeMats.aim.tint).toBe("fusion");
+      expect(aimRipple.count).toBe(3);
+      const rings = Array.from({ length: 3 }, (_, i) => {
+        const matrix = new Matrix4();
+        aimRipple.getMatrixAt(i, matrix);
+        const { x, z } = new Vector3().setFromMatrixPosition(matrix);
+        return worldToArenaTile(x, z);
+      });
+      expect(rings).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ x: 9, y: 5 }),
+          expect.objectContaining({ x: 9, y: 4 }),
+          expect.objectContaining({ x: 9, y: 3 }),
+        ]),
+      );
+      const asleep: RunState = { ...fusing, phase: "ready" };
+      renderer.render({ ...aimed, currState: asleep });
+      expect(aimRipple.count).toBe(0);
+      expect(aimThread?.visible).toBe(false);
+      renderer.render({ prevState: base, currState, alpha: 0, events: [] });
 
-      // Switching to balanced strips bronze maps from astrolabe rings while keeping them on mines
+      expect(filigree).toBeInstanceOf(Mesh);
+      if (
+        !(filigree instanceof Mesh) ||
+        !(filigree.material instanceof MeshStandardMaterial)
+      ) {
+        throw new Error("Expected jewel_filigree MeshStandardMaterial");
+      }
+      expect(filigree.material.normalMap).not.toBeNull();
+      expect(filigree.material.roughnessMap).not.toBeNull();
+
+      // Balanced does without the bronze maps.
       renderer.setOptions({ ...DEFAULT_RENDERER_OPTIONS, quality: "balanced" });
-      expect(astrolabeRing.material.normalMap).toBeNull();
-      expect(astrolabeRing.material.roughnessMap).toBeNull();
-      expect(brassBand.material.normalMap).not.toBeNull();
+      expect(filigree.material.normalMap).toBeNull();
+      expect(filigree.material.roughnessMap).toBeNull();
 
       renderer.setOptions({ ...DEFAULT_RENDERER_OPTIONS, quality: "high" });
-      expect(astrolabeRing.material.normalMap).not.toBeNull();
+      expect(filigree.material.normalMap).not.toBeNull();
 
       renderer.dispose();
     } finally {

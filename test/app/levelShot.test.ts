@@ -411,6 +411,26 @@ describe("LevelShotPlayer", () => {
     }
   });
 
+  it("knows how long it still takes once the hit has landed", () => {
+    const recorder = new LevelShotRecorder();
+    play(recorder, start("..Pc", ONE), [PUSH_RIGHT], 60);
+    expect(recorder.hasShot).toBe(true);
+    const player = new LevelShotPlayer(mustTake(recorder));
+    expect(recorder.hasShot).toBe(false);
+    // A second is more than the time left after the hit, so it can't be over yet.
+    expect(player.remainingSec).toBeGreaterThan(1);
+    let clock = 0;
+    let atHalf: number | null = null;
+    while (!player.done) {
+      player.advance(1000 / 60);
+      clock += 1 / 60;
+      if (atHalf === null && player.remainingSec <= 0.5) {
+        atHalf = clock;
+      }
+    }
+    expect(clock - (atHalf ?? NaN)).toBeCloseTo(0.5, 1);
+  });
+
   it("is slowest around the hit, for short and long approaches", () => {
     for (const lead of [40, MAX_LEAD_TICKS]) {
       expect(shotSpeedAt(0, lead)).toBeGreaterThanOrEqual(0.5);

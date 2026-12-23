@@ -39,6 +39,11 @@ import {
   RIPPLE_COLS,
   RIPPLE_ROWS,
 } from "../../src/render/modern/rippleField.js";
+import {
+  BOUNCE_RING_TUBE,
+  MINE_TURN,
+  RING_COLORS,
+} from "../../src/render/modern/toyModels.js";
 import { createSharedTslMaterials } from "../../src/render/modern/tslMaterials.js";
 
 type Value = number | readonly number[];
@@ -75,6 +80,7 @@ const OPERATORS: Readonly<Record<string, (a: number, b: number) => number>> = {
   "-": (a, b) => a - b,
   "*": (a, b) => a * b,
   "/": (a, b) => a / b,
+  "<=": (a, b) => (a <= b ? 1 : 0),
 };
 
 /** GLSL/WGSL argument order, which is how MathNode stores aNode, bNode and cNode. */
@@ -88,6 +94,8 @@ const FUNCTIONS: Readonly<Record<string, (...args: number[]) => number>> = {
   exp: (a = NaN) => Math.exp(a),
   oneMinus: (a = NaN) => 1 - a,
   negate: (a = NaN) => -a,
+  fract: (a = NaN) => a - Math.floor(a),
+  atan: (y = NaN, x = NaN) => Math.atan2(y, x),
   pow: (a = NaN, b = NaN) => Math.pow(a, b),
   max: (a = NaN, b = NaN) => Math.max(a, b),
   min: (a = NaN, b = NaN) => Math.min(a, b),
@@ -245,6 +253,53 @@ function countShaderCallNodes(root: unknown): number {
   return count;
 }
 
+/** Every node that `root` is made of. */
+function nodesOf(root: unknown): readonly Record<string, unknown>[] {
+  const seen = new Set<Record<string, unknown>>();
+  const stack: unknown[] = [root];
+  while (stack.length > 0) {
+    const current = stack.pop();
+    if (typeof current !== "object" || current === null) {
+      continue;
+    }
+    const node = current as Record<string, unknown>;
+    if (seen.has(node)) {
+      continue;
+    }
+    if (Array.isArray(current)) {
+      stack.push(...(current as unknown[]));
+    } else if (node.isNode === true) {
+      seen.add(node);
+      stack.push(...Object.values(node));
+    }
+  }
+  return [...seen];
+}
+
+/** Compute a graph for one point of a mesh with these attributes and `userData`. */
+function evaluateOnMesh(
+  root: unknown,
+  attributes: Readonly<Record<string, Value>>,
+  userData: Readonly<Record<string, number>>,
+  inputs: readonly (readonly [unknown, Value])[] = [],
+): Value {
+  const known = new Map<unknown, Value>(inputs);
+  for (const node of nodesOf(root)) {
+    if (typeof node._attributeName === "string") {
+      const value = attributes[node._attributeName];
+      if (value !== undefined) {
+        known.set(node, value);
+      }
+    }
+    if (node.isUniformNode === true && node.updateType === "object") {
+      (node as unknown as { update(frame: unknown): void }).update({
+        object: { userData },
+      });
+    }
+  }
+  return evaluate(root, known);
+}
+
 /** A camera that looks straight down on a flat floor. */
 const FROM_ABOVE: readonly (readonly [unknown, Value])[] = [
   [normalView, [0, 0, 1]],
@@ -384,8 +439,8 @@ describe("createSharedTslMaterials Bubble opacity & camera-ray proximity fade", 
     expect(materials.aimThread.depthWrite).toBe(false);
     expect(materials.aimTargetRipple.transparent).toBe(true);
     expect(materials.telegraphFissure.transparent).toBe(true);
-    materials.setAimThreadBounceAccent(true);
-    materials.setAimThreadBounceAccent(false);
+    materials.setAimTint("bounce");
+    materials.setAimTint("plain");
     materials.dispose();
   });
 });
@@ -496,6 +551,70 @@ describe("createSharedTslMaterials stone, reef and effects", () => {
     expect(g).toBeGreaterThan(0.1);
     expect([r, b]).toEqual([0, 0]);
     expect(lightAt([2, 1, 1])).toEqual([0, 0, 0]);
+    materials.dispose();
+  });
+
+  it("burns the cord of a mine first, and then runs down its seams", () => {
+    const materials = createSharedTslMaterials(PALETTE, HIGH);
+    const { emissiveNode, maskNode } = materials.mine;
+    const HULL = [0, 0, -1];
+    const shows = (part: readonly number[], burnt: number): boolean =>
+      evaluateOnMesh(maskNode, { minePart: part }, { burnt }) === 1;
+    const midCord = [0.3, 0, 0.5];
+    expect(shows(midCord, 0)).toBe(true);
+    expect(shows(midCord, 0.1)).toBe(true);
+    expect(shows(midCord, 0.3)).toBe(false);
+    // The hull stays to the last moment.
+    expect(shows(HULL, 1)).toBe(true);
+
+    const redAt = (height: number, burnt: number, isSeam = true): number => {
+      const wide = Math.sqrt(1 - height * height);
+      const around = (isSeam ? 0 : Math.PI / 6) - MINE_TURN;
+      const [red = NaN] = evaluateOnMesh(
+        emissiveNode,
+        { color: [0.5, 0.2, 0.1], minePart: HULL },
+        { burnt },
+        [
+          [
+            normalGeometry,
+            [Math.cos(around) * wide, height, Math.sin(around) * wide],
+          ],
+        ],
+      ) as readonly number[];
+      return red;
+    };
+    expect(redAt(0.6, 0.2)).toBeLessThan(0.3);
+    expect(redAt(0.6, 0.65)).toBeGreaterThan(2);
+    expect(redAt(-0.6, 0.65)).toBeLessThan(0.3);
+    expect(redAt(-0.6, 1)).toBeGreaterThan(2);
+    expect(redAt(0.6, 0.65, false)).toBeLessThan(1);
+    materials.dispose();
+  });
+
+  it("gives the rings of a Bounce Bubble the colour of the bounces left", () => {
+    const materials = createSharedTslMaterials(PALETTE, HIGH);
+    for (const tier of [1, 2, 3] as const) {
+      const tint = evaluateOnMesh(
+        materials.bounceRing.colorNode,
+        {},
+        { tier },
+      ) as readonly number[];
+      const expected = new Color(RING_COLORS[tier]).toArray();
+      expected.forEach((channel, i) => {
+        expect(tint[i]).toBeCloseTo(channel);
+      });
+    }
+    // A ring that flies off wears away to nothing.
+    const at = evaluateOnMesh(
+      materials.bounceRing.positionNode,
+      {},
+      { loose: 1 },
+      [
+        [positionLocal, [0.432 + BOUNCE_RING_TUBE, 0, 0]],
+        [normalGeometry, [1, 0, 0]],
+      ],
+    ) as readonly number[];
+    expect(at[0]).toBeCloseTo(0.432);
     materials.dispose();
   });
 

@@ -192,6 +192,11 @@ export class LevelShotRecorder {
     }
   }
 
+  /** Whether `take` would give a shot. */
+  get hasShot(): boolean {
+    return this.best !== null;
+  }
+
   /** The best shot of the Level so far. The recorder forgets it. */
   take(): LevelShot | null {
     const shot = this.best;
@@ -344,6 +349,12 @@ export class LevelShotPlayer {
 
   get done(): boolean {
     return this.finished;
+  }
+
+  /** Real time until the end, from the hit on. */
+  get remainingSec(): number {
+    const left = this.shot.leadTicks + TAIL_TICKS - this.position;
+    return left / (TAIL_SPEED * SIM_TICK_RATE_HZ);
   }
 
   advance(deltaMs: number): RenderFrame {
