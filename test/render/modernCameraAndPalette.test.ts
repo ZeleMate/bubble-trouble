@@ -19,6 +19,7 @@ import {
   projectWorldPointToNdc,
   worldToArenaTile,
   yawForCardinalDir,
+  type ModernCameraState,
 } from "../../src/render/modern/cameraPlanner.js";
 import {
   BUBBLE_PEARLS,
@@ -37,6 +38,7 @@ import {
 import {
   DEFAULT_RENDERER_OPTIONS,
   nextCameraMode,
+  type RenderFrame,
 } from "../../src/render/renderer.js";
 import {
   ACT1_CLASSIC_LEVELS,
@@ -192,6 +194,59 @@ describe("Modern 3D palette, quality matrix, and camera planner", () => {
           expect(ndc.z).toBeGreaterThan(pose.near);
         }
       }
+    }
+  });
+
+  it("sinks into the next Level from above, and only after the Level before it", () => {
+    const base = createInitialRunState(ACT1_CLASSIC_LEVELS, {
+      mode: "classic",
+      seed: 1,
+    });
+    const at = (levelIndex: number): RenderFrame => {
+      const state = {
+        ...base,
+        levelIndex,
+        levelId: `classic-0${String(levelIndex)}`,
+      };
+      return { prevState: state, currState: state, alpha: 0, events: [] };
+    };
+    const cleared: RenderFrame = {
+      ...at(1),
+      currState: { ...at(1).currState, phase: "level_clear" },
+    };
+    for (const cameraMode of ["diorama", "third_person"] as const) {
+      const options = { ...DEFAULT_RENDERER_OPTIONS, cameraMode };
+      const enter = (levelIndex: number, reducedMotion = false, speed = 1) => {
+        const opts = { ...options, reducedMotion };
+        let state = createInitialCameraState(cameraMode, reducedMotion);
+        state = advanceCameraState(state, at(1), 0.016, opts);
+        state = advanceCameraState(state, cleared, 2, opts);
+        const next = { ...at(levelIndex), simSpeedMultiplier: speed };
+        return advanceCameraState(state, next, 0.016, opts);
+      };
+      const poseOf = (state: ModernCameraState) =>
+        computeCameraPose(state, 16 / 9, false);
+      const plain = poseOf(enter(0));
+      let state = enter(2);
+      const dive = poseOf(state);
+      expect(dive.position.y).toBeGreaterThan(plain.position.y + 4);
+      expect(dive.lookAt.y).toBeGreaterThan(plain.lookAt.y + 2);
+
+      // It comes down without a bounce and is there before play starts.
+      let height = dive.position.y;
+      for (let i = 0; i < 76; i += 1) {
+        state = advanceCameraState(state, at(2), 1 / 60, options);
+        const { lookAt } = poseOf(state);
+        expect(lookAt.y).toBeLessThanOrEqual(dive.lookAt.y);
+        height = poseOf(state).position.y;
+      }
+      expect(height).toBeLessThan(dive.position.y - 2);
+      expect(poseOf(state).lookAt.y).toBeCloseTo(
+        cameraMode === "diorama" ? 0.12 : 1.98,
+        3,
+      );
+      expect(enter(2, true).isDive).toBe(false);
+      expect(enter(2, false, 2).isDive).toBe(false);
     }
   });
 

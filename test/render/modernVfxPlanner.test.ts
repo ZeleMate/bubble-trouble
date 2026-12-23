@@ -258,11 +258,14 @@ function createFakeBackend(
   envThemes: ModernThemePalette["theme"][];
   /** How many waves bend each picture. */
   waterBends: number[];
+  /** Whether bubbles hide each picture. */
+  dives: boolean[];
 } {
   const canvas = doc.createElement("canvas");
   const calls = { render: 0, applyOptions: 0, setSize: 0, dispose: 0 };
   const envThemes: ModernThemePalette["theme"][] = [];
   const waterBends: number[] = [];
+  const dives: boolean[] = [];
 
   const backend: ModernRenderBackend = {
     canvas,
@@ -277,6 +280,9 @@ function createFakeBackend(
     setWaterBends: (bends) => {
       waterBends.push(bends.length);
     },
+    setDive: (curtain) => {
+      dives.push(curtain !== null);
+    },
     render: () => {
       calls.render += 1;
     },
@@ -289,7 +295,7 @@ function createFakeBackend(
     },
   };
 
-  return { backend, calls, envThemes, waterBends };
+  return { backend, calls, envThemes, waterBends, dives };
 }
 
 describe("Modern 3D VFX planner and ModernRenderer", () => {
@@ -1311,6 +1317,25 @@ describe("Modern 3D VFX planner and ModernRenderer", () => {
       renderer.setOptions({ ...DEFAULT_RENDERER_OPTIONS, reducedMotion: true });
       renderer.setOptions({ ...DEFAULT_RENDERER_OPTIONS, reducedMotion: true });
       expect(fakeMats.ripples.count).toBe(stirred + 2);
+      renderer.setOptions(DEFAULT_RENDERER_OPTIONS);
+
+      // Bubbles hide the change to the next Level, unless motion is reduced.
+      expect(fakeBackend.dives.at(-1)).toBe(false);
+      const almostOver = {
+        prevState: classicBase,
+        currState: { ...classicBase, phase: "level_clear" as const },
+        alpha: 0,
+        events: [],
+        nextLevelInSec: 0.1,
+      };
+      renderer.render(almostOver);
+      expect(fakeBackend.dives.at(-1)).toBe(true);
+      // Another setting draws the same picture again, bubbles included.
+      renderer.setOptions(DEFAULT_RENDERER_OPTIONS);
+      expect(fakeBackend.dives.at(-1)).toBe(true);
+      renderer.setOptions({ ...DEFAULT_RENDERER_OPTIONS, reducedMotion: true });
+      renderer.render(almostOver);
+      expect(fakeBackend.dives.at(-1)).toBe(false);
       renderer.setOptions(DEFAULT_RENDERER_OPTIONS);
 
       // Waves don't follow the player into another Level or back in time.

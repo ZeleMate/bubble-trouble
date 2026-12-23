@@ -373,6 +373,8 @@ export function createClassicMacGameHost(
   let rafId: number | null = null;
   let lastTimestampMs: number | null = null;
   let accumulatorMs = 0;
+  /** The controller had no Intent for the last Tick, for example at the end of a Replay. */
+  let isRunWaiting = false;
   let hitStopRemainingFrames = 0;
   const shotRecorder = new LevelShotRecorder();
   let shotPlayer: LevelShotPlayer | null = null;
@@ -610,6 +612,28 @@ export function createClassicMacGameHost(
     currentRendererKind === "modern" &&
     !isReducedMotion() &&
     getActiveSpeedMultiplier() === 1;
+
+  /** For the picture only: when the next Level comes, once a shot can't come first. */
+  const nextLevelCue = (): { nextLevelInSec?: number } => {
+    const { phase, phaseTicksRemaining, levelIndex, levels } = currState;
+    if (
+      phase !== "level_clear" ||
+      levelIndex + 1 >= levels.length ||
+      // A Replay can end before the next Level.
+      (replayController !== null &&
+        replayController.totalTicks < currState.tick + phaseTicksRemaining)
+    ) {
+      return {};
+    }
+    if (shotPlayer !== null) {
+      return { nextLevelInSec: shotPlayer.remainingSec };
+    }
+    if (isRunWaiting || (canShowShot() && shotRecorder.hasShot)) {
+      return {};
+    }
+    const leftMs = phaseTicksRemaining * FIXED_TICK_MS - accumulatorMs;
+    return { nextLevelInSec: Math.max(0, leftMs) / 1000 };
+  };
 
   const endShot = (): void => {
     if (shotPlayer === null) {
@@ -1596,7 +1620,7 @@ export function createClassicMacGameHost(
     if (shotPlayer !== null) {
       if (canShowShot() && !shotPlayer.done) {
         const frame = shotPlayer.advance(deltaMs);
-        activeRenderer?.render(frame);
+        activeRenderer?.render({ ...frame, ...nextLevelCue() });
         syncAudio(audibleShotEvents(frame.events), frame.currState);
         return;
       }
@@ -1621,6 +1645,7 @@ export function createClassicMacGameHost(
         alpha: 1,
         events: [],
         simSpeedMultiplier: speedMultiplier,
+        ...nextLevelCue(),
       });
       syncHudAndAudio([]);
       return;
@@ -1641,6 +1666,7 @@ export function createClassicMacGameHost(
         break;
       }
       const polled = controller.pollIntent(currState, currState.tick);
+      isRunWaiting = polled.kind === "waiting";
       if (polled.kind === "waiting") {
         prevState = currState;
         accumulatorMs = 0;
@@ -1683,6 +1709,7 @@ export function createClassicMacGameHost(
       alpha,
       events: frameEvents,
       simSpeedMultiplier: speedMultiplier,
+      ...nextLevelCue(),
     });
     syncHudAndAudio(frameEvents);
   };
