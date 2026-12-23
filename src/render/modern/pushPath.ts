@@ -14,6 +14,8 @@ import {
 
 /** Where a Bubble goes if Pip pushes it now and nothing gets in its way. */
 export interface PushPath {
+  /** A Bounce Bubble comes back from walls, though not from Dynamite or the Kraken. */
+  readonly bounces: boolean;
   /** Every tile up to the first obstacle, from the Bubble's own on. Currents bend it. */
   readonly out: readonly GridCoord[];
   /** Every tile after the first rebound, from the turning point to the next obstacle. */
@@ -58,6 +60,14 @@ export function planPushPath(state: Readonly<RunState>): PushPath | null {
     return null;
   }
 
+  // A lit fuse burns on while the Dynamite slides.
+  const reach =
+    bubble.fuseTicksRemaining === undefined
+      ? Infinity
+      : Math.round(
+          (bubble.fuseTicksRemaining * rules.bubbleSpeed) / rules.tickRateHz,
+        );
+
   const out: GridCoord[] = [start];
   const back: GridCoord[] = [];
   let leg = out;
@@ -77,6 +87,9 @@ export function planPushPath(state: Readonly<RunState>): PushPath | null {
     ) {
       dir = current;
       bends += 1;
+    }
+    if (out.length > reach) {
+      break;
     }
     const step = DIR_DELTA[dir];
     const next = { x: at.x + step.x, y: at.y + step.y };
@@ -111,6 +124,7 @@ export function planPushPath(state: Readonly<RunState>): PushPath | null {
         )
       : null;
   return {
+    bounces: initialBouncesForKind(kind) > 0,
     out,
     back: back.length > 1 ? back : [],
     fusion: fusion?.tiles ?? [],

@@ -2564,7 +2564,7 @@ export class ModernRenderer implements Renderer {
     }
     const fuses = path.fusion.length > 0;
     this.materials?.setAimTint(
-      fuses ? "fusion" : path.back.length > 0 ? "bounce" : "plain",
+      fuses ? "fusion" : path.bounces ? "bounce" : "plain",
     );
     this.aimRibbon.lay(path);
     for (const tile of fuses ? path.fusion : path.out.slice(-1)) {

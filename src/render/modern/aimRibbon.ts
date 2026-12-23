@@ -52,27 +52,52 @@ function splitLaps(tiles: readonly GridCoord[]): GridCoord[][] {
   return pieces;
 }
 
-/** The way through the middles of the tiles, with round corners. */
-function threadThrough(tiles: readonly GridCoord[]): ThreadPoint[] {
+/** The direction and distance from one tile to the next. */
+function legFrom(a: GridCoord | undefined, b: GridCoord | undefined) {
+  if (a === undefined || b === undefined) {
+    return null;
+  }
+  const length = Math.hypot(b.x - a.x, b.y - a.y);
+  return { x: (b.x - a.x) / length, y: (b.y - a.y) / length, length };
+}
+
+/** The same way moved to its side, corners included. */
+function shiftAside(tiles: readonly GridCoord[]): GridCoord[] {
+  return tiles.map((tile, i) => {
+    const into = legFrom(tiles[i - 1], tile);
+    const away = legFrom(tile, tiles[i + 1]);
+    const a = into ?? away;
+    const b = away ?? into;
+    if (a === null || b === null) {
+      return tile;
+    }
+    const isStraight = a.x === b.x && a.y === b.y;
+    const side = isStraight ? a : { x: a.x + b.x, y: a.y + b.y };
+    return { x: tile.x - side.y * SIDE_STEP, y: tile.y + side.x * SIDE_STEP };
+  });
+}
+
+/** The way through these points, with round corners. */
+function threadThrough(way: readonly GridCoord[]): ThreadPoint[] {
   const points: ThreadPoint[] = [];
-  for (const [i, { x, y }] of tiles.entries()) {
-    const from = tiles[i - 1];
-    const to = tiles[i + 1];
-    const into = from === undefined ? null : { x: x - from.x, y: y - from.y };
-    const away = to === undefined ? null : { x: to.x - x, y: to.y - y };
+  for (const [i, { x, y }] of way.entries()) {
+    const into = legFrom(way[i - 1], way[i]);
+    const away = legFrom(way[i], way[i + 1]);
     const a = into ?? away;
     const b = away ?? into;
     if (a === null || b === null) {
       continue;
     }
-    if (a.x === b.x && a.y === b.y) {
+    if (Math.abs(a.x * b.y - a.y * b.x) < 1e-6) {
       points.push({ x, y, dx: a.x, dy: a.y });
       continue;
     }
+    // Two corners share the way between them.
+    const corner = Math.min(CORNER, a.length / 2, b.length / 2);
     for (let step = 0; step <= CORNER_STEPS; step += 1) {
       const t = step / CORNER_STEPS;
-      const before = CORNER * (1 - t) ** 2;
-      const after = CORNER * t ** 2;
+      const before = corner * (1 - t) ** 2;
+      const after = corner * t ** 2;
       const dx = a.x * (1 - t) + b.x * t;
       const dy = a.y * (1 - t) + b.y * t;
       const length = Math.hypot(dx, dy);
@@ -87,33 +112,27 @@ function threadThrough(tiles: readonly GridCoord[]): ThreadPoint[] {
   return points;
 }
 
-/** Move a way to its side, and lead into it with a turn on the spot. */
-function stepAside(points: readonly ThreadPoint[]): ThreadPoint[] {
-  const aside = points.map(({ x, y, dx, dy }) => ({
-    x: x - dy * SIDE_STEP,
-    y: y + dx * SIDE_STEP,
-    dx,
-    dy,
-  }));
-  const first = points[0];
-  if (first === undefined) {
-    return aside;
+/** Half a circle at the wall, from the way there to the way back beside it. */
+function turnRound(tiles: readonly GridCoord[]): ThreadPoint[] {
+  const [first] = tiles;
+  const leg = legFrom(first, tiles[1]);
+  if (first === undefined || leg === null) {
+    return [];
   }
-  const { x, y, dx, dy } = first;
   const radius = SIDE_STEP / 2;
-  const turn: ThreadPoint[] = [];
-  for (let step = 0; step < TURN_STEPS; step += 1) {
+  return Array.from({ length: TURN_STEPS }, (_, step) => {
     const angle = (Math.PI * step) / TURN_STEPS;
-    const across = radius * (1 - Math.cos(angle));
-    const ahead = radius * Math.sin(angle);
-    turn.push({
-      x: x - dy * across - dx * ahead,
-      y: y + dx * across - dy * ahead,
-      dx: -dx * Math.cos(angle) - dy * Math.sin(angle),
-      dy: -dy * Math.cos(angle) + dx * Math.sin(angle),
-    });
-  }
-  return [...turn, ...aside];
+    const cos = Math.cos(angle);
+    const sin = Math.sin(angle);
+    const across = radius * (1 - cos);
+    const ahead = radius * sin;
+    return {
+      x: first.x - leg.y * across - leg.x * ahead,
+      y: first.y + leg.x * across - leg.y * ahead,
+      dx: -leg.x * cos - leg.y * sin,
+      dy: -leg.y * cos + leg.x * sin,
+    };
+  });
 }
 
 /**
@@ -163,10 +182,10 @@ export class AimRibbon {
     const turns = back.length > 0;
     this.addWay(splitLaps(out).map(threadThrough), !turns, [1, 1]);
     this.addWay(
-      splitLaps(back).map((piece, i) => {
-        const points = threadThrough(piece);
-        return i === 0 ? stepAside(points) : points;
-      }),
+      splitLaps(back).map((piece, i) => [
+        ...(i === 0 ? turnRound(piece) : []),
+        ...threadThrough(shiftAside(piece)),
+      ]),
       true,
       BACK_WEIGHT,
       true,
