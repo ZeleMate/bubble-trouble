@@ -37,6 +37,7 @@ const GLYPHS: Readonly<Record<string, MarkerGlyph>> = {
   S: { width: 24, path: "M23 12Q10 2 4 14Q1 26 13 29Q28 34 23 46Q14 58 1 48" },
   T: { width: 27, path: "M0 9Q14 6 28 8M14 8Q15 30 13 54" },
   U: { width: 26, path: "M2 6Q0 34 5 46Q13 58 22 47Q27 34 25 6" },
+  V: { width: 27, path: "M1 7Q7 31 14 53Q21 31 27 6" },
   W: { width: 36, path: "M1 7Q4 32 9 53Q14 38 18 22Q23 38 28 53Q33 32 36 6" },
   Y: { width: 27, path: "M1 7Q7 21 14 30M27 6Q19 24 10 54" },
 };

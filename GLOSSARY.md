@@ -70,6 +70,10 @@ _Avoid_: Achievement, Bonus, Toast
 One of three goals of a **Level** that the player keeps once won: Swift (cleared with half of the time left), Safe (no life lost) and Double (two **Enemies** in one push or one blast, whoever pushed). It gives no points, and **Agent Runs** and **Replays** win none.
 _Avoid_: Star, Trophy, Achievement
 
+**Level Board**:
+The overview of all **Levels** with their **Medals** and best times, where the player starts a **Run** at any **Level** they have reached before.
+_Avoid_: Level select, world map
+
 **Ghost**:
 A see-through **Pip** that swims the player's fastest clear of a **Level** again, to race against. It touches nothing, and only the player's own **Runs** leave one.
 _Avoid_: Shadow, Replay
