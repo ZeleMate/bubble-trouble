@@ -106,7 +106,11 @@ function faceCenterProximity(angle: number, facets: number): number {
   return 1 - local;
 }
 
-/** Place a closed faceted prism (never collapsing two rings to zero radius). */
+/**
+ * Place a closed faceted prism (never collapsing two rings to zero radius). A positive
+ * `tiltX` leans its tip towards +z, a positive `tiltZ` towards -x. Shading by
+ * `faceCenterProximity` needs at least two sides per facet.
+ */
 function addCappedPrism(
   sketch: MeshSketch,
   options: {
@@ -385,7 +389,7 @@ function buildTempleStump(detail: ReefDetail): BufferGeometry {
 
 function buildBasaltBase(detail: ReefDetail): BufferGeometry {
   const sketch = new MeshSketch();
-  const sides = detail === "full" ? 18 : 6;
+  const sides = detail === "full" ? 18 : 12;
   const pipeTrait = (t: number, angle: number): SurfaceTrait => {
     const shelf = smoothRamp(0.68, 0.96, t);
     const edge = smoothRamp(0.62, 0.95, 1 - faceCenterProximity(angle, 6));
@@ -447,7 +451,7 @@ function buildBasaltBase(detail: ReefDetail): BufferGeometry {
 
 function buildBasaltShaft(detail: ReefDetail): BufferGeometry {
   const sketch = new MeshSketch();
-  const sides = detail === "full" ? 18 : 6;
+  const sides = detail === "full" ? 18 : 12;
   // A tight ring of organ pipes, each cracked across at its own height.
   const pipes = 6;
   for (let i = 0; i < pipes; i += 1) {
@@ -484,7 +488,7 @@ function buildBasaltShaft(detail: ReefDetail): BufferGeometry {
 
 function buildBasaltCapital(detail: ReefDetail): BufferGeometry {
   const sketch = new MeshSketch();
-  const sides = detail === "full" ? 18 : 6;
+  const sides = detail === "full" ? 18 : 12;
   addCappedPrism(sketch, {
     profile: [
       [0.006, -0.08],
@@ -546,7 +550,7 @@ function buildBasaltCapital(detail: ReefDetail): BufferGeometry {
 
 function buildBasaltStump(detail: ReefDetail): BufferGeometry {
   const sketch = new MeshSketch();
-  const sides = detail === "full" ? 18 : 6;
+  const sides = detail === "full" ? 18 : 12;
   const pipes = [
     { x: -0.26, z: -0.18, r: 0.48, top: 0.66 },
     { x: 0.34, z: -0.06, r: 0.44, top: 0.44 },
@@ -625,8 +629,8 @@ function buildShipwreckBase(detail: ReefDetail): BufferGeometry {
     );
     const c = Math.cos(yaw);
     const s = Math.sin(yaw);
-    const tiltC = Math.cos(-0.42);
-    const tiltS = Math.sin(-0.42);
+    const tiltC = Math.cos(0.42);
+    const tiltS = Math.sin(0.42);
     sketch.place(from, (p) => {
       const dx = p.x - 0.92;
       const dy = p.y - 0.44;
@@ -716,8 +720,8 @@ function buildShipwreckCapital(detail: ReefDetail): BufferGeometry {
     sketch.block([0.28, 0.64, 0.26], [0.74, 0.32, 0], 0.035, () => OAK_DARK);
     const c = Math.cos(yaw);
     const s = Math.sin(yaw);
-    const tiltC = Math.cos(0.55);
-    const tiltS = Math.sin(0.55);
+    const tiltC = Math.cos(-0.55);
+    const tiltS = Math.sin(-0.55);
     sketch.place(from, (p) => {
       const dx = p.x - 0.74;
       const dy = p.y - 0.32;
@@ -757,7 +761,7 @@ function buildShipwreckStump(detail: ReefDetail): BufferGeometry {
     (u, v) => {
       const angle = -u * TAU;
       const isBottom = v < 0.01;
-      const isBand = v > 0.2 && v < 0.34;
+      const isBand = v > 0.19 && v < 0.34;
       const splinterWave =
         Math.abs(Math.sin(angle * 3.5 + 0.4)) * 0.36 +
         Math.abs(Math.cos(angle * 5 - 0.8)) * 0.24;
@@ -775,7 +779,7 @@ function buildShipwreckStump(detail: ReefDetail): BufferGeometry {
       return [Math.cos(angle) * r, y, Math.sin(angle) * r];
     },
     (_u, v) => {
-      if (v > 0.2 && v < 0.34) {
+      if (v > 0.19 && v < 0.34) {
         return { shade: IRON_DARK };
       }
       if (v >= 0.72) {
@@ -794,7 +798,7 @@ function buildShipwreckStump(detail: ReefDetail): BufferGeometry {
 
 function buildCrystalBase(detail: ReefDetail): BufferGeometry {
   const sketch = new MeshSketch();
-  const sides = detail === "full" ? 12 : 6;
+  const sides = 12;
   const crystalTrait = (t: number, angle: number): SurfaceTrait => {
     const ridge = smoothRamp(0.45, 0.96, 1 - faceCenterProximity(angle, 6));
     const tip = smoothRamp(0.45, 0.95, t);
@@ -837,7 +841,7 @@ function buildCrystalBase(detail: ReefDetail): BufferGeometry {
       x: Math.cos(angle) * 0.82,
       y: -0.06,
       z: Math.sin(angle) * 0.82,
-      tiltX: -Math.sin(angle) * tiltMag,
+      tiltX: Math.sin(angle) * tiltMag,
       tiltZ: -Math.cos(angle) * tiltMag,
       trait: (t, a) => {
         const tip = smoothRamp(0.35, 0.95, t);
@@ -905,7 +909,7 @@ function buildCrystalShaft(detail: ReefDetail): BufferGeometry {
         [0.008, top],
       ],
       facets: 6,
-      sides: detail === "full" ? 12 : 6,
+      sides: 12,
       sharpness: 0.96,
       phase: angle,
       x: Math.cos(angle) * 0.64,
@@ -929,7 +933,7 @@ function buildCrystalShaft(detail: ReefDetail): BufferGeometry {
 
 function buildCrystalCapital(detail: ReefDetail): BufferGeometry {
   const sketch = new MeshSketch();
-  const sides = detail === "full" ? 12 : 6;
+  const sides = 12;
   addCappedPrism(sketch, {
     profile: [
       [0.006, -0.08],
@@ -972,7 +976,7 @@ function buildCrystalCapital(detail: ReefDetail): BufferGeometry {
       x: Math.cos(angle) * 0.64,
       y: 0.12,
       z: Math.sin(angle) * 0.64,
-      tiltX: -Math.sin(angle) * 0.44,
+      tiltX: Math.sin(angle) * 0.44,
       tiltZ: -Math.cos(angle) * 0.44,
       trait: (t) => {
         const tip = smoothRamp(0.3, 0.95, t);
@@ -1001,7 +1005,7 @@ function buildCrystalStump(detail: ReefDetail): BufferGeometry {
       const y =
         v < 0.68
           ? -0.5 + (v / 0.68) * (0.5 + cleave)
-          : cleave + (0.66 - cleave) * (1 - q) * 0.18;
+          : cleave * q + 0.44 * (1 - q);
       return [
         Math.cos(angle) * 0.78 * hex * q,
         y,
@@ -1032,7 +1036,7 @@ function buildCrystalStump(detail: ReefDetail): BufferGeometry {
 
 function buildObsidianBase(detail: ReefDetail): BufferGeometry {
   const sketch = new MeshSketch();
-  const coreSides = detail === "full" ? 24 : 12;
+  const coreSides = detail === "full" ? 30 : 10;
   sketch.lathe(
     [
       [0.006, -0.18],
@@ -1079,7 +1083,7 @@ function buildObsidianBase(detail: ReefDetail): BufferGeometry {
 
 function buildObsidianShaft(detail: ReefDetail): BufferGeometry {
   const sketch = new MeshSketch();
-  const sides = detail === "full" ? 50 : 25;
+  const sides = detail === "full" ? 50 : 35;
   const rows = detail === "full" ? 14 : 7;
   sketch.sheet(
     sides,
@@ -1159,7 +1163,7 @@ function buildObsidianCapital(detail: ReefDetail): BufferGeometry {
       phase: angle,
       x: Math.cos(angle) * 0.72,
       z: Math.sin(angle) * 0.72,
-      tiltX: Math.sin(angle) * 0.24,
+      tiltX: -Math.sin(angle) * 0.24,
       tiltZ: Math.cos(angle) * 0.24,
       trait: (t) => ({
         shade: mixShade(OBSIDIAN_DARK, OBSIDIAN_RIM, smoothRamp(0.2, 0.95, t)),

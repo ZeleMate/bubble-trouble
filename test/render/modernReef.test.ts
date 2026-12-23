@@ -284,6 +284,64 @@ describe("ruins", () => {
     },
   );
 
+  describe.each(["full", "light"] as const)("in %s detail", (detail) => {
+    const vertices = (geometry: BufferGeometry) => {
+      const position = geometry.getAttribute("position");
+      const color = geometry.getAttribute("color");
+      const uv = geometry.getAttribute("uv");
+      return Array.from({ length: position.count }, (_, i) => ({
+        x: position.getX(i),
+        y: position.getY(i),
+        z: position.getZ(i),
+        red: color.getX(i),
+        blue: color.getZ(i),
+        glow: uv.getX(i),
+      }));
+    };
+
+    it("keeps all five lava veins in the foot of an obsidian column", () => {
+      const lava = vertices(createColumnBaseGeometry(detail, "obsidian"))
+        .filter((v) => v.glow > 1 && Math.hypot(v.x, v.z) > 0.1)
+        .map((v) => Math.round((Math.atan2(v.z, v.x) / Math.PI) * 180));
+      expect(new Set(lava.map((a) => (a === -180 ? 180 : a))).size).toBe(5);
+    });
+
+    it("breaks no lava vein along an obsidian shaft", () => {
+      const rows = new Map<number, number>();
+      for (const v of vertices(createColumnShaftGeometry(detail, "obsidian"))) {
+        rows.set(v.y, (rows.get(v.y) ?? 0) + (v.glow > 1 ? 1 : 0));
+      }
+      expect(Math.min(...rows.values())).toBeGreaterThanOrEqual(5);
+    });
+
+    it("keeps the iron band of a broken mast", () => {
+      const iron = vertices(createColumnStumpGeometry(detail, "shipwreck"));
+      expect(iron.some((v) => v.blue > v.red)).toBe(true);
+    });
+
+    it("cleaves broken crystal without a spike in the middle", () => {
+      const middle = vertices(createColumnStumpGeometry(detail, "crystal"))
+        .filter((v) => Math.hypot(v.x, v.z) < 0.05)
+        .map((v) => v.y);
+      expect(Math.max(...middle) - Math.min(...middle)).toBeLessThan(0.05);
+    });
+
+    it("leans crystal shards outwards on every side", () => {
+      const tips = vertices(createColumnBaseGeometry(detail, "crystal")).filter(
+        (v) => v.y > 0.4 && v.y < 1 && Math.hypot(v.x, v.z) > 1.02,
+      );
+      expect(tips.some((v) => v.z > 0.8)).toBe(true);
+      expect(tips.some((v) => v.z < -0.8)).toBe(true);
+    });
+
+    it("darkens the faces of crystal against its edges", () => {
+      const foot = vertices(createColumnBaseGeometry(detail, "crystal"))
+        .filter((v) => v.y < -0.15 && Math.hypot(v.x, v.z) > 0.5)
+        .map((v) => v.glow);
+      expect(Math.max(...foot) - Math.min(...foot)).toBeGreaterThan(0.2);
+    });
+  });
+
   it("gives every ruin architecture a distinct shaft silhouette", () => {
     const signatures = ALL_RUIN_ARCHITECTURES.map((architecture) => {
       const shaft = createColumnShaftGeometry("full", architecture);

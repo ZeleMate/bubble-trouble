@@ -6,7 +6,7 @@ export type Shade = readonly [number, number, number];
 /** What a sculpted surface tells the reef materials besides its shape. */
 export interface SurfaceTrait {
   readonly shade: Shade;
-  /** Share of its own colour that shines where the biome glows, from 0 to 1. */
+  /** How strongly its own colour shines where the biome glows: up to 1, above it for lava. */
   readonly glow?: number;
   /** How far the current carries this point, in world units. */
   readonly sway?: number;

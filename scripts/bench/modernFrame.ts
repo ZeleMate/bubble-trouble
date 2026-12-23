@@ -57,6 +57,9 @@ declare global {
   interface Window {
     benchReport?: {
       readonly pace: "uncapped" | "display";
+      /** Level that was timed standing still, or null for the recorded Run. */
+      readonly level: string | null;
+      readonly camera: CameraMode;
       readonly rounds: number;
       readonly framesPerRound: number;
       readonly devicePixelRatio: number;
@@ -315,10 +318,12 @@ if (still > 0) {
   const reports = variants.map((id) => summarizeRuns(id, runs.get(id) ?? []));
   window.benchReport = {
     pace,
+    level,
+    camera: cameraMode,
     rounds,
     framesPerRound,
     devicePixelRatio: window.devicePixelRatio,
     variants: reports,
   };
-  report.textContent = toMarkdown(reports);
+  report.textContent = `${level ?? "recorded classic-01 Run"}, ${cameraMode}\n${toMarkdown(reports)}`;
 }
