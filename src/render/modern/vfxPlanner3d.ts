@@ -83,6 +83,13 @@ import {
   type ActiveReefPulse,
   type PlannedReefPulse,
 } from "./reefPulse.js";
+import {
+  SLEEPING_LAMPS,
+  advanceShrineLamps,
+  planLampSparks,
+  restingLamps,
+  type ShrineLamp,
+} from "./shrineLamps.js";
 
 const DYNAMITE_TELEGRAPH_TICKS = 30;
 const PUSH_NUDGE_SEC = 0.16;
@@ -182,6 +189,7 @@ export interface ModernVfxState {
   readonly loosePlate: ActiveLoosePlate | null;
   /** Whether the shield was up in the last picture. */
   readonly bossShielded: boolean;
+  readonly lamps: readonly ShrineLamp[];
   readonly brazierCelebrationSec: number;
   readonly wildlifeScareSec: number;
   readonly reefPulses: readonly ActiveReefPulse[];
@@ -205,6 +213,7 @@ export const INITIAL_MODERN_VFX_STATE: ModernVfxState = Object.freeze({
   bossFallSec: null,
   loosePlate: null,
   bossShielded: false,
+  lamps: SLEEPING_LAMPS,
   brazierCelebrationSec: 0,
   wildlifeScareSec: 0,
   reefPulses: [],
@@ -431,7 +440,7 @@ export interface PlannedDynamicLight3d {
 export interface ModernScenePlan {
   readonly theme: LevelTheme;
   readonly elapsedSec: number;
-  readonly bonusMultiplier: number;
+  readonly lamps: readonly ShrineLamp[];
   readonly brazierCelebrationSec: number;
   readonly wildlifeScareSec: number;
   readonly celebrationActive: boolean;
@@ -1275,6 +1284,25 @@ export function advanceModernVfxState(
     }
   }
 
+  const { lamps, woken } =
+    reset || suppressMotion
+      ? { lamps: restingLamps(currState.bonusMultiplier), woken: [] }
+      : advanceShrineLamps(prev.lamps, currState.bonusMultiplier, safeDt);
+  for (const index of woken) {
+    const at = SANCTUARY_BRAZIER_COORDS[index];
+    if (at !== undefined) {
+      agedBursts.push({
+        kind: "fusion",
+        x: at.x,
+        y: at.y + 0.85,
+        z: at.z,
+        ageSec: 0,
+        durationSec: 1.2,
+        seeds: scatter("fusion", MODERN_ENTITY_COLORS.pearlGold, 14, 3.4),
+      });
+    }
+  }
+
   let reefPulses = suppressMotion
     ? []
     : advanceReefPulses(reset ? [] : prev.reefPulses, events, safeDt);
@@ -1329,6 +1357,7 @@ export function advanceModernVfxState(
       loosePlate !== null && loosePlate.ageSec < LOOSE_PLATE_SEC
         ? loosePlate
         : null,
+    lamps,
     brazierCelebrationSec,
     wildlifeScareSec,
     reefPulses,
@@ -2425,6 +2454,7 @@ function planParticles3d(
   }
   const stride = particleScale < 0.8 ? 2 : 1;
   const particles = planBlastAir3d(state, vfx, stride);
+  particles.push(...planLampSparks(vfx.lamps, vfx.elapsedSec));
   for (const burst of vfx.bursts) {
     for (let i = 0; i < burst.seeds.length; i += stride) {
       const seed = burst.seeds[i];
@@ -2786,7 +2816,7 @@ export function planModernScene(
   return {
     theme: frame.currState.arena.theme,
     elapsedSec: vfx.elapsedSec,
-    bonusMultiplier: frame.currState.bonusMultiplier,
+    lamps: vfx.lamps,
     brazierCelebrationSec: vfx.brazierCelebrationSec,
     wildlifeScareSec: vfx.wildlifeScareSec,
     celebrationActive:

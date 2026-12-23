@@ -114,6 +114,7 @@ export class WebAudioSink implements AudioSink {
     lowTimePulse: false,
     ducked: false,
     bossPhase: 0,
+    bonusMultiplier: 1,
   };
   private nextMusicNoteTimeSec = 0;
   private musicStepIndex = 0;

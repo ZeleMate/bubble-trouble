@@ -1,6 +1,7 @@
 import type { LevelTheme } from "../../sim/index.js";
 import type { ModernThemePalette } from "./palette3d.js";
 import { seabedHeight } from "./seabedTerrain.js";
+import type { ShrineLamp } from "./shrineLamps.js";
 
 export interface FlagstoneVariation {
   readonly dy: number;
@@ -17,6 +18,8 @@ export interface PlannedBrazier3d {
   readonly lightIntensity: number;
   readonly lightDistance: number;
   readonly flameScale: number;
+  /** How strongly the pearl itself shines. */
+  readonly glow: number;
   readonly flameColor: string;
   readonly bubbleColumnActive: boolean;
 }
@@ -170,66 +173,60 @@ export function computeFlagstoneVariation(
   };
 }
 
+/** Gold of a pearl that the bonus multiplier woke. */
+const AWAKE_GOLD = "#FFD75E";
+const CELEBRATION_GREEN = "#54F5B8";
+
 /**
- * Plan the 4 corner sanctuary braziers reacting to Bonus Multiplier (×1..×5),
- * Jewel Fusion / PEARL / Boss celebratory flares, and level clear states.
+ * Plan the 4 corner sanctuary braziers. The bonus multiplier wakes them one by one
+ * (`shrineLamps.ts`), and Jewel Fusion, PEARL, Boss hits and a cleared Level make them flare.
  */
 export function planSanctuaryBraziers(
   palette: ModernThemePalette,
-  bonusMultiplier: number,
+  lamps: readonly ShrineLamp[],
   celebrationSec: number,
   celebrationActive: boolean,
   elapsedSec: number,
   suppressMotion: boolean,
 ): readonly PlannedBrazier3d[] {
-  const safeMult = Number.isFinite(bonusMultiplier)
-    ? Math.max(1, Math.min(5, bonusMultiplier))
-    : 1;
-  const multT = (safeMult - 1) / 4;
   const safeCeleb =
     Number.isFinite(celebrationSec) && celebrationSec > 0 ? celebrationSec : 0;
   const celebPulse = Math.min(1, safeCeleb / 1.2);
   const bubbleColumnActive =
     !suppressMotion && (celebrationActive || safeCeleb > 0);
-
-  const warmGoal = "#FFE270";
-  const celebrationEmeraldGold = "#54F5B8";
+  const full = lamps.every((lamp) => lamp.lit >= 1) ? 1 : 0;
 
   return SANCTUARY_BRAZIER_COORDS.map((coord, index) => {
+    const { lit, flare } = lamps[index] ?? { lit: 0, flare: 0 };
     const flicker = suppressMotion
       ? 1
       : 0.94 + Math.sin(elapsedSec * 5.2 + index * 1.7) * 0.08;
-    const baseIntensity = 1.0 + multT * 1.1;
-    const celebrationBoost =
-      celebPulse > 0 ? celebPulse * 1.35 : celebrationActive ? 0.85 : 0;
-    const lightIntensity = (baseIntensity + celebrationBoost) * flicker;
-    const flameScale =
-      (0.88 + multT * 0.36 + celebPulse * 0.45) *
-      (suppressMotion ? 1 : 0.95 + Math.sin(elapsedSec * 7.4 + index) * 0.08);
-
-    const baseFlameColor = lerpHex(
-      palette.brazierColor,
-      warmGoal,
-      multT * 0.72,
-    );
-    const flameColor =
-      celebPulse > 0 || celebrationActive
-        ? lerpHex(
-            baseFlameColor,
-            celebrationEmeraldGold,
-            Math.max(celebPulse * 0.78, celebrationActive ? 0.55 : 0),
-          )
-        : baseFlameColor;
+    const breath = suppressMotion
+      ? 1
+      : 0.95 + Math.sin(elapsedSec * 7.4 + index) * 0.08;
+    const celebration = Math.max(celebPulse, celebrationActive ? 0.65 : 0);
 
     return {
       index,
       x: coord.x,
       y: coord.y,
       z: coord.z,
-      lightIntensity,
-      lightDistance: 8.5 + multT * 2.5 + celebPulse * 3.0,
-      flameScale,
-      flameColor,
+      lightIntensity:
+        (0.9 + lit * 1.4 + full * 0.4 + flare * 3 + celebration * 1.35) *
+        flicker,
+      lightDistance: 8.5 + lit * 2.5 + celebPulse * 3,
+      flameScale:
+        (0.84 + lit * 0.3 + full * 0.08 + flare * 0.5 + celebPulse * 0.4) *
+        breath,
+      glow:
+        (0.9 + lit * 2.7 + full * 0.5 + flare * 2 + celebration * 1.6) *
+        flicker,
+      // A pearl that is awake stays gold, so the multiplier can be read in a celebration too.
+      flameColor: lerpHex(
+        lerpHex(palette.brazierColor, AWAKE_GOLD, lit),
+        CELEBRATION_GREEN,
+        celebration * 0.78 * (1 - lit * 0.8),
+      ),
       bubbleColumnActive,
     };
   });
