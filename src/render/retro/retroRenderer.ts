@@ -388,7 +388,11 @@ export class RetroRenderer implements Renderer {
     }
 
     if (scene.ghost !== null) {
+      const { x, y, ring } = scene.ghost;
       this.drawPlannedSprite(ctx, scene.ghost);
+      if (ring !== null) {
+        this.drawStatusRing(ctx, x, y, ring.color, ring.alpha);
+      }
     }
 
     for (const bubble of scene.bubbles) {
@@ -706,8 +710,10 @@ export class RetroRenderer implements Renderer {
     x: number,
     y: number,
     color: string,
+    alpha = 1,
   ): void {
     ctx.save();
+    ctx.globalAlpha = alpha;
     ctx.strokeStyle = color;
     ctx.lineWidth = 2;
     ctx.strokeRect(x + 3, y + 3, RETRO_TILE_SIZE - 6, RETRO_TILE_SIZE - 6);

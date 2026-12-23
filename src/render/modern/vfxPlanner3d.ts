@@ -57,7 +57,7 @@ function isShielded({ arena }: Readonly<RunState>): boolean {
   return (arena.boss?.shieldTicks ?? 0) > 0;
 }
 
-/** With motion off, only the flash of a hurt Kraken and the shove of a Bubble are left. */
+/** With motion off, only the flash of a hurt Kraken is left. Shoves run out unseen. */
 function advanceStill(
   prev: ModernVfxState,
   { currState, events }: RenderFrame,

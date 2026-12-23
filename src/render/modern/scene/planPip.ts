@@ -133,5 +133,6 @@ export function planGhost({ ghost }: RenderFrame): PlannedGhost3d | null {
     yaw: yawForCardinalDir(ghost.facing),
     moving: ghost.moving,
     opacity: ghost.opacity,
+    byAgent: ghost.byAgent,
   };
 }

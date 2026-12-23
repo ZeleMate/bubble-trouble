@@ -10,6 +10,10 @@ import type { AgentHudSnapshot, HudSnapshot } from "../hudState.js";
 import type { ReefRadarSnapshot } from "../reefRadar.js";
 
 export type ReducedMotionPreference = "auto" | "on" | "off";
+/**
+ * Whose best Run of the Level to race. If there is none, the other one swims along.
+ */
+export type GhostChoice = "best" | "agent" | "off";
 export type ReplaySpeed = 1 | 2 | 4;
 
 export interface ReplayUiState {
@@ -29,8 +33,7 @@ export interface ShellUiSettings {
   readonly cameraMode?: CameraMode;
   readonly quality?: "high" | "balanced";
   readonly showRadar?: boolean;
-  /** Race against the best Run of the Level. */
-  readonly showGhost?: boolean;
+  readonly ghost?: GhostChoice;
 }
 
 export interface GameShellCallbacks {

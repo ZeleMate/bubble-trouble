@@ -71,6 +71,7 @@ describe("retro animation, bounce pip, telegraph, and VFX planner", () => {
       facing: "left",
       moving: true,
       opacity: 1,
+      byAgent: false,
     });
     expect(swimming).toMatchObject({
       spriteId: "pip_swim_h",
@@ -79,14 +80,18 @@ describe("retro animation, bounce pip, telegraph, and VFX planner", () => {
       y: 120,
     });
     expect(swimming?.alpha).toBeLessThan(0.6);
+    expect(swimming?.ring).toBeNull();
     const leaving = ghostOf({
       x: 2,
       y: 3,
       facing: "up",
       moving: false,
       opacity: 0.5,
+      byAgent: true,
     });
     expect(leaving?.spriteId).toBe("pip_idle_up");
+    // Green for the Agent.
+    expect(leaving?.ring?.color).toBe("#6BFF7E");
     expect(leaving?.alpha).toBe((swimming?.alpha ?? 0) / 2);
   });
 

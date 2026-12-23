@@ -139,6 +139,8 @@ export interface DeriveHudOptions {
   readonly medals?: readonly MedalView[];
   /** How fast the player is in this Level, or null if somebody else plays. */
   readonly levelTime?: LevelTime | null;
+  /** The Agent's fastest clear of this Level. */
+  readonly agentTicks?: number | null;
   /** How the player stood in the Daily Reef when this Run of it ended. */
   readonly daily?: DailyStanding | null;
 }
@@ -230,6 +232,7 @@ function formatScore(value: number): string {
 function describeClear(
   state: Readonly<RunState>,
   time: LevelTime | null,
+  agentTicks: number | null,
 ): string {
   const score = `SCORE ${formatScore(state.score)}`;
   if (time?.ticks == null) {
@@ -242,7 +245,29 @@ function describeClear(
       : ticks < bestTicks
         ? " · NEW BEST!"
         : ` · BEST ${formatLevelTime(bestTicks)}`;
-  return `${score} · ${formatLevelTime(ticks)}${compared}`;
+  const agent =
+    agentTicks === null
+      ? ""
+      : ticks < agentTicks
+        ? " · AGENT BEATEN!"
+        : ` · AGENT ${formatLevelTime(agentTicks)}`;
+  return `${score} · ${formatLevelTime(ticks)}${compared}${agent}`;
+}
+
+/** The times to beat. */
+function describeReady(
+  time: LevelTime | null,
+  agentTicks: number | null,
+): string {
+  return [
+    "READY!",
+    ...(time?.bestTicks == null
+      ? []
+      : [`BEST ${formatLevelTime(time.bestTicks)}`]),
+    ...(time === null || agentTicks === null
+      ? []
+      : [`AGENT ${formatLevelTime(agentTicks)}`]),
+  ].join(" · ");
 }
 
 /** The score of a finished Daily Reef, next to the best earlier one of that day. */
@@ -272,6 +297,7 @@ function deriveBanner(
 ): HudBannerView {
   const medals = options.medals ?? [];
   const levelTime = options.levelTime ?? null;
+  const agentTicks = options.agentTicks ?? null;
   const daily = options.daily ?? null;
   const isDaily = reefDateOf(state.levelId) !== null;
   if (state.phase === "run_won") {
@@ -328,10 +354,7 @@ function deriveBanner(
       kind: "ready",
       position: "top_strip",
       title: `LEVEL ${String(state.levelIndex + 1)} · ${levelName.toUpperCase()}`,
-      subtitle:
-        levelTime?.bestTicks == null
-          ? "READY!"
-          : `READY! · BEST ${formatLevelTime(levelTime.bestTicks)}`,
+      subtitle: describeReady(levelTime, agentTicks),
       showAction: false,
       actionLabel: "",
       medals,
@@ -343,7 +366,7 @@ function deriveBanner(
       kind: "level_clear",
       position: "top_strip",
       title: "LEVEL CLEAR!",
-      subtitle: describeClear(state, levelTime),
+      subtitle: describeClear(state, levelTime, agentTicks),
       showAction: false,
       actionLabel: "",
       medals,
