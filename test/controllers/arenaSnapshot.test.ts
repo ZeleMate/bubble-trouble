@@ -476,6 +476,36 @@ describe("serializeArenaSnapshot and ArenaSnapshotSchema", () => {
       },
     ];
 
+    for (const event of allEvents) {
+      const told = serializeArenaSnapshot(state, [event]).recentEvents;
+      if (event.type === "pipMoved") {
+        expect(told).toEqual([]);
+        continue;
+      }
+      const kept = Object.entries(event).filter(
+        ([key]) => !["tiles", "blastTiles", "levelId"].includes(key),
+      );
+      expect(told).toEqual([
+        {
+          ...Object.fromEntries(kept),
+          ...(event.type === "dynamiteDetonated" ? { blastTileCount: 1 } : {}),
+        },
+      ]);
+    }
+
+    const freezeCollected = {
+      type: "drifterCollected",
+      tick: 15,
+      entityId: 9,
+      kind: "freeze",
+      x: 4,
+      y: 12,
+      points: 500,
+    } as const;
+    expect(
+      serializeArenaSnapshot(state, [freezeCollected]).recentEvents,
+    ).toEqual([{ ...freezeCollected, letter: null, pearlCompleted: false }]);
+
     const snapshot = serializeArenaSnapshot(state, allEvents);
     expect(ArenaSnapshotSchema.safeParse(snapshot).success).toBe(true);
     expect(snapshot.mode).toBe("showcase");

@@ -14,6 +14,8 @@ export type RunPhase =
   | "level_clear"
   | "run_won"
   | "game_over";
+export type ClassicAct = 1 | 2 | 3 | 4;
+export type BossPhase = 1 | 2 | 3;
 export type BonusMultiplier = 1 | 2 | 3 | 4 | 5;
 export type PearlLetter = "P" | "E" | "A" | "R" | "L";
 
@@ -72,7 +74,7 @@ export interface EnemySpawn {
 }
 
 export interface BossPhaseConfig {
-  readonly phase: 1 | 2 | 3;
+  readonly phase: BossPhase;
   readonly currentGrid: readonly string[];
   readonly slamIntervalTicks: number;
   readonly slamPattern: SlamPattern;
@@ -120,7 +122,7 @@ interface LevelDefinitionBase {
 
 export interface ClassicLevelDefinition extends LevelDefinitionBase {
   readonly mode: "classic";
-  readonly act: 1 | 2 | 3 | 4;
+  readonly act: ClassicAct;
 }
 
 export interface ShowcaseLevelDefinition extends LevelDefinitionBase {
@@ -253,7 +255,7 @@ export interface BossState {
   readonly height: number;
   readonly hp: number;
   readonly maxHp: 3;
-  readonly phase: 1 | 2 | 3;
+  readonly phase: BossPhase;
   readonly shieldTicks: number;
   readonly slamState: BossSlamState;
   readonly ammoSpawnTimerTicks: number;
@@ -304,7 +306,7 @@ interface RunStateBase {
 
 export interface ClassicRunState extends RunStateBase {
   readonly mode: "classic";
-  readonly act: 1 | 2 | 3 | 4;
+  readonly act: ClassicAct;
 }
 
 export interface ShowcaseRunState extends RunStateBase {
@@ -504,7 +506,7 @@ export type ShowcaseSimEvent =
   | {
       readonly type: "currentsShifted";
       readonly tick: number;
-      readonly phase: 1 | 2 | 3;
+      readonly phase: BossPhase;
     }
   | {
       readonly type: "bossTelegraph";
@@ -529,7 +531,7 @@ export type ShowcaseSimEvent =
   | {
       readonly type: "bossPhaseChanged";
       readonly tick: number;
-      readonly phase: 1 | 2 | 3;
+      readonly phase: BossPhase;
     }
   | {
       readonly type: "bossDefeated";

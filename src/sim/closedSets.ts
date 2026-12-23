@@ -2,10 +2,12 @@ import { z } from "zod";
 
 import type {
   BossAmmoKind,
+  BossPhase,
   BonusMultiplier,
   BossSlamLaneId,
   BubbleKind,
   CardinalDir,
+  ClassicAct,
   DrifterKind,
   DynamiteKind,
   EnemyArchetype,
@@ -133,23 +135,12 @@ export const MusicTrackIdSchema: NamesOf<MusicTrackId> = z.enum([
   "kraken",
 ]);
 
-export const BonusMultiplierSchema = z.union([
-  z.literal(1),
-  z.literal(2),
-  z.literal(3),
-  z.literal(4),
-  z.literal(5),
-]) satisfies z.ZodType<BonusMultiplier>;
-
-export const ClassicActSchema = z.union([
-  z.literal(1),
-  z.literal(2),
-  z.literal(3),
-  z.literal(4),
+export const BonusMultiplierSchema: z.ZodLiteral<BonusMultiplier> = z.literal([
+  1, 2, 3, 4, 5,
 ]);
 
-export const BossPhaseSchema = z.union([
-  z.literal(1),
-  z.literal(2),
-  z.literal(3),
+export const ClassicActSchema: z.ZodLiteral<ClassicAct> = z.literal([
+  1, 2, 3, 4,
 ]);
+
+export const BossPhaseSchema: z.ZodLiteral<BossPhase> = z.literal([1, 2, 3]);
