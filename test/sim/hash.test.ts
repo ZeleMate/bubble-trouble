@@ -357,4 +357,25 @@ describe("hashRunState canonical 64-bit FNV-1a hashing", () => {
     };
     expect(hashRunState(showcase)).not.toBe(hashRunState(mutatedBoss));
   });
+
+  it("hashes every rule and every rule override", () => {
+    const state = createInitialRunState([CLASSIC_01], {
+      mode: "classic",
+      seed: 1,
+      rulesOverrides: {},
+    });
+    const original = hashRunState(state);
+
+    for (const [rule, value] of Object.entries(state.rules)) {
+      const changed = {
+        [rule]: typeof value === "number" ? value + 1 : `${String(value)}!`,
+      };
+      const rules = { ...state.rules, ...changed };
+      expect(hashRunState({ ...state, rules }), rule).not.toBe(original);
+      expect(
+        hashRunState({ ...state, runRulesOverrides: changed }),
+        rule,
+      ).not.toBe(original);
+    }
+  });
 });
