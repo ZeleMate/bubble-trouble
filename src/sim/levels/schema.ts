@@ -5,16 +5,9 @@ import {
   ARENA_WIDTH,
   SIM_TICK_RATE_HZ,
   type RulesConfig,
-  type RulesOverrides,
 } from "../rules.js";
-import type {
-  BossConfig,
-  BossPhaseConfig,
-  ClassicLevelDefinition,
-  EnemySpawn,
-  LevelDefinition,
-  ShowcaseLevelDefinition,
-} from "../types.js";
+import type { LevelDefinition } from "../types.js";
+import { withoutUndefined } from "../withoutUndefined.js";
 
 const GRID_ROW_REGEX = new RegExp(`^[.#c123dDJP]{${String(ARENA_WIDTH)}}$`);
 const CURRENT_ROW_REGEX = new RegExp(`^[.^v<>]{${String(ARENA_WIDTH)}}$`);
@@ -73,44 +66,45 @@ export const EnemySpawnSchema = z
   })
   .strict();
 
-export const RulesOverridesSchema = z
-  .object({
-    tickRateHz: z.literal(SIM_TICK_RATE_HZ).optional(),
-    pipSpeed: z.number().positive().optional(),
-    bubbleSpeed: z.number().positive().optional(),
-    urchinSpeed: z.number().positive().optional(),
-    crabSpeed: z.number().positive().optional(),
-    squidSpeed: z.number().positive().optional(),
-    jellySpeed: z.number().positive().optional(),
-    enemySpeedScale: z.number().positive().optional(),
-    inkTrapSpeed: z.number().positive().optional(),
-    drifterSpeed: z.number().positive().optional(),
-    cornerSnapWindow: z.number().nonnegative().optional(),
-    cornerAssistMode: z.literal("smooth").optional(),
-    pushBufferTicks: z.number().int().nonnegative().optional(),
-    pushCooldownTicks: z.number().int().nonnegative().optional(),
-    pushAlignTolerance: z.number().nonnegative().optional(),
-    launchGraceTicks: z.number().int().nonnegative().optional(),
-    actorHitRadius: z.number().positive().optional(),
-    bubbleHitRadius: z.number().positive().optional(),
-    readyTicks: z.number().int().nonnegative().optional(),
-    playerDyingTicks: z.number().int().nonnegative().optional(),
-    levelClearTicks: z.number().int().nonnegative().optional(),
-    respawnInvulnTicks: z.number().int().nonnegative().optional(),
-    incubationTicks: z.number().int().nonnegative().optional(),
-    dynamiteFuseTicks: z.number().int().positive().optional(),
-    dynamiteChainDelayTicks: z.number().int().nonnegative().optional(),
-    blastLethalTicks: z.number().int().positive().optional(),
-    trappedTicks: z.number().int().positive().optional(),
-    trappedWarningTicks: z.number().int().nonnegative().optional(),
-    invisTicks: z.number().int().positive().optional(),
-    invisWarningTicks: z.number().int().nonnegative().optional(),
-    drifterSpawnTicks: z.number().int().positive().optional(),
-    maxActiveDrifters: z.number().int().nonnegative().optional(),
-    currentDriftSpeed: z.number().nonnegative().optional(),
-    maxCurrentDeflections: z.number().int().nonnegative().optional(),
-  })
-  .strict();
+/** The limits of every rule. */
+export const RULES_SHAPE = {
+  tickRateHz: z.literal(SIM_TICK_RATE_HZ),
+  pipSpeed: z.number().positive(),
+  bubbleSpeed: z.number().positive(),
+  urchinSpeed: z.number().positive(),
+  crabSpeed: z.number().positive(),
+  squidSpeed: z.number().positive(),
+  jellySpeed: z.number().positive(),
+  enemySpeedScale: z.number().positive(),
+  inkTrapSpeed: z.number().positive(),
+  drifterSpeed: z.number().positive(),
+  cornerSnapWindow: z.number().nonnegative(),
+  cornerAssistMode: z.literal("smooth"),
+  pushBufferTicks: z.number().int().nonnegative(),
+  pushCooldownTicks: z.number().int().nonnegative(),
+  pushAlignTolerance: z.number().nonnegative(),
+  launchGraceTicks: z.number().int().nonnegative(),
+  actorHitRadius: z.number().positive(),
+  bubbleHitRadius: z.number().positive(),
+  readyTicks: z.number().int().nonnegative(),
+  playerDyingTicks: z.number().int().nonnegative(),
+  levelClearTicks: z.number().int().nonnegative(),
+  respawnInvulnTicks: z.number().int().nonnegative(),
+  incubationTicks: z.number().int().nonnegative(),
+  dynamiteFuseTicks: z.number().int().positive(),
+  dynamiteChainDelayTicks: z.number().int().nonnegative(),
+  blastLethalTicks: z.number().int().positive(),
+  trappedTicks: z.number().int().positive(),
+  trappedWarningTicks: z.number().int().nonnegative(),
+  invisTicks: z.number().int().positive(),
+  invisWarningTicks: z.number().int().nonnegative(),
+  drifterSpawnTicks: z.number().int().positive(),
+  maxActiveDrifters: z.number().int().nonnegative(),
+  currentDriftSpeed: z.number().nonnegative(),
+  maxCurrentDeflections: z.number().int().nonnegative(),
+} satisfies Record<keyof RulesConfig, z.ZodType>;
+
+export const RulesOverridesSchema = z.object(RULES_SHAPE).partial().strict();
 
 export const BossPhaseConfigSchema = z
   .object({
@@ -205,138 +199,17 @@ export type ParseLevelResult =
   | { readonly ok: true; readonly level: LevelDefinition }
   | { readonly ok: false; readonly issues: readonly ParseLevelIssue[] };
 
-type ParsedRulesOverrides = z.infer<typeof RulesOverridesSchema>;
-type ParsedEnemySpawn = z.infer<typeof EnemySpawnSchema>;
-type ParsedBossPhase = z.infer<typeof BossPhaseConfigSchema>;
-type ParsedBoss = z.infer<typeof BossConfigSchema>;
-
-function normalizeEnemySpawn(raw: ParsedEnemySpawn): EnemySpawn {
-  if (raw.spawnDelayTicks === undefined) {
-    return {
-      archetype: raw.archetype,
-      x: raw.x,
-      y: raw.y,
-    };
-  }
-  return {
-    archetype: raw.archetype,
-    x: raw.x,
-    y: raw.y,
-    spawnDelayTicks: raw.spawnDelayTicks,
-  };
-}
-
-function normalizeRulesOverrides(
-  raw: ParsedRulesOverrides | undefined,
-): RulesOverrides | undefined {
-  if (raw === undefined) {
-    return undefined;
-  }
-
-  const normalized: { -readonly [K in keyof RulesConfig]?: RulesConfig[K] } =
-    {};
-  for (const key of Object.keys(raw) as (keyof RulesConfig)[]) {
-    const value = raw[key];
-    if (value !== undefined) {
-      Object.assign(normalized, { [key]: value });
-    }
-  }
-  return normalized;
-}
-
-function normalizeBossPhase(raw: ParsedBossPhase): BossPhaseConfig {
-  return {
-    phase: raw.phase,
-    currentGrid: raw.currentGrid,
-    slamIntervalTicks: raw.slamIntervalTicks,
-    slamPattern: raw.slamPattern,
-    ammoPool: raw.ammoPool,
-    minionWave: raw.minionWave.map(normalizeEnemySpawn),
-  };
-}
-
-function normalizeBossConfig(raw: ParsedBoss): BossConfig {
-  return {
-    kind: raw.kind,
-    anchorX: raw.anchorX,
-    anchorY: raw.anchorY,
-    width: raw.width,
-    height: raw.height,
-    maxHp: raw.maxHp,
-    shieldTicks: raw.shieldTicks,
-    slamTelegraphTicks: raw.slamTelegraphTicks,
-    slamLanes: raw.slamLanes,
-    ammoSpawners: raw.ammoSpawners,
-    minActiveAmmo: raw.minActiveAmmo,
-    refillIntervalTicks: raw.refillIntervalTicks,
-    emergencyRefillTicks: raw.emergencyRefillTicks,
-    phases: [
-      normalizeBossPhase(raw.phases[0]),
-      normalizeBossPhase(raw.phases[1]),
-      normalizeBossPhase(raw.phases[2]),
-    ],
-  };
-}
-
-/** Parse and normalize an untrusted input value into a LevelDefinition. */
+/** Parse an untrusted input value into a LevelDefinition. */
 export function parseLevelDefinition(input: unknown): ParseLevelResult {
   const parsed = LevelDefinitionSchema.safeParse(input);
-  if (!parsed.success) {
-    return {
-      ok: false,
-      issues: parsed.error.issues.map((issue) => ({
-        path: issue.path.map(String).join("."),
-        message: issue.message,
-      })),
-    };
+  if (parsed.success) {
+    return { ok: true, level: withoutUndefined(parsed.data) };
   }
-
-  const data = parsed.data;
-  const rulesOverrides = normalizeRulesOverrides(data.rulesOverrides);
-  const enemies = data.enemies.map(normalizeEnemySpawn);
-
-  if (data.mode === "classic") {
-    const level: ClassicLevelDefinition = {
-      schemaVersion: data.schemaVersion,
-      mode: "classic",
-      act: data.act,
-      id: data.id,
-      order: data.order,
-      name: data.name,
-      theme: data.theme,
-      musicTrack: data.musicTrack,
-      width: data.width,
-      height: data.height,
-      grid: data.grid,
-      enemies,
-      parSeconds: data.parSeconds,
-      parTimeBonus: data.parTimeBonus,
-      ...(rulesOverrides !== undefined ? { rulesOverrides } : {}),
-    };
-    return { ok: true, level };
-  }
-
-  const boss =
-    data.boss !== undefined ? normalizeBossConfig(data.boss) : undefined;
-  const level: ShowcaseLevelDefinition = {
-    schemaVersion: data.schemaVersion,
-    mode: "showcase",
-    id: data.id,
-    order: data.order,
-    name: data.name,
-    theme: data.theme,
-    musicTrack: data.musicTrack,
-    width: data.width,
-    height: data.height,
-    grid: data.grid,
-    enemies,
-    parSeconds: data.parSeconds,
-    parTimeBonus: data.parTimeBonus,
-    ...(rulesOverrides !== undefined ? { rulesOverrides } : {}),
-    ...(data.currentGrid !== undefined
-      ? { currentGrid: data.currentGrid }
-      : {}),
-    ...(boss !== undefined ? { boss } : {}),
+  return {
+    ok: false,
+    issues: parsed.error.issues.map((issue) => ({
+      path: issue.path.map(String).join("."),
+      message: issue.message,
+    })),
   };
-  return { ok: true, level };
 }
