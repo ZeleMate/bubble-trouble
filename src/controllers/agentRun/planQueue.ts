@@ -1,5 +1,6 @@
 import type { Intent, RulesConfig } from "../../sim/index.js";
 import {
+  NEUTRAL_WAIT_PLAN,
   compileAgentPlanWithSteps,
   type AgentPlan,
   type AgentPlanStep,
@@ -63,14 +64,21 @@ export class PlanQueue {
     else this.play(queued);
   }
 
+  /**
+   * Make sure that a Decision of the model comes next, not the wait that stands in for one
+   * that failed. False when there is none to play.
+   */
+  prepareDecision(): boolean {
+    if (this.next?.plan === NEUTRAL_WAIT_PLAN) this.next = null;
+    if (this.current?.plan === NEUTRAL_WAIT_PLAN) this.current = null;
+    if (this.current === null) this.cursor = 0;
+    this.advance();
+    return this.isPlaying;
+  }
+
   /** The Intent for this Tick, or null when there is no Plan left to play. */
   take(): TakenIntent | null {
-    let isNewAction = false;
-    if (!this.isPlaying && this.next !== null) {
-      this.play(this.next);
-      this.next = null;
-      isNewAction = true;
-    }
+    let isNewAction = this.advance();
     const entry = this.current?.intents[this.cursor];
     if (entry === undefined) return null;
 
@@ -92,6 +100,14 @@ export class PlanQueue {
   reset(): void {
     this.clear();
     this.shownPlan = NOTHING_SHOWN;
+  }
+
+  /** Go on to the waiting Plan if the current one is over. True when that happened. */
+  private advance(): boolean {
+    if (this.isPlaying || this.next === null) return false;
+    this.play(this.next);
+    this.next = null;
+    return true;
   }
 
   private play(queued: QueuedPlan): void {
