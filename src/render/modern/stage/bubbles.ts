@@ -79,7 +79,7 @@ export class Bubbles implements StageView {
           0,
         ),
       ),
-      material: materials.bubblePearl,
+      material: materials.getBubbleTierMaterial(0),
       max: MAX_BUBBLES,
       castShadow: true,
     });

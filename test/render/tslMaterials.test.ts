@@ -22,7 +22,11 @@ import {
   positionWorld,
   reflectVector,
 } from "three/tsl";
-import { MeshSSSNodeMaterial, MeshStandardNodeMaterial } from "three/webgpu";
+import {
+  MeshSSSNodeMaterial,
+  MeshStandardNodeMaterial,
+  NodeMaterial,
+} from "three/webgpu";
 import { describe, expect, it } from "vitest";
 import {
   getModernThemePalette,
@@ -44,7 +48,10 @@ import {
   MINE_TURN,
   RING_COLORS,
 } from "../../src/render/modern/toyModels.js";
-import { createSharedTslMaterials } from "../../src/render/modern/tslMaterials.js";
+import {
+  createSharedTslMaterials,
+  type SharedTslMaterials,
+} from "../../src/render/modern/tslMaterials.js";
 
 type Value = number | readonly number[];
 type Inputs = ReadonlyMap<unknown, Value>;
@@ -276,6 +283,24 @@ function nodesOf(root: unknown): readonly Record<string, unknown>[] {
   return [...seen];
 }
 
+/** The colour and every uniform of all materials, which is what a new biome changes. */
+function coloursOf(materials: SharedTslMaterials): unknown {
+  return Object.entries(materials)
+    .filter(([, part]) => part instanceof NodeMaterial)
+    .map(([name, material]) => [
+      name,
+      (material as { readonly color: Color }).color.getHexString(),
+      Object.values(material as object)
+        .flatMap(nodesOf)
+        .filter((node) => node.type === "UniformNode")
+        .map(({ value }) =>
+          typeof value === "number"
+            ? value
+            : (value as { toArray(): readonly number[] }).toArray(),
+        ),
+    ]);
+}
+
 /** Compute a graph for one point of a mesh with these attributes and `userData`. */
 function evaluateOnMesh(
   root: unknown,
@@ -385,20 +410,22 @@ describe("createSharedTslMaterials Bubble opacity & camera-ray proximity fade", 
 
     const fadeOnRay = scalar(
       evaluate(
-        materials.cameraRayFadeNode,
+        materials.reefCausticsWall.opacityNode,
         new Map<unknown, Value>([[positionWorld, midRay]]),
       ),
     );
     const fadeOffRay = scalar(
       evaluate(
-        materials.cameraRayFadeNode,
+        materials.reefCausticsWall.opacityNode,
         new Map<unknown, Value>([[positionWorld, farOffRay]]),
       ),
     );
 
     expect(fadeOffRay).toBeCloseTo(1, 5);
     expect(fadeOnRay).toBeCloseTo(0.18, 5);
-    expect(shellOpacity(materials.bubblePearl, 1, midRay)).toBeCloseTo(0.18, 5);
+    expect(
+      shellOpacity(materials.getBubbleTierMaterial(0), 1, midRay),
+    ).toBeCloseTo(0.18, 5);
 
     materials.dispose();
   });
@@ -431,9 +458,9 @@ describe("createSharedTslMaterials Bubble opacity & camera-ray proximity fade", 
   it("drops the clear coat on Balanced and constructs aim/fissure mats", () => {
     const materials = createSharedTslMaterials(PALETTE, HIGH);
     materials.update(0, PALETTE, BALANCED);
-    expect(materials.bubblePearl.clearcoat).toBe(0);
+    expect(materials.getBubbleTierMaterial(0).clearcoat).toBe(0);
     materials.update(0, PALETTE, HIGH);
-    expect(materials.bubblePearl.clearcoat).toBe(1);
+    expect(materials.getBubbleTierMaterial(0).clearcoat).toBe(1);
 
     expect(materials.aimThread.transparent).toBe(true);
     expect(materials.aimThread.depthWrite).toBe(false);
@@ -459,7 +486,9 @@ describe("createSharedTslMaterials stone, reef and effects", () => {
       expect(mat.emissiveNode).not.toBeNull();
       if (name === "reefCausticsInnerWall") {
         expect(mat.transparent).toBe(true);
-        expect(mat.opacityNode).toBe(materials.cameraRayFadeNode);
+        expect(mat.opacityNode).toBe(
+          materials.getBubbleTierMaterial(0).opacityNode,
+        );
       }
       materials.dispose();
     },
@@ -828,14 +857,36 @@ describe("createSharedTslMaterials stone, reef and effects", () => {
     ).toBeLessThan(countShaderCallNodes(materials.magmaCaldera.colorNode));
     balancedMats.dispose();
 
-    // Updating across all canopy modes & reducedMotion freezes motion safely
-    materials.update(1.5, getModernThemePalette("act4_abyss"), HIGH, true);
-    materials.update(
-      2.5,
-      getModernThemePalette("showcase_volcanic"),
-      BALANCED,
-      false,
-    );
+    materials.dispose();
+  });
+
+  it.each(["act4_abyss", "showcase_biolum", "showcase_volcanic"] as const)(
+    "looks the same after a change to %s as when built for it",
+    (theme) => {
+      const palette = getModernThemePalette(theme);
+      const changed = createSharedTslMaterials(PALETTE, HIGH);
+      const built = createSharedTslMaterials(palette, HIGH);
+      expect(coloursOf(changed)).not.toEqual(coloursOf(built));
+      changed.update(0, palette, HIGH);
+      expect(coloursOf(changed)).toEqual(coloursOf(built));
+      changed.dispose();
+      built.dispose();
+    },
+  );
+
+  it("holds the water still for players who want less motion", () => {
+    const materials = createSharedTslMaterials(PALETTE, HIGH);
+    const chevronAt = (elapsedSec: number, lessMotion: boolean): Value => {
+      materials.update(elapsedSec, PALETTE, HIGH, lessMotion);
+      return evaluateOnMesh(
+        materials.currentFlow.opacityNode,
+        { uv: [0.5, 0.2] },
+        {},
+      );
+    };
+    const atStart = chevronAt(0, false);
+    expect(chevronAt(0.3, false)).not.toEqual(atStart);
+    expect(chevronAt(0.3, true)).toEqual(atStart);
     materials.dispose();
   });
 
