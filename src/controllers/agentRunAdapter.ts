@@ -1,32 +1,32 @@
 import {
   DEFAULT_AGENT_MODEL,
-  DEFAULT_MAX_RUN_USD,
   DEFAULT_REASONING_EFFORT,
   DEFAULT_REQUEST_TIMEOUT_MS,
   MAX_CONSECUTIVE_AGENT_FAILURES,
-  MAX_SESSION_USD,
   NEUTRAL_WAIT_PLAN,
-  compileAgentPlanWithSteps,
   parseAgentPlan,
   resolveReasoningEffort,
   type AgentPlan,
   type AgentPlanStep,
-  type CompiledAgentIntent,
   type PinnedAgentModel,
   type ReasoningEffort,
 } from "./agentPlanSchema.js";
+import { EventLog } from "./agentRun/eventLog.js";
+import { PlanQueue } from "./agentRun/planQueue.js";
+import { RunBudget } from "./agentRun/runBudget.js";
 import type {
   AgentPlanRequest,
   AgentPlanResult,
   AgentTransport,
 } from "./agentTransport.js";
 import { serializeArenaSnapshot } from "./arenaSnapshot.js";
+import { positiveIntOr } from "./positiveInt.js";
 import { sanitizeStrategyPrompt } from "./promptBuilder.js";
 import type {
   InputController,
   Intent,
   PollIntentResult,
-  RunPhase,
+  RulesConfig,
   RunState,
   SimEvent,
 } from "../sim/index.js";
@@ -67,71 +67,31 @@ export interface AgentRunAdapterOptions {
   readonly onTelemetry?: (telemetry: AgentTelemetrySnapshot) => void;
 }
 
-interface ActiveCompiledPlan {
-  readonly levelIndex: number;
-  readonly thought: string;
-  readonly actions: readonly AgentPlanStep[];
-  readonly compiled: readonly CompiledAgentIntent[];
-  cursor: number;
-}
-
-interface BufferedSimEvent {
-  readonly seq: number;
-  readonly event: SimEvent;
-}
-
-interface MutableInFlightRequest {
-  readonly runEpoch: number;
-  readonly epoch: number;
-  readonly levelIndexAtDispatch: number;
-  readonly phaseAtDispatch: RunPhase;
-  readonly eventSeqAtDispatch: number;
+interface InFlightRequest {
+  /** Which Run asked. An answer that comes after that Run ended is ignored. */
+  readonly run: number;
+  readonly eventMark: number;
+  readonly rules: RulesConfig;
   readonly controller: AbortController;
-  readonly timeoutId: ReturnType<typeof setTimeout> | null;
-  promise: Promise<void>;
+  readonly timeoutId: ReturnType<typeof setTimeout>;
 }
 
 const NEUTRAL_INTENT: Intent = Object.freeze({ move: null, push: false });
-const MAX_BUFFERED_EVENTS = 24;
-const USD_EPSILON = 1e-9;
+const WAITING: PollIntentResult = Object.freeze({ kind: "waiting" });
+const DEFAULT_PREFETCH_THRESHOLD_TICKS = 12;
 
-function normalizePositiveUsd(
-  value: number | undefined,
-  fallback: number,
-): number {
-  if (value === undefined || !Number.isFinite(value) || value <= 0) {
-    return fallback;
-  }
-  return Math.min(MAX_SESSION_USD, value);
-}
-
-function normalizePositiveInt(
-  value: number | undefined,
-  fallback: number,
-): number {
-  if (value === undefined || !Number.isFinite(value) || value <= 0) {
-    return fallback;
-  }
-  return Math.max(1, Math.round(value));
-}
-
-function hasRemainingIntents(
-  plan: ActiveCompiledPlan | null,
-): plan is ActiveCompiledPlan {
-  return plan !== null && plan.cursor < plan.compiled.length;
-}
-
-function remainingIntentCount(plan: ActiveCompiledPlan | null): number {
-  if (plan === null) {
-    return 0;
-  }
-  return Math.max(0, plan.compiled.length - plan.cursor);
-}
+/** After these events the current Plan no longer fits the Arena. */
+const PLAN_ENDING_EVENTS: ReadonlySet<SimEvent["type"]> = new Set([
+  "pipDied",
+  "levelCleared",
+  "runWon",
+  "gameOver",
+]);
 
 /**
- * Pure InputController driving Agent Run mode behind the AgentTransport seam.
- * Supports Tactical (pause-on-think + Single Decision Step) and Arcade Live
- * (non-blocking prefetch + stale-response discard) pacing with zero hardcoded tactics.
+ * Lets a model play: asks the transport for Plans and plays them one Intent per Tick, without
+ * any tactics of its own. In Tactical pacing the Run waits while the model thinks. In Arcade
+ * Live it goes on, and the next Plan is asked for before the current one ends.
  */
 export class AgentRunAdapter implements InputController {
   private readonly transport: AgentTransport;
@@ -145,38 +105,29 @@ export class AgentRunAdapter implements InputController {
   private reasoningEffort: ReasoningEffort;
   private strategyPrompt: string;
   private pacing: AgentPacingMode;
-  private maxRunUsd: number;
 
+  private readonly budget: RunBudget;
+  private readonly plans = new PlanQueue();
+  private readonly eventLog = new EventLog();
+
+  private run = 0;
   private status: AgentRunStatus = "idle";
   private paused = false;
-  private pauseAfterCurrentPlan = false;
-  private awaitingSingleStepPlan = false;
   private stopped = false;
-  private fatalHalt = false;
-  private budgetExceeded = false;
+  /** Set while playing one Decision: first its Plan is awaited, then it is played. */
+  private singleStep: "awaiting_plan" | "playing" | null = null;
+  /** A budget halt ends when the limit is raised. A fatal one needs a new Run. */
+  private halt: "budget" | "fatal" | null = null;
   private requiresHumanTakeover = false;
   private haltReason: string | null = null;
 
-  private spentUsd = 0;
   private lastLatencyMs: number | null = null;
   private consecutiveFailures = 0;
   private decisionCount = 0;
 
-  private lastThought = "";
-  private lastPlannedActions: readonly AgentPlanStep[] = [];
-  private activeActionIndex = 0;
-
-  private activePlan: ActiveCompiledPlan | null = null;
-  private queuedNextPlan: ActiveCompiledPlan | null = null;
-  private inFlight: MutableInFlightRequest | null = null;
-
-  private runEpoch = 0;
-  private epoch = 0;
-  private lastObservedPhase: RunPhase | null = null;
-  private lastObservedLevelIndex: number | null = null;
-
-  private nextEventSeq = 1;
-  private readonly eventBuffer: BufferedSimEvent[] = [];
+  private inFlight: InFlightRequest | null = null;
+  private pendingDecision: Promise<void> = Promise.resolve();
+  private lastLevelIndex: number | null = null;
 
   constructor(options: AgentRunAdapterOptions) {
     this.transport = options.transport;
@@ -184,19 +135,16 @@ export class AgentRunAdapter implements InputController {
     this.reasoningEffort = options.reasoningEffort ?? DEFAULT_REASONING_EFFORT;
     this.strategyPrompt = sanitizeStrategyPrompt(options.strategyPrompt);
     this.pacing = options.pacing ?? "tactical";
-    this.maxRunUsd = normalizePositiveUsd(
-      options.maxRunUsd,
-      DEFAULT_MAX_RUN_USD,
-    );
-    this.requestTimeoutMs = normalizePositiveInt(
+    this.budget = new RunBudget(options.maxRunUsd);
+    this.requestTimeoutMs = positiveIntOr(
       options.requestTimeoutMs,
       DEFAULT_REQUEST_TIMEOUT_MS,
     );
-    this.prefetchThresholdTicks = normalizePositiveInt(
+    this.prefetchThresholdTicks = positiveIntOr(
       options.prefetchThresholdTicks,
-      12,
+      DEFAULT_PREFETCH_THRESHOLD_TICKS,
     );
-    this.maxConsecutiveFailures = normalizePositiveInt(
+    this.maxConsecutiveFailures = positiveIntOr(
       options.maxConsecutiveFailures,
       MAX_CONSECUTIVE_AGENT_FAILURES,
     );
@@ -204,32 +152,21 @@ export class AgentRunAdapter implements InputController {
   }
 
   start(state: Readonly<RunState>): void {
-    this.runEpoch += 1;
-    this.epoch += 1;
+    this.run += 1;
     this.cancelInFlight();
-    this.clearPlans();
-    this.eventBuffer.length = 0;
+    this.plans.reset();
+    this.eventLog.clear();
+    this.budget.reset();
 
     this.status = "idle";
     this.paused = false;
-    this.pauseAfterCurrentPlan = false;
-    this.awaitingSingleStepPlan = false;
     this.stopped = false;
-    this.fatalHalt = false;
-    this.budgetExceeded = false;
-    this.requiresHumanTakeover = false;
-    this.haltReason = null;
-
-    this.spentUsd = 0;
+    this.singleStep = null;
+    this.halt = null;
+    this.clearFailures();
     this.lastLatencyMs = null;
-    this.consecutiveFailures = 0;
     this.decisionCount = 0;
-    this.lastThought = "";
-    this.lastPlannedActions = [];
-    this.activeActionIndex = 0;
-
-    this.lastObservedPhase = state.phase;
-    this.lastObservedLevelIndex = state.levelIndex;
+    this.lastLevelIndex = state.levelIndex;
     this.emitTelemetry();
   }
 
@@ -237,122 +174,49 @@ export class AgentRunAdapter implements InputController {
     this.stop();
   }
 
-  /** Record factual SimEvents produced by stepSimulation for the next ArenaSnapshot. */
+  /** Tell the model about these with its next request. */
   recordSimEvents(events: readonly SimEvent[]): void {
-    let invalidatedByEvent = false;
-    for (const event of events) {
-      if (
-        event.type === "pipDied" ||
-        event.type === "levelCleared" ||
-        event.type === "runWon" ||
-        event.type === "gameOver"
-      ) {
-        invalidatedByEvent = true;
-      }
-      if (event.type === "pipMoved") {
-        continue;
-      }
-      this.eventBuffer.push({ seq: this.nextEventSeq, event });
-      this.nextEventSeq += 1;
-    }
-
-    if (this.eventBuffer.length > MAX_BUFFERED_EVENTS) {
-      this.eventBuffer.splice(0, this.eventBuffer.length - MAX_BUFFERED_EVENTS);
-    }
-
-    if (invalidatedByEvent) {
-      this.invalidateActiveExecution();
+    this.eventLog.record(events);
+    if (events.some((event) => PLAN_ENDING_EVENTS.has(event.type))) {
+      this.abandonPlans();
     }
   }
 
   pause(): void {
-    if (this.stopped) {
-      return;
-    }
+    if (this.stopped) return;
     this.paused = true;
-    this.pauseAfterCurrentPlan = false;
-    this.awaitingSingleStepPlan = false;
-    this.epoch += 1;
+    this.singleStep = null;
     this.cancelInFlight();
-    if (!this.fatalHalt && this.status !== "halted") {
-      this.status = "paused";
-    }
+    if (this.status !== "halted") this.status = "paused";
     this.emitTelemetry();
   }
 
   resume(): void {
-    if (this.stopped) {
-      return;
-    }
-    if (this.fatalHalt) {
-      if (!this.budgetExceeded || this.isBudgetReached()) {
-        return;
-      }
-      this.fatalHalt = false;
-      this.budgetExceeded = false;
-    }
-
-    this.paused = false;
-    this.pauseAfterCurrentPlan = false;
-    this.awaitingSingleStepPlan = false;
-    this.consecutiveFailures = 0;
-    this.requiresHumanTakeover = false;
-    this.haltReason = null;
-    this.status = hasRemainingIntents(this.activePlan)
-      ? "executing"
-      : this.inFlight !== null
-        ? "thinking"
-        : "idle";
-    this.emitTelemetry();
+    if (this.stopped || !this.liftBudgetHalt()) return;
+    this.singleStep = null;
+    this.continueRun();
   }
 
-  /**
-   * Execute at most one LLM decision (or complete the active paused Plan) and pause
-   * cleanly before requesting the subsequent Plan.
-   */
+  /** Play one Decision, or what is left of the current one, and then pause. */
   stepDecision(): void {
-    if (this.stopped) {
-      return;
-    }
-    if (this.fatalHalt) {
-      if (!this.budgetExceeded || this.isBudgetReached()) {
-        return;
-      }
-      this.fatalHalt = false;
-      this.budgetExceeded = false;
-    }
-
-    const hasQueued = hasRemainingIntents(this.activePlan);
-    if (hasQueued && this.inFlight !== null) {
-      this.epoch += 1;
+    if (this.stopped || !this.liftBudgetHalt()) return;
+    if (this.plans.prepareDecision()) {
       this.cancelInFlight();
+      this.singleStep = "playing";
+    } else {
+      this.singleStep = "awaiting_plan";
     }
-    this.paused = false;
-    this.pauseAfterCurrentPlan = true;
-    this.awaitingSingleStepPlan = !hasQueued;
-    this.consecutiveFailures = 0;
-    this.requiresHumanTakeover = false;
-    this.haltReason = null;
-    this.status = hasQueued
-      ? "executing"
-      : this.inFlight !== null
-        ? "thinking"
-        : "idle";
-    this.emitTelemetry();
+    this.continueRun();
   }
 
   stop(): void {
-    if (this.stopped && this.inFlight === null && this.activePlan === null) {
-      return;
-    }
-    this.runEpoch += 1;
-    this.epoch += 1;
+    if (this.stopped) return;
+    this.run += 1;
     this.stopped = true;
     this.paused = false;
-    this.pauseAfterCurrentPlan = false;
-    this.awaitingSingleStepPlan = false;
+    this.singleStep = null;
     this.cancelInFlight();
-    this.clearPlans();
+    this.plans.clear();
     this.status = "stopped";
     this.emitTelemetry();
   }
@@ -378,24 +242,23 @@ export class AgentRunAdapter implements InputController {
   }
 
   setMaxRunUsd(maxRunUsd: number): void {
-    this.maxRunUsd = normalizePositiveUsd(maxRunUsd, DEFAULT_MAX_RUN_USD);
+    this.budget.maxUsd = maxRunUsd;
     this.emitTelemetry();
   }
 
   getTelemetry(): AgentTelemetrySnapshot {
+    const { thought, actions, actionIndex } = this.plans.shown;
     return {
       status: this.status,
       pacing: this.pacing,
       model: this.model,
       reasoningEffort: resolveReasoningEffort(this.model, this.reasoningEffort),
-      thought: this.lastThought,
-      plannedActions: this.lastPlannedActions,
-      activeActionIndex: this.activeActionIndex,
-      queuedIntentsRemaining:
-        remainingIntentCount(this.activePlan) +
-        remainingIntentCount(this.queuedNextPlan),
-      spentUsd: this.spentUsd,
-      maxRunUsd: this.maxRunUsd,
+      thought,
+      plannedActions: actions,
+      activeActionIndex: actionIndex,
+      queuedIntentsRemaining: this.plans.remainingTicks,
+      spentUsd: this.budget.spentUsd,
+      maxRunUsd: this.budget.maxUsd,
       lastLatencyMs: this.lastLatencyMs,
       consecutiveFailures: this.consecutiveFailures,
       decisionCount: this.decisionCount,
@@ -404,225 +267,114 @@ export class AgentRunAdapter implements InputController {
     };
   }
 
-  /** Wait for any currently in-flight transport request to settle (useful for deterministic tests/evals). */
+  /** Resolves when the current request, if any, has been answered and handled. */
   async waitForPendingDecision(): Promise<void> {
-    if (this.inFlight !== null) {
-      await this.inFlight.promise;
-    }
+    if (this.inFlight !== null) await this.pendingDecision;
   }
 
   pollIntent(
     state: Readonly<RunState>,
     tick: number = state.tick,
   ): PollIntentResult {
-    // Defensively guard synthetic or malformed negative ticks alongside halted states.
-    if (this.paused || this.stopped || this.fatalHalt || tick < 0) {
-      return { kind: "waiting" };
+    if (this.paused || this.stopped || this.halt !== null || tick < 0) {
+      return WAITING;
     }
 
-    const levelChanged =
-      this.lastObservedLevelIndex !== null &&
-      state.levelIndex !== this.lastObservedLevelIndex;
-    const phaseChangedAwayFromPlay = state.phase !== "playing";
-
-    this.lastObservedPhase = state.phase;
-    this.lastObservedLevelIndex = state.levelIndex;
-
-    if (levelChanged) {
-      this.invalidateActiveExecution();
-      this.eventBuffer.length = 0;
+    if (
+      this.lastLevelIndex !== null &&
+      state.levelIndex !== this.lastLevelIndex
+    ) {
+      this.abandonPlans();
+      this.eventLog.clear();
     }
+    this.lastLevelIndex = state.levelIndex;
 
-    if (phaseChangedAwayFromPlay) {
-      this.invalidateActiveExecution();
+    if (state.phase !== "playing") {
+      this.abandonPlans();
       return { kind: "intent", intent: NEUTRAL_INTENT };
     }
 
-    if (
-      this.activePlan !== null &&
-      this.activePlan.levelIndex !== state.levelIndex
-    ) {
-      this.activePlan = null;
-    }
-    if (
-      this.queuedNextPlan !== null &&
-      this.queuedNextPlan.levelIndex !== state.levelIndex
-    ) {
-      this.queuedNextPlan = null;
+    if (this.singleStep === "playing" && !this.plans.isPlaying) {
+      this.pause();
+      return WAITING;
     }
 
-    if (this.pacing === "tactical") {
-      return this.pollTactical(state);
-    }
-
-    return this.pollArcadeLive(state);
+    return this.pacing === "tactical"
+      ? this.pollTactical(state)
+      : this.pollArcadeLive(state);
   }
 
   private pollTactical(state: Readonly<RunState>): PollIntentResult {
-    const nextStep = this.consumeNextQueuedIntent();
-    if (nextStep !== null) {
-      return { kind: "intent", intent: nextStep };
-    }
-
-    if (this.pauseAfterCurrentPlan && !this.awaitingSingleStepPlan) {
-      this.pauseAfterCurrentPlan = false;
-      this.paused = true;
-      this.status = "paused";
-      this.emitTelemetry();
-      return { kind: "waiting" };
-    }
-
-    if (this.inFlight === null) {
-      this.dispatchPlanRequest(state);
-    }
-
-    return { kind: "waiting" };
+    const intent = this.takePlannedIntent();
+    if (intent !== null) return { kind: "intent", intent };
+    this.requestPlanUnlessBusy(state);
+    return WAITING;
   }
 
   private pollArcadeLive(state: Readonly<RunState>): PollIntentResult {
-    const totalRemaining =
-      remainingIntentCount(this.activePlan) +
-      remainingIntentCount(this.queuedNextPlan);
-
     if (
-      totalRemaining <= this.prefetchThresholdTicks &&
-      this.inFlight === null &&
-      this.queuedNextPlan === null &&
-      !this.pauseAfterCurrentPlan &&
-      !this.isBudgetReached()
+      this.plans.remainingTicks <= this.prefetchThresholdTicks &&
+      !this.plans.hasNext &&
+      this.singleStep === null &&
+      !this.budget.isUsedUp
     ) {
-      this.dispatchPlanRequest(state);
+      this.requestPlanUnlessBusy(state);
     }
 
-    const nextStep = this.consumeNextQueuedIntent();
-    if (nextStep !== null) {
-      return { kind: "intent", intent: nextStep };
-    }
-
-    if (this.pauseAfterCurrentPlan && !this.awaitingSingleStepPlan) {
-      this.pauseAfterCurrentPlan = false;
-      this.paused = true;
-      this.epoch += 1;
-      this.cancelInFlight();
-      this.status = "paused";
-      this.emitTelemetry();
-      return { kind: "waiting" };
-    }
-
-    if (this.inFlight === null) {
-      this.dispatchPlanRequest(state);
-      if (this.fatalHalt || this.paused) {
-        return { kind: "waiting" };
-      }
-    }
-
-    return { kind: "intent", intent: NEUTRAL_INTENT };
+    const intent = this.takePlannedIntent();
+    if (intent !== null) return { kind: "intent", intent };
+    this.requestPlanUnlessBusy(state);
+    return this.halt === null
+      ? { kind: "intent", intent: NEUTRAL_INTENT }
+      : WAITING;
   }
 
-  private consumeNextQueuedIntent(): Intent | null {
-    let promotedPlan = false;
-    if (!hasRemainingIntents(this.activePlan)) {
-      if (this.pauseAfterCurrentPlan && !this.awaitingSingleStepPlan) {
-        this.activePlan = null;
-        this.queuedNextPlan = null;
-        return null;
-      }
-      if (hasRemainingIntents(this.queuedNextPlan)) {
-        this.activePlan = this.queuedNextPlan;
-        this.queuedNextPlan = null;
-        this.lastThought = this.activePlan.thought;
-        this.lastPlannedActions = this.activePlan.actions;
-        this.activeActionIndex = 0;
-        promotedPlan = true;
-      } else {
-        this.activePlan = null;
-        return null;
-      }
-    }
-
-    const entry = this.activePlan.compiled[this.activePlan.cursor];
-    if (entry === undefined) {
-      this.activePlan = null;
-      return null;
-    }
-
-    this.activePlan.cursor += 1;
-    const prevActionIdx = this.activeActionIndex;
-    const prevStatus = this.status;
-    this.activeActionIndex = entry.stepIndex;
+  private takePlannedIntent(): Intent | null {
+    const taken = this.plans.take();
+    if (taken === null) return null;
+    const wasExecuting = this.status === "executing";
     this.status = "executing";
-
-    if (
-      promotedPlan ||
-      prevStatus !== "executing" ||
-      prevActionIdx !== this.activeActionIndex
-    ) {
-      this.emitTelemetry();
-    }
-
-    return entry.intent;
+    if (taken.isNewAction || !wasExecuting) this.emitTelemetry();
+    return taken.intent;
   }
 
-  private dispatchPlanRequest(state: Readonly<RunState>): void {
-    if (this.isBudgetReached()) {
-      this.haltForBudgetCap();
+  private requestPlanUnlessBusy(state: Readonly<RunState>): void {
+    if (this.inFlight !== null) return;
+    if (this.budget.isUsedUp) {
+      this.haltForBudget();
       return;
     }
 
-    const recentEvents = this.eventBuffer.map((item) => item.event);
-    const eventSeqAtDispatch =
-      this.eventBuffer[this.eventBuffer.length - 1]?.seq ?? 0;
-    const snapshot = serializeArenaSnapshot(state, recentEvents);
-
-    const remainingBudgetUsd = Number(
-      Math.max(0, this.maxRunUsd - this.spentUsd).toFixed(9),
-    );
-
+    const { events, mark } = this.eventLog.unseen();
     const request: AgentPlanRequest = {
       model: this.model,
       reasoningEffort: resolveReasoningEffort(this.model, this.reasoningEffort),
       strategyPrompt: this.strategyPrompt,
-      snapshot,
-      maxRunUsd: remainingBudgetUsd,
+      snapshot: serializeArenaSnapshot(state, events),
+      maxRunUsd: this.budget.remainingUsd,
     };
-
     const controller = new AbortController();
-    const requestEpoch = this.epoch;
-    const levelIndexAtDispatch = state.levelIndex;
-    const phaseAtDispatch = state.phase;
-    const rulesSnapshot = {
-      tickRateHz: state.rules.tickRateHz,
-      pipSpeed: state.rules.pipSpeed,
-    };
-
-    const timeoutId = setTimeout(() => {
-      controller.abort();
-    }, this.requestTimeoutMs);
-
-    const entry: MutableInFlightRequest = {
-      runEpoch: this.runEpoch,
-      epoch: requestEpoch,
-      levelIndexAtDispatch,
-      phaseAtDispatch,
-      eventSeqAtDispatch,
+    const entry: InFlightRequest = {
+      run: this.run,
+      eventMark: mark,
+      rules: state.rules,
       controller,
-      timeoutId,
-      promise: Promise.resolve(),
+      timeoutId: setTimeout(() => {
+        controller.abort();
+      }, this.requestTimeoutMs),
     };
     this.inFlight = entry;
 
-    if (!hasRemainingIntents(this.activePlan)) {
+    if (!this.plans.isPlaying) {
       this.status = "thinking";
       this.emitTelemetry();
     }
-
-    entry.promise = this.executeRequest(entry, request, rulesSnapshot);
+    this.pendingDecision = this.decide(entry, request);
   }
 
-  private async executeRequest(
-    entry: MutableInFlightRequest,
+  private async decide(
+    entry: InFlightRequest,
     request: AgentPlanRequest,
-    rulesSnapshot: { readonly tickRateHz: number; readonly pipSpeed: number },
   ): Promise<void> {
     let result: AgentPlanResult;
     try {
@@ -631,266 +383,139 @@ export class AgentRunAdapter implements InputController {
         entry.controller.signal,
       );
     } catch (err) {
-      const message =
-        err instanceof Error ? err.message : "Agent transport failed.";
       result = {
         ok: false,
         retryable: true,
-        reason: message,
+        reason: err instanceof Error ? err.message : "Agent transport failed.",
       };
-    } finally {
-      if (entry.timeoutId !== null) {
-        clearTimeout(entry.timeoutId);
-      }
-      if (this.inFlight?.controller === entry.controller) {
-        this.inFlight = null;
-      }
     }
+    clearTimeout(entry.timeoutId);
 
-    this.handlePlanResult(entry, result, rulesSnapshot);
+    const wasCancelled = this.inFlight !== entry;
+    if (!wasCancelled) this.inFlight = null;
+    if (entry.run !== this.run) return;
+
+    // A cancelled request may still cost money, and that counts towards the limit.
+    const spentBefore = this.budget.spentUsd;
+    const hasCost = result.ok || result.costUsd !== undefined;
+    if (hasCost && !this.budget.charge(result.costUsd)) {
+      this.haltRun("fatal", "Invalid agent cost metadata.");
+    } else if (this.budget.isExceeded) {
+      this.haltForBudget();
+    } else if (!wasCancelled) {
+      this.applyResult(entry, result);
+    } else if (this.budget.spentUsd > spentBefore) {
+      this.emitTelemetry();
+    }
   }
 
-  private handlePlanResult(
-    entry: MutableInFlightRequest,
-    result: AgentPlanResult,
-    rulesSnapshot: { readonly tickRateHz: number; readonly pipSpeed: number },
-  ): void {
-    if (entry.runEpoch !== this.runEpoch || this.stopped) {
-      return;
-    }
-
-    const isStale =
-      entry.epoch !== this.epoch ||
-      this.paused ||
-      this.fatalHalt ||
-      this.lastObservedPhase !== entry.phaseAtDispatch ||
-      this.lastObservedLevelIndex !== entry.levelIndexAtDispatch;
-
-    let costAccrued = false;
-    if (result.ok || result.costUsd !== undefined) {
-      const reportedCost = result.costUsd;
-      if (
-        reportedCost === undefined ||
-        !Number.isFinite(reportedCost) ||
-        reportedCost < 0
-      ) {
-        // Stale or not, spend that cannot be metered makes the USD cap meaningless.
-        this.haltNonRetryable("Invalid agent cost metadata.");
-        return;
-      }
-      if (reportedCost > 0) {
-        this.spentUsd += reportedCost;
-        costAccrued = true;
-      }
-    }
-
-    if (isStale) {
-      if (this.isBudgetOverrun()) {
-        this.haltForBudgetCap();
-      } else if (costAccrued) {
-        this.emitTelemetry();
-      }
-      return;
-    }
-
-    if (this.isBudgetOverrun()) {
-      this.haltForBudgetCap();
-      return;
-    }
-
+  private applyResult(entry: InFlightRequest, result: AgentPlanResult): void {
     if (!result.ok) {
-      if (!result.retryable) {
-        this.haltNonRetryable(result.reason);
-        return;
-      }
-      this.recordRetryableFailure(
-        entry.levelIndexAtDispatch,
-        result.reason,
-        rulesSnapshot,
-      );
+      if (result.retryable) this.recordFailure(entry, result.reason);
+      else this.haltRun("fatal", result.reason);
       return;
     }
-
     const parsed = parseAgentPlan(result.plan);
     if (!parsed.ok) {
-      this.recordRetryableFailure(
-        entry.levelIndexAtDispatch,
-        parsed.reason,
-        rulesSnapshot,
-      );
+      this.recordFailure(entry, parsed.reason);
       return;
     }
 
-    this.consecutiveFailures = 0;
-    this.haltReason = null;
-    this.requiresHumanTakeover = false;
-    this.awaitingSingleStepPlan = false;
+    this.clearFailures();
     this.decisionCount += 1;
     this.lastLatencyMs = Number.isFinite(result.latencyMs)
       ? Math.max(0, result.latencyMs)
       : null;
+    this.eventLog.forget(entry.eventMark);
+    this.addPlan(entry, parsed.plan);
+  }
 
-    this.discardEventsUpTo(entry.eventSeqAtDispatch);
-
-    const compiledPlan = this.buildCompiledPlan(
-      entry.levelIndexAtDispatch,
-      parsed.plan,
-      rulesSnapshot,
-    );
-
-    if (!hasRemainingIntents(this.activePlan)) {
-      this.activePlan = compiledPlan;
-      this.lastThought = compiledPlan.thought;
-      this.lastPlannedActions = compiledPlan.actions;
-      this.activeActionIndex = 0;
-      this.status = "executing";
-    } else {
-      this.queuedNextPlan = compiledPlan;
+  /** Wait a moment and ask again, or give up after too many failures in a row. */
+  private recordFailure(entry: InFlightRequest, reason: string): void {
+    this.consecutiveFailures += 1;
+    if (this.consecutiveFailures < this.maxConsecutiveFailures) {
+      this.haltReason = reason;
+      this.addPlan(entry, NEUTRAL_WAIT_PLAN);
+      return;
     }
+    this.paused = true;
+    this.showHalt(
+      `Paused after ${String(this.consecutiveFailures)} consecutive agent failures: ${reason}`,
+    );
+  }
 
+  private addPlan({ rules }: InFlightRequest, plan: AgentPlan): void {
+    if (this.singleStep !== null) this.singleStep = "playing";
+    if (!this.plans.isPlaying) this.status = "executing";
+    this.plans.add(plan, rules);
     this.emitTelemetry();
   }
 
-  private buildCompiledPlan(
-    levelIndex: number,
-    plan: AgentPlan,
-    rulesSnapshot: { readonly tickRateHz: number; readonly pipSpeed: number },
-  ): ActiveCompiledPlan {
-    return {
-      levelIndex,
-      thought: plan.thought,
-      actions: plan.actions,
-      compiled: compileAgentPlanWithSteps(plan, rulesSnapshot),
-      cursor: 0,
-    };
+  private haltForBudget(): void {
+    const { spentUsd, maxUsd } = this.budget;
+    this.haltRun(
+      "budget",
+      `Run USD budget cap reached ($${spentUsd.toFixed(4)} / $${maxUsd.toFixed(2)}).`,
+    );
   }
 
-  private recordRetryableFailure(
-    levelIndex: number,
-    reason: string,
-    rulesSnapshot: { readonly tickRateHz: number; readonly pipSpeed: number },
-  ): void {
-    this.consecutiveFailures += 1;
-    this.awaitingSingleStepPlan = false;
-    this.haltReason = reason;
-
-    if (this.consecutiveFailures >= this.maxConsecutiveFailures) {
-      this.paused = true;
-      this.pauseAfterCurrentPlan = false;
-      this.awaitingSingleStepPlan = false;
-      this.clearPlans();
-      this.status = "halted";
-      this.requiresHumanTakeover = true;
-      this.haltReason = `Paused after ${String(this.consecutiveFailures)} consecutive agent failures: ${reason}`;
+  private haltRun(halt: "budget" | "fatal", reason: string): void {
+    if (this.halt === "fatal") {
+      // The first reason is the one to show, but the cost may be new.
       this.emitTelemetry();
       return;
     }
-
-    const fallbackPlan = this.buildCompiledPlan(
-      levelIndex,
-      NEUTRAL_WAIT_PLAN,
-      rulesSnapshot,
-    );
-    if (!hasRemainingIntents(this.activePlan)) {
-      this.activePlan = fallbackPlan;
-      this.lastThought = "";
-      this.lastPlannedActions = fallbackPlan.actions;
-      this.activeActionIndex = 0;
-      this.status = "executing";
-    } else {
-      this.queuedNextPlan = fallbackPlan;
-    }
-    this.emitTelemetry();
+    this.cancelInFlight();
+    this.halt = halt;
+    this.showHalt(reason);
   }
 
-  private haltForBudgetCap(): void {
-    this.epoch += 1;
-    this.cancelInFlight();
-    this.clearPlans();
-    this.fatalHalt = true;
-    this.budgetExceeded = true;
-    this.pauseAfterCurrentPlan = false;
-    this.awaitingSingleStepPlan = false;
-    this.requiresHumanTakeover = true;
-    this.haltReason = `Run USD budget cap reached ($${this.spentUsd.toFixed(4)} / $${this.maxRunUsd.toFixed(2)}).`;
+  private showHalt(reason: string): void {
+    this.plans.clear();
+    this.singleStep = null;
     this.status = "halted";
-    this.emitTelemetry();
-  }
-
-  private haltNonRetryable(reason: string): void {
-    this.epoch += 1;
-    this.cancelInFlight();
-    this.clearPlans();
-    this.fatalHalt = true;
-    this.budgetExceeded = false;
-    this.pauseAfterCurrentPlan = false;
-    this.awaitingSingleStepPlan = false;
     this.requiresHumanTakeover = true;
     this.haltReason = reason;
-    this.status = "halted";
     this.emitTelemetry();
   }
 
-  private isBudgetReached(): boolean {
-    return this.spentUsd >= this.maxRunUsd - USD_EPSILON;
+  /** False while the Run must stay halted. */
+  private liftBudgetHalt(): boolean {
+    if (this.halt === "fatal") return false;
+    if (this.halt === "budget" && this.budget.isUsedUp) return false;
+    this.halt = null;
+    return true;
   }
 
-  private isBudgetOverrun(): boolean {
-    return this.spentUsd > this.maxRunUsd + USD_EPSILON;
+  private continueRun(): void {
+    this.paused = false;
+    this.clearFailures();
+    if (this.plans.isPlaying) this.status = "executing";
+    else this.status = this.inFlight !== null ? "thinking" : "idle";
+    this.emitTelemetry();
   }
 
-  private invalidateActiveExecution(): void {
-    if (
-      this.inFlight !== null ||
-      this.activePlan !== null ||
-      this.queuedNextPlan !== null
-    ) {
-      this.epoch += 1;
-      this.cancelInFlight();
-      this.clearPlans();
-    }
-    if (
-      !this.paused &&
-      !this.stopped &&
-      !this.fatalHalt &&
-      (this.status === "thinking" || this.status === "executing")
-    ) {
+  private clearFailures(): void {
+    this.consecutiveFailures = 0;
+    this.requiresHumanTakeover = false;
+    this.haltReason = null;
+  }
+
+  /** The Arena has changed too much for the current Plan and for the one being made. */
+  private abandonPlans(): void {
+    this.cancelInFlight();
+    this.plans.clear();
+    if (this.status === "thinking" || this.status === "executing") {
       this.status = "idle";
       this.emitTelemetry();
     }
   }
 
-  private clearPlans(): void {
-    this.activePlan = null;
-    this.queuedNextPlan = null;
-  }
-
   private cancelInFlight(): void {
-    if (this.inFlight !== null) {
-      if (this.inFlight.timeoutId !== null) {
-        clearTimeout(this.inFlight.timeoutId);
-      }
-      this.inFlight.controller.abort();
-      this.inFlight = null;
-    }
-  }
-
-  private discardEventsUpTo(maxSeq: number): void {
-    if (maxSeq <= 0 || this.eventBuffer.length === 0) {
-      return;
-    }
-    let keepFrom = 0;
-    while (keepFrom < this.eventBuffer.length) {
-      const item = this.eventBuffer[keepFrom];
-      if (item !== undefined && item.seq <= maxSeq) {
-        keepFrom += 1;
-      } else {
-        break;
-      }
-    }
-    if (keepFrom > 0) {
-      this.eventBuffer.splice(0, keepFrom);
-    }
+    if (this.inFlight === null) return;
+    clearTimeout(this.inFlight.timeoutId);
+    this.inFlight.controller.abort();
+    this.inFlight = null;
   }
 
   private emitTelemetry(): void {

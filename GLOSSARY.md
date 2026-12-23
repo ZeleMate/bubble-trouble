@@ -74,6 +74,10 @@ _Avoid_: Star, Trophy, Achievement
 The overview of all **Levels** with their **Medals** and best times, where the player starts a **Run** at any **Level** they have reached before.
 _Avoid_: Level select, world map
 
+**Daily Reef**:
+A **Run** through three new **Levels** that change every day and are the same for everyone. Its best score counts for that day only.
+_Avoid_: Daily challenge, seed of the day
+
 **Ghost**:
 A see-through **Pip** that swims the player's fastest clear of a **Level** again, to race against. It touches nothing, and only the player's own **Runs** leave one.
 _Avoid_: Shadow, Replay

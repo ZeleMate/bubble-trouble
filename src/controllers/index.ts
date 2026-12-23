@@ -9,3 +9,4 @@ export * from "./replay/artifact.js";
 export * from "./replay/record.js";
 export * from "./replay/verify.js";
 export * from "./replayController.js";
+export * from "./positiveInt.js";

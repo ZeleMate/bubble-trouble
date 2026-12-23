@@ -1258,7 +1258,7 @@ describe("Localhost OpenRouter BFF Proxy (src/server/agentProxy.ts)", () => {
   });
 
   it("handles stream aborts, network errors, non-JSON upstream failures, embedded errors, key check races, and default globals cleanly", async () => {
-    // 1) Default fetchImpl, default console.info log, explicit sessionCapUsd, invalid resolvePositiveInt fallbacks
+    // 1) Default fetchImpl, default console.info log, explicit sessionCapUsd, invalid positiveIntOr fallbacks
     const infoSpy = vi
       .spyOn(console, "info")
       .mockImplementation(() => undefined);

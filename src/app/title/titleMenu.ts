@@ -4,31 +4,32 @@ import { createEl } from "../dom.js";
 export type TitleMenuActionId =
   | "classic"
   | "showcase"
+  | "daily"
+  | "levels"
   | "replay"
   | "agent"
   | "settings"
-  | "controls"
-  | "levels";
+  | "controls";
 
 interface TitleMenuItem {
   readonly id: TitleMenuActionId;
   readonly label: string;
 }
 
-const ROWS_PER_COLUMN = 3;
-/** Two columns from top to bottom, then one item below both. */
+const ROWS_PER_COLUMN = 4;
+/** Column by column, from top to bottom. */
 const TITLE_MENU_ITEMS: readonly TitleMenuItem[] = [
   { id: "classic", label: "CLASSIC" },
   { id: "showcase", label: "SHOWCASE" },
+  { id: "daily", label: "DAILY" },
+  { id: "levels", label: "LEVELS" },
   { id: "replay", label: "REPLAY" },
   { id: "agent", label: "AGENT RUN" },
   { id: "settings", label: "SETTINGS" },
   { id: "controls", label: "CONTROLS" },
-  { id: "levels", label: "LEVELS" },
 ];
-const LAST_INDEX = TITLE_MENU_ITEMS.length - 1;
 
-/** Next focused item in the menu of 2 columns × 3 rows with one item below. */
+/** Next focused item in the menu of 2 columns × 4 rows. */
 export function nextTitleFocusIndex(
   currentIndex: number,
   key: string,
@@ -37,21 +38,14 @@ export function nextTitleFocusIndex(
   const index = currentIndex >= 0 && currentIndex < count ? currentIndex : 0;
   const column = Math.floor(index / ROWS_PER_COLUMN);
   const row = index % ROWS_PER_COLUMN;
-  if (index === LAST_INDEX && key.startsWith("Arrow")) {
-    switch (key) {
-      case "ArrowDown":
-        return 0;
-      case "ArrowRight":
-        return LAST_INDEX - 1;
-      default:
-        return ROWS_PER_COLUMN - 1;
-    }
-  }
   switch (key) {
     case "ArrowUp":
-      return row === 0 ? LAST_INDEX : index - 1;
+      return (
+        column * ROWS_PER_COLUMN +
+        ((row + ROWS_PER_COLUMN - 1) % ROWS_PER_COLUMN)
+      );
     case "ArrowDown":
-      return row === ROWS_PER_COLUMN - 1 ? LAST_INDEX : index + 1;
+      return column * ROWS_PER_COLUMN + ((row + 1) % ROWS_PER_COLUMN);
     case "ArrowLeft":
     case "ArrowRight":
       return ((column + 1) % 2) * ROWS_PER_COLUMN + row;
@@ -87,7 +81,7 @@ function createMenuButton(
 export class TitleMenu {
   readonly root: HTMLElement;
   private readonly buttons: readonly HTMLButtonElement[];
-  private readonly medalCount: HTMLElement;
+  private readonly notes = new Map<TitleMenuActionId, HTMLElement>();
   private activeIndex = 0;
 
   constructor(
@@ -99,6 +93,9 @@ export class TitleMenu {
     this.root.setAttribute("aria-label", "Main Menu");
     this.buttons = TITLE_MENU_ITEMS.map((item, index) => {
       const button = createMenuButton(doc, item);
+      const note = createEl(doc, "span", "title-menu-note");
+      button.append(note);
+      this.notes.set(item.id, note);
       const mark = (): void => {
         this.mark(index);
       };
@@ -114,25 +111,20 @@ export class TitleMenu {
       );
       return button;
     });
-    for (let i = 0; i < LAST_INDEX; i += ROWS_PER_COLUMN) {
+    for (let i = 0; i < this.buttons.length; i += ROWS_PER_COLUMN) {
       const column = createEl(doc, "div", "title-menu-col");
       column.append(...this.buttons.slice(i, i + ROWS_PER_COLUMN));
       this.root.append(column);
     }
-    this.medalCount = createEl(doc, "span", "title-menu-count");
-    const levels = this.buttons[LAST_INDEX];
-    if (levels !== undefined) {
-      levels.classList.add("title-menu-levels");
-      levels.append(this.medalCount);
-      this.root.append(levels);
-    }
     this.mark(0);
   }
 
-  /** Shown next to LEVELS, once there is one. */
-  setMedalCount(won: number, total: number): void {
-    this.medalCount.textContent =
-      won > 0 ? `★ ${String(won)}/${String(total)}` : "";
+  /** A few characters beside an item, or none. */
+  setNote(id: TitleMenuActionId, text: string): void {
+    const note = this.notes.get(id);
+    if (note !== undefined) {
+      note.textContent = text;
+    }
   }
 
   focus(id: TitleMenuActionId): void {
