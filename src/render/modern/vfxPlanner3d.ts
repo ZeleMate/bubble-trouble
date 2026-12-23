@@ -159,6 +159,16 @@ export interface ActiveCaptureFlash3d {
   readonly size?: number;
 }
 
+/** Stars that circle over an Enemy caught by an Ink Trap of its own side. */
+export interface ActiveDizzy3d {
+  readonly entityId: number;
+  readonly ageSec: number;
+}
+
+const DIZZY_SEC = 2.2;
+const DIZZY_STARS = 4;
+const GASP_SEC = 0.6;
+
 export type ScorePopupEmphasis = "normal" | "combo" | "mega";
 
 export interface ActiveScorePopup3d {
@@ -196,6 +206,10 @@ export interface ModernVfxState {
   readonly blasts: readonly ActiveBlast3d[];
   readonly knockouts: readonly ActiveKnockout[];
   readonly cheer: ActiveCheer3d | null;
+  /** Since Pip got a fright, or null. */
+  readonly gaspSec: number | null;
+  /** Enemies that see stars. */
+  readonly dizzy: readonly ActiveDizzy3d[];
   /** How long the party after a win has been going, or null. */
   readonly partySec: number | null;
 }
@@ -220,6 +234,8 @@ export const INITIAL_MODERN_VFX_STATE: ModernVfxState = Object.freeze({
   blasts: [],
   knockouts: [],
   cheer: null,
+  gaspSec: null,
+  dizzy: [],
   partySec: null,
 });
 
@@ -287,6 +303,8 @@ export interface PlannedPip3d {
   readonly celebrating: boolean;
   /** 0 to 1: how much Pip enjoys what just happened. */
   readonly cheer: number;
+  /** 0 to 1: how startled Pip is. */
+  readonly gasp: number;
 }
 
 export interface PlannedEnemy3d {
@@ -1303,6 +1321,59 @@ export function advanceModernVfxState(
     }
   }
 
+  let gaspSec =
+    reset || suppressMotion || prev.gaspSec === null
+      ? null
+      : prev.gaspSec + safeDt;
+  if (gaspSec !== null && gaspSec >= GASP_SEC) {
+    gaspSec = null;
+  }
+  const trappedIds = new Set(
+    currState.arena.enemies
+      .filter((enemy) => enemy.state === "trapped")
+      .map((enemy) => enemy.entityId),
+  );
+  const dizzy =
+    reset || suppressMotion
+      ? []
+      : prev.dizzy
+          .map((d) => ({ ...d, ageSec: d.ageSec + safeDt }))
+          .filter((d) => d.ageSec < DIZZY_SEC && trappedIds.has(d.entityId));
+  for (const callout of suppressMotion ? [] : (frame.callouts ?? [])) {
+    const at = arenaTileToWorld(callout.x, callout.y, 0.5);
+    const isCloseCall = callout.kind === "close_call";
+    agedScorePopups.push({
+      ...at,
+      // High enough to leave the view on the one it is about.
+      y: at.y + 1.15,
+      points: 0,
+      label: isCloseCall
+        ? "CLOSE CALL!"
+        : callout.ownGoal
+          ? "OWN GOAL!"
+          : "FRIENDLY FIRE!",
+      emphasis: "combo",
+      color: isCloseCall
+        ? MODERN_ENTITY_COLORS.freezeCyan
+        : MODERN_ENTITY_COLORS.inkTrap,
+      ageSec: 0,
+      durationSec: 0.95,
+    });
+    if (isCloseCall) {
+      gaspSec = 0;
+      agedBursts.push({
+        // Only air: splinters would look like a broken Bubble.
+        kind: "glint",
+        ...at,
+        ageSec: 0,
+        durationSec: 0.8,
+        seeds: scatter("glint", MODERN_ENTITY_COLORS.bubbleClear, 14, 3.2),
+      });
+    } else {
+      dizzy.push({ entityId: callout.entityId, ageSec: 0 });
+    }
+  }
+
   let reefPulses = suppressMotion
     ? []
     : advanceReefPulses(reset ? [] : prev.reefPulses, events, safeDt);
@@ -1367,6 +1438,8 @@ export function advanceModernVfxState(
       ? []
       : advanceKnockouts(reset ? [] : prev.knockouts, events, safeDt),
     cheer,
+    gaspSec,
+    dizzy,
   };
 }
 
@@ -2011,6 +2084,7 @@ function planPip3d(
       isInvisible: false,
       celebrating: false,
       cheer: 0,
+      gasp: 0,
     };
   }
 
@@ -2054,6 +2128,10 @@ function planPip3d(
   const cheerPart =
     act === null || options.reducedMotion ? 1 : cheerAge / act.durationSec;
   const cheer = Math.min(1, (1 - cheerPart) * 2.5);
+  const gasp =
+    vfx.gaspSec === null || options.reducedMotion
+      ? 0
+      : Math.min(1, (1 - vfx.gaspSec / GASP_SEC) * 2);
   // Two quick hops and a spin, but never away from the tile that Pip stands on.
   const hop =
     cheer *
@@ -2064,7 +2142,15 @@ function planPip3d(
 
   return {
     x: world.x,
-    y: world.y + hop,
+    // A fright is one jump.
+    y:
+      world.y +
+      Math.max(
+        hop,
+        vfx.gaspSec === null
+          ? 0
+          : gasp * 0.3 * Math.max(0, Math.sin(vfx.gaspSec * 11)),
+      ),
     z: world.z,
     yaw: yawForCardinalDir(greets ? "down" : pip.facing) + spin,
     animState,
@@ -2076,6 +2162,7 @@ function planPip3d(
     celebrating:
       currState.phase === "level_clear" || currState.phase === "run_won",
     cheer,
+    gasp,
   };
 }
 
@@ -2443,6 +2530,37 @@ function planBlastAir3d(
   return air;
 }
 
+/** A ring of toy stars over every Enemy that got hit by its own side. */
+function planDizzyStars(
+  state: Readonly<RunState>,
+  vfx: ModernVfxState,
+): PlannedParticle3d[] {
+  return vfx.dizzy.flatMap(({ entityId, ageSec }) => {
+    const enemy = state.arena.enemies.find((e) => e.entityId === entityId);
+    if (enemy === undefined) {
+      return [];
+    }
+    const at = arenaTileToWorld(enemy.x, enemy.y, 1.05);
+    // They pop up and shrink away.
+    const size = Math.min(1, ageSec * 8, (DIZZY_SEC - ageSec) * 4);
+    return Array.from({ length: DIZZY_STARS }, (_, i): PlannedParticle3d => {
+      const angle = ageSec * 5.5 + (i / DIZZY_STARS) * Math.PI * 2;
+      return {
+        shape: "star",
+        x: at.x + Math.cos(angle) * 0.56,
+        y: at.y + Math.sin(angle * 2) * 0.05,
+        z: at.z + Math.sin(angle) * 0.56,
+        scale: size * 0.3,
+        color:
+          i % 2 === 0
+            ? MODERN_ENTITY_COLORS.pearlGold
+            : MODERN_ENTITY_COLORS.inkTrap,
+        turn: angle,
+      };
+    });
+  });
+}
+
 function planParticles3d(
   state: Readonly<RunState>,
   vfx: ModernVfxState,
@@ -2455,6 +2573,7 @@ function planParticles3d(
   const stride = particleScale < 0.8 ? 2 : 1;
   const particles = planBlastAir3d(state, vfx, stride);
   particles.push(...planLampSparks(vfx.lamps, vfx.elapsedSec, stride));
+  particles.push(...planDizzyStars(state, vfx));
   for (const burst of vfx.bursts) {
     for (let i = 0; i < burst.seeds.length; i += stride) {
       const seed = burst.seeds[i];

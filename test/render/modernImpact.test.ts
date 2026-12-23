@@ -425,11 +425,13 @@ describe("Pip's joy", () => {
     );
     expect(show(state, [crush()], 90).plan.pip).toMatchObject({
       cheer: 0,
+      gasp: 0,
       y: rest.y,
       yaw: rest.yaw,
     });
     expect(show(state, [crush(4)], 6, true).plan.pip).toMatchObject({
       cheer: 0,
+      gasp: 0,
       y: rest.y,
       yaw: rest.yaw,
     });

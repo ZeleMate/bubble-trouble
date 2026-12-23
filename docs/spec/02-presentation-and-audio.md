@@ -117,6 +117,7 @@ Standardized across Ticket `#13`, Ticket `#14`, Ticket `#19`, and `#89`: Retro t
   - **Dynamite** is a lacquered sea mine (`toyModels.ts`), one mesh and one material. Its fuse tells how much time is left: the spark eats the cord in the first third, then fire runs down the seams of the hull and reaches the bottom with the blast.
   - The **Abyssal Kraken** (`bossDrama.ts`) and its slam tentacles have a lit outline against the dark stone. Its lava veins burn brighter and beat faster in each phase. The crystal shield shoots up after a hit, trembles for its last `16` **Ticks** and bursts into splinters. Each hit throws off the armour plate that it cost. After the last hit the **Kraken** reels for `0.6 s` and sinks into the magma, gone after `1.7 s`, before the pause after a won **Level** ends. The simulation knows nothing of this. Under `prefers-reduced-motion` the veins and the shield hold still, no plates or splinters fly, and a beaten **Kraken** is gone at once.
   - The floor is wet stone that mirrors what stands on it. The reflections come from a small picture of the **Arena** seen from above (`arenaMirror.ts`, `8` cells per tile), where the stone looks along the mirrored view ray. Ripples bend them. They stay under `prefers-reduced-motion`, and soft enough for `3:1` contrast between clear **Bubbles** and the floor.
+  - **Callouts** (`src/render/callouts.ts`) cheer for moments that don't score. The host watches every **Tick**, and Modern puts a label over them. **Close call!**: a **Bubble** or **Ink Trap** passes within `1.15` tiles of **Pip**, and **Pip** was in its way at most `18` **Ticks** before. **Pip** jumps and gasps, at most once a second. **Friendly fire!**: a rebounding **Ink Trap** catches an **Enemy**, or **Own goal!** if it is the **Ink Squid** that fired it. Stars circle over the victim. In Retro, **Pip** hops and stars fly, without a label.
   - The four pearls in the corners show the bonus multiplier (`shrineLamps.ts`). They sleep at `×1`, and each step up to `×5` wakes one: it flares up with a burst of stars, stays gold and sends up sparks. After a big jump they wake one after the other. When **Pip** dies they fade together. Under `prefers-reduced-motion` they only change colour, size and brightness.
   - A cleared **Level** ends in a party: waves on the beat, bobbing **Bubbles** and stars from the lamps.
   - **Pip** and **Enemies** swing round to a new heading in about `0.12 s`.
@@ -162,6 +163,12 @@ export interface AudioSyncState {
     readonly cameraYawRad: number;
     readonly thirdPerson: boolean;
   };
+  readonly callouts?: readonly {
+    readonly kind: "close_call" | "friendly_fire";
+    readonly x: number;
+    readonly y: number;
+    readonly ownGoal?: boolean;
+  }[];
 }
 ```
 
@@ -175,4 +182,5 @@ export interface AudioSyncState {
   5. `kraken` (`showcase-03`): **G Minor**, `126 → 134 → 142 BPM` across `bossPhase: 1 | 2 | 3`
   - **Reactive & Stingers**: `lowTime` (`< 15 s`) adds `+10%` tempo + pulse tick; `freezeActive` shifts to crystalline high-pass/celesta; non-looping stingers for `ready` (`1.2 s`), `level_clear` (`1.6 s`), `run_won` (`3.0 s`), `game_over` (`2.0 s`).
   - **Multiplier Layers (`src/audio/multiplierLayers.ts`)**: the music of both sound banks gets a layer per step: a shaker from `×2`, an octave bass from `×3`, an echo of the melody from `×4` and the melody an octave up at `×5`. All notes come from the motif that plays. A run of notes greets a new multiplier and climbs further the higher it is; another one comes down when **Pip** dies and loses it.
+  - **Callout Sounds**: a close call swishes past with a gasp, friendly fire gets a sad "wah-waah", lower for an own goal.
   - **SFX Escalation**: `bubbleBounced` steps up C-major pentatonic (`C5→D5→E5→G5`); `enemyCrushed` steps up pentatonic chord swells across multi-kills; `ammoRespawned` (`80 ms` low-priority bloop) never steals combat voices.

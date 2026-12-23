@@ -2039,6 +2039,42 @@ describe("createGameHost", () => {
     expect(await runPeakHitStopCheck("retro")).toBe(2);
   });
 
+  it("shows and sounds a callout in the same frame, once", async () => {
+    const audioSink = new NullAudioSink();
+    const syncSpy = vi.spyOn(audioSink, "sync");
+    const fake = createFakeRenderer();
+    const host = createGameHost({
+      container: document.createElement("div"),
+      renderer: fake.renderer,
+      audioSink,
+      requestFrame: () => 1,
+      cancelFrame: vi.fn(),
+      windowTarget: null,
+    });
+    await host.start();
+    // An Ink Squid gets caught by its own Ink Trap at Tick 459.
+    const loaded = host.loadReplayJson(
+      readFileSync(
+        "test/fixtures/replays/06-classic-08-ink-squid-trap.replay.json",
+        "utf8",
+      ),
+    );
+    expect(loaded.ok).toBe(true);
+    fake.frames.length = 0;
+    syncSpy.mockClear();
+    for (let i = 0; i < 560; i += 1) {
+      host.stepFrame(i * FIXED_TICK_MS);
+    }
+    const shown = fake.frames.filter((frame) => frame.callouts?.length);
+    expect(shown).toHaveLength(1);
+    expect(shown[0]?.callouts).toMatchObject([
+      { kind: "friendly_fire", ownGoal: true },
+    ]);
+    const heard = syncSpy.mock.calls.filter(([sync]) => sync.callouts?.length);
+    expect(heard.map(([sync]) => sync.callouts)).toEqual([shown[0]?.callouts]);
+    host.dispose();
+  });
+
   it("syncs audio once per frame even when Agent telemetry arrives between frames or mid-frame", async () => {
     const audioSink = new NullAudioSink();
     const syncSpy = vi.spyOn(audioSink, "sync");

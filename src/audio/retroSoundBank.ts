@@ -731,6 +731,32 @@ export class RetroSoundBank implements SoundBank {
           0.14,
         );
         return;
+      case "close_call":
+        // It swishes past, and Pip gasps.
+        this.playFilteredNoise(startTime, 0.2, "bandpass", 1500, 0.16);
+        this.playToneSweep(startTime + 0.1, 0.13, "square", 520, 1150, 0.1);
+        return;
+      case "friendly_fire": {
+        // "Wah-waah", lower for the one who did it to itself.
+        const low = cue.variant === "own_goal" ? 0.75 : 1;
+        this.playToneSweep(
+          startTime + 0.12,
+          0.15,
+          "sawtooth",
+          N.E4 * low,
+          N.D4 * low,
+          0.13,
+        );
+        this.playToneSweep(
+          startTime + 0.29,
+          0.32,
+          "sawtooth",
+          N.D4 * low,
+          N.A3 * low,
+          0.13,
+        );
+        return;
+      }
       case "pip_respawned":
         this.playArpeggio(
           startTime,

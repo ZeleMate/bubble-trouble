@@ -436,6 +436,41 @@ export function planModernCueRecipe(cue: PlannedSfxCue): ModernCuePlan {
         ),
         noises: [],
       };
+    case "close_call":
+      // It swishes past, and Pip gasps.
+      return {
+        pan,
+        reverbSend: 0.24,
+        tones: [
+          tone(0.02, 0.24, "sine", 240, 95, 0.16),
+          tone(0.12, 0.16, "triangle", 520, 1180, 0.12),
+        ],
+        noises: [
+          {
+            delaySec: 0,
+            durationSec: 0.32,
+            filterType: "bandpass",
+            startHz: 2600,
+            endHz: 420,
+            gain: 0.3,
+          },
+        ],
+      };
+    case "friendly_fire": {
+      // "Wah-waah", lower for the one who did it to itself.
+      const low = cue.variant === "own_goal" ? 0.75 : 1;
+      return {
+        pan,
+        reverbSend: 0.26,
+        tones: [
+          tone(0.12, 0.17, "sawtooth", NOTE_HZ.E4 * low, NOTE_HZ.D4 * low, 0.1),
+          tone(0.29, 0.33, "sawtooth", NOTE_HZ.D4 * low, NOTE_HZ.A3 * low, 0.1),
+          tone(0.12, 0.17, "sine", NOTE_HZ.E5 * low, NOTE_HZ.D5 * low, 0.06),
+          tone(0.29, 0.33, "sine", NOTE_HZ.D5 * low, NOTE_HZ.A4 * low, 0.06),
+        ],
+        noises: [],
+      };
+    }
     case "pip_respawned":
       return {
         pan,

@@ -15,6 +15,15 @@ export interface AudioListenerPose {
   readonly thirdPerson: boolean;
 }
 
+/** A moment that the rules don't know, but that is worth a sound. Places are in tiles. */
+export interface AudioCallout {
+  readonly kind: "close_call" | "friendly_fire";
+  readonly x: number;
+  readonly y: number;
+  /** The Squid was caught by its own Ink Trap. */
+  readonly ownGoal?: boolean;
+}
+
 /** Per-frame simulation and host state consumed by AudioSink.sync(). */
 export interface AudioSyncState {
   readonly phase: RunState["phase"];
@@ -27,6 +36,7 @@ export interface AudioSyncState {
   readonly simSpeedMultiplier: number;
   readonly agentWaiting?: boolean;
   readonly listener?: AudioListenerPose;
+  readonly callouts?: readonly AudioCallout[];
 }
 
 /** User-configurable audio output settings shared across AudioSink adapters. */
@@ -93,6 +103,7 @@ export interface DeriveAudioSyncOptions {
   /** Enemies held by a Freeze, as tracked by trackFrozenEnemies(). */
   readonly frozenEnemyIds?: ReadonlySet<number>;
   readonly listener?: AudioListenerPose;
+  readonly callouts?: readonly AudioCallout[];
 }
 
 const LOW_TIME_THRESHOLD_SECONDS = 15;
@@ -150,5 +161,6 @@ export function deriveAudioSyncState(
       ? { agentWaiting: options.agentWaiting }
       : {}),
     ...(options?.listener !== undefined ? { listener: options.listener } : {}),
+    ...(options?.callouts !== undefined ? { callouts: options.callouts } : {}),
   };
 }

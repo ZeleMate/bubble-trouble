@@ -3,6 +3,7 @@ import type { Renderer, RendererKind } from "./renderer.js";
 import type { RetroRendererConfig } from "./retro/retroRenderer.js";
 
 export * from "./renderer.js";
+export * from "./callouts.js";
 export * from "./hitStop.js";
 export * from "./retro/index.js";
 

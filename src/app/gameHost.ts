@@ -15,11 +15,13 @@ import {
   type KeyInputEvent,
 } from "../controllers/index.js";
 import {
+  CalloutWatcher,
   DEFAULT_RENDERER_OPTIONS,
   advanceHitStop,
   createRenderer,
   nextCameraMode,
   planHitStopFrames,
+  type Callout,
   type RenderFrame,
   type Renderer,
   type RendererKind,
@@ -186,6 +188,7 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
   const clock = new TickClock();
   const replay = new ReplaySession();
   const shotRecorder = new LevelShotRecorder();
+  const calloutWatcher = new CalloutWatcher();
 
   let started = false;
   let disposed = false;
@@ -336,6 +339,7 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
   /** A shot is heard from where Pip stood then, by a camera that looks north. */
   const syncAudio = (
     events: readonly SimEvent[],
+    callouts: readonly Callout[] = [],
     shot?: Readonly<RunState>,
   ): void => {
     const { pip } = (shot ?? currState).arena;
@@ -345,6 +349,7 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
         simSpeedMultiplier: replay.speedMultiplier,
         agentWaiting: agent.holdsTheRun,
         frozenEnemyIds,
+        callouts,
         listener: {
           x: pip.x,
           y: pip.y,
@@ -357,7 +362,10 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
     );
   };
 
-  const syncPresentation = (events: readonly SimEvent[] = []): void => {
+  const syncPresentation = (
+    events: readonly SimEvent[] = [],
+    callouts: readonly Callout[] = [],
+  ): void => {
     if (!replay.active && currState.score > highScore) {
       highScore = writeHighScore(currState.score, env.storage);
     }
@@ -367,7 +375,7 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
     if (shotPlayer !== null) {
       shell.setShotVisible(true, paused);
     }
-    syncAudio(events);
+    syncAudio(events, callouts);
     syncRadar();
     syncReplayUi();
   };
@@ -885,15 +893,19 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
     }
     const frame = shotPlayer.advance(deltaMs);
     slot.render({ ...frame, ...nextLevelCue() });
-    syncAudio(audibleShotEvents(frame.events), frame.currState);
+    syncAudio(audibleShotEvents(frame.events), [], frame.currState);
     return true;
   };
 
   /** Run every Tick that is due, up to a pause for thought, a shot or a hit-stop. */
-  const stepDueTicks = (): SimEvent[] => {
+  const stepDueTicks = (): {
+    readonly events: readonly SimEvent[];
+    readonly callouts: readonly Callout[];
+  } => {
     const speedMultiplier = replay.speedMultiplier;
     const controller = activeController();
     const events: SimEvent[] = [];
+    const callouts: Callout[] = [];
     for (
       let budget = MAX_TICKS_PER_FRAME * speedMultiplier;
       budget > 0 && clock.tickDue;
@@ -913,6 +925,9 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
 
       const stepped = stepSimulation(currState, polled.intent);
       shotRecorder.record(currState, polled.intent, stepped);
+      callouts.push(
+        ...calloutWatcher.observe(currState, stepped.state, stepped.events),
+      );
       prevState = currState;
       currState = stepped.state;
       events.push(...stepped.events);
@@ -932,7 +947,7 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
         break;
       }
     }
-    return events;
+    return { events, callouts };
   };
 
   const stepFrame = (timestampMs: number): void => {
@@ -970,16 +985,17 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
     }
 
     clock.accrue(deltaMs * simSpeedMultiplier);
-    const events = stepDueTicks();
+    const { events, callouts } = stepDueTicks();
     slot.render({
       prevState,
       currState,
       alpha: hitStopRemainingFrames > 0 ? 1 : clock.alpha,
       events,
+      callouts,
       simSpeedMultiplier,
       ...nextLevelCue(),
     });
-    syncPresentation(events);
+    syncPresentation(events, callouts);
   };
 
   const scheduleNextFrame = (): void => {

@@ -4,6 +4,7 @@ import type {
   RunState,
   SimEvent,
 } from "../sim/index.js";
+import type { Callout } from "./callouts.js";
 
 /** What the camera needs to film a slowed-down hit. Places are in Arena tiles. */
 export interface ActionShotCue {
@@ -27,6 +28,8 @@ export interface RenderFrame {
   readonly alpha: number;
   readonly events: readonly SimEvent[];
   readonly simSpeedMultiplier?: number;
+  /** Close calls and the like since the last picture. */
+  readonly callouts?: readonly Callout[];
   /** Nobody is playing yet: Modern shows its opening shot behind the Title Screen. */
   readonly openingShot?: boolean;
   /** A hit is shown again: Modern films it from close by. Retro ignores it. */

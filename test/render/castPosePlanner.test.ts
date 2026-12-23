@@ -25,6 +25,7 @@ const BASE_PIP: PlannedPip3d = {
   isInvisible: false,
   celebrating: false,
   cheer: 0,
+  gasp: 0,
 };
 
 const BASE_ENEMY: PlannedEnemy3d = {
