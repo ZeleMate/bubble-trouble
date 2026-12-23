@@ -118,7 +118,7 @@ def _coerce_raw_plan_for_bridge(raw_plan_text: str) -> str:
     """Keep oversized model completions safely under the 512 KB stdio line envelope.
 
     Any string exceeding `MAX_RAW_PLAN_BYTES` (32 KB) is already rejected as
-    `schemaValid=false` / `planValid=false` by `parseRawAgentPlanText` in `src/eval/bridge.ts`.
+    `schemaValid=false` / `planValid=false` by `parsePlanText` in `src/eval/bridge/planText.ts`.
     Coercing >256 KB payloads to a deterministic >32 KB sentinel lets the real Node bridge
     grade invalid oversized output and simulate a neutral wait without hitting the 512 KB line cap.
     """

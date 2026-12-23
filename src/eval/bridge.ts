@@ -69,7 +69,8 @@ export function isDirectCliExecution(
 }
 
 if (isDirectCliExecution()) {
-  runBridgeStdio().catch(() => {
+  runBridgeStdio().catch((error: unknown) => {
+    console.error(error);
     process.exitCode = 1;
   });
 }
