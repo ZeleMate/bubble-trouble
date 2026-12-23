@@ -189,6 +189,7 @@ describe("Agent Run HUD state, Classic Mac drawer, and live Human Takeover", () 
       subtitle: DEFAULT_AGENT_MODEL,
       showAction: false,
       actionLabel: "",
+      medals: [],
     });
 
     expect(createDefaultAgentHudSnapshot().statusLabel).toBe("Human Control");

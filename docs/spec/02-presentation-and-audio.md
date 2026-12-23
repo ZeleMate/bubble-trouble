@@ -40,6 +40,12 @@ export interface Renderer {
 - **Outer Shell Transformation**: Toggling `Retro` ↔ `Modern` swaps both the in-**Arena** `Renderer`, the outer HTML shell (borderless `640 × 480` Retro arcade frame with a slim external utility bar ↔ full-bleed frameless editorial 3D HUD with collapsible utility drawers & Astrolabe Reef Radar), and the `AudioSink` `SoundBank` profile (`retro` ↔ `modern`).
 - **Host-Side Hit-Stop (`src/app/`)**: Reconciled in Ticket `#19` — `src/app/` pauses simulation **Tick** stepping while keeping rendering alive for **`2` Frames** on normal enemy crush / standard **Dynamite** detonation in both eras, escalating to **`4` Frames** in `Modern` on peak spectacle events (`3+` multi-kill, Super **Dynamite**, **Jewel Fusion**, **Abyssal Kraken** phase break). Disabled under `prefers-reduced-motion` and replay fast-forward (`> 1×`), leaving `src/sim/` 100% deterministic.
 
+### Medals (`src/app/medals.ts`)
+
+Each **Level** has three **Medals** that the player can win one by one, over as many **Runs** as it takes: **Swift** (cleared with at least half of the time left), **Safe** (no life lost) and **Double** (two **Enemies** in one push, or in one blast with its chain reaction; a push by an **Enemy** counts too). The banner in both shells names them when a **Level** starts and while paused, and drops the new ones in when it ends. Under `prefers-reduced-motion` they are simply there.
+
+They are a reaction, never a rule ([ADR 0012](../decisions/0012-living-reef-and-playful-reactions.md)): the host reads them from the `SimEvent`s, and they give no points. A **Level** counts only if the player drove all of it, so **Agent Runs** and **Replays** win none. They stay in `localStorage` (`tide_poppers_medals_v1`), and what is read back is checked with a schema.
+
 ---
 
 ## 2. 1996 Classic Mac Retro Stack (`src/render/retro/`)

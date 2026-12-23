@@ -1,5 +1,6 @@
 import { PEARL_LETTERS, type PearlLetter } from "../../sim/index.js";
 import type { HudSnapshot } from "../hudState.js";
+import { MEDAL_KINDS, type MedalView } from "../medals.js";
 import type { GameShellCallbacks } from "./contract.js";
 import type { ControlKit } from "./controlKit.js";
 import {
@@ -14,6 +15,17 @@ import {
 
 const LIFE_PIPS = 3;
 const BOSS_PIPS = 3;
+const MEDAL_STATUS_TEXT: Readonly<Record<MedalView["status"], string>> = {
+  missing: "not won yet",
+  won: "won",
+  new: "new",
+};
+
+interface MedalChip {
+  readonly root: HTMLElement;
+  readonly label: HTMLElement;
+  readonly status: HTMLElement;
+}
 
 /**
  * The live readouts of a Run, the banner over the Arena and the buttons that steer the Run.
@@ -44,6 +56,8 @@ export class HudView {
   private readonly bossPips: readonly HTMLElement[];
   private readonly bannerTitle: HTMLElement;
   private readonly bannerSubtitle: HTMLElement;
+  private readonly bannerMedals: HTMLElement;
+  private readonly medalChips: readonly MedalChip[];
   private readonly bannerAction: HTMLButtonElement;
 
   constructor(
@@ -95,6 +109,17 @@ export class HudView {
 
     this.bannerTitle = kit.el("div", `${p}-banner-title`);
     this.bannerSubtitle = kit.el("div", `${p}-banner-subtitle`);
+    this.bannerMedals = kit.tagged("div", "banner-medals", "medal-row");
+    this.medalChips = MEDAL_KINDS.map((kind) => {
+      const root = kit.tagged("span", `medal-${kind}`, "medal");
+      const disc = kit.el("span", "medal-disc", "★");
+      disc.setAttribute("aria-hidden", "true");
+      const label = kit.el("span", "medal-label");
+      const status = kit.el("span", "medal-status");
+      root.append(disc, label, status);
+      this.bannerMedals.append(root);
+      return { root, label, status };
+    });
     this.bannerAction = kit.button(
       "",
       "banner-action",
@@ -104,7 +129,12 @@ export class HudView {
       `${p}-banner-action`,
     );
     const bannerBox = kit.el("div", `${p}-banner-box`);
-    bannerBox.append(this.bannerTitle, this.bannerSubtitle, this.bannerAction);
+    bannerBox.append(
+      this.bannerTitle,
+      this.bannerSubtitle,
+      this.bannerMedals,
+      this.bannerAction,
+    );
     this.banner = kit.el("div", `${p}-banner ${p}-banner--hidden`);
     this.banner.setAttribute("role", "status");
     this.banner.setAttribute("aria-live", "polite");
@@ -208,6 +238,15 @@ export class HudView {
     setAttr(this.banner, "data-banner-kind", banner.kind);
     setText(this.bannerTitle, banner.title);
     setText(this.bannerSubtitle, banner.subtitle);
+    setHidden(this.bannerMedals, banner.medals.length === 0);
+    for (const [i, medal] of banner.medals.entries()) {
+      const chip = this.medalChips[i];
+      if (chip !== undefined) {
+        setClassName(chip.root, `medal medal--${medal.status}`);
+        setText(chip.label, medal.label);
+        setText(chip.status, ` (${MEDAL_STATUS_TEXT[medal.status]})`);
+      }
+    }
     setHidden(this.bannerAction, !banner.showAction);
     setText(this.bannerAction, banner.actionLabel);
   }

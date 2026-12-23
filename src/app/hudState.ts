@@ -16,6 +16,7 @@ import {
   type PearlLetter,
   type RunState,
 } from "../sim/index.js";
+import type { MedalView } from "./medals.js";
 
 export const HIGH_SCORE_STORAGE_KEY = "tide_poppers_high_score_v1";
 const LOW_TIME_SECONDS = 15;
@@ -89,6 +90,8 @@ export interface HudBannerView {
   readonly subtitle: string;
   readonly showAction: boolean;
   readonly actionLabel: string;
+  /** The Medals of this Level, or none. */
+  readonly medals: readonly MedalView[];
 }
 
 export interface HudBossView {
@@ -127,6 +130,7 @@ export interface DeriveHudOptions {
   readonly muted: boolean;
   readonly agentThinking?: boolean;
   readonly agentModel?: PinnedAgentModel;
+  readonly medals?: readonly MedalView[];
 }
 
 export interface AgentHudStepView {
@@ -217,6 +221,7 @@ function deriveBanner(
   levelName: string,
   options: DeriveHudOptions,
 ): HudBannerView {
+  const medals = options.medals ?? [];
   if (state.phase === "run_won") {
     const title =
       state.mode === "showcase"
@@ -231,6 +236,7 @@ function deriveBanner(
       subtitle: `FINAL SCORE ${formatScore(state.score)}`,
       showAction: true,
       actionLabel: "PLAY AGAIN",
+      medals: [],
     };
   }
 
@@ -242,6 +248,7 @@ function deriveBanner(
       subtitle: `SCORE ${formatScore(state.score)}`,
       showAction: true,
       actionLabel: "PLAY AGAIN",
+      medals: [],
     };
   }
 
@@ -253,6 +260,7 @@ function deriveBanner(
       subtitle: "PRESS P OR RESUME",
       showAction: true,
       actionLabel: "RESUME",
+      medals,
     };
   }
 
@@ -264,6 +272,7 @@ function deriveBanner(
       subtitle: "READY!",
       showAction: false,
       actionLabel: "",
+      medals,
     };
   }
 
@@ -275,6 +284,7 @@ function deriveBanner(
       subtitle: `SCORE ${formatScore(state.score)}`,
       showAction: false,
       actionLabel: "",
+      medals,
     };
   }
 
@@ -286,6 +296,7 @@ function deriveBanner(
       subtitle: options.agentModel ?? DEFAULT_AGENT_MODEL,
       showAction: false,
       actionLabel: "",
+      medals: [],
     };
   }
 
@@ -296,6 +307,7 @@ function deriveBanner(
     subtitle: "",
     showAction: false,
     actionLabel: "",
+    medals: [],
   };
 }
 
