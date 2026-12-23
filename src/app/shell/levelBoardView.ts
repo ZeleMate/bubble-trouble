@@ -280,7 +280,7 @@ export class LevelBoardView {
     if (trick >= 0) {
       if (dy < 0) {
         // Up to the Level above it.
-        const share = trick / this.trickTiles.length;
+        const share = (trick + 0.5) / this.trickTiles.length;
         this.columns[Math.floor(share * this.columns.length)]?.at(-1)?.focus();
       } else {
         this.trickTiles[trick + dx]?.focus();
@@ -289,7 +289,7 @@ export class LevelBoardView {
     }
     const isLastRow = row === (this.columns[column]?.length ?? 0) - 1;
     if (dy > 0 && column >= 0 && isLastRow) {
-      const share = column / this.columns.length;
+      const share = (column + 0.5) / this.columns.length;
       this.trickTiles[Math.floor(share * this.trickTiles.length)]?.focus();
       return true;
     }

@@ -235,6 +235,7 @@ export class HudView {
         .get(letter)
         ?.classList.toggle(`${p}-pearl-chip--collected`, collected);
     }
+    setHidden(this.timePanel, !snapshot.hasClock);
     setText(this.time, snapshot.timeText);
     setBarPercent(this.timeFill, snapshot.timePercent);
     this.timePanel.classList.toggle(`${p}-hud-panel--urgent`, snapshot.lowTime);

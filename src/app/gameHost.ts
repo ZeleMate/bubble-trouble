@@ -683,6 +683,11 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
     if (disposed) {
       return;
     }
+    if (isTrickShot() && agent.inControl) {
+      // The Agent's pushes are gone, so the player gets a fresh Arena.
+      retryTrickShot();
+      return;
+    }
     agent.release();
     unpause();
     freshenInput();
@@ -850,7 +855,7 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
     }),
     onSkipShot: endShot,
     onBannerAction: onGesture(() => {
-      if (isRunOver(currState) && isTrickShot() && !replay.active) {
+      if (isRunOver(currState) && isTrickShot() && isPlayerDriving()) {
         startTrickShots();
       } else if (isRunOver(currState)) {
         restartRun();

@@ -216,14 +216,18 @@ function buildLevel(
         char === "e" ? [{ archetype: "urchin" as const, x, y }] : [],
       ),
     ),
-    parSeconds: 60,
-    // There is time to think: nothing is won by being quick.
+    // There is time to think: without a bonus no clock is shown, and it never runs low.
+    parSeconds: 86_400,
     parTimeBonus: 0,
     rulesOverrides: {
-      // The Enemies hold still, so that the same shot always does the same.
-      urchinSpeed: 0.000_001,
+      // The Enemies hold still, so that the same shot always does the same. They need five
+      // minutes for a thirtieth of a cell. Any slower, and they would count as standing at
+      // a crossing and choose a new way on every Tick.
+      urchinSpeed: 0.0001,
       maxActiveDrifters: 0,
       readyTicks: 60,
+      // Longer than a miss is shown, so that Pip is not back before the next try.
+      playerDyingTicks: 90,
     },
   };
 }

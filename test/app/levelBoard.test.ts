@@ -269,7 +269,8 @@ describe("LevelBoardView", () => {
     view.setOpen(true);
     for (const [key, next] of [
       ["ArrowDown", "level-tile-classic-3"],
-      ["ArrowDown", "trick-tile-1"],
+      ["ArrowDown", "trick-tile-2"],
+      ["ArrowLeft", "trick-tile-1"],
       ["ArrowLeft", "trick-tile-1"],
       ["ArrowRight", "trick-tile-2"],
       ["ArrowDown", "trick-tile-2"],

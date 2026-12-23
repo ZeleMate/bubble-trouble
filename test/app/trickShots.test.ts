@@ -70,6 +70,21 @@ describe("Trick Shots", () => {
     expect(fewestPushes(state, pushes - 1)).toBeNull();
   });
 
+  it("has Enemies that hold still and don't even turn", () => {
+    const player = new TrickPlayer(new TrickShots(null), 5);
+    // They choose where to look on the first Tick.
+    player.step(WAIT);
+    const { enemies } = player.state.arena;
+    for (let i = 0; i < 60 * 60; i += 1) {
+      player.step(WAIT);
+    }
+    for (const [i, enemy] of player.state.arena.enemies.entries()) {
+      expect(enemy.dir).toBe(enemies[i]?.dir);
+      expect(enemy.x).toBeCloseTo(enemies[i]?.x ?? NaN, 1);
+      expect(enemy.y).toBeCloseTo(enemies[i]?.y ?? NaN, 1);
+    }
+  });
+
   it("is missed when all pushes are spent and nothing moves any more", () => {
     const tricks = new TrickShots(null);
     const player = new TrickPlayer(tricks, 0);
@@ -147,6 +162,12 @@ describe("Trick Shots", () => {
     }
     expect(player.state.phase).toBe("player_dying");
     expect(tricks.view(player.state)?.missed).toBe(true);
+    // The next try comes before Pip is back.
+    for (let i = 0; i < 60; i += 1) {
+      player.step(WAIT);
+    }
+    expect(player.state.phase).toBe("player_dying");
+    expect(tricks.isRetryDue(player.state)).toBe(true);
   });
 
   it("remembers what the player solved, and nobody else", () => {

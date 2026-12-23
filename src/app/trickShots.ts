@@ -7,7 +7,7 @@ import { TRICK_LEVELS, trickPushesOf } from "./trickLevels.js";
 
 export const TRICK_SHOTS_STORAGE_KEY = "tide_poppers_trick_shots_v1";
 
-/** After a miss there is a moment to see what went wrong. */
+/** After a miss there is a moment to see what went wrong. Pip is hit for longer than this. */
 const MISS_TICKS = 60;
 
 const storedTricksSchema = z.array(z.string());
@@ -76,7 +76,10 @@ export class TrickShots {
     this.solved = new Set(readSolved(storage));
   }
 
-  /** Watch one Tick. `byPlayer` is false while an Agent or a Replay drives it. */
+  /**
+   * Watch one Tick. `byPlayer` is false while an Agent or a Replay drives it. A Replay shows
+   * its pushes too, but whoever takes over from an Agent has to start again.
+   */
   observe(
     before: Readonly<RunState>,
     { state, events }: StepResult,

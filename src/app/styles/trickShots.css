@@ -5,7 +5,8 @@
   gap: 8px;
 }
 
-.push-panel[hidden] {
+.push-panel[hidden],
+.modern-time-editorial[hidden] {
   display: none;
 }
 

@@ -130,6 +130,8 @@ export interface HudSnapshot {
   readonly timeText: string;
   readonly timePercent: number;
   readonly lowTime: boolean;
+  /** Without a time bonus there is nothing to be quick for, and no clock. */
+  readonly hasClock: boolean;
   readonly paused: boolean;
   readonly muted: boolean;
   readonly boss: HudBossView | null;
@@ -297,6 +299,8 @@ function describeDaily(
   ].join(" · ");
 }
 
+const LAST_TRICK_TITLE = "LAST TRICK SHOT DONE!";
+
 function countPushes(count: number): string {
   return count === 1 ? "1 PUSH" : `${String(count)} PUSHES`;
 }
@@ -327,10 +331,7 @@ function describeTrick(
     case "run_won":
       return {
         kind: "run_won",
-        title:
-          solved === total
-            ? "ALL TRICK SHOTS SOLVED!"
-            : "LAST TRICK SHOT DONE!",
+        title: solved === total ? "ALL TRICK SHOTS SOLVED!" : LAST_TRICK_TITLE,
         subtitle: progress,
       };
     default:
@@ -366,11 +367,13 @@ function deriveBanner(
   if (state.phase === "run_won") {
     const title = isDaily
       ? "DAILY REEF CLEAR!"
-      : state.mode === "showcase"
-        ? "SHOWCASE COMPLETE!"
-        : state.levels.length <= 3 && state.act === 1
-          ? "ACT 1 COMPLETE!"
-          : "CAMPAIGN COMPLETE!";
+      : trickPushesOf(state.levelId) !== null
+        ? LAST_TRICK_TITLE
+        : state.mode === "showcase"
+          ? "SHOWCASE COMPLETE!"
+          : state.levels.length <= 3 && state.act === 1
+            ? "ACT 1 COMPLETE!"
+            : "CAMPAIGN COMPLETE!";
     return {
       kind: "run_won",
       position: "center_modal",
@@ -465,11 +468,13 @@ export function deriveHudSnapshot(
   storedHighScore: number,
   options: DeriveHudOptions,
 ): HudSnapshot {
+  const isTrick = trickPushesOf(state.levelId) !== null;
   const highScore = Math.max(
     Number.isFinite(storedHighScore)
       ? Math.max(0, Math.floor(storedHighScore))
       : 0,
-    Math.max(0, Math.floor(state.score)),
+    // Trick Shots win no high score.
+    isTrick ? 0 : Math.max(0, Math.floor(state.score)),
   );
   const currentLevel = state.levels[state.levelIndex];
   const levelName = currentLevel?.name ?? state.levelId;
@@ -492,7 +497,6 @@ export function deriveHudSnapshot(
 
   // Showcase Levels belong to no Act.
   const isDaily = reefDateOf(state.levelId) !== null;
-  const isTrick = trickPushesOf(state.levelId) !== null;
   const actLabel = isDaily
     ? "DAILY REEF"
     : isTrick
@@ -525,6 +529,7 @@ export function deriveHudSnapshot(
     timeText: `${String(timeSeconds)}s`,
     timePercent: Math.round(timeRatio * 100),
     lowTime,
+    hasClock: state.arena.parTimeBonus > 0,
     paused: options.paused,
     muted: options.muted,
     boss:

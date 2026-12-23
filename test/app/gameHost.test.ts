@@ -2850,6 +2850,26 @@ describe("createGameHost", () => {
       t.host.dispose();
     });
 
+    it("gives a fresh Trick Shot to whoever takes over from the Agent", async () => {
+      const t = await setUp("retro");
+      mustButton(t.container, '[data-testid="trick-tile-3"]').click();
+      const fresh = t.host.getState();
+      const pushes = mustEl(t.container, '[data-testid="hud-pushes"]');
+      mustButton(t.container, '[data-testid="agent-start"]').click();
+      for (let i = 0; i < 200; i += 1) {
+        t.step();
+        await Promise.resolve();
+      }
+      expect(t.host.getState().tick).toBeGreaterThan(0);
+      expect(t.host.getState().levelId).toBe("trick-03");
+      expect(pushes.hidden).toBe(true);
+      mustButton(t.container, '[data-testid="agent-takeover"]').click();
+      expect(t.host.getControlMode()).toBe("human");
+      expect(t.host.getState()).toEqual(fresh);
+      expect(pushes.getAttribute("aria-label")).toBe("2 of 2 pushes left");
+      t.host.dispose();
+    });
+
     it("goes on with the first unsolved Trick Shot after the last one", async () => {
       const player = new TrickPlayer(new TrickShots(null), 9);
       for (const shot of SOLUTIONS[9] ?? []) {

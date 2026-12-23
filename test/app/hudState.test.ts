@@ -360,6 +360,18 @@ describe("the HUD of a Trick Shot", () => {
     expect(banner.showAction).toBe(phase === "run_won");
   });
 
+  it("has no clock and no high score, whoever plays", () => {
+    const agentRun = deriveHudSnapshot(
+      { ...start, phase: "run_won", score: 900 },
+      50,
+      { paused: false, muted: false },
+    );
+    expect(agentRun.banner.title).toBe("LAST TRICK SHOT DONE!");
+    expect(agentRun.highScore).toBe(50);
+    expect(agentRun.hasClock).toBe(false);
+    expect(agentRun.lowTime).toBe(false);
+  });
+
   it("can be paused", () => {
     expect(snapshot("playing", {}, true).banner.kind).toBe("paused");
   });

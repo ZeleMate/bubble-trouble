@@ -412,5 +412,12 @@ describe("retroHud marker glyphs, 3D icons, and layout planner", () => {
     if (lastOrb !== undefined) {
       expect(lastOrb.x + lastOrb.buffer.width).toBeLessThanOrEqual(628);
     }
+
+    // Without a time bonus there is no clock.
+    const unhurried = planRetroHud(
+      { ...lowTimeBase, arena: { ...lowTimeBase.arena, parTimeBonus: 0 } },
+      { reducedMotion: false },
+    );
+    expect(unhurried.draws.some((d) => d.zone === "time")).toBe(false);
   });
 });

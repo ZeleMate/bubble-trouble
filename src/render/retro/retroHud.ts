@@ -996,7 +996,9 @@ export function planRetroHud(
   const lowTimePulseAlt =
     !reducedMotion && Math.floor(state.tick / 12) % 2 === 1;
 
-  for (let i = 0; i < timeStr.length; i += 1) {
+  // Without a time bonus there is nothing to be quick for.
+  const digits = state.arena.parTimeBonus > 0 ? timeStr.length : 0;
+  for (let i = 0; i < digits; i += 1) {
     const ch = asGlyphDigit(timeStr[i] ?? "0");
     const tilt: HudTiltSlot = i % 2 === 0 ? 1 : -1;
     const bounceY = reducedMotion ? 0 : i % 2 === 0 ? 0 : 1;

@@ -76,7 +76,7 @@ Ten small puzzles: the **Enemies** hold still (`urchinSpeed` near `0`), and one 
 
 The host does the counting, so the rules know nothing of it (ADR 0012). When all pushes are spent and nothing slides, burns or is trapped any more, or when **Pip** is hit, the banner says so for a second and the same **Trick Shot** starts again. `R` starts it again at once. After a solved one the next follows in the same **Run**.
 
-They are found in the Mode menu (Tricks), which starts the first unsolved one, and in a row on the **Level Board**, where all of them are open. Solved ones are kept in `localStorage` (`tide_poppers_trick_shots_v1`). They win no **Medals**, best times, **Ghosts** or high score. The pushes of an **Agent Run** are not counted.
+They are found in the Mode menu (Tricks), which starts the first unsolved one, and in a row on the **Level Board**, where all of them are open. Solved ones are kept in `localStorage` (`tide_poppers_trick_shots_v1`). They win no **Medals**, best times, **Ghosts** or high score. The pushes of an **Agent Run** are not counted, and whoever takes over from the **Agent** starts the **Trick Shot** again. There is no time bonus, so no clock is shown.
 
 `test/app/trickShots.test.ts` plays each solution with real **Intents**, and searches all ways with fewer pushes (each push waits until the one before has come to rest) to show that none is enough. A new **Trick Shot** needs an entry in both files.
 
