@@ -151,6 +151,18 @@ describe("a close call", () => {
     expect(dodge(safe, 2)).toEqual([]);
   });
 
+  it("is nothing when a Current turns the Bubble away in front of Pip", () => {
+    const watcher = new CalloutWatcher();
+    const at = (tick: number, patch: Partial<SlidingBubble>) => ({
+      ...withSliding(openWater(), sliding(patch)),
+      tick,
+    });
+    const coming = at(11, { x: 4 });
+    expect(watcher.observe(at(10, { x: 3.8 }), coming, [])).toEqual([]);
+    const turned = at(12, { x: 4, y: 4.8, dir: "up" });
+    expect(watcher.observe(coming, turned, [])).toEqual([]);
+  });
+
   it("counts for ink too, unless Pip is invisible", () => {
     const trap: InkTrapState = {
       entityId: 501,
@@ -239,6 +251,34 @@ describe("friendly fire", () => {
       { kind: "friendly_fire", x: 10, y: 2, entityId: 77, ownGoal: true },
     ]);
     expect(caught(78)).toMatchObject([{ ownGoal: false }]);
+  });
+
+  it("blames the Ink Trap that hit, not another that ended close by", () => {
+    const [victim] = openWater().arena.enemies;
+    if (victim === undefined) {
+      throw new Error("Expected an Enemy");
+    }
+    const { x, y, entityId } = victim;
+    const ink = { y, dir: "right", hasBounced: true } as const;
+    const before = openWater({
+      inkTraps: [
+        { ...ink, entityId: 501, x: x - 0.6, hasBounced: false, ownerId: 77 },
+        { ...ink, entityId: 502, x: x - 0.7, ownerId: 78 },
+      ],
+    });
+    const after = { ...openWater(), tick: before.tick + 1 };
+    const callouts = new CalloutWatcher().observe(before, after, [
+      {
+        type: "enemyTrapped",
+        tick: 1,
+        entityId,
+        archetype: "squid",
+        x,
+        y,
+        source: "ink_trap",
+      },
+    ]);
+    expect(callouts).toMatchObject([{ ownGoal: false }]);
   });
 
   it("finds the own goal in a recorded Run, and little else", () => {
@@ -371,6 +411,27 @@ describe("the reaction to a callout", () => {
     );
     expect(other.cheer).toBeNull();
     expect(other.stars).toHaveLength(5);
+  });
+
+  it("doesn't cut a longer celebration short in Retro", () => {
+    const crushed = {
+      type: "enemyCrushed",
+      tick: 1,
+      entityId: 9,
+      archetype: "crab",
+      x: 6,
+      y: 5,
+      points: 400,
+      comboCount: 4,
+      multiplier: 3,
+    } as const;
+    const both = advanceVfxState(INITIAL_RETRO_VFX_STATE, {
+      ...frame(water, [closeCall]),
+      events: [crushed],
+    });
+    expect(both.cheer?.spins).toBe(2);
+    const later = advanceVfxState(both, frame(water, [closeCall]));
+    expect(later.cheer?.spins).toBe(2);
   });
 
   it("has a sound of its own, lower for an own goal", () => {

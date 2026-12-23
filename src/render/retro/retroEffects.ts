@@ -10,6 +10,7 @@ import {
   KNOCKOUT_DURATION_SEC,
   PARTY_BEAT_SEC,
   cheerSpecForEvent,
+  type CheerSpec,
 } from "../reactions.js";
 import type { RenderFrame, ResolvedRendererOptions } from "../renderer.js";
 import {
@@ -485,14 +486,20 @@ function showEvent(
   }
 }
 
+/** After a close call Pip hops with fright, which looks like a very short cheer. */
+const GASP: CheerSpec = { durationSec: 0.4, spins: 0 };
+
 /** A new cheer replaces the current one unless that one still has longer to go. */
 function startCheer(
   cheer: ActiveRetroCheer | null,
-  events: readonly SimEvent[],
+  { events, callouts = [] }: RenderFrame,
 ): ActiveRetroCheer | null {
   let current = cheer;
-  for (const event of events) {
-    const spec = cheerSpecForEvent(event);
+  const specs = [
+    ...events.map(cheerSpecForEvent),
+    ...callouts.map(({ kind }) => (kind === "close_call" ? GASP : null)),
+  ];
+  for (const spec of specs) {
     if (spec === null) {
       continue;
     }
@@ -504,15 +511,6 @@ function startCheer(
     }
   }
   return current;
-}
-
-/** Pip jumps with fright after a close call. */
-function startGasp(
-  callouts: RenderFrame["callouts"] = [],
-): ActiveRetroCheer | null {
-  return callouts.some(({ kind }) => kind === "close_call")
-    ? { ageFrames: 0, durationFrames: 0.4 * FRAMES_PER_SEC, spins: 0 }
-    : null;
 }
 
 /** The party after a win: on every beat a wave and stars start from Pip and two corners. */
@@ -611,9 +609,7 @@ export function advanceVfxState(
     scorePopups: stage.scorePopups,
     flashes: stage.flashes,
     knockouts: stage.knockouts,
-    cheer: playful
-      ? (startGasp(frame.callouts) ?? startCheer(cheer, events))
-      : null,
+    cheer: playful ? startCheer(cheer, frame) : null,
     ...party,
     ambientTick: prev.ambientTick + (playful && !reset ? elapsedFrames : 0),
     cast: advanceCastMotion(

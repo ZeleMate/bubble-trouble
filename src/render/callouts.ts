@@ -67,27 +67,35 @@ function laneIsClear(
   return true;
 }
 
-/** Whose Ink Trap caught the Enemy: the one that was next to it and is gone now. */
+/** Whether the Ink Trap that caught the Enemy, and is gone now, was its own. */
 function isOwnGoal(
   victim: GridCoord & { readonly entityId: number },
   before: Readonly<RunState>,
   after: Readonly<RunState>,
 ): boolean {
   const left = new Set(after.arena.inkTraps.map((trap) => trap.entityId));
-  return before.arena.inkTraps.some(
-    (trap) =>
-      trap.ownerId === victim.entityId &&
-      !left.has(trap.entityId) &&
-      Math.hypot(trap.x - victim.x, trap.y - victim.y) < CLOSE_TILES,
-  );
+  // Another one can end at a wall or at Pip in the same Tick. Only a rebound traps Enemies.
+  const [culprit] = before.arena.inkTraps
+    .filter((trap) => !left.has(trap.entityId))
+    .map((trap) => ({
+      ownerId: trap.ownerId,
+      rank:
+        Math.hypot(trap.x - victim.x, trap.y - victim.y) +
+        (trap.hasBounced ? 0 : CLOSE_TILES),
+    }))
+    .sort((a, b) => a.rank - b.rank);
+  return culprit?.ownerId === victim.entityId;
 }
 
 /** Watches a Run Tick by Tick, so it sees the same on every display. */
 export class CalloutWatcher {
   private levelId = "";
   private lastTick = -1;
-  /** For everything that was about to hit Pip: when it last was. */
-  private readonly threatTicks = new Map<number, number>();
+  /** For everything that was about to hit Pip: when it last was, and which way it went. */
+  private readonly threats = new Map<
+    number,
+    { readonly tick: number; readonly dir: CardinalDir }
+  >();
   private quietUntilTick = 0;
 
   /** The callouts of one Tick. */
@@ -97,7 +105,7 @@ export class CalloutWatcher {
     events: readonly SimEvent[],
   ): readonly Callout[] {
     if (before.levelId !== this.levelId || before.tick !== this.lastTick) {
-      this.threatTicks.clear();
+      this.threats.clear();
       this.quietUntilTick = 0;
     }
     this.levelId = after.levelId;
@@ -127,7 +135,7 @@ export class CalloutWatcher {
     const { tick, phase, rules } = state;
     const { pip, bubbles, inkTraps } = state.arena;
     if (phase !== "playing" || !pip.alive || pip.invulnTicks > 0) {
-      this.threatTicks.clear();
+      this.threats.clear();
       return false;
     }
     const bubbleHit = rules.actorHitRadius + rules.bubbleHitRadius;
@@ -148,15 +156,17 @@ export class CalloutWatcher {
       const { ahead, aside } = pipFrom(mover, pip);
       if (ahead > 0) {
         if (aside <= hit && laneIsClear(mover, ahead, state)) {
-          this.threatTicks.set(mover.entityId, tick);
+          this.threats.set(mover.entityId, { tick, dir: mover.dir });
         }
         continue;
       }
-      const threatTick = this.threatTicks.get(mover.entityId);
-      this.threatTicks.delete(mover.entityId);
+      const threat = this.threats.get(mover.entityId);
+      this.threats.delete(mover.entityId);
       if (
-        threatTick !== undefined &&
-        tick - threatTick <= LAST_MOMENT_TICKS &&
+        threat !== undefined &&
+        tick - threat.tick <= LAST_MOMENT_TICKS &&
+        // If a Current turned it away, Pip did nothing.
+        threat.dir === mover.dir &&
         aside > hit &&
         aside <= CLOSE_TILES &&
         tick >= this.quietUntilTick
