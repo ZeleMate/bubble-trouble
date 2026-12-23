@@ -12,7 +12,7 @@ import {
   deriveAgentHudSnapshot,
   deriveHudSnapshot,
 } from "../../src/app/hudState.js";
-import { mountClassicMacShell } from "../../src/app/shell.js";
+import { mountGameShell } from "../../src/app/shell.js";
 import { NullAudioSink } from "../../src/audio/index.js";
 import {
   DEFAULT_AGENT_MODEL,
@@ -358,7 +358,7 @@ describe("Agent Run HUD state, Classic Mac drawer, and live Human Takeover", () 
       onAgentChangeMaxRunUsd: vi.fn(),
     };
 
-    const shell = mountClassicMacShell(container, callbacks);
+    const shell = mountGameShell("retro", container, callbacks);
     const agentDrawer = mustEl(container, '[data-testid="agent-drawer"]');
     const agentBtn = mustButton(container, '[data-testid="btn-agent"]');
 
