@@ -333,6 +333,8 @@ interface PipRigRefs {
   readonly dorsalFin: Object3D | undefined;
   readonly bronzeMaterials: readonly MeshStandardMaterial[];
   readonly alphaMaterials: readonly PipAlphaMaterialState[];
+  /** The window lights in the eyes, which fade with the rest of Pip. */
+  readonly glintMaterials: ReadonlyMap<MeshBasicMaterial, number>;
   readonly clonedMaterials: readonly Material[];
   appliedBronze: boolean | null;
   readonly mixer: ModelAnimationController | null;
@@ -2833,6 +2835,7 @@ export class ModernRenderer implements Renderer {
         MeshStandardMaterial,
         MeshStandardMaterial
       >();
+      const glintMaterials = new Map<MeshBasicMaterial, number>();
       const clonePipStdMat = (
         src: MeshStandardMaterial,
       ): MeshStandardMaterial => {
@@ -2874,6 +2877,16 @@ export class ModernRenderer implements Renderer {
           }
         } else if (rawMat instanceof MeshStandardNodeMaterial) {
           alphaMat = rawMat;
+        } else if (
+          rawMat instanceof MeshBasicMaterial &&
+          rawMat.userData.characterPart === "glint"
+        ) {
+          const glintMat = rawMat.clone();
+          glintMat.transparent = true;
+          clonedMaterials.push(glintMat);
+          detachedSet.add(rawMat);
+          glintMaterials.set(glintMat, rawMat.opacity);
+          obj.material = glintMat;
         }
         if (alphaMat !== null && !alphaMap.has(alphaMat)) {
           // Keep Pip's materials in the transparent queue permanently so invuln blinking
@@ -2897,6 +2910,7 @@ export class ModernRenderer implements Renderer {
         dorsalFin: inst.root.getObjectByName("pip_dorsal_fin"),
         bronzeMaterials: [...bronzeSet],
         alphaMaterials: [...alphaMap.values()],
+        glintMaterials,
         clonedMaterials,
         appliedBronze: null,
         mixer:
@@ -2982,6 +2996,9 @@ export class ModernRenderer implements Renderer {
         if (subGroups.limbs !== null) {
           subGroups.limbs.rotation.z = pip.animState === "push" ? 0.18 : 0;
         }
+      }
+      for (const [mat, baseOpacity] of refs.glintMaterials) {
+        mat.opacity = baseOpacity * pip.alpha;
       }
       for (const state of refs.alphaMaterials) {
         const targetOpacity = state.baseOpacity * pip.alpha;

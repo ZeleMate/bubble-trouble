@@ -3508,6 +3508,18 @@ describe("Modern 3D VFX planner and ModernRenderer", () => {
       // Pip materials stay transparent across normal, invuln blink, and invisibility.
       const pipHull = scene.getObjectByName("pip_hull") as Mesh;
       const pipHullMat = pipHull.material as MeshStandardMaterial;
+      // The window lights in the eyes fade along.
+      const glintMats: MeshBasicMaterial[] = [];
+      pipHull.parent?.traverse((o) => {
+        const mat: unknown = o instanceof Mesh ? o.material : null;
+        if (
+          mat instanceof MeshBasicMaterial &&
+          mat.userData.characterPart === "glint"
+        ) {
+          glintMats.push(mat);
+        }
+      });
+      expect(glintMats).toHaveLength(2);
       const renderPip = (
         tick: number,
         invulnTicks: number,
@@ -3536,6 +3548,10 @@ describe("Modern 3D VFX planner and ModernRenderer", () => {
       renderPip(18, 0, 200);
       expect(pipHullMat.transparent).toBe(true);
       expect(pipHullMat.opacity).toBeCloseTo(0.45, 2);
+      for (const mat of glintMats) {
+        expect(mat.transparent).toBe(true);
+        expect(mat.opacity).toBeCloseTo(0.45, 2);
+      }
 
       // Sliding clear bubble stays inside instanced_clear_bubbles.
       const slidingState: RunState = {

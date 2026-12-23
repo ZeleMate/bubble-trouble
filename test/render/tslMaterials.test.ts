@@ -554,9 +554,10 @@ describe("createSharedTslMaterials stone, reef and effects", () => {
     expect(edge).toBeGreaterThan(sunny + 0.4);
     expect(edgeBlue).toBeLessThan(0.3 * edge);
     expect(lightOf("eye", front)[0]).toBeGreaterThan(sunny);
-    // An invisible Pip gives off no light, but the glassy Volt Jelly does.
+    // An invisible Pip gives off no light until they blink at the end; the glassy Volt Jelly does.
     expect(lightOf("body", [1, 0, 0], 0.55)[0]).toBe(0);
     expect(lightOf("body", front, 0.72)[0]).toBeCloseTo(sunny);
+    expect(lightOf("body", front, 0.85)[0]).toBeCloseTo(sunny);
 
     materials.update(0, getModernThemePalette("showcase_biolum"), HIGH);
     expect(lightOf("body", front)[0]).toBeGreaterThan(sunny + 0.25);

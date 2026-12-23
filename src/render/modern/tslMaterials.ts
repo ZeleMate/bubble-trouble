@@ -1256,7 +1256,8 @@ export function createSharedTslMaterials(
     normalWorld.y.mul(0.35).add(0.65),
   );
   const uCharacterFill = uniform(new Vector3(...characterFill(initialPalette)));
-  // An invisible Pip fades to violet, and a light in orange would give them away.
+  // An invisible Pip fades to violet without a light in orange. It flashes back on while they
+  // blink at the end, to warn that they will be seen.
   const solid = smoothstep(0.58, 0.7, materialOpacity);
   const characterLight = {
     body: materialEmissive.add(
