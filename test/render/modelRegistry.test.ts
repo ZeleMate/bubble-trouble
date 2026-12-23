@@ -28,12 +28,12 @@ import {
   type ModelId,
 } from "../../src/render/modern/modelManifest.js";
 import { GlbModelRegistry } from "../../src/render/modern/modelRegistry.js";
-import { findModelSubGroups } from "../../src/render/modern/models/modelParts.js";
+import { findModelSubGroups } from "../../src/render/modern/modelParts.js";
 import {
   disposeObject3DResources,
   measureObject3DMetrics,
-} from "../../src/render/modern/models/objectResources.js";
-import { createPearlDecalTexture } from "../../src/render/modern/models/pearlDecal.js";
+} from "../../src/render/modern/objectResources.js";
+import { createPearlDecalTexture } from "../../src/render/modern/stage/pearlDecal.js";
 import type { PearlLetter } from "../../src/sim/index.js";
 
 function encodeSyntheticGlb(
@@ -597,6 +597,42 @@ describe("ModelManifest, 23 procedural sculpts, and GlbModelRegistry", () => {
       true,
     );
     throwingParseReg.dispose();
+  });
+
+  it("keeps the overrides of the latest load when an older one ends after it", async () => {
+    const manifest = JSON.stringify({
+      schemaVersion: 1,
+      models: { pip: { src: "/assets/models/pip.glb" } },
+    });
+    const glb = buildMinimalValidGlbWithTriangle();
+    const freed: string[] = [];
+    let answerFirst: ((response: Response) => void) | undefined;
+    const registry = new GlbModelRegistry({
+      fetchFn: (url) =>
+        url === "/first.json"
+          ? new Promise((resolve) => {
+              answerFirst = resolve;
+            })
+          : Promise.resolve(
+              new Response(url === "/second.json" ? manifest : glb),
+            ),
+      parseGlbFn: () => {
+        const geometry = new BoxGeometry(0.5, 0.5, 0.5);
+        geometry.addEventListener("dispose", () => freed.push("pip"));
+        const scene = new Group();
+        scene.add(new Mesh(geometry, new MeshStandardMaterial()));
+        return Promise.resolve({ scene, animations: [] });
+      },
+    });
+    const first = registry.load("/first.json");
+    await registry.load("/second.json");
+    expect(registry.hasOverride("pip")).toBe(true);
+    answerFirst?.(new Response("gone", { status: 404 }));
+    await first;
+    expect(registry.hasOverride("pip")).toBe(true);
+    expect(freed).toEqual([]);
+    registry.dispose();
+    expect(freed).toEqual(["pip"]);
   });
 
   it("preserves full wall+cap height in single merged geometry for tile walls", () => {

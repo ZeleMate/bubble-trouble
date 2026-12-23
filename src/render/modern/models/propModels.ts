@@ -21,7 +21,7 @@ import {
 } from "../ruinGeometry.js";
 import { addBounceRings, buildDynamite } from "../toyModels.js";
 import type { SharedCastModelId } from "./castActor.js";
-import { addGroup, addMesh, type Placement } from "./modelParts.js";
+import { addGroup, addMesh, type Placement } from "../modelParts.js";
 
 /** Everything in the Arena that is not alive. */
 export type PropModelId = Exclude<ModelId, SharedCastModelId>;

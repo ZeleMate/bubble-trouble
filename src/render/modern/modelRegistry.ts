@@ -13,11 +13,8 @@ import {
   type ModelOverride,
   type ParsedGlbAsset,
 } from "./models/glbOverrides.js";
-import {
-  findModelSubGroups,
-  type ModelSubGroups,
-} from "./models/modelParts.js";
-import { disposeObject3DResources } from "./models/objectResources.js";
+import { findModelSubGroups, type ModelSubGroups } from "./modelParts.js";
+import { disposeObject3DResources } from "./objectResources.js";
 import { buildPropModel, type PropModelId } from "./models/propModels.js";
 
 export const DEFAULT_MODEL_MANIFEST_URL = "/assets/models/manifest.json";
@@ -68,6 +65,7 @@ export class GlbModelRegistry implements ModelRegistry {
   private readonly props = new Map<PropModelId, Group>();
   private overrides: ReadonlyMap<ModelId, ModelOverride> = new Map();
   private disposed = false;
+  private loads = 0;
 
   constructor(options: GlbModelRegistryOptions = {}) {
     this.fetchFn =
@@ -86,9 +84,12 @@ export class GlbModelRegistry implements ModelRegistry {
     if (this.disposed) {
       return { overriddenCount: 0, warnings: [] };
     }
-    this.clearOverrides();
     const { fetchFn, parseGlbFn } = this;
-    const isDisposed = (): boolean => this.disposed;
+    this.clearOverrides();
+    this.loads += 1;
+    const load = this.loads;
+    // Another call or the end of this registry makes what is still on its way useless.
+    const isOutdated = (): boolean => this.disposed || load !== this.loads;
     const { overrides, warnings } =
       fetchFn === undefined
         ? {
@@ -98,11 +99,12 @@ export class GlbModelRegistry implements ModelRegistry {
         : await loadGlbOverrides(
             manifestUrl,
             { fetchFn, parseGlbFn },
-            isDisposed,
+            isOutdated,
           );
-    this.overrides = overrides;
-    if (isDisposed()) {
-      this.clearOverrides();
+    if (isOutdated()) {
+      freeOverrides(overrides);
+    } else {
+      this.overrides = overrides;
     }
     for (const warning of warnings) {
       this.onWarning?.(warning);
@@ -145,9 +147,7 @@ export class GlbModelRegistry implements ModelRegistry {
   }
 
   private clearOverrides(): void {
-    for (const { root } of this.overrides.values()) {
-      disposeObject3DResources(root);
-    }
+    freeOverrides(this.overrides);
     this.overrides = new Map();
   }
 
@@ -158,6 +158,12 @@ export class GlbModelRegistry implements ModelRegistry {
       disposeObject3DResources(prop);
     }
     this.props.clear();
+  }
+}
+
+function freeOverrides(overrides: ReadonlyMap<ModelId, ModelOverride>): void {
+  for (const { root } of overrides.values()) {
+    disposeObject3DResources(root);
   }
 }
 

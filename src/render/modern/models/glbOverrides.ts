@@ -16,7 +16,7 @@ import {
 import {
   disposeObject3DResources,
   measureObject3DMetrics,
-} from "./objectResources.js";
+} from "../objectResources.js";
 
 export interface ParsedGlbAsset {
   readonly scene: Object3D;

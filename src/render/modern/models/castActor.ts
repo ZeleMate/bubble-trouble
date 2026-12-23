@@ -21,8 +21,8 @@ import {
 import type { ModelId } from "../modelManifest.js";
 import { MODERN_ENTITY_COLORS } from "../palette3d.js";
 import { createModernCastMaterialFactory } from "./castMaterials.js";
-import { addGroup, addMesh } from "./modelParts.js";
-import { disposeObject3DResources } from "./objectResources.js";
+import { addGroup, addMesh } from "../modelParts.js";
+import { disposeObject3DResources } from "../objectResources.js";
 
 /** Models that come from the cast in `src/render/cast/`, which both renderers share. */
 const SHARED_CAST_MODEL_IDS = [

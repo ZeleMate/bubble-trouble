@@ -10,7 +10,7 @@ import {
   type Object3D,
 } from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
-import type { ModelAssetMetrics } from "../modelManifest.js";
+import type { ModelAssetMetrics } from "./modelManifest.js";
 
 const TEXTURE_PROPS = [
   "map",

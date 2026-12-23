@@ -11,7 +11,7 @@ import { describe, expect, it } from "vitest";
 
 import { buildGhostGeometry } from "../../src/render/modern/ghostGeometry.js";
 import { GlbModelRegistry } from "../../src/render/modern/modelRegistry.js";
-import { findModelSubGroups } from "../../src/render/modern/models/modelParts.js";
+import { findModelSubGroups } from "../../src/render/modern/modelParts.js";
 
 describe("ghost Pip", () => {
   it("is one mesh of Pip's size with light and dark parts", () => {

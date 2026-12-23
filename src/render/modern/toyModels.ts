@@ -16,7 +16,7 @@ import {
   type Object3D,
 } from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
-import { addGroup } from "./models/modelParts.js";
+import { addGroup } from "./modelParts.js";
 import { DYNAMITE_HULLS, MODERN_ENTITY_COLORS } from "./palette3d.js";
 
 /** Which of the shared materials a mesh wants, in `userData.toyMaterial`. */
