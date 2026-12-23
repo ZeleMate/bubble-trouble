@@ -41,6 +41,7 @@ import {
   planReef,
 } from "../../src/render/modern/reefPlanner.js";
 import { seabedHeight } from "../../src/render/modern/seabedTerrain.js";
+import { restingLamps } from "../../src/render/modern/shrineLamps.js";
 import type { LevelTheme } from "../../src/sim/index.js";
 
 const ALL_THEMES: readonly LevelTheme[] = [
@@ -119,11 +120,46 @@ describe("360° Cathedral Environment & Reactivity Planner", () => {
     expect(SANCTUARY_BRAZIER_COORDS).toHaveLength(4);
     const palette = getModernThemePalette("act1_shallows");
 
-    const mult1 = planSanctuaryBraziers(palette, 1, 0, false, 1.0, false);
-    const mult5 = planSanctuaryBraziers(palette, 5, 0, false, 1.0, false);
-    const celeb = planSanctuaryBraziers(palette, 2, 2.0, false, 1.0, false);
-    const clearCalm = planSanctuaryBraziers(palette, 1, 0, true, 1.0, false);
-    const reduced = planSanctuaryBraziers(palette, 3, 2.0, true, 5.0, true);
+    const mult1 = planSanctuaryBraziers(
+      palette,
+      restingLamps(1),
+      0,
+      false,
+      1.0,
+      false,
+    );
+    const mult5 = planSanctuaryBraziers(
+      palette,
+      restingLamps(5),
+      0,
+      false,
+      1.0,
+      false,
+    );
+    const celeb = planSanctuaryBraziers(
+      palette,
+      restingLamps(2),
+      2.0,
+      false,
+      1.0,
+      false,
+    );
+    const clearCalm = planSanctuaryBraziers(
+      palette,
+      restingLamps(1),
+      0,
+      true,
+      1.0,
+      false,
+    );
+    const reduced = planSanctuaryBraziers(
+      palette,
+      restingLamps(3),
+      2.0,
+      true,
+      5.0,
+      true,
+    );
 
     expect(mult5[0]?.lightIntensity).toBeGreaterThan(
       mult1[0]?.lightIntensity ?? 0,

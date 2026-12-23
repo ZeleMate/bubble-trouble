@@ -5,14 +5,16 @@ import {
   type RenderFrame,
 } from "../../src/render/renderer.js";
 import {
+  planRetroScene,
+  type RetroScenePlan,
+} from "../../src/render/retro/animationPlanner.js";
+import {
   INITIAL_RETRO_VFX_STATE,
   RETRO_KNOCKOUT_FRAMES,
   RETRO_PARTY_BEAT_FRAMES,
   advanceVfxState,
-  planRetroScene,
-  type RetroScenePlan,
   type RetroVfxState,
-} from "../../src/render/retro/animationPlanner.js";
+} from "../../src/render/retro/retroEffects.js";
 import { HUD_DIVIDER_Y } from "../../src/render/retro/layoutPlanner.js";
 import { RetroRenderer } from "../../src/render/retro/retroRenderer.js";
 import { getPanicBadgeBuffer } from "../../src/render/retro/retroVfx.js";

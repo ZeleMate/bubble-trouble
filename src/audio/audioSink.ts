@@ -1,4 +1,9 @@
-import type { MusicTrackId, RunState, SimEvent } from "../sim/index.js";
+import type {
+  BonusMultiplier,
+  MusicTrackId,
+  RunState,
+  SimEvent,
+} from "../sim/index.js";
 
 export type SoundBankProfile = "retro" | "modern";
 
@@ -15,6 +20,7 @@ export interface AudioSyncState {
   readonly phase: RunState["phase"];
   readonly musicTrack: MusicTrackId;
   readonly bossPhase: 0 | 1 | 2 | 3;
+  readonly bonusMultiplier: BonusMultiplier;
   readonly freezeActive: boolean;
   readonly lowTime: boolean;
   readonly paused: boolean;
@@ -135,6 +141,7 @@ export function deriveAudioSyncState(
     phase: state.phase,
     musicTrack: state.arena.musicTrack,
     bossPhase: state.arena.boss?.phase ?? 0,
+    bonusMultiplier: state.bonusMultiplier,
     freezeActive: (options?.frozenEnemyIds?.size ?? 0) > 0,
     lowTime,
     paused: options?.paused ?? false,

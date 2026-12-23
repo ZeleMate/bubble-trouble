@@ -230,6 +230,7 @@ describe("WebAudioSink and RetroSoundBank", () => {
       phase: "ready",
       musicTrack: "act1",
       bossPhase: 0,
+      bonusMultiplier: 1,
       freezeActive: false,
       lowTime: false,
       paused: false,
@@ -383,6 +384,60 @@ describe("WebAudioSink and RetroSoundBank", () => {
     expect(fake.getStats().bufferSourceCount).toBeGreaterThanOrEqual(4);
   });
 
+  it("adds Retro voices with the multiplier, and plays its rise and fall", () => {
+    const fake = createFakeAudioContext("running");
+    const bus = fake.ctx.createGain();
+    const bank = new RetroSoundBank(fake.ctx, bus, bus);
+    const voices = (act: () => void) => {
+      const before = fake.getStats();
+      const from = [before.oscillatorCount, before.bufferSourceCount];
+      act();
+      const after = fake.getStats();
+      return [
+        after.oscillatorCount - (from[0] ?? 0),
+        after.bufferSourceCount - (from[1] ?? 0),
+      ];
+    };
+    const beat = (bonusMultiplier: 1 | 2 | 3 | 4 | 5) =>
+      voices(() => {
+        for (const step of [0, 1]) {
+          bank.scheduleMusicStep(step, 1, 0.12, {
+            active: true,
+            track: "act1",
+            tempoBpm: 116,
+            freezeTimbre: false,
+            lowTimePulse: false,
+            ducked: false,
+            bonusMultiplier,
+          });
+        }
+      });
+    expect(([1, 2, 3, 4, 5] as const).map(beat)).toEqual([
+      [2, 0],
+      [2, 1],
+      [3, 1],
+      [4, 1],
+      [5, 1],
+    ]);
+
+    for (const kind of ["multiplier_up", "multiplier_lost"] as const) {
+      const cue = {
+        kind,
+        priority: "normal",
+        durationMs: 500,
+        cooldownMs: 40,
+        pan: 0,
+        step: 4,
+        variant: "x4",
+      } as const;
+      expect(
+        voices(() => {
+          bank.playCue(cue, 2);
+        }),
+      ).toEqual([5, 0]);
+    }
+  });
+
   it("degrades silently when AudioContext is unavailable or resume rejects", async () => {
     const noCtxSink = new WebAudioSink({
       createAudioContext: () => null,
@@ -394,6 +449,7 @@ describe("WebAudioSink and RetroSoundBank", () => {
         phase: "playing",
         musicTrack: "act1",
         bossPhase: 0,
+        bonusMultiplier: 1,
         freezeActive: false,
         lowTime: false,
         paused: false,
@@ -417,6 +473,7 @@ describe("WebAudioSink and RetroSoundBank", () => {
         phase: "ready",
         musicTrack: "act1",
         bossPhase: 0,
+        bonusMultiplier: 1,
         freezeActive: false,
         lowTime: false,
         paused: false,
@@ -435,6 +492,7 @@ describe("WebAudioSink and RetroSoundBank", () => {
         phase: "playing",
         musicTrack: "act1",
         bossPhase: 0,
+        bonusMultiplier: 1,
         freezeActive: false,
         lowTime: false,
         paused: false,
@@ -465,6 +523,7 @@ describe("WebAudioSink and RetroSoundBank", () => {
         phase: "playing",
         musicTrack: "act1",
         bossPhase: 0,
+        bonusMultiplier: 1,
         freezeActive: false,
         lowTime: false,
         paused: false,
@@ -482,6 +541,7 @@ describe("WebAudioSink and RetroSoundBank", () => {
         phase: "playing",
         musicTrack: "act1",
         bossPhase: 0,
+        bonusMultiplier: 1,
         freezeActive: false,
         lowTime: false,
         paused: false,
@@ -543,6 +603,7 @@ describe("WebAudioSink and RetroSoundBank", () => {
       phase: "playing",
       musicTrack: "act1",
       bossPhase: 0,
+      bonusMultiplier: 1,
       freezeActive: false,
       lowTime: false,
       paused: false,
@@ -615,6 +676,7 @@ describe("WebAudioSink and RetroSoundBank", () => {
           phase: "playing",
           musicTrack: track,
           bossPhase: track === "kraken" ? 2 : 0,
+          bonusMultiplier: 1,
           freezeActive: false,
           lowTime: track === "kraken",
           paused: false,
@@ -635,6 +697,7 @@ describe("WebAudioSink and RetroSoundBank", () => {
         phase: "playing",
         musicTrack: "kraken",
         bossPhase: 3,
+        bonusMultiplier: 1,
         freezeActive: false,
         lowTime: false,
         paused: false,
@@ -721,6 +784,7 @@ describe("WebAudioSink and RetroSoundBank", () => {
         ducked: false,
         freezeTimbre: false,
         lowTimePulse: false,
+        bonusMultiplier: 1,
       });
       return fake.getStats().oscillatorCount - before;
     };
@@ -742,6 +806,7 @@ describe("WebAudioSink and RetroSoundBank", () => {
         phase: "playing",
         musicTrack: "act1",
         bossPhase: 0,
+        bonusMultiplier: 1,
         freezeActive: false,
         lowTime: false,
         paused: false,
@@ -760,6 +825,7 @@ describe("WebAudioSink and RetroSoundBank", () => {
         phase: "playing",
         musicTrack: "act2",
         bossPhase: 0,
+        bonusMultiplier: 1,
         freezeActive: false,
         lowTime: false,
         paused: false,
@@ -777,6 +843,7 @@ describe("WebAudioSink and RetroSoundBank", () => {
         phase: "playing",
         musicTrack: "act3",
         bossPhase: 0,
+        bonusMultiplier: 1,
         freezeActive: false,
         lowTime: false,
         paused: false,
@@ -790,6 +857,7 @@ describe("WebAudioSink and RetroSoundBank", () => {
         phase: "playing",
         musicTrack: "act4",
         bossPhase: 0,
+        bonusMultiplier: 1,
         freezeActive: false,
         lowTime: false,
         paused: false,
@@ -807,6 +875,7 @@ describe("WebAudioSink and RetroSoundBank", () => {
       phase: "ready",
       musicTrack: "act1",
       bossPhase: 0,
+      bonusMultiplier: 1,
       freezeActive: false,
       lowTime: false,
       paused: false,

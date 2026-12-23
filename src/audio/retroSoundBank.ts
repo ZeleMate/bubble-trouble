@@ -7,6 +7,10 @@ import {
   type SoundBank,
   type StingerId,
 } from "./cuePlanner.js";
+import {
+  planMultiplierLayers,
+  planMultiplierNotes,
+} from "./multiplierLayers.js";
 
 const MIN_GAIN = 0.0001;
 
@@ -708,6 +712,25 @@ export class RetroSoundBank implements SoundBank {
       case "pip_died":
         this.playToneSweep(startTime, 0.45, "sawtooth", 440, 110, 0.2);
         return;
+      case "multiplier_up":
+        // After the chord of the hit itself.
+        this.playArpeggio(
+          startTime + 0.12,
+          planMultiplierNotes(cue.step, false),
+          0.05,
+          "square",
+          0.13,
+        );
+        return;
+      case "multiplier_lost":
+        this.playArpeggio(
+          startTime + 0.3,
+          planMultiplierNotes(cue.step, true),
+          0.07,
+          "triangle",
+          0.14,
+        );
+        return;
       case "pip_respawned":
         this.playArpeggio(
           startTime,
@@ -862,6 +885,33 @@ export class RetroSoundBank implements SoundBank {
     if (step.hat || (state.lowTimePulse && wrapped % 2 === 1)) {
       const gain = state.lowTimePulse ? 0.06 : 0.03;
       this.playMusicNoiseTick(startTime, 0.025, gain, targetBus);
+    }
+
+    const extra = planMultiplierLayers(
+      motif,
+      wrapped,
+      state.bonusMultiplier,
+      state.freezeTimbre,
+    );
+    if (extra.shaker !== null) {
+      // Loud, because the low-pass on the music takes most of it away.
+      this.playMusicNoiseTick(startTime, 0.05, 0.16 * extra.shaker, targetBus);
+    }
+    for (const [hz, wave, gain] of [
+      [extra.bassHz, "triangle", 0.075],
+      [extra.echoHz, "square", 0.035],
+      [extra.sparkleHz, "square", 0.028],
+    ] as const) {
+      if (hz !== null) {
+        this.playMusicTone(
+          startTime,
+          stepDurationSec * 0.8,
+          wave,
+          hz,
+          gain,
+          targetBus,
+        );
+      }
     }
   }
 

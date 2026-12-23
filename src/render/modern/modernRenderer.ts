@@ -432,7 +432,7 @@ type ColumnPart = (typeof COLUMN_PARTS)[number];
 
 interface BrazierRig {
   readonly bronzeRingMesh: Mesh;
-  readonly flameMesh: Mesh;
+  readonly flameMesh: Mesh<BufferGeometry, MeshStandardMaterial>;
   light: PointLight | null;
 }
 
@@ -1135,12 +1135,6 @@ export class ModernRenderer implements Renderer {
       normalMap: tex?.bronze.normalMap ?? null,
       roughnessMap: tex?.bronze.roughnessMap ?? null,
     });
-    const flameMat = new MeshStandardMaterial({
-      color: palette.brazierColor,
-      emissive: palette.brazierColor,
-      emissiveIntensity: 1.85,
-      roughness: 0.2,
-    });
     const useBrazierLights = isHigh;
     this.pedestalInstanced = mkInstanced(
       brazierGeos.pedestalGeo,
@@ -1155,7 +1149,15 @@ export class ModernRenderer implements Renderer {
       bronzeRingMesh.name = `sanctuary_brazier_bronze_${String(i)}`;
       bronzeRingMesh.position.set(coord.x, coord.y, coord.z);
 
-      const flameMesh = new Mesh(brazierGeos.flameGeo, flameMat);
+      // Each pearl shines on its own, but all four share one shader.
+      const flameMesh = new Mesh(
+        brazierGeos.flameGeo,
+        new MeshStandardMaterial({
+          color: palette.brazierColor,
+          emissive: palette.brazierColor,
+          roughness: 0.2,
+        }),
+      );
       flameMesh.name = `sanctuary_brazier_flame_${String(i)}`;
       flameMesh.position.set(coord.x, coord.y, coord.z);
 
@@ -1308,7 +1310,7 @@ export class ModernRenderer implements Renderer {
     }
     const braziers = planSanctuaryBraziers(
       palette,
-      plan.bonusMultiplier,
+      plan.lamps,
       plan.brazierCelebrationSec,
       plan.celebrationActive,
       plan.elapsedSec,
@@ -1910,6 +1912,9 @@ export class ModernRenderer implements Renderer {
       const spec = braziers[i];
       if (rig === undefined || spec === undefined) continue;
       rig.flameMesh.scale.setScalar(spec.flameScale);
+      rig.flameMesh.material.color.set(spec.flameColor);
+      rig.flameMesh.material.emissive.set(spec.flameColor);
+      rig.flameMesh.material.emissiveIntensity = spec.glow;
       if (wantBrazierLights) {
         if (rig.light === null) {
           const coord = SANCTUARY_BRAZIER_COORDS[i];
@@ -1935,16 +1940,6 @@ export class ModernRenderer implements Renderer {
         rig.light.dispose();
         rig.light = null;
       }
-    }
-    const sharedFlameMat = this.brazierRigs[0]?.flameMesh.material;
-    const leadSpec = braziers[0];
-    if (
-      sharedFlameMat instanceof MeshStandardMaterial &&
-      leadSpec !== undefined
-    ) {
-      sharedFlameMat.color.set(leadSpec.flameColor);
-      sharedFlameMat.emissive.set(leadSpec.flameColor);
-      sharedFlameMat.emissiveIntensity = 2.2 + leadSpec.lightIntensity * 0.7;
     }
 
     const wildlife = planDistantWildlife(

@@ -12,8 +12,6 @@ import {
   type ResolvedRendererOptions,
 } from "../renderer.js";
 import {
-  INITIAL_RETRO_VFX_STATE,
-  advanceVfxState,
   krakenSpriteId,
   planRetroScene,
   type BouncePipOverlay,
@@ -25,8 +23,12 @@ import {
   type PlannedScorePopupDraw,
   type PlannedSpriteDraw,
   type PlannedStarburstDraw,
-  type RetroVfxState,
 } from "./animationPlanner.js";
+import {
+  INITIAL_RETRO_VFX_STATE,
+  advanceVfxState,
+  type RetroVfxState,
+} from "./retroEffects.js";
 import {
   HUD_DIVIDER_Y,
   LOGICAL_CANVAS_HEIGHT,
