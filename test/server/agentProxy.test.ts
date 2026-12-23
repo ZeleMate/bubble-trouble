@@ -16,15 +16,17 @@ import {
 } from "../../src/index.js";
 import {
   MAX_PROXY_REQUEST_BYTES,
-  OPENROUTER_CHAT_COMPLETIONS_URL,
-  OPENROUTER_KEY_URL,
   SESSION_CAP_ENV_VAR,
   createAgentProxy,
   createAgentProxyVitePlugin,
   type AgentProxyLogEntry,
+} from "../../src/server/agentProxy.js";
+import {
+  OPENROUTER_CHAT_COMPLETIONS_URL,
+  OPENROUTER_KEY_URL,
   type ProxyFetch,
   type ProxyFetchInit,
-} from "../../src/server/agentProxy.js";
+} from "../../src/server/proxy/openRouterClient.js";
 import viteConfig from "../../vite.config.js";
 
 const FAKE_TEST_API_KEY = "sk-or-v1-mock-unit-test-token-0001";
