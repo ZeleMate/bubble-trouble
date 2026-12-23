@@ -15,8 +15,11 @@ const LEVEL_ID = /^daily-(\d{4}-\d{2}-\d{2})-[1-3]$/;
 
 /** The day of a Daily Reef Level, or null for any other Level. */
 export function reefDateOf(levelId: string): ReefDate | null {
-  return LEVEL_ID.exec(levelId)?.[1] ?? null;
+  const date = LEVEL_ID.exec(levelId)?.[1];
+  return date === undefined || Number.isNaN(Date.parse(date)) ? null : date;
 }
+
+const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** What each of the three Levels is cut from. They get harder. */
 const STAGES = [
@@ -63,12 +66,16 @@ const PLACES = [
   "Crossing",
 ] as const;
 
-/** The seam is somewhere in the middle, so that both halves can be seen. */
-const FIRST_SEAM = 4;
-const SEAMS = 4;
-const MAX_TRIES = 500;
+/** The seam is somewhere in the middle, so that both parts can be seen. */
+const SEAMS = [3, 4, 5, 6, 7, 8] as const;
+/** Any fixed number will do: it only has to be the same for everyone. */
+const SHUFFLE_SEED = 1996;
 
 type Layout = Pick<ClassicLevelDefinition, "grid" | "enemies">;
+interface Splice extends Layout {
+  /** The ids of the two Levels it is cut from. */
+  readonly sources: readonly string[];
+}
 
 function flipRows({ grid, enemies }: Layout): Layout {
   return {
@@ -113,6 +120,118 @@ function splice(top: Layout, bottom: Layout, seam: number): Layout {
   };
 }
 
+function buildLevel(
+  layout: Layout,
+  stage: number,
+  date: ReefDate,
+  { act, theme, musicTrack }: (typeof LOOKS)[number],
+  name: string,
+): ClassicLevelDefinition {
+  return {
+    schemaVersion: 1,
+    mode: "classic",
+    id: `daily-${date}-${String(stage + 1)}`,
+    order: stage + 1,
+    act,
+    theme,
+    musicTrack,
+    name,
+    width: ARENA_WIDTH,
+    height: ARENA_HEIGHT,
+    grid: layout.grid,
+    enemies: layout.enemies,
+    parSeconds: 50 + 5 * layout.enemies.length,
+    parTimeBonus: STAGES[stage]?.parTimeBonus ?? 0,
+  };
+}
+
+/** Draws from one stream of random numbers, the same for the same seed. */
+class Draws {
+  private state: number;
+
+  constructor(seed: number) {
+    this.state = seed;
+  }
+
+  below(count: number): number {
+    const { value, nextState } = nextInt(this.state, count);
+    this.state = nextState;
+    return value;
+  }
+
+  shuffled<T>(items: readonly T[]): readonly T[] {
+    const rest = [...items];
+    return items.flatMap(() => rest.splice(this.below(rest.length), 1));
+  }
+}
+
+/**
+ * Every fair splice for each stage in a fixed order. No layout is there twice. They are
+ * checked as Levels of Act 2, because the first Level of Act 1 may do without special ammo.
+ */
+function findSplices(): readonly (readonly Splice[])[] {
+  const seen = new Set<string>();
+  const draws = new Draws(SHUFFLE_SEED);
+  return STAGES.map(({ from, to, enemies: [fewest, most] }, stage) => {
+    const pool = CLASSIC_CAMPAIGN_LEVELS.slice(from, to);
+    const parts = pool.flatMap((level) =>
+      [level, flipRows(level)].map((layout) => ({ level, layout })),
+    );
+    const layouts = parts.flatMap((top) =>
+      parts
+        .filter(({ level }) => level !== top.level)
+        .flatMap((bottom) =>
+          SEAMS.map((seam) => ({
+            ...splice(top.layout, bottom.layout, seam),
+            sources: [top.level.id, bottom.level.id],
+          })),
+        ),
+    );
+    return draws.shuffled(
+      layouts.filter((layout) => {
+        const { length } = layout.enemies;
+        const keys = [layout, flipColumns(layout)].map(({ grid }) =>
+          grid.join(""),
+        );
+        if (
+          length < fewest ||
+          length > most ||
+          keys.some((key) => seen.has(key)) ||
+          !validateLevel(buildLevel(layout, stage, "", LOOKS[1], "Splice")).ok
+        ) {
+          return false;
+        }
+        seen.add(keys[0] ?? "");
+        return true;
+      }),
+    );
+  });
+}
+
+/**
+ * Three splices a day, for as many days as there are new ones for each stage. No two of
+ * a day share a source while that can be helped, so that no half is seen twice.
+ */
+function dealDays(): readonly (readonly Layout[])[] {
+  const stages = findSplices().map((splices) => [...splices]);
+  const count = Math.min(...stages.map(({ length }) => length));
+  return Array.from({ length: count }, () => {
+    const used = new Set<string>();
+    return stages.flatMap((rest) => {
+      const fresh = rest.findIndex(({ sources }) =>
+        sources.every((id) => !used.has(id)),
+      );
+      const dealt = rest.splice(Math.max(0, fresh), 1);
+      for (const id of dealt.flatMap(({ sources }) => sources)) {
+        used.add(id);
+      }
+      return dealt;
+    });
+  });
+}
+
+let days: readonly (readonly Layout[])[] | null = null;
+
 export interface DailyReef {
   readonly date: ReefDate;
   readonly seed: number;
@@ -121,72 +240,30 @@ export interface DailyReef {
 
 /**
  * Three new Levels for a day, the same for everyone. Each is spliced from two Levels of the
- * campaign, and has to pass the same checks as those do.
+ * campaign, and has passed the same checks as those do. The days go through all the
+ * splices one by one, so that none comes back before all have been played.
  */
 export function createDailyReef(date: ReefDate): DailyReef {
+  days ??= dealDays();
+  const day = Math.floor(Date.parse(date) / DAY_MS);
   const seed = Number(date.replaceAll("-", ""));
-  let state = seed;
-  const draw = (count: number): number => {
-    const { value, nextState } = nextInt(state, count);
-    state = nextState;
-    return value;
-  };
-  const pick = <T>(items: readonly T[]): T => {
-    const item = items[draw(items.length)];
-    if (item === undefined) {
-      throw new RangeError("Cannot pick from an empty list.");
-    }
-    return item;
-  };
-  const looks = [...LOOKS];
-
-  const createLevel = (
-    {
-      from,
-      to,
-      enemies: [fewest, most],
-      parTimeBonus,
-    }: (typeof STAGES)[number],
-    index: number,
-  ): ClassicLevelDefinition => {
-    const pool = CLASSIC_CAMPAIGN_LEVELS.slice(from, to);
-    const look = pick(looks);
-    looks.splice(looks.indexOf(look), 1);
-    const name = `${pick(look.words)} ${pick(PLACES)}`;
-    for (let i = 0; i < MAX_TRIES; i += 1) {
-      const top = pick(pool);
-      const bottom = pick(pool.filter((level) => level !== top));
-      const spliced = splice(
-        draw(2) === 0 ? top : flipRows(top),
-        draw(2) === 0 ? bottom : flipRows(bottom),
-        FIRST_SEAM + draw(SEAMS),
-      );
-      const { grid, enemies } = draw(2) === 0 ? spliced : flipColumns(spliced);
-      const level: ClassicLevelDefinition = {
-        schemaVersion: 1,
-        mode: "classic",
-        id: `daily-${date}-${String(index + 1)}`,
-        order: index + 1,
-        act: look.act,
-        theme: look.theme,
-        musicTrack: look.musicTrack,
-        name,
-        width: ARENA_WIDTH,
-        height: ARENA_HEIGHT,
-        grid,
-        enemies,
-        parSeconds: 50 + 5 * enemies.length,
-        parTimeBonus,
-      };
-      if (
-        enemies.length >= fewest &&
-        enemies.length <= most &&
-        validateLevel(level).ok
-      ) {
-        return level;
-      }
-    }
-    throw new Error(`No Level found for the Daily Reef of ${date}.`);
-  };
-  return { date, seed, levels: STAGES.map(createLevel) };
+  const draws = new Draws(seed);
+  const looks = draws.shuffled(LOOKS);
+  const places = draws.shuffled(PLACES);
+  const layouts = days[((day % days.length) + days.length) % days.length];
+  if (layouts === undefined) {
+    throw new RangeError(`"${date}" is not a day.`);
+  }
+  const levels = layouts.map((layout, stage) => {
+    const look = looks[stage] ?? LOOKS[0];
+    const word = look.words[draws.below(look.words.length)] ?? "";
+    return buildLevel(
+      draws.below(2) === 0 ? layout : flipColumns(layout),
+      stage,
+      date,
+      look,
+      `${word} ${places[stage] ?? ""}`,
+    );
+  });
+  return { date, seed, levels };
 }

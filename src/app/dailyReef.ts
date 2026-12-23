@@ -23,15 +23,21 @@ function dayBefore(date: ReefDate): ReefDate {
   return new Date(Date.parse(date) - DAY_MS).toISOString().slice(0, 10);
 }
 
-/** Only the newest reef is worth keeping: nobody can play an older one again. */
+/**
+ * Without the reefs that nobody can play again: all but the one of the Level that was just
+ * played, or else all but the newest.
+ */
 export function withoutOldReefs<T>(
   byLevelId: ReadonlyMap<string, T>,
+  playedLevelId: string,
 ): ReadonlyMap<string, T> {
-  const newest = [...byLevelId.keys()]
-    .map((id) => reefDateOf(id) ?? "")
-    .reduce((a, b) => (a > b ? a : b), "");
+  const kept =
+    reefDateOf(playedLevelId) ??
+    [...byLevelId.keys()]
+      .map((id) => reefDateOf(id) ?? "")
+      .reduce((a, b) => (a > b ? a : b), "");
   return new Map(
-    [...byLevelId].filter(([id]) => (reefDateOf(id) ?? newest) === newest),
+    [...byLevelId].filter(([id]) => (reefDateOf(id) ?? kept) === kept),
   );
 }
 
@@ -57,6 +63,29 @@ function readRecord(storage: StorageLike | null): DailyRecord | null {
   }
 }
 
+/** What both know together: the newer day, the higher score and the longer streak. */
+function mergeRecords(
+  a: DailyRecord | null,
+  b: DailyRecord | null,
+): DailyRecord | null {
+  if (a === null || b === null) {
+    return a ?? b;
+  }
+  const newer = a.date >= b.date ? a : b;
+  const clearedOn = [a, b].map((record) => record.clearedOn ?? "").sort()[1];
+  return {
+    date: newer.date,
+    bestScore:
+      a.date === b.date ? Math.max(a.bestScore, b.bestScore) : newer.bestScore,
+    clearedOn: clearedOn === undefined || clearedOn === "" ? null : clearedOn,
+    streak: Math.max(
+      ...[a, b].map((record) =>
+        (record.clearedOn ?? "") === clearedOn ? record.streak : 0,
+      ),
+    ),
+  };
+}
+
 export interface DailyStanding {
   /** The best score of the day, or null before the first Run of the day has ended. */
   readonly bestScore: number | null;
@@ -66,14 +95,13 @@ export interface DailyStanding {
 
 /** Keeps the player's best score of the day, and the days in a row. */
 export class DailyRecords {
-  private record: DailyRecord | null;
+  private record: DailyRecord | null = null;
 
-  constructor(private readonly storage: StorageLike | null) {
-    this.record = readRecord(storage);
-  }
+  constructor(private readonly storage: StorageLike | null) {}
 
+  /** How the player stands on this day, which is today. */
   standingOn(date: ReefDate): DailyStanding {
-    const { record } = this;
+    const record = this.recordUntil(date);
     const isAlive =
       record?.clearedOn === date || record?.clearedOn === dayBefore(date);
     return {
@@ -82,21 +110,28 @@ export class DailyRecords {
     };
   }
 
-  /** Note a finished Run. The best score returned is the one before it. */
-  finish(date: ReefDate, score: number, cleared: boolean): DailyStanding {
-    // Another tab may have saved a Run since.
-    this.record = readRecord(this.storage) ?? this.record;
+  /**
+   * Note a finished Run of the reef of `date`. The best score returned is the one before
+   * it. A Run that went on past midnight still counts for its own day, unless the new
+   * reef has been played by now.
+   */
+  finish(
+    date: ReefDate,
+    score: number,
+    cleared: boolean,
+    today: ReefDate = date,
+  ): DailyStanding {
+    const record = this.recordUntil(today);
     const before = this.standingOn(date);
-    if (this.record !== null && this.record.date > date) {
-      // The Run went on past midnight, and a newer reef has been played by now.
+    if (record !== null && record.date > date) {
       return before;
     }
-    const isFirstClear = cleared && this.record?.clearedOn !== date;
-    const streak = before.streak + (isFirstClear ? 1 : 0);
+    const streak =
+      before.streak + (cleared && record?.clearedOn !== date ? 1 : 0);
     this.record = {
       date,
       bestScore: Math.max(score, before.bestScore ?? 0),
-      clearedOn: cleared ? date : (this.record?.clearedOn ?? null),
+      clearedOn: cleared ? date : (record?.clearedOn ?? null),
       streak,
     };
     try {
@@ -108,5 +143,16 @@ export class DailyRecords {
       // It counts until the page is closed.
     }
     return { bestScore: before.bestScore, streak };
+  }
+
+  /**
+   * Everything known, also from another tab. A record from the future was made while the
+   * clock was wrong, and must not stand in the way until that day comes.
+   */
+  private recordUntil(today: ReefDate): DailyRecord | null {
+    const [mine, stored] = [this.record, readRecord(this.storage)].map(
+      (record) => (record !== null && record.date <= today ? record : null),
+    );
+    return mergeRecords(mine ?? null, stored ?? null);
   }
 }

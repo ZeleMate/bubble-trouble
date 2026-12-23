@@ -62,9 +62,9 @@ A **Level** is open once the player has reached it or cleared the one before; th
 
 `DAILY` on the title screen, and the button at the top of the **Level Board**, start a **Run** of three new **Levels** that get harder. The player's local date decides everything: the layouts, their seabeds, their names and the seed, so everyone meets the same reef on the same day, without a server.
 
-Each **Level** is spliced from two campaign **Levels** at a row in the middle, either of them possibly upside down, and then possibly mirrored. It has to pass `validateLevel` like any other **Level**, or the next draw is tried. No rule changes ([ADR 0012](../decisions/0012-living-reef-and-playful-reactions.md)). A change to the campaign **Levels** changes the reefs too, and comes with a new `rulesVersion` anyway.
+Each **Level** is spliced from two campaign **Levels** at a row in the middle, either of them possibly upside down, and then possibly mirrored. All splices that pass `validateLevel` are shuffled once and dealt out one day at a time, so no layout comes back for `250` days, and the three of a day share no source. No rule changes ([ADR 0012](../decisions/0012-living-reef-and-playful-reactions.md)). A change to the campaign **Levels** changes the reefs too, and comes with a new `rulesVersion` anyway.
 
-The best score counts for that day only, and the banner compares with it when a **Run** ends. Days in a row with a cleared reef are counted. An **Agent Run** or a **Replay** counts for neither. A **Replay** of a reef names its date in the `levelId`, so it plays on any later day. The record is kept in `localStorage` (`tide_poppers_daily_v1`) and checked with a schema when read back; **Medals** and **Ghosts** of older reefs are dropped.
+The best score counts for that day only, and the banner compares with it when a **Run** ends. Days in a row with a cleared reef are counted. An **Agent Run** or a **Replay** counts for neither. A **Replay** of a reef names its date in the `levelId`, so it plays on any later day. The record is kept in `localStorage` (`tide_poppers_daily_v1`) and checked with a schema when read back; **Medals** and **Ghosts** of older reefs are dropped. A record from a later day than today, left by a wrong clock, is ignored.
 
 ---
 

@@ -26,9 +26,9 @@ function memoryStorage(initial?: string): StorageLike & { raw: string | null } {
 }
 
 describe("createDailyReef", () => {
-  it("makes three fair Levels for every day of two years", () => {
+  it("makes three fair Levels a day, and none twice in 250 days", () => {
     const grids = new Set<string>();
-    for (let i = 0; i < 731; i += 1) {
+    for (let i = 0; i < 250; i += 1) {
       const date = new Date(Date.UTC(2026, 0, 1) + i * DAY_MS)
         .toISOString()
         .slice(0, 10);
@@ -41,10 +41,25 @@ describe("createDailyReef", () => {
       expect(new Set(levels.map(({ theme }) => theme)).size).toBe(3);
       for (const level of levels) {
         expect(validateLevel(level)).toEqual({ ok: true });
-        grids.add(level.grid.join(""));
+        const mirrored = level.grid.map((row) =>
+          Array.from(row).reverse().join(""),
+        );
+        grids.add([level.grid.join(""), mirrored.join("")].sort()[0] ?? "");
       }
     }
-    expect(grids.size).toBeGreaterThan(500);
+    expect(grids.size).toBe(750);
+  });
+
+  it("shares no half between the Levels of a day", () => {
+    for (const day of ["2026-12-23", "2026-12-24", "2026-12-25"]) {
+      const { levels } = createDailyReef(day);
+      const edges = levels.flatMap(({ grid }) =>
+        [grid[0] ?? "", grid.at(-1) ?? ""].map((row) =>
+          [row, Array.from(row).reverse().join("")].sort().join(),
+        ),
+      );
+      expect(new Set(edges).size).toBe(6);
+    }
   });
 
   it("gives everyone the same reef on the same day", () => {
@@ -59,6 +74,7 @@ describe("createDailyReef", () => {
   it("knows its own Levels by their id", () => {
     expect(reefDateOf("daily-2026-12-23-2")).toBe("2026-12-23");
     expect(reefDateOf("daily-2026-12-23-4")).toBeNull();
+    expect(reefDateOf("daily-2026-99-99-1")).toBeNull();
     expect(reefDateOf("classic-01")).toBeNull();
   });
 });
@@ -81,9 +97,23 @@ describe("withoutOldReefs", () => {
         ["daily-2026-12-23-1", 3],
         ["daily-2026-12-23-3", 4],
       ]),
+      "classic-01",
     );
     expect([...kept.values()]).toEqual([1, 3, 4]);
-    expect(withoutOldReefs(new Map([["classic-01", 1]])).size).toBe(1);
+    expect(
+      withoutOldReefs(new Map([["classic-01", 1]]), "classic-01").size,
+    ).toBe(1);
+  });
+
+  it("keeps the reef that is played, even if a wrong clock left a later one", () => {
+    const kept = withoutOldReefs(
+      new Map([
+        ["daily-2027-12-23-1", 1],
+        ["daily-2026-12-23-1", 2],
+      ]),
+      "daily-2026-12-23-1",
+    );
+    expect([...kept.values()]).toEqual([2]);
   });
 });
 
@@ -128,8 +158,38 @@ describe("DailyRecords", () => {
     });
     first.finish("2026-12-24", 100, true);
     const { raw } = storage;
-    second.finish("2026-12-23", 5000, true);
+    second.finish("2026-12-23", 5000, true, "2026-12-24");
     expect(storage.raw).toBe(raw);
+  });
+
+  it("is not held up by a record from a day when the clock was wrong", () => {
+    const storage = memoryStorage();
+    const records = new DailyRecords(storage);
+    records.finish("2027-12-23", 900, true);
+    expect(records.standingOn("2026-12-23")).toEqual({
+      bestScore: null,
+      streak: 0,
+    });
+    records.finish("2026-12-23", 300, true);
+    expect(new DailyRecords(storage).standingOn("2026-12-23")).toEqual({
+      bestScore: 300,
+      streak: 1,
+    });
+  });
+
+  it("remembers what a full storage could not take", () => {
+    const storage = memoryStorage();
+    const records = new DailyRecords(storage);
+    records.finish("2026-12-22", 100, true);
+    records.finish("2026-12-23", 500, false);
+    storage.setItem = () => {
+      throw new Error("full");
+    };
+    expect(records.finish("2026-12-23", 900, true).streak).toBe(2);
+    expect(records.finish("2026-12-23", 600, true)).toEqual({
+      bestScore: 900,
+      streak: 2,
+    });
   });
 
   it("works with blocked storage and broken data", () => {

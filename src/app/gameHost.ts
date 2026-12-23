@@ -213,6 +213,8 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
   let dailyReef: DailyReef | null = null;
   /** How the player stood when this Run of the Daily Reef ended. */
   let dailyResult: DailyStanding | null = null;
+  /** The day that the menu and the Level Board were filled in for. */
+  let boardDate = "";
   /** No Agent and no Replay has had a hand in this Run so far. */
   let drivenByPlayer = true;
   let runCount = 0;
@@ -351,6 +353,7 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
   };
 
   const syncLevelBoard = (): void => {
+    boardDate = today();
     shell.updateLevelBoard(
       deriveLevelBoard(
         levels,
@@ -360,7 +363,7 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
           bestTicksOf: (id) => ghostRuns.bestTicksOf(id),
         },
         titleScreenVisible ? null : currState.levelId,
-        dailyRecords.standingOn(today()),
+        dailyRecords.standingOn(boardDate),
       ),
     );
   };
@@ -1000,6 +1003,10 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
 
   const stepTitleFrame = (): void => {
     clock.reset();
+    if (boardDate !== today()) {
+      // Midnight: the menu has a new reef to offer.
+      syncLevelBoard();
+    }
     shell.stepTitleAnimation();
     if (slot.kind === "modern") {
       // The reef lives on behind the menu. The simulation stays where it is.
@@ -1071,6 +1078,7 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
           dailyReef.date,
           stepped.state.score,
           stepped.state.phase === "run_won",
+          today(),
         );
       }
       callouts.push(

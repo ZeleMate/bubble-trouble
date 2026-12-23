@@ -2721,9 +2721,8 @@ describe("createGameHost", () => {
       t.host.restartRun();
       expect(t.host.getState()).toEqual(first);
 
-      t.step(30);
-      const exported = t.host.exportReplay();
       lose();
+      const exported = t.host.exportReplay();
       expect(
         JSON.parse(store.get("tide_poppers_daily_v1") ?? ""),
       ).toMatchObject({ date: "2026-12-23", clearedOn: null, streak: 0 });
@@ -2734,22 +2733,37 @@ describe("createGameHost", () => {
       expect(banner()).toContain("TODAY'S BEST");
 
       // The board leads there too, and a new day brings a new reef.
+      t.host.showTitleScreen();
+      expect(note()).toMatch(/^★ [\d,]+$/);
       day = 24;
+      t.step();
+      expect(note()).toBe("NEW!");
+      press("title-btn-daily");
+      lose();
       press("banner-levels");
       press("level-board-daily");
       expect(t.host.getState().levelId).toBe("daily-2026-12-24-1");
 
       // A Replay of an older reef still plays, but does not count.
       const saved = store.get("tide_poppers_daily_v1");
-      t.host.setMode("classic");
+      const mode = mustSelect(t.container, '[data-testid="setting-mode"]');
+      expect(mode.value).toBe("daily");
+      const choose = (value: string): void => {
+        mode.value = value;
+        mode.dispatchEvent(new Event("change"));
+      };
+      choose("classic");
       expect(t.host.getState().levelId).toBe("classic-01");
+      choose("daily");
+      expect(t.host.getState().levelId).toBe("daily-2026-12-24-1");
+      choose("classic");
       expect(t.host.loadReplayJson(exported.json).ok).toBe(true);
       expect(t.host.getState().levelId).toBe("daily-2026-12-23-1");
-      t.step(40);
-      expect(
-        mustEl(t.container, '[data-testid="replay-status"]').textContent,
-      ).toContain("done");
-      expect(store.get("tide_poppers_daily_v1")).toBe(saved);
+      day = 23;
+      store.delete("tide_poppers_daily_v1");
+      lose();
+      expect(store.has("tide_poppers_daily_v1")).toBe(false);
+      expect(saved).toContain("2026-12-24");
       t.host.dispose();
     });
 

@@ -107,6 +107,8 @@ export interface HudBossView {
 
 export interface HudSnapshot {
   readonly mode: GameMode;
+  /** The Level belongs to a Daily Reef and not to the mode. */
+  readonly isDaily: boolean;
   readonly score: number;
   readonly scoreText: string;
   readonly highScore: number;
@@ -403,16 +405,17 @@ export function deriveHudSnapshot(
     state.arena.levelTicksRemaining < LOW_TIME_SECONDS * tickRate;
 
   // Showcase Levels belong to no Act.
-  const actLabel =
-    reefDateOf(state.levelId) !== null
-      ? "DAILY REEF"
-      : state.mode === "classic"
-        ? `ACT ${String(state.act)}`
-        : "SHOWCASE";
+  const isDaily = reefDateOf(state.levelId) !== null;
+  const actLabel = isDaily
+    ? "DAILY REEF"
+    : state.mode === "classic"
+      ? `ACT ${String(state.act)}`
+      : "SHOWCASE";
   const boss = state.arena.boss;
 
   return {
     mode: state.mode,
+    isDaily,
     score: state.score,
     scoreText: formatScore(state.score),
     highScore,
