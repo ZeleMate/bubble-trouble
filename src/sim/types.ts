@@ -14,6 +14,8 @@ export type RunPhase =
   | "level_clear"
   | "run_won"
   | "game_over";
+export type ClassicAct = 1 | 2 | 3 | 4;
+export type BossPhase = 1 | 2 | 3;
 export type BonusMultiplier = 1 | 2 | 3 | 4 | 5;
 export type PearlLetter = "P" | "E" | "A" | "R" | "L";
 
@@ -25,6 +27,8 @@ export type BubbleKind =
   | "dynamite_std"
   | "dynamite_super"
   | "jewel";
+
+export type DynamiteKind = "dynamite_std" | "dynamite_super";
 
 export type BossAmmoKind =
   "bounce1" | "bounce2" | "bounce3" | "dynamite_std" | "dynamite_super";
@@ -70,7 +74,7 @@ export interface EnemySpawn {
 }
 
 export interface BossPhaseConfig {
-  readonly phase: 1 | 2 | 3;
+  readonly phase: BossPhase;
   readonly currentGrid: readonly string[];
   readonly slamIntervalTicks: number;
   readonly slamPattern: SlamPattern;
@@ -118,7 +122,7 @@ interface LevelDefinitionBase {
 
 export interface ClassicLevelDefinition extends LevelDefinitionBase {
   readonly mode: "classic";
-  readonly act: 1 | 2 | 3 | 4;
+  readonly act: ClassicAct;
 }
 
 export interface ShowcaseLevelDefinition extends LevelDefinitionBase {
@@ -251,7 +255,7 @@ export interface BossState {
   readonly height: number;
   readonly hp: number;
   readonly maxHp: 3;
-  readonly phase: 1 | 2 | 3;
+  readonly phase: BossPhase;
   readonly shieldTicks: number;
   readonly slamState: BossSlamState;
   readonly ammoSpawnTimerTicks: number;
@@ -302,7 +306,7 @@ interface RunStateBase {
 
 export interface ClassicRunState extends RunStateBase {
   readonly mode: "classic";
-  readonly act: 1 | 2 | 3 | 4;
+  readonly act: ClassicAct;
 }
 
 export interface ShowcaseRunState extends RunStateBase {
@@ -369,7 +373,7 @@ export type ClassicSimEvent =
       readonly type: "dynamiteFuseLit";
       readonly tick: number;
       readonly entityId: number;
-      readonly kind: "dynamite_std" | "dynamite_super";
+      readonly kind: DynamiteKind;
       readonly x: number;
       readonly y: number;
       readonly fuseTicks: number;
@@ -378,7 +382,7 @@ export type ClassicSimEvent =
       readonly type: "dynamiteDetonated";
       readonly tick: number;
       readonly entityId: number;
-      readonly kind: "dynamite_std" | "dynamite_super";
+      readonly kind: DynamiteKind;
       readonly x: number;
       readonly y: number;
       readonly blastTiles: readonly GridCoord[];
@@ -502,7 +506,7 @@ export type ShowcaseSimEvent =
   | {
       readonly type: "currentsShifted";
       readonly tick: number;
-      readonly phase: 1 | 2 | 3;
+      readonly phase: BossPhase;
     }
   | {
       readonly type: "bossTelegraph";
@@ -527,7 +531,7 @@ export type ShowcaseSimEvent =
   | {
       readonly type: "bossPhaseChanged";
       readonly tick: number;
-      readonly phase: 1 | 2 | 3;
+      readonly phase: BossPhase;
     }
   | {
       readonly type: "bossDefeated";

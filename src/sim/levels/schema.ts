@@ -1,6 +1,15 @@
 import { z } from "zod";
 
 import {
+  BossAmmoKindSchema,
+  BossPhaseSchema,
+  ClassicActSchema,
+  EnemyArchetypeSchema,
+  LevelThemeSchema,
+  MusicTrackIdSchema,
+  SlamPatternSchema,
+} from "../closedSets.js";
+import {
   ARENA_HEIGHT,
   ARENA_WIDTH,
   SIM_TICK_RATE_HZ,
@@ -11,44 +20,6 @@ import { withoutUndefined } from "../withoutUndefined.js";
 
 const GRID_ROW_REGEX = new RegExp(`^[.#c123dDJP]{${String(ARENA_WIDTH)}}$`);
 const CURRENT_ROW_REGEX = new RegExp(`^[.^v<>]{${String(ARENA_WIDTH)}}$`);
-
-export const LevelThemeSchema = z.enum([
-  "act1_shallows",
-  "act2_coral",
-  "act3_kelp",
-  "act4_abyss",
-  "showcase_biolum",
-  "showcase_volcanic",
-]);
-
-export const MusicTrackIdSchema = z.enum([
-  "act1",
-  "act2",
-  "act3",
-  "act4",
-  "kraken",
-]);
-
-export const EnemyArchetypeSchema = z.enum([
-  "urchin",
-  "crab",
-  "squid",
-  "jelly",
-]);
-
-export const SlamPatternSchema = z.enum([
-  "single_cardinal",
-  "double_perpendicular",
-  "triple_aimed",
-]);
-
-export const BossAmmoKindSchema = z.enum([
-  "bounce1",
-  "bounce2",
-  "bounce3",
-  "dynamite_std",
-  "dynamite_super",
-]);
 
 export const GridCoordSchema = z
   .object({
@@ -108,7 +79,7 @@ export const RulesOverridesSchema = z.object(RULES_SHAPE).partial().strict();
 
 export const BossPhaseConfigSchema = z
   .object({
-    phase: z.union([z.literal(1), z.literal(2), z.literal(3)]),
+    phase: BossPhaseSchema,
     currentGrid: z
       .array(z.string().regex(CURRENT_ROW_REGEX))
       .length(ARENA_HEIGHT),
@@ -169,7 +140,7 @@ export const ClassicLevelDefinitionSchema = z
   .object({
     ...LevelBaseFields,
     mode: z.literal("classic"),
-    act: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4)]),
+    act: ClassicActSchema,
   })
   .strict();
 

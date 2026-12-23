@@ -6,6 +6,7 @@ import type {
   BubbleKind,
   CardinalDir,
   CurrentDir,
+  DynamiteKind,
   EnemyArchetype,
   GridCoord,
 } from "./types.js";
@@ -175,9 +176,7 @@ export function initialBouncesForKind(kind: BubbleKind): number {
 }
 
 /** Narrow a BubbleKind to Standard or Super Dynamite. */
-export function isDynamiteKind(
-  kind: BubbleKind,
-): kind is "dynamite_std" | "dynamite_super" {
+export function isDynamiteKind(kind: BubbleKind): kind is DynamiteKind {
   return kind === "dynamite_std" || kind === "dynamite_super";
 }
 
@@ -259,7 +258,7 @@ export function computeBlastTiles(
   walls: readonly (readonly boolean[])[],
   cx: number,
   cy: number,
-  kind: "dynamite_std" | "dynamite_super",
+  kind: DynamiteKind,
 ): readonly GridCoord[] {
   const tiles: GridCoord[] = [];
   const range = kind === "dynamite_super" ? 2 : 1;

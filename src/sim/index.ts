@@ -18,6 +18,7 @@ export function getSimBootstrapInfo(): SimBootstrapInfo {
 
 export * from "./rules.js";
 export * from "./types.js";
+export * from "./closedSets.js";
 export * from "./prng.js";
 export * from "./grid.js";
 export * from "./jewelFusion.js";

@@ -1,5 +1,8 @@
 import { z } from "zod";
 import {
+  CardinalDirSchema,
+  GameModeSchema,
+  RunPhaseSchema,
   SIM_RULES_VERSION,
   createInitialRunState,
   hashRunState,
@@ -66,16 +69,6 @@ export interface ReplayArtifact {
   readonly expectedOutcome: ReplayExpectedOutcome;
 }
 
-const CardinalDirSchema = z.enum(["up", "down", "left", "right"]);
-const RunPhaseSchema = z.enum([
-  "ready",
-  "playing",
-  "player_dying",
-  "level_clear",
-  "run_won",
-  "game_over",
-]);
-
 const ReplayInputRunSchema = z.tuple([
   z.number().int().min(1).max(MAX_REPLAY_TICKS),
   CardinalDirSchema.nullable(),
@@ -94,7 +87,7 @@ export const ReplayArtifactSchema = z
     schemaVersion: z.literal(REPLAY_SCHEMA_VERSION),
     rulesVersion: z.string().min(1).max(64),
     levelId: z.string().min(1).max(64),
-    mode: z.enum(["classic", "showcase"]),
+    mode: GameModeSchema,
     seed: z.number().int(),
     totalTicks: z.number().int().min(0).max(MAX_REPLAY_TICKS),
     inputs: z.array(ReplayInputRunSchema).max(MAX_REPLAY_TICKS),

@@ -2,6 +2,7 @@ import { z } from "zod";
 import {
   AgentPlanSchema,
   AgentPlanStepSchema,
+  CardinalDirSchema,
   MAX_AGENT_PLAN_JSON_BYTES,
   MAX_STRATEGY_PROMPT_LENGTH,
   type AgentChatMessage,
@@ -23,7 +24,7 @@ export const MAX_STRATEGY_INPUT_LENGTH = MAX_STRATEGY_PROMPT_LENGTH * 4;
 
 const IntentSchema = z
   .object({
-    move: z.enum(["up", "down", "left", "right"]).nullable(),
+    move: CardinalDirSchema.nullable(),
     push: z.boolean(),
   })
   .strict();

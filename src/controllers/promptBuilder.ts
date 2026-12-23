@@ -111,61 +111,10 @@ export function sanitizeStrategyPrompt(raw?: string): string {
  * Re-validates through ArenaSnapshotSchema so untrusted extra fields cannot leak into prompts (LLM01).
  */
 export function formatArenaSnapshotForPrompt(snapshot: ArenaSnapshot): string {
-  const validated = ArenaSnapshotSchema.parse(snapshot);
-  const numberedGrid = validated.asciiGrid
+  const { asciiGrid, ...telemetry } = ArenaSnapshotSchema.parse(snapshot);
+  const numberedGrid = asciiGrid
     .map((row, y) => `${String(y).padStart(2, "0")}: ${row}`)
     .join("\n");
-
-  const {
-    schemaVersion,
-    mode,
-    act,
-    levelIndex,
-    phase,
-    tick,
-    score,
-    lives,
-    bonusMultiplier,
-    pearlProgress,
-    levelTicksRemaining,
-    parTicks,
-    width,
-    height,
-    pip,
-    slidingBubbles,
-    litDynamites,
-    enemies,
-    inkTraps,
-    drifters,
-    explosions,
-    boss,
-    recentEvents,
-  } = validated;
-  const telemetry = {
-    schemaVersion,
-    mode,
-    act,
-    levelIndex,
-    phase,
-    tick,
-    score,
-    lives,
-    bonusMultiplier,
-    pearlProgress,
-    levelTicksRemaining,
-    parTicks,
-    width,
-    height,
-    pip,
-    slidingBubbles,
-    litDynamites,
-    enemies,
-    inkTraps,
-    drifters,
-    explosions,
-    boss,
-    recentEvents,
-  };
 
   return [
     `ARENA GRID (cols 0..${String(ARENA_WIDTH - 1)}):`,
