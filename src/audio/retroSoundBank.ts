@@ -330,6 +330,15 @@ export class RetroSoundBank implements SoundBank {
     this.stinger.stop();
   }
 
+  /** Retro has no dive: its screen just changes. */
+  playDive(): void {
+    // Nothing to hear.
+  }
+
+  stopDive(): void {
+    // Nothing to stop.
+  }
+
   /** Stop stingers and release bank resources cleanly. */
   dispose(): void {
     this.stinger.stop();

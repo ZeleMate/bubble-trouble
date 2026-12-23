@@ -2,6 +2,7 @@ export * from "./audioSink.js";
 export * from "./nullAudioSink.js";
 export * from "./cues.js";
 export * from "./cuePlanner.js";
+export * from "./diveSound.js";
 export * from "./musicPlanner.js";
 export * from "./motifs.js";
 export * from "./soundBank.js";

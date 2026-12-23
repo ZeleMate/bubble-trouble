@@ -27,7 +27,11 @@ import {
   type KeyInputEvent,
   type ReplayArtifact,
 } from "../../src/controllers/index.js";
-import type { RenderFrame, Renderer } from "../../src/render/index.js";
+import {
+  DIVE_CLOSE_SEC,
+  type RenderFrame,
+  type Renderer,
+} from "../../src/render/index.js";
 import {
   ACT1_CLASSIC_LEVELS,
   CLASSIC_01,
@@ -3146,6 +3150,41 @@ describe("createGameHost", () => {
       t.host.dispose();
     });
 
+    it("tells the sound about the dive, also when the shot is skipped", async () => {
+      for (const skip of ["never", "early", "during the dive"] as const) {
+        const t = await setUp();
+        const dives = (): number[] =>
+          t.audioSync.mock.calls.flatMap(([{ diveInSec }]) =>
+            diveInSec === undefined ? [] : [diveInSec],
+          );
+        t.audioSync.mockClear();
+        t.playToShot();
+        t.step(5);
+        expect(dives()).toEqual([]);
+        while (skip === "during the dive" && dives().length < 2) {
+          t.step();
+        }
+        if (skip !== "never") {
+          t.fakeWin.emitKey("keydown", { code: "Space" });
+        }
+        while (t.host.getState().levelId === "classic-01") {
+          t.step();
+        }
+        t.step(5);
+        const [first = NaN] = dives();
+        if (skip === "early") {
+          expect(first).toBeLessThan(0.05);
+        } else {
+          expect(first).toBeGreaterThan(0.4);
+          expect(first).toBeLessThan(DIVE_CLOSE_SEC);
+        }
+        expect(dives().at(-1)).toBe(0);
+        // It is over once the next Level is there.
+        expect(t.audioSync.mock.lastCall?.[0].diveInSec).toBeUndefined();
+        t.host.dispose();
+      }
+    });
+
     it("announces nothing after the last Level", async () => {
       const t = await setUp("modern", LEVELS.slice(0, 1));
       t.push();
@@ -3196,6 +3235,7 @@ describe("createGameHost", () => {
     it("never plays in Retro, under reduced motion or in a fast Replay", async () => {
       for (const variant of ["retro", "reduced", "fast"] as const) {
         const t = await setUp(variant === "retro" ? "retro" : "modern");
+        t.audioSync.mockClear();
         if (variant === "reduced") {
           const motion = mustSelect(
             t.container,
@@ -3216,6 +3256,12 @@ describe("createGameHost", () => {
         expect(t.fake.frames.some((f) => f.actionShot !== undefined)).toBe(
           false,
         );
+        // Nor is there a dive to hear.
+        expect(
+          t.audioSync.mock.calls.every(
+            ([{ diveInSec }]) => diveInSec === undefined,
+          ),
+        ).toBe(true);
         t.host.dispose();
       }
     });

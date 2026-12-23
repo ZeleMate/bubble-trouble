@@ -10,6 +10,9 @@ export interface SoundBank {
   playCue(cue: PlannedSfxCue, startTime: number): void;
   playStinger(stinger: StingerId, startTime: number): void;
   stopStinger(): void;
+  /** The dive to the next Level: loudest after `swellSec`. Replaces the one before. */
+  playDive(swellSec: number, startTime: number): void;
+  stopDive(): void;
   scheduleMusicStep(
     stepIndex: number,
     startTime: number,

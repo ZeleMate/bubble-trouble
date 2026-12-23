@@ -33,6 +33,8 @@ export interface ModernNoiseSpec {
   readonly startHz: number;
   readonly endHz?: number;
   readonly gain: number;
+  /** Swell up to the full gain over this time. Without it the noise starts at once. */
+  readonly attackSec?: number;
 }
 
 export interface ModernCuePlan {

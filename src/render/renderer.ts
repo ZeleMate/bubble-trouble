@@ -22,6 +22,9 @@ export interface ActionShotCue {
   readonly timeScale: number;
 }
 
+/** How long the wall of bubbles takes to fill the picture before the next Level. */
+export const DIVE_CLOSE_SEC = 0.45;
+
 /** Per-frame input snapshot and batched SimEvents passed from host to Renderer. */
 export interface RenderFrame {
   readonly prevState: Readonly<RunState>;
