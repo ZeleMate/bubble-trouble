@@ -134,7 +134,11 @@ import {
   type PlannedColumn3d,
   aimGodRay,
 } from "./environmentPlanner.js";
-import { planKrakenFall, planLoosePlate } from "./bossDrama.js";
+import {
+  planKrakenFall,
+  planLoosePlate,
+  type KrakenFallPose,
+} from "./bossDrama.js";
 import type { ParticleShape } from "./burstPlanner.js";
 import {
   createImpactStarTexture,
@@ -333,7 +337,7 @@ interface BossRigRefs {
   readonly armorPlates: readonly {
     readonly object: Object3D;
     readonly home: Vector3;
-    readonly turn: number;
+    readonly homeRotation: Euler;
   }[];
   readonly crownGem: Mesh | null;
   appliedBronze: boolean | null;
@@ -3360,7 +3364,7 @@ export class ModernRenderer implements Renderer {
                   {
                     object,
                     home: object.position.clone(),
-                    turn: object.rotation.z,
+                    homeRotation: object.rotation.clone(),
                   },
                 ];
           }),
@@ -3418,7 +3422,7 @@ export class ModernRenderer implements Renderer {
         if (refs !== null) {
           for (const [
             i,
-            { object, home, turn },
+            { object, home, homeRotation },
           ] of refs.armorPlates.entries()) {
             const loose =
               b.loosePlate?.index === i
@@ -3431,8 +3435,12 @@ export class ModernRenderer implements Renderer {
               home.y + (loose?.up ?? 0),
               home.z * out,
             );
-            object.rotation.z = turn + (loose?.turn ?? 0);
+            object.rotation.copy(homeRotation);
+            object.rotation.z += loose?.turn ?? 0;
             object.scale.setScalar(loose?.scale ?? 1);
+            if (loose !== null) {
+              this.freeFromFall(object, root, fall);
+            }
           }
           for (const mat of refs.volcanicMaterials) {
             mat.emissiveIntensity = b.hurtFlash
@@ -3516,6 +3524,33 @@ export class ModernRenderer implements Renderer {
         inst.subGroups.telegraph.visible = spec.status === "telegraphing";
       }
     }
+  }
+
+  /** A plate that has broken off no longer shakes, leans and sinks with the Kraken. */
+  private freeFromFall(
+    plate: Object3D,
+    root: Object3D,
+    fall: KrakenFallPose,
+  ): void {
+    const { parent } = plate;
+    if (parent === null) {
+      return;
+    }
+    parent.updateWorldMatrix(true, false);
+    const freed = this.dummyMatrix.copy(parent.matrixWorld).invert();
+    const { x, y } = root.position;
+    root.position.x = x - fall.x;
+    root.position.y = y - fall.y;
+    root.rotation.z = 0;
+    parent.updateWorldMatrix(true, false);
+    plate.updateMatrix();
+    freed
+      .multiply(parent.matrixWorld)
+      .multiply(plate.matrix)
+      .decompose(plate.position, plate.quaternion, plate.scale);
+    root.position.x = x;
+    root.position.y = y;
+    root.rotation.z = fall.tilt;
   }
 
   private getScorePopupTexture(

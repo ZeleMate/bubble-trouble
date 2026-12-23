@@ -172,6 +172,8 @@ export interface ModernVfxState {
   /** Since the last hit on the Kraken, while it goes down. Null at any other time. */
   readonly bossFallSec: number | null;
   readonly loosePlate: ActiveLoosePlate | null;
+  /** Whether the shield was up in the last picture. */
+  readonly bossShielded: boolean;
   readonly brazierCelebrationSec: number;
   readonly wildlifeScareSec: number;
   readonly reefPulses: readonly ActiveReefPulse[];
@@ -194,6 +196,7 @@ export const INITIAL_MODERN_VFX_STATE: ModernVfxState = Object.freeze({
   bossHurtFlashSec: 0,
   bossFallSec: null,
   loosePlate: null,
+  bossShielded: false,
   brazierCelebrationSec: 0,
   wildlifeScareSec: 0,
   reefPulses: [],
@@ -651,10 +654,11 @@ export function advanceModernVfxState(
           height,
         );
   };
+  // Compared with the last picture: a fast screen shows the same Ticks twice, and a slow
+  // one skips some.
+  const bossShielded = (currState.arena.boss?.shieldTicks ?? 0) > 0;
   const shieldBroke =
-    (frame.prevState.arena.boss?.shieldTicks ?? 0) > 0 &&
-    currState.arena.boss?.shieldTicks === 0 &&
-    currState.arena.boss.hp > 0;
+    prev.bossShielded && !bossShielded && (currState.arena.boss?.hp ?? 0) > 0;
   if (!reset && !suppressMotion && shieldBroke) {
     const at = bossCentre(0);
     agedBursts.push({
@@ -1324,6 +1328,7 @@ export function advanceModernVfxState(
     bossHurtFlashSec,
     bossFallSec:
       bossFallSec !== null && bossFallSec < BOSS_FALL_SEC ? bossFallSec : null,
+    bossShielded,
     loosePlate:
       loosePlate !== null && loosePlate.ageSec < LOOSE_PLATE_SEC
         ? loosePlate

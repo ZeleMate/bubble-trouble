@@ -28,6 +28,7 @@ import {
   arenaTileToWorld,
   CAMERA_FOV_DEG,
 } from "../../src/render/modern/cameraPlanner.js";
+import { planLoosePlate } from "../../src/render/modern/bossDrama.js";
 import { PUFFS_PER_TILE } from "../../src/render/modern/blastPuffs.js";
 import { ModernRenderer } from "../../src/render/modern/modernRenderer.js";
 import { GlbModelRegistry } from "../../src/render/modern/modelRegistry.js";
@@ -966,6 +967,27 @@ describe("Modern 3D VFX planner and ModernRenderer", () => {
           captured.scene?.getObjectByName(`armor_plate_${String(i)}`)?.visible,
       );
       expect(platesShown).toEqual([true, false, false]);
+      // The Kraken sinks, but the plate stays up in the water and turns on its own.
+      const heightOf = (name: string): number =>
+        captured.scene?.getObjectByName(name)?.getWorldPosition(new Vector3())
+          .y ?? NaN;
+      const standing = heightOf("kraken_mantle");
+      const homeHeight = heightOf("armor_plate_1");
+      for (let i = 0; i < 20; i += 1) {
+        clockMs += 50;
+        renderer.render({
+          prevState: clearedBossState,
+          currState: clearedBossState,
+          alpha: 0.5,
+          events: [],
+        });
+      }
+      const sunk = standing - heightOf("kraken_mantle");
+      expect(sunk).toBeGreaterThan(0.2);
+      const alone = planLoosePlate(1);
+      expect(heightOf("armor_plate_1") - homeHeight).toBeGreaterThan(
+        (alone?.up ?? NaN) - 0.2,
+      );
 
       // Re-render Classic theme after Showcase theme + spawn new sliding bubble replacing an ID's modelId
       const classicReenter: RunState = {
@@ -1029,7 +1051,7 @@ describe("Modern 3D VFX planner and ModernRenderer", () => {
         alpha: 0.5,
         events: [],
       });
-      expect(fakeBackend.calls.render).toBe(5);
+      expect(fakeBackend.calls.render).toBe(25);
 
       // Toggle camera mode, quality, and reducedMotion via setOptions
       renderer.setOptions({
@@ -1039,7 +1061,7 @@ describe("Modern 3D VFX planner and ModernRenderer", () => {
         reducedMotion: true,
       });
       expect(fakeBackend.calls.applyOptions).toBeGreaterThanOrEqual(2);
-      expect(fakeBackend.calls.render).toBe(6);
+      expect(fakeBackend.calls.render).toBe(26);
 
       // Balanced quality detaches brazier PointLights while keeping wildlife/plankton counts & emissive flames live;
       // toggling back to high restores PointLights and reactive brazier intensity/color flares.

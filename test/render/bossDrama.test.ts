@@ -165,7 +165,9 @@ describe("Kraken shield", () => {
     expect(before.bursts).toHaveLength(0);
     const broken = advance(before, frameOf(up, down));
     expect(broken.bursts).toHaveLength(1);
-    expect(advance(broken, frameOf(down, down)).bursts).toHaveLength(1);
+    // A fast screen shows the same two Ticks again, a slow one never sees the last of it.
+    expect(advance(broken, frameOf(up, down)).bursts).toHaveLength(1);
+    expect(advance(before, frameOf(down, down)).bursts).toHaveLength(1);
     expect(advance(before, frameOf(up, down), true).bursts).toHaveLength(0);
   });
 
