@@ -15,7 +15,7 @@ export function createCurrents(
 ): MaterialFamily<CurrentParts> {
   const flowColor = uniform(new Color(palette.currentColor));
   const currentFlow = new MeshBasicNodeMaterial({
-    color: palette.currentColor,
+    color: "#ffffff",
     transparent: true,
     depthWrite: false,
     side: DoubleSide,

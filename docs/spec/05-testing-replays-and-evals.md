@@ -13,7 +13,7 @@ Authoritative specification for Vitest unit/property/DOM testing, deterministic 
 - **Pure-Planner Extraction & Coverage Thresholds**:
   - Extract testable logic inside `src/render/` and `src/audio/` (camera/projection math, sprite/palette manifest resolution, animation/VFX planners, audio cue/panning/ducking planner, hit-stop scheduler) into pure deep **Modules**.
   - Enforce strict `lines: 90, branches: 90` thresholds across `src/sim/`, `src/controllers/`, `src/server/`, and those pure planners in `vitest.config.ts`.
-  - Maintain a narrow, audited `coverage.exclude` list solely for imperative host-API glue (`src/render/modern/webgpu*.ts`, `src/render/modern/tsl*.ts`, `src/app/main.ts`).
+  - Maintain a narrow, audited `coverage.exclude` list solely for imperative host-API glue (`src/render/modern/webgpu*.ts`, `src/app/main.ts`).
 - **Minimal Playwright Chromium Smoke (`pnpm run test:e2e`, `test/e2e/smoke.spec.ts`)**:
   - Runs headless Chromium with mocked `/api/agent/*`, WebGL2 fallback, zero `pageerror`/console errors, and zero pixel-diff assertions.
   - Verifies 3 deterministic flows in `.github/workflows/ci-local.yml` (zero secrets required, blocks `ci-ok`):

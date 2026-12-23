@@ -22,7 +22,11 @@ import {
   positionWorld,
   reflectVector,
 } from "three/tsl";
-import { MeshSSSNodeMaterial, MeshStandardNodeMaterial } from "three/webgpu";
+import {
+  MeshSSSNodeMaterial,
+  MeshStandardNodeMaterial,
+  NodeMaterial,
+} from "three/webgpu";
 import { describe, expect, it } from "vitest";
 import {
   getModernThemePalette,
@@ -44,7 +48,10 @@ import {
   MINE_TURN,
   RING_COLORS,
 } from "../../src/render/modern/toyModels.js";
-import { createSharedTslMaterials } from "../../src/render/modern/tslMaterials.js";
+import {
+  createSharedTslMaterials,
+  type SharedTslMaterials,
+} from "../../src/render/modern/tslMaterials.js";
 
 type Value = number | readonly number[];
 type Inputs = ReadonlyMap<unknown, Value>;
@@ -274,6 +281,24 @@ function nodesOf(root: unknown): readonly Record<string, unknown>[] {
     }
   }
   return [...seen];
+}
+
+/** The colour and every uniform of all materials, which is what a new biome changes. */
+function coloursOf(materials: SharedTslMaterials): unknown {
+  return Object.entries(materials)
+    .filter(([, part]) => part instanceof NodeMaterial)
+    .map(([name, material]) => [
+      name,
+      (material as { readonly color: Color }).color.getHexString(),
+      Object.values(material as object)
+        .flatMap(nodesOf)
+        .filter((node) => node.type === "UniformNode")
+        .map(({ value }) =>
+          typeof value === "number"
+            ? value
+            : (value as { toArray(): readonly number[] }).toArray(),
+        ),
+    ]);
 }
 
 /** Compute a graph for one point of a mesh with these attributes and `userData`. */
@@ -832,14 +857,36 @@ describe("createSharedTslMaterials stone, reef and effects", () => {
     ).toBeLessThan(countShaderCallNodes(materials.magmaCaldera.colorNode));
     balancedMats.dispose();
 
-    // Updating across all canopy modes & reducedMotion freezes motion safely
-    materials.update(1.5, getModernThemePalette("act4_abyss"), HIGH, true);
-    materials.update(
-      2.5,
-      getModernThemePalette("showcase_volcanic"),
-      BALANCED,
-      false,
-    );
+    materials.dispose();
+  });
+
+  it.each(["act4_abyss", "showcase_biolum", "showcase_volcanic"] as const)(
+    "looks the same after a change to %s as when built for it",
+    (theme) => {
+      const palette = getModernThemePalette(theme);
+      const changed = createSharedTslMaterials(PALETTE, HIGH);
+      const built = createSharedTslMaterials(palette, HIGH);
+      expect(coloursOf(changed)).not.toEqual(coloursOf(built));
+      changed.update(0, palette, HIGH);
+      expect(coloursOf(changed)).toEqual(coloursOf(built));
+      changed.dispose();
+      built.dispose();
+    },
+  );
+
+  it("holds the water still for players who want less motion", () => {
+    const materials = createSharedTslMaterials(PALETTE, HIGH);
+    const chevronAt = (elapsedSec: number, lessMotion: boolean): Value => {
+      materials.update(elapsedSec, PALETTE, HIGH, lessMotion);
+      return evaluateOnMesh(
+        materials.currentFlow.opacityNode,
+        { uv: [0.5, 0.2] },
+        {},
+      );
+    };
+    const atStart = chevronAt(0, false);
+    expect(chevronAt(0.3, false)).not.toEqual(atStart);
+    expect(chevronAt(0.3, true)).toEqual(atStart);
     materials.dispose();
   });
 
