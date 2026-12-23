@@ -252,13 +252,20 @@ export class KrakenModel {
     root.rotation.z = fall.tilt;
     this.stage.materials.setKrakenHeat(boss.heat);
     this.skin.show(boss, isHigh);
-    if (castModel !== undefined) {
-      castModel.pose(planKrakenCastPose(boss, slams, plan.suppressMotion));
-    } else {
-      this.poseCustom(boss, plan.elapsedSec, plan.suppressMotion);
+    castModel?.pose(planKrakenCastPose(boss, slams, plan.suppressMotion));
+    if (
+      castModel === undefined &&
+      this.crownGem !== null &&
+      !plan.suppressMotion
+    ) {
+      this.crownGem.rotation.y = plan.elapsedSec * 2.1;
     }
     this.holdPlates(boss, fall);
     this.clips?.update(clipOf(boss, slams), dtSec, plan.suppressMotion);
+    // After the clips, which may move the same group.
+    if (castModel === undefined && subGroups.tentacles !== null) {
+      subGroups.tentacles.rotation.y = Math.sin(boss.animPhase * 2.1) * 0.14;
+    }
     if (subGroups.telegraph !== null) {
       subGroups.telegraph.visible = boss.hurtFlash || slams;
     }
@@ -271,21 +278,6 @@ export class KrakenModel {
     this.clips?.dispose();
     this.skin.dispose();
     this.instance.dispose();
-  }
-
-  /** The parts that a custom `.glb` names like ours. */
-  private poseCustom(
-    { animPhase }: PlannedBoss3d,
-    elapsedSec: number,
-    suppressMotion: boolean,
-  ): void {
-    const { tentacles } = this.instance.subGroups;
-    if (this.crownGem !== null && !suppressMotion) {
-      this.crownGem.rotation.y = elapsedSec * 2.1;
-    }
-    if (tentacles !== null) {
-      tentacles.rotation.y = Math.sin(animPhase * 2.1) * 0.14;
-    }
   }
 
   /** One plate for every hit that the Kraken can still take. The last one lost flies off. */

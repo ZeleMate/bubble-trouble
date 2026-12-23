@@ -312,13 +312,20 @@ export class ModernRenderer implements Renderer {
   ): ModernStage {
     const look = this.lookOf(this.theme, backend);
     const textures = createProceduralPbrTextureSet(backend.maxAnisotropy);
-    const materials = this.createMaterials(look.palette, look.preset, textures);
-    backend.setEnvironmentTheme(look.palette);
-    const models = this.modelRegistry;
-    return new ModernStage(
-      { scene, camera, materials, textures, models },
-      look,
-    );
+    let materials: SharedTslMaterials | null = null;
+    try {
+      materials = this.createMaterials(look.palette, look.preset, textures);
+      backend.setEnvironmentTheme(look.palette);
+      const models = this.modelRegistry;
+      return new ModernStage(
+        { scene, camera, materials, textures, models },
+        look,
+      );
+    } catch (error) {
+      materials?.dispose();
+      textures.dispose();
+      throw error;
+    }
   }
 
   private unmount(): void {

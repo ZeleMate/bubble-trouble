@@ -17,11 +17,13 @@ import {
 } from "../../src/render/modern/palette3d.js";
 import { createProceduralPbrTextureSet } from "../../src/render/modern/proceduralTextures.js";
 import { EnemyModel } from "../../src/render/modern/stage/enemyModel.js";
+import { Kraken } from "../../src/render/modern/stage/kraken.js";
 import { PipView } from "../../src/render/modern/stage/pipView.js";
 import type { Stage, StageFrame } from "../../src/render/modern/stage/stage.js";
 import { createSharedTslMaterials } from "../../src/render/modern/tslMaterials.js";
 import type {
   ModernScenePlan,
+  PlannedBoss3d,
   PlannedEnemy3d,
   PlannedPip3d,
 } from "../../src/render/modern/vfxPlanner3d.js";
@@ -221,5 +223,44 @@ describe("a custom model of Pip", () => {
     const material = tail.material as MeshStandardMaterial;
     expect(material.opacity).toBeCloseTo(0.3);
     expect(material.emissiveIntensity).toBeGreaterThanOrEqual(0.35);
+  });
+});
+
+describe("a custom model of the Kraken", () => {
+  const BOSS = {
+    x: 0,
+    y: 0,
+    z: 0,
+    hp: 3,
+    phase: 1,
+    heat: 1,
+    animPhase: 0.4,
+    hurtFlash: false,
+    shielded: false,
+    shieldScale: 1,
+  } as unknown as PlannedBoss3d;
+
+  it("sways its tentacles, whatever its clips do with them, and spins its gem", () => {
+    const custom = createCustomModel("abyssal_kraken", ["kraken_crown_gem"]);
+    const tentacles = new Group();
+    tentacles.name = "tentacles";
+    custom.root.add(tentacles);
+    const kraken = new Kraken(
+      createStage({
+        ...custom,
+        subGroups: { ...custom.subGroups, tentacles },
+        clips: [
+          new AnimationClip("idle", 1, [
+            new NumberKeyframeTrack("tentacles.rotation[y]", [0, 1], [2, 2]),
+          ]),
+        ],
+      }),
+    );
+    kraken.sync(frameOf({ boss: BOSS, tentacles: [] }));
+    expect(tentacles.rotation.y).toBeCloseTo(Math.sin(0.84) * 0.14);
+    expect(
+      custom.root.getObjectByName("kraken_crown_gem")?.rotation.y,
+    ).toBeCloseTo(1.3 * 2.1);
+    kraken.dispose();
   });
 });
