@@ -385,20 +385,22 @@ describe("createSharedTslMaterials Bubble opacity & camera-ray proximity fade", 
 
     const fadeOnRay = scalar(
       evaluate(
-        materials.cameraRayFadeNode,
+        materials.reefCausticsWall.opacityNode,
         new Map<unknown, Value>([[positionWorld, midRay]]),
       ),
     );
     const fadeOffRay = scalar(
       evaluate(
-        materials.cameraRayFadeNode,
+        materials.reefCausticsWall.opacityNode,
         new Map<unknown, Value>([[positionWorld, farOffRay]]),
       ),
     );
 
     expect(fadeOffRay).toBeCloseTo(1, 5);
     expect(fadeOnRay).toBeCloseTo(0.18, 5);
-    expect(shellOpacity(materials.bubblePearl, 1, midRay)).toBeCloseTo(0.18, 5);
+    expect(
+      shellOpacity(materials.getBubbleTierMaterial(0), 1, midRay),
+    ).toBeCloseTo(0.18, 5);
 
     materials.dispose();
   });
@@ -431,9 +433,9 @@ describe("createSharedTslMaterials Bubble opacity & camera-ray proximity fade", 
   it("drops the clear coat on Balanced and constructs aim/fissure mats", () => {
     const materials = createSharedTslMaterials(PALETTE, HIGH);
     materials.update(0, PALETTE, BALANCED);
-    expect(materials.bubblePearl.clearcoat).toBe(0);
+    expect(materials.getBubbleTierMaterial(0).clearcoat).toBe(0);
     materials.update(0, PALETTE, HIGH);
-    expect(materials.bubblePearl.clearcoat).toBe(1);
+    expect(materials.getBubbleTierMaterial(0).clearcoat).toBe(1);
 
     expect(materials.aimThread.transparent).toBe(true);
     expect(materials.aimThread.depthWrite).toBe(false);
@@ -459,7 +461,9 @@ describe("createSharedTslMaterials stone, reef and effects", () => {
       expect(mat.emissiveNode).not.toBeNull();
       if (name === "reefCausticsInnerWall") {
         expect(mat.transparent).toBe(true);
-        expect(mat.opacityNode).toBe(materials.cameraRayFadeNode);
+        expect(mat.opacityNode).toBe(
+          materials.getBubbleTierMaterial(0).opacityNode,
+        );
       }
       materials.dispose();
     },

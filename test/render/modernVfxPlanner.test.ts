@@ -23,7 +23,7 @@ import {
   type Scene,
 } from "three";
 import { MeshStandardNodeMaterial } from "three/webgpu";
-import { uniform } from "three/tsl";
+import { vec3 } from "three/tsl";
 import { describe, expect, it, vi } from "vitest";
 import { createArenaLighting } from "../../src/render/modern/arenaLighting.js";
 import {
@@ -78,6 +78,8 @@ function createFakeMaterials(): {
   ghost: { opacity: number; byAgent: boolean };
   /** Materials of characters that bring their own light. */
   lit: Set<Material>;
+  /** The point that Bubbles and walls must not hide. */
+  inView: Vector3;
   materials: SharedTslMaterials;
   isDisposed: () => boolean;
   getUpdateCount: () => number;
@@ -137,14 +139,9 @@ function createFakeMaterials(): {
   }) as never;
   const magmaCaldera = new MeshBasicMaterial({ color: "#FF5A1F" }) as never;
 
-  const uCamPos = uniform(new Vector3(0, 24, 24));
-  const uPipPos = uniform(new Vector3(0, 0.45, 4));
+  const inView = new Vector3();
 
   const materials: SharedTslMaterials = {
-    uCamPos,
-    uPipPos,
-    cameraRayFadeNode: uCamPos.length(),
-    bubblePearl: bubbleTiers[0],
     trappedShell: bubbleTiers[0],
     incubatingShell: bubbleTiers[1],
     getBubbleTierMaterial(remainingBounces) {
@@ -156,7 +153,7 @@ function createFakeMaterials(): {
     reefCausticsFloor: floor,
     reefCausticsWall: wall,
     reefCausticsInnerWall: innerWall,
-    sunlight: uCamPos,
+    sunlight: vec3(1, 1, 1),
     reefSolid,
     reefFlora,
     seabedSand,
@@ -181,9 +178,8 @@ function createFakeMaterials(): {
     magmaCaldera,
     currentFlow: current,
     biolumEmissive: biolum,
-    setCameraRayTargets: (camPos, pipPos) => {
-      uCamPos.value.set(camPos.x, camPos.y, camPos.z);
-      uPipPos.value.set(pipPos.x, pipPos.y, pipPos.z);
+    setCameraRayTargets: (_camera, pip) => {
+      inView.set(pip.x, pip.y, pip.z);
     },
     setAimTint: (tint) => {
       aim.tint = tint;
@@ -246,6 +242,7 @@ function createFakeMaterials(): {
     glow,
     mirror,
     lit,
+    inView,
     aim,
     ghost,
     materials,
@@ -995,7 +992,7 @@ describe("Modern 3D VFX planner and ModernRenderer", () => {
       expect(
         captured.scene?.getObjectByName("sanctuary_brazier_bronze_0"),
       ).toBeInstanceOf(Mesh);
-      expect(fakeMats.materials.uPipPos.value.z).toBeCloseTo(
+      expect(fakeMats.inView.z).toBeCloseTo(
         arenaTileToWorld(bossPlaying.arena.pip.x, bossPlaying.arena.pip.y, 0.45)
           .z,
         4,

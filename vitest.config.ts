@@ -33,7 +33,6 @@ export default defineConfig({
         "src/**/*.test.ts",
         "src/app/main.ts",
         "src/render/modern/webgpu*.ts",
-        "src/render/modern/tsl*.ts",
       ],
       reporter: ["text", "lcov", "cobertura"],
       thresholds: {
