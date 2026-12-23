@@ -1,6 +1,7 @@
 import {
   Box3,
   BoxGeometry,
+  BufferGeometry,
   Mesh,
   MeshStandardMaterial,
   Vector3,
@@ -11,6 +12,7 @@ import {
 import { describe, expect, it, vi } from "vitest";
 import {
   computeVertexNormalsFast,
+  createSoftBody,
   createTentacle,
   createWeldedSphere,
 } from "../../../src/render/cast/castParts.js";
@@ -429,5 +431,49 @@ describe("cast shading helpers", () => {
     tentacle.mesh.geometry.dispose();
     refTentacle.dispose();
     nonIndexed.dispose();
+  });
+
+  it("updates soft-body boundingSphere in place across large deformations", () => {
+    const body = createSoftBody(16, 12);
+    body.reshape((x, y, z, out) => {
+      out.set(x, y, z);
+    });
+    const firstSphere = body.geometry.boundingSphere;
+    expect(firstSphere).not.toBeNull();
+    expect(firstSphere?.center.x).toBeCloseTo(0, 5);
+    expect(firstSphere?.center.y).toBeCloseTo(0, 5);
+    expect(firstSphere?.center.z).toBeCloseTo(0, 5);
+    expect(firstSphere?.radius).toBeCloseTo(1, 5);
+
+    body.reshape((x, y, z, out) => {
+      out.set(x * 3 + 5, y * 2 - 2, z * 4 + 4);
+    });
+    const updatedSphere = body.geometry.boundingSphere;
+    expect(updatedSphere).toBe(firstSphere);
+
+    const refGeo = new BufferGeometry();
+    refGeo.setAttribute("position", body.geometry.getAttribute("position"));
+    refGeo.computeBoundingSphere();
+    const refSphere = refGeo.boundingSphere;
+    expect(refSphere).not.toBeNull();
+    expect(updatedSphere?.center.x).toBeCloseTo(
+      refSphere?.center.x ?? Number.NaN,
+      5,
+    );
+    expect(updatedSphere?.center.y).toBeCloseTo(
+      refSphere?.center.y ?? Number.NaN,
+      5,
+    );
+    expect(updatedSphere?.center.z).toBeCloseTo(
+      refSphere?.center.z ?? Number.NaN,
+      5,
+    );
+    expect(updatedSphere?.radius).toBeCloseTo(
+      refSphere?.radius ?? Number.NaN,
+      5,
+    );
+
+    body.geometry.dispose();
+    refGeo.dispose();
   });
 });

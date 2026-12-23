@@ -4,6 +4,7 @@ import {
   Float32BufferAttribute,
   Group,
   Mesh,
+  Sphere,
   SphereGeometry,
   Vector3,
   type BufferAttribute,
@@ -391,15 +392,45 @@ export function createSoftBody(
   return {
     geometry,
     reshape(place) {
-      each((i, x, y, z) => {
-        place(x, y, z, point);
-        position.setXYZ(i, point.x, point.y, point.z);
-      });
+      const posArr = position.array as Float32Array;
+      let minX = Infinity;
+      let minY = Infinity;
+      let minZ = Infinity;
+      let maxX = -Infinity;
+      let maxY = -Infinity;
+      let maxZ = -Infinity;
+      for (let i = 0; i < position.count; i += 1) {
+        const o = i * 3;
+        place(unit[o] ?? 0, unit[o + 1] ?? 0, unit[o + 2] ?? 0, point);
+        const px = point.x;
+        const py = point.y;
+        const pz = point.z;
+        posArr[o] = px;
+        posArr[o + 1] = py;
+        posArr[o + 2] = pz;
+        if (px < minX) minX = px;
+        if (px > maxX) maxX = px;
+        if (py < minY) minY = py;
+        if (py > maxY) maxY = py;
+        if (pz < minZ) minZ = pz;
+        if (pz > maxZ) maxZ = pz;
+      }
       position.needsUpdate = true;
       computeVertexNormalsFast(geometry);
-      if (geometry.boundingSphere === null) {
-        geometry.computeBoundingSphere();
+      const cx = (minX + maxX) * 0.5;
+      const cy = (minY + maxY) * 0.5;
+      const cz = (minZ + maxZ) * 0.5;
+      let maxRadiusSq = 0;
+      for (let i = 0; i < posArr.length; i += 3) {
+        const dx = (posArr[i] ?? 0) - cx;
+        const dy = (posArr[i + 1] ?? 0) - cy;
+        const dz = (posArr[i + 2] ?? 0) - cz;
+        const rSq = dx * dx + dy * dy + dz * dz;
+        if (rSq > maxRadiusSq) maxRadiusSq = rSq;
       }
+      geometry.boundingSphere ??= new Sphere();
+      geometry.boundingSphere.center.set(cx, cy, cz);
+      geometry.boundingSphere.radius = Math.sqrt(maxRadiusSq);
     },
     paint(paint) {
       each((i, x, y, z) => {
