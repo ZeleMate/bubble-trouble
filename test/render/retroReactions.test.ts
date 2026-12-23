@@ -4,7 +4,10 @@ import {
   DEFAULT_RENDERER_OPTIONS,
   type RenderFrame,
 } from "../../src/render/renderer.js";
-import { planRetroScene } from "../../src/render/retro/animationPlanner.js";
+import {
+  planRetroScene,
+  type RetroScenePlan,
+} from "../../src/render/retro/animationPlanner.js";
 import {
   INITIAL_RETRO_VFX_STATE,
   RETRO_KNOCKOUT_FRAMES,
@@ -12,7 +15,6 @@ import {
   advanceVfxState,
   type RetroVfxState,
 } from "../../src/render/retro/retroEffects.js";
-import type { RetroScenePlan } from "../../src/render/retro/scene/plannedDraws.js";
 import { HUD_DIVIDER_Y } from "../../src/render/retro/layoutPlanner.js";
 import { RetroRenderer } from "../../src/render/retro/retroRenderer.js";
 import { getPanicBadgeBuffer } from "../../src/render/retro/retroVfx.js";

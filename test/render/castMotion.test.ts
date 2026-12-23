@@ -3,16 +3,16 @@ import {
   DEFAULT_RENDERER_OPTIONS,
   type RenderFrame,
 } from "../../src/render/renderer.js";
-import { planRetroScene } from "../../src/render/retro/animationPlanner.js";
+import {
+  planRetroScene,
+  type PlannedEnemyDraw,
+  type PlannedPipDraw,
+} from "../../src/render/retro/animationPlanner.js";
 import {
   INITIAL_RETRO_VFX_STATE,
   advanceVfxState,
   type RetroVfxState,
 } from "../../src/render/retro/retroEffects.js";
-import type {
-  PlannedEnemyDraw,
-  PlannedPipDraw,
-} from "../../src/render/retro/scene/plannedDraws.js";
 import {
   ENEMY_STRIKE_TICKS,
   TURN_STEP_TICKS,

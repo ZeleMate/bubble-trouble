@@ -28,6 +28,9 @@ import { planPip } from "./scene/planPip.js";
 import { createSceneContext, type FrameCounter } from "./scene/sceneContext.js";
 import { SPRITE_DEFINITIONS } from "./spriteManifest.js";
 
+export type * from "./scene/plannedDraws.js";
+export { krakenSpriteId } from "./scene/planKraken.js";
+
 const proceduralFrameCount: FrameCounter = (spriteId) =>
   SPRITE_DEFINITIONS[spriteId].frameCount;
 
