@@ -277,6 +277,11 @@ export class GhostRuns {
     );
   }
 
+  /** The player's fastest clear of a Level. */
+  bestTicksOf(levelId: string): number | null {
+    return this.best.get(levelId)?.ticks ?? null;
+  }
+
   private finish(levelId: string, run: LevelRun): void {
     // Another tab may have saved some since.
     this.best = fasterOf(this.best, readBestRuns(this.storage));

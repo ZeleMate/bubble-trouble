@@ -66,6 +66,7 @@ import {
   audibleShotEvents,
 } from "./levelShot.js";
 import { GhostRuns } from "./ghostRuns.js";
+import { ReachedLevels, deriveLevelBoard } from "./levelBoard.js";
 import { MedalCase } from "./medals.js";
 import { deriveReefRadarSnapshot } from "./reefRadar.js";
 import {
@@ -194,6 +195,7 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
   const calloutWatcher = new CalloutWatcher();
   const medalCase = new MedalCase(env.storage);
   const ghostRuns = new GhostRuns(env.storage);
+  const reachedLevels = new ReachedLevels(env.storage);
 
   let started = false;
   let disposed = false;
@@ -202,6 +204,8 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
   // The Run
   let currentMode: GameMode =
     config.initialMode ?? config.levels?.[0]?.mode ?? "classic";
+  /** Where a new Run starts: the Level that the player picked last. */
+  let startLevelIndex = 0;
   let runCount = 0;
   let activeSeed = baseSeed;
   let prevState = createInitialRunState(levels[currentMode], {
@@ -328,6 +332,20 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
         medals: medalCase.view(currState, isPlayerDriving()),
         levelTime: ghostRuns.timeOf(currState, isPlayerDriving()),
       }),
+    );
+  };
+
+  const syncLevelBoard = (): void => {
+    shell.updateLevelBoard(
+      deriveLevelBoard(
+        levels,
+        {
+          hasReached: (id) => reachedLevels.has(id),
+          medalsOf: (id) => medalCase.heldIn(id),
+          bestTicksOf: (id) => ghostRuns.bestTicksOf(id),
+        },
+        titleScreenVisible ? null : currState.levelId,
+      ),
     );
   };
 
@@ -477,6 +495,7 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
   /** Put a new Run on screen. Its driver has to be started by the caller. */
   const showNewRun = (initialState: RunState): void => {
     setTitleScreenVisible(false);
+    shell.setLevelBoardOpen(false);
     prevState = initialState;
     currState = initialState;
     hitStopRemainingFrames = 0;
@@ -497,6 +516,7 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
       createInitialRunState(levels[currentMode], {
         mode: currentMode,
         seed: activeSeed,
+        startLevelIndex,
       }),
     );
     agent.beginRun(currState);
@@ -504,9 +524,19 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
     syncPresentation();
   };
 
+  /** Start a Run at a Level that the player has got to before. */
+  const startLevel = (mode: GameMode, levelIndex: number): void => {
+    if (levels[mode][levelIndex] !== undefined) {
+      currentMode = mode;
+      startLevelIndex = levelIndex;
+      restartRun();
+    }
+  };
+
   const setMode = (mode: GameMode, nextSeed?: number): void => {
     if (!disposed) {
       currentMode = mode;
+      startLevelIndex = 0;
       restartRun(nextSeed);
     }
   };
@@ -515,7 +545,12 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
   const startFromTitle = (mode: GameMode): void => {
     setTitleScreenVisible(false);
     const untouched = currState.tick === 0;
-    if (untouched && currentMode === mode && !replay.active) {
+    if (
+      untouched &&
+      currentMode === mode &&
+      currState.levelIndex === 0 &&
+      !replay.active
+    ) {
       freshenInput();
     } else {
       setMode(mode, untouched ? activeSeed : undefined);
@@ -529,6 +564,8 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
     paused = !paused;
     clock.reset();
     if (!paused) {
+      // In Retro the toolbar is still there beside the board.
+      shell.setLevelBoardOpen(false);
       // Keys held across the pause stay held (keyup is still tracked while paused);
       // only a push tapped during the pause is dropped.
       keyboard.start(currState);
@@ -569,6 +606,7 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
   const exportReplay = (): ExportedReplayResult => {
     const exported = replay.export({
       levels: levels[currentMode],
+      startLevelIndex,
       mode: currentMode,
       seed: activeSeed,
     });
@@ -589,6 +627,7 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
     resetShots();
     agent.release();
     currentMode = loaded.replay.mode;
+    startLevelIndex = 0;
     showNewRun(loaded.initialState);
     slot.render(stillFrame());
     syncPresentation();
@@ -773,6 +812,11 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
     },
     onChangeReplaySpeed: onGesture(setReplaySpeed),
     onStopReplay: onGesture(stopReplay),
+    onOpenLevelBoard: onGesture(() => {
+      syncLevelBoard();
+      shell.setLevelBoardOpen(true);
+    }),
+    onStartLevel: onGesture(startLevel),
     onTitleStartClassic: onGesture(() => {
       startFromTitle("classic");
     }),
@@ -797,6 +841,14 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
 
   const onHostKeyDown = (event: KeyInputEvent): void => {
     void audioSink.unlock();
+    if (shell.isLevelBoardOpen()) {
+      // The board has the keyboard to itself.
+      if (event.code === "Escape") {
+        event.preventDefault?.();
+        shell.setLevelBoardOpen(false);
+      }
+      return;
+    }
     const command = hostCommandForKey(event, {
       titleScreenVisible,
       shotSkippable: shotPlayer !== null && !paused,
@@ -851,6 +903,7 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
     shell = mountGameShell(kind, config.container, shellCallbacks);
     lastRadarInputs = [];
     shell.setTitleScreenVisible(titleScreenVisible);
+    syncLevelBoard();
     carryOver.reopenDrawers(shell);
     shell.updateSettings(uiSettings);
     syncPresentation();
@@ -886,6 +939,7 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
   );
 
   shell.setTitleScreenVisible(titleScreenVisible);
+  syncLevelBoard();
   shell.updateSettings(uiSettings);
 
   const setRenderer = async (kind: RendererKind): Promise<void> => {
@@ -956,6 +1010,9 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
       shotRecorder.record(currState, polled.intent, stepped);
       medalCase.observe(currState, stepped, isPlayerDriving());
       ghostRuns.observe(currState, stepped, isPlayerDriving());
+      if (isPlayerDriving()) {
+        reachedLevels.add(stepped.state.levelId);
+      }
       callouts.push(
         ...calloutWatcher.observe(currState, stepped.state, stepped.events),
       );
@@ -1090,6 +1147,7 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
         resetShots();
         clock.reset();
         setTitleScreenVisible(true);
+        syncLevelBoard();
       }
     },
     dispose() {

@@ -7,6 +7,7 @@ import type {
   ShellUiSettings,
 } from "./shell/contract.js";
 import { ControlKit, blurFocusedElement } from "./shell/controlKit.js";
+import { LevelBoardView } from "./shell/levelBoardView.js";
 import { HudView } from "./shell/hudView.js";
 import {
   layOutModern,
@@ -96,6 +97,7 @@ export function mountGameShell(
     blurFocusedElement(doc);
   });
 
+  const levelBoard = new LevelBoardView(kit, callbacks);
   const titleScreen = mountTitleScreen(titleMount, {
     variant: kind,
     callbacks: {
@@ -104,8 +106,10 @@ export function mountGameShell(
       onOpenReplay: () => callbacks.onTitleOpenReplay?.(),
       onOpenAgent: () => callbacks.onTitleOpenAgent?.(),
       onOpenSettings: () => callbacks.onTitleOpenSettings?.(),
+      onOpenLevels: () => callbacks.onOpenLevelBoard?.(),
     },
   });
+  titleMount.append(levelBoard.root);
 
   return {
     root,
@@ -146,6 +150,14 @@ export function mountGameShell(
       replay.drawer.setOpen(open);
     },
     isReplayOpen: () => replay.drawer.open,
+    updateLevelBoard: (board) => {
+      levelBoard.update(board);
+      titleScreen.setMedalCount(board.medalsWon, board.medalsTotal);
+    },
+    setLevelBoardOpen: (open) => {
+      levelBoard.setOpen(open);
+    },
+    isLevelBoardOpen: () => levelBoard.open,
     setTitleScreenVisible: (visible) => {
       titleScreen.setVisible(visible);
       root.classList.toggle(`${kind}-shell--title-open`, visible);
