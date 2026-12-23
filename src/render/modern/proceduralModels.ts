@@ -402,7 +402,9 @@ export function createModernCastMaterialFactory(
             ? { emissive: "#38d8ff", emissiveIntensity: 0.18 }
             : {}),
     });
-    mat.userData.krakenHide = modelId === "abyssal_kraken" && !isTranslucent;
+    mat.userData.krakenHide =
+      (modelId === "abyssal_kraken" || modelId === "kraken_tentacle") &&
+      !isTranslucent;
     return mat;
   };
 }

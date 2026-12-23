@@ -1244,6 +1244,8 @@ export function createSharedTslMaterials(
   const krakenOutline = smoothstep(0.22, 0.85, facing.oneMinus())
     .mul(normalWorld.y.mul(0.35).add(0.65))
     .mul(vec3(0.8, 0.44, 0.98));
+  // One node for every hide, so that they all share a shader.
+  const krakenHideLight = materialEmissive.add(krakenOutline);
   krakenVolcanicMantle.colorNode = clamp(vCol, vec3(0.0), vec3(1.0));
   krakenVolcanicMantle.emissiveNode = max(
     vCol.sub(vec3(0.75, 0.6, 0.55)),
@@ -1380,7 +1382,7 @@ export function createSharedTslMaterials(
         emissiveIntensity: source.emissiveIntensity,
       });
       hide.name = "KrakenHideMaterial";
-      hide.emissiveNode = materialEmissive.add(krakenOutline);
+      hide.emissiveNode = krakenHideLight;
       return hide;
     },
     setKrakenHeat(heat) {

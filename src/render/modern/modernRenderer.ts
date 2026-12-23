@@ -199,6 +199,10 @@ const MAX_TELEGRAPH_INSTANCES = 195;
 const MAX_EXPLOSION_INSTANCES = ARENA_WIDTH * ARENA_HEIGHT * PUFFS_PER_TILE * 2;
 /** Enough for air from every tile of the Arena on top of everything else. */
 const MAX_PARTICLE_INSTANCES = 448 + ARENA_WIDTH * ARENA_HEIGHT * AIR_PER_TILE;
+/** Times the size that the crystal shield is modelled in. */
+const BOSS_SHIELD_SIZE = 1.06;
+/** Too small to see, but drawn all the same. */
+const REHEARSAL_SIZE = 0.0001;
 const MAX_TOY_INSTANCES = 192;
 const PARTICLE_SHAPES = ["bead", "ember", "star", "shard"] as const;
 const SOOT = "#080A12";
@@ -326,6 +330,13 @@ interface PipRigRefs {
   readonly clonedMaterials: readonly Material[];
   appliedBronze: boolean | null;
   readonly mixer: ModelAnimationController | null;
+}
+
+/** Draw it even where the camera doesn't look, so that its shaders are built. */
+function neverCull(root: Object3D): void {
+  root.traverse((obj) => {
+    obj.frustumCulled = false;
+  });
 }
 
 interface BossRigRefs {
@@ -3248,6 +3259,10 @@ export class ModernRenderer implements Renderer {
     const tex = this.proceduralTextures;
     const isHigh = preset.quality === "high";
 
+    // A new Kraken shows its shield and a tentacle for one frame, too small to see. Their
+    // shaders are ready then, and the first hit and the first slam don't stutter.
+    const rehearse = plan.boss !== null && this.bossInstance === null;
+
     if (plan.boss === null) {
       if (this.bossInstance !== null) {
         this.bossInstance.root.visible = false;
@@ -3279,8 +3294,8 @@ export class ModernRenderer implements Renderer {
         };
         const shieldModel = createKrakenShieldModel(shieldFactory);
         shieldModel.root.position.y = 1.2;
-        shieldModel.root.scale.setScalar(1.06);
         shieldModel.root.visible = false;
+        neverCull(shieldModel.root);
         inst.root.add(shieldModel.root);
         this.bossShieldModel = shieldModel;
         this.scene.add(inst.root);
@@ -3296,8 +3311,8 @@ export class ModernRenderer implements Renderer {
             ? this.materials.krakenVolcanicMantle.clone()
             : null;
         const detachedBossMats = new Set<Material>();
-        const hides = new Map<Material, MeshStandardNodeMaterial>();
         const worn = new Set<Material>();
+        this.wearKrakenHide(inst.root);
         inst.root.traverse((obj) => {
           if (!(obj instanceof Mesh)) {
             return;
@@ -3315,21 +3330,11 @@ export class ModernRenderer implements Renderer {
             worn.add(krakenMantleClone);
             return;
           }
-          const plain: unknown = obj.material;
           if (
-            plain instanceof MeshStandardMaterial &&
-            plain.userData.krakenHide === true &&
-            this.materials !== null
+            obj.material instanceof MeshStandardNodeMaterial &&
+            obj.userData.volcanicMap === true
           ) {
-            const hide =
-              hides.get(plain) ?? this.materials.createKrakenHide(plain);
-            hides.set(plain, hide);
-            detachedBossMats.add(plain);
-            obj.material = hide;
-            if (obj.userData.volcanicMap === true) {
-              volcanicSet.add(hide);
-            }
-            return;
+            volcanicSet.add(obj.material);
           }
           if (obj.material instanceof MeshStandardMaterial) {
             if (obj.userData.volcanicMap === true) {
@@ -3477,7 +3482,10 @@ export class ModernRenderer implements Renderer {
             b.hurtFlash || plan.tentacles.length > 0;
         }
         if (this.bossShieldModel !== null) {
-          this.bossShieldModel.root.visible = b.shielded;
+          this.bossShieldModel.root.visible = b.shielded || rehearse;
+          this.bossShieldModel.root.scale.setScalar(
+            b.shielded ? BOSS_SHIELD_SIZE : REHEARSAL_SIZE,
+          );
           if (b.shielded) {
             this.bossShieldModel.pose({
               heading: 0,
@@ -3490,10 +3498,16 @@ export class ModernRenderer implements Renderer {
     }
 
     while (
-      this.tentaclePool.length < plan.tentacles.length &&
+      this.tentaclePool.length <
+        Math.max(plan.tentacles.length, rehearse ? 1 : 0) &&
       this.scene !== null
     ) {
       const inst = this.modelRegistry.createInstance("kraken_tentacle");
+      // The same skin as the arms, and so the same shader: no stutter at the first slam.
+      this.wearKrakenHide(inst.root);
+      if (rehearse) {
+        neverCull(inst.root);
+      }
       this.scene.add(inst.root);
       this.tentaclePool.push(inst);
     }
@@ -3502,7 +3516,11 @@ export class ModernRenderer implements Renderer {
       const spec = plan.tentacles[i];
       if (inst === undefined) continue;
       if (spec === undefined) {
-        inst.root.visible = false;
+        inst.root.visible = rehearse;
+        if (rehearse) {
+          inst.root.position.set(0, 1, 0);
+          inst.root.scale.setScalar(REHEARSAL_SIZE);
+        }
         continue;
       }
       inst.root.visible = true;
@@ -3523,6 +3541,31 @@ export class ModernRenderer implements Renderer {
       if (inst.subGroups.telegraph !== null) {
         inst.subGroups.telegraph.visible = spec.status === "telegraphing";
       }
+    }
+  }
+
+  /** Give the dark parts of the Kraken an outline that stands clear of the dark stone. */
+  private wearKrakenHide(root: Object3D): void {
+    const { materials } = this;
+    if (materials === null) {
+      return;
+    }
+    const hides = new Map<Material, MeshStandardNodeMaterial>();
+    root.traverse((obj) => {
+      const plain: unknown = obj instanceof Mesh ? obj.material : null;
+      if (
+        obj instanceof Mesh &&
+        obj.userData.krakenMantle !== true &&
+        plain instanceof MeshStandardMaterial &&
+        plain.userData.krakenHide === true
+      ) {
+        const hide = hides.get(plain) ?? materials.createKrakenHide(plain);
+        hides.set(plain, hide);
+        obj.material = hide;
+      }
+    });
+    for (const plain of hides.keys()) {
+      plain.dispose();
     }
   }
 
