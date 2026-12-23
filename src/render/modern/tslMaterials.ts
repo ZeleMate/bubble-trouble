@@ -60,7 +60,7 @@ import {
   BUBBLE_PEARLS,
   MODERN_ENTITY_COLORS,
   PEARL_GLOW,
-  PEARL_VEILS,
+  pearlVeils,
   type ModernThemePalette,
   type QualityPresetConfig,
 } from "./palette3d.js";
@@ -387,7 +387,7 @@ export function createSharedTslMaterials(
   const normalStepX = dFdx(normalView);
   const normalStepY = dFdy(normalView);
   const stepPlane = cross(normalStepX, normalStepY);
-  const stepArea = max(dot(stepPlane, stepPlane), 1e-12);
+  const stepArea = max(dot(stepPlane, stepPlane), 1e-20);
   const sideways = positionViewDirection.sub(
     normalView.mul(dot(normalView, positionViewDirection)),
   );
@@ -423,17 +423,14 @@ export function createSharedTslMaterials(
       .add(0.5);
   };
   const deepVeil = veil(0.75, 0);
-  const opal = mix(
-    mix(vec3(...PEARL_VEILS.aqua), vec3(...PEARL_VEILS.rose), deepVeil),
-    mix(vec3(...PEARL_VEILS.lavender), vec3(...PEARL_VEILS.peach), deepVeil),
-    veil(0.4, 2.1),
-  );
+  const shallowVeil = veil(0.4, 2.1);
   // Sunlight that enters on one side gathers on the other.
   const gathered = pow(
     clamp(dot(normalWorld, uSunDirection).negate().mul(0.75).add(0.5), 0, 1),
     2,
   ).mul(smoothstep(0.1, 0.6, facing));
 
+  const tintNode = ({ r, g, b }: Color): Node<"vec3"> => vec3(r, g, b);
   const buildPearlMat = (
     pearl: (typeof BUBBLE_PEARLS)[keyof typeof BUBBLE_PEARLS],
     filmStrength: number,
@@ -453,6 +450,12 @@ export function createSharedTslMaterials(
       .mul(milk.mul(0.2).add(0.88))
       .mul(film.mul(filmStrength).add(1));
     const rimColor = vec3(rim.r, rim.g, rim.b);
+    const veils = pearlVeils(pearl.core);
+    const opal = mix(
+      mix(tintNode(veils.aqua), tintNode(veils.rose), deepVeil),
+      mix(tintNode(veils.lavender), tintNode(veils.peach), deepVeil),
+      shallowVeil,
+    );
     const inside = nacre.mul(mix(vec3(1, 1, 1), opal, pearl.veil));
     const surface = mix(inside, rimColor, pearlRim);
     mat.colorNode = surface;
@@ -460,7 +463,7 @@ export function createSharedTslMaterials(
     mat.emissiveNode = surface
       .mul(PEARL_GLOW)
       .add(film.mul(0.5).add(0.5).mul(pearlRim.mul(filmStrength)))
-      .add(inside.mul(vec3(1.1, 0.95, 0.8)).mul(gathered.mul(0.4)))
+      .add(inside.mul(uSunRadiance).mul(gathered.mul(0.09)))
       .add(uCanopyColor.mul(windowReflection.mul(0.4)));
     mat.opacityNode = cameraRayFadeNode;
     return mat;
