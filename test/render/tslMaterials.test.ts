@@ -74,6 +74,7 @@ const FUNCTIONS: Readonly<Record<string, (...args: number[]) => number>> = {
   negate: (a = NaN) => -a,
   pow: (a = NaN, b = NaN) => Math.pow(a, b),
   max: (a = NaN, b = NaN) => Math.max(a, b),
+  min: (a = NaN, b = NaN) => Math.min(a, b),
   clamp: (a = NaN, lo = NaN, hi = NaN) => clamp(a, lo, hi),
   mix: (a = NaN, b = NaN, t = NaN) => a * (1 - t) + b * t,
   smoothstep: (lo = NaN, hi = NaN, x = NaN) => {
@@ -409,9 +410,29 @@ describe("createSharedTslMaterials stone, reef and effects", () => {
     materials.setRipples(water.fill(220));
     expect(glintAt(0)).toBeGreaterThan(0.05);
     // What stands on the floor stays clean.
-    expect(glintAt(0.5)).toBe(0);
+    expect(glintAt(0.1)).toBe(0);
     materials.setRipples(water.fill(40));
     expect(glintAt(0)).toBe(0);
+    materials.dispose();
+  });
+
+  it("gathers sunlight under a crest and never takes away more than there is", () => {
+    const materials = createSharedTslMaterials(PALETTE, HIGH);
+    materials.setSunlight(new Color(1, 1, 1), 1, new Vector3(0, 1, 0));
+    const sunAt = (ripple: number): number => {
+      materials.setRipples(
+        new Uint8Array(RIPPLE_COLS * RIPPLE_ROWS * 4).fill(ripple),
+      );
+      const sun = evaluate(
+        materials.sunlight,
+        new Map<unknown, Value>([[positionWorld, [2, 0, 1]]]),
+      );
+      return typeof sun === "number" ? sun : Math.min(...sun);
+    };
+    const flat = sunAt(128);
+    expect(sunAt(200)).toBeGreaterThan(flat);
+    expect(sunAt(60)).toBeLessThan(flat);
+    expect(sunAt(0)).toBeGreaterThan(flat * 0.4);
     materials.dispose();
   });
 

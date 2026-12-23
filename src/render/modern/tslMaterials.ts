@@ -245,8 +245,10 @@ function applyPearlMode(
 
 /** How far ripples bend the net of sunlight, in tiles. */
 const RIPPLE_BEND = 0.8;
-/** How much brighter or darker the light under a ripple gets. */
+/** How much brighter the light under a crest gets. */
 const RIPPLE_LIGHT = 1.5;
+/** How much darker it gets under a hollow. Far below 1, or the light would turn negative. */
+const RIPPLE_SHADE = 0.4;
 /** How brightly a crest glints on the dark stone of the Arena. */
 const RIPPLE_GLINT = 0.5;
 
@@ -310,7 +312,7 @@ export function createSharedTslMaterials(
     smoothstep(6.7, 5.4, abs(positionWorld.z)),
   );
   // Only on the floor: on Pip and the Bubbles the hollow they make would look like dirt.
-  const onFloor = smoothstep(0.04, 0.3, positionWorld.y).oneMinus();
+  const onFloor = smoothstep(0.02, 0.1, positionWorld.y).oneMinus();
   const ripple = texture(
     rippleMap,
     calmWaterPlane.div(vec2(ARENA_WIDTH, ARENA_HEIGHT)).add(0.5),
@@ -368,7 +370,8 @@ export function createSharedTslMaterials(
     .mul(uCausticTint)
     .sub(1)
     .mul(netStrength)
-    .add(ripple.z.mul(RIPPLE_LIGHT))
+    .add(ripple.z.max(0).mul(RIPPLE_LIGHT))
+    .add(ripple.z.min(0).mul(RIPPLE_SHADE))
     .add(1)
     .mul(uSunRadiance);
 

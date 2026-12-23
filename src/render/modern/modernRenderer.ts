@@ -1161,6 +1161,11 @@ export class ModernRenderer implements Renderer {
       dtSec,
       this.options,
     );
+    const { levelId, tick } = frame.currState;
+    if (levelId !== this.vfxState.levelId || tick < this.vfxState.lastTick) {
+      // A new Level, or a jump back in time: the old waves never happened here.
+      this.calmWater();
+    }
     this.vfxState = advanceModernVfxState(
       this.vfxState,
       frame,
@@ -1234,14 +1239,21 @@ export class ModernRenderer implements Renderer {
     events: RenderFrame["events"],
     dtSec: number,
   ): void {
-    const hasChanged = plan.suppressMotion
-      ? this.ripples.reset()
-      : this.ripples.advance(
-          planRippleMovers(plan),
-          planRippleSplashes(events),
-          dtSec,
-        );
-    if (hasChanged) {
+    if (plan.suppressMotion) {
+      this.calmWater();
+    } else if (
+      this.ripples.advance(
+        planRippleMovers(plan),
+        planRippleSplashes(events),
+        dtSec,
+      )
+    ) {
+      this.materials?.setRipples(this.ripples.texels);
+    }
+  }
+
+  private calmWater(): void {
+    if (this.ripples.reset()) {
       this.materials?.setRipples(this.ripples.texels);
     }
   }
@@ -3927,6 +3939,7 @@ export class ModernRenderer implements Renderer {
   }
 
   private teardownSceneObjectsOnly(): void {
+    this.ripples.reset();
     for (const entry of this.bubblePool.values()) {
       this.disposePoolEntry(entry);
     }

@@ -1194,6 +1194,30 @@ describe("Modern 3D VFX planner and ModernRenderer", () => {
       expect(fakeMats.ripples.count).toBe(stirred + 2);
       renderer.setOptions(DEFAULT_RENDERER_OPTIONS);
 
+      // Waves don't follow the player into another Level or back in time.
+      const hit: SimEvent = {
+        type: "bubbleStopped",
+        tick: classicBase.tick,
+        entityId: 7,
+        x: 5,
+        y: 5,
+      } as unknown as SimEvent;
+      const show = (state: RunState, events: readonly SimEvent[]): void => {
+        renderer.render({
+          prevState: state,
+          currState: state,
+          alpha: 0,
+          events,
+        });
+      };
+      show(classicBase, [hit]);
+      expect(fakeMats.ripples.count).toBe(stirred + 3);
+      const earlier = { ...classicBase, tick: classicBase.tick - 1 };
+      show(earlier, []);
+      expect(fakeMats.ripples.count).toBe(stirred + 4);
+      show(earlier, []);
+      expect(fakeMats.ripples.count).toBe(stirred + 4);
+
       // Remount cleans up previous backend before mounting new one
       await renderer.mount(container);
       expect(fakeBackend.calls.dispose).toBe(1);
