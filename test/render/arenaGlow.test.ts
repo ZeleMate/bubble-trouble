@@ -134,17 +134,6 @@ describe("ArenaGlow on what stands in the light", () => {
     expect(glow.paint([])).toBe(true);
   });
 
-  it("keeps the light of Bounce Bubbles off clear Bubbles", () => {
-    const glow = new ArenaGlow();
-    const alphas = (): number =>
-      Math.max(...glow.texels.filter((_, i) => i % 4 === 3));
-    glow.paint([{ ...LAMP, stoneOnly: true }]);
-    expect(lightAt(glow, 0.1, 0.1)[0]).toBeGreaterThan(0);
-    expect(alphas()).toBe(0);
-    glow.paint([LAMP]);
-    expect(alphas()).toBeGreaterThan(0);
-  });
-
   it.each(Object.values(MODERN_THEME_PALETTES))(
     "keeps clear Bubbles 3:1 brighter than the lit floor of $theme",
     ({ floorPrimary, floorAlt }) => {
@@ -159,8 +148,32 @@ describe("ArenaGlow on what stands in the light", () => {
       const floor = Math.max(brightness(floorPrimary), brightness(floorAlt));
       const lit = [bubble("dynamite_std", 1)];
       const cluster = [0, 1, 2].map((x) => ({ ...bubble("jewel"), x }));
-      for (const bubbles of [...lights, lit, cluster]) {
-        glow.paint(planGlowSources(planOf({ bubbles })));
+      // As many lights of one colour as it takes to reach the limit.
+      const floods = [
+        "jewel",
+        "jellyBody",
+        "pearlGold",
+        "freezeCyan",
+        "invisViolet",
+        "krakenGlow",
+        "blastLight",
+      ] as const;
+      const scenes = [
+        ...[...lights, lit, cluster].map((bubbles) =>
+          planGlowSources(planOf({ bubbles })),
+        ),
+        ...floods.map((name) => [
+          {
+            x: 1,
+            z: 2,
+            color: MODERN_ENTITY_COLORS[name],
+            strength: 50,
+            reach: 5,
+          },
+        ]),
+      ];
+      for (const sources of scenes) {
+        glow.paint(sources);
         // The next tile, where another Bubble can stand.
         const [r, g, b] = lightAt(glow, 1.1, 3.1).map((byte) => byte / 255) as [
           number,
@@ -171,7 +184,7 @@ describe("ArenaGlow on what stands in the light", () => {
         const light = luminance(r, g, b) * (stone + BOUNCE_ALBEDO);
         const contrast =
           (brightness(BUBBLE_PEARLS[0].core) + 0.05) / (stone + light + 0.05);
-        expect(contrast, bubbles[0]?.modelId).toBeGreaterThanOrEqual(3);
+        expect(contrast, sources[0]?.color).toBeGreaterThanOrEqual(3);
       }
     },
   );

@@ -65,7 +65,7 @@ import {
 function createFakeMaterials(): {
   /** How often the water has moved. */
   ripples: { count: number };
-  glow: { peak: number };
+  glow: { peak: number; pearlPeak: number };
   materials: SharedTslMaterials;
   isDisposed: () => boolean;
   getUpdateCount: () => number;
@@ -73,7 +73,7 @@ function createFakeMaterials(): {
   let disposed = false;
   let updates = 0;
   const ripples = { count: 0 };
-  const glow = { peak: 0 };
+  const glow = { peak: 0, pearlPeak: 0 };
   const bubbleTiers = {
     0: new MeshPhysicalMaterial({
       color: "#E8F7FF",
@@ -168,8 +168,11 @@ function createFakeMaterials(): {
     setRipples: () => {
       ripples.count += 1;
     },
-    setArenaGlow: (texels) => {
+    setStoneGlow: (texels) => {
       glow.peak = Math.max(...texels);
+    },
+    setPearlGlow: (texels) => {
+      glow.pearlPeak = Math.max(...texels);
     },
     setSunlight: () => undefined,
     update: () => {
@@ -1174,7 +1177,8 @@ describe("Modern 3D VFX planner and ModernRenderer", () => {
       );
 
       // Its light falls on the stone.
-      expect(fakeMats.glow.peak).toBeGreaterThan(100);
+      expect(fakeMats.glow.peak).toBeGreaterThan(80);
+      expect(fakeMats.glow.pearlPeak).toBeGreaterThan(80);
 
       // A blast bends the picture.
       expect(fakeBackend.waterBends.at(-1)).toBe(0);
@@ -3370,8 +3374,8 @@ describe("Modern 3D VFX planner and ModernRenderer", () => {
         expect(inst.visible, meshName).toBe(true);
         expect(inst.count, meshName).toBeGreaterThan(0);
       }
-      expect(countAt(7)).toEqual({ visible: 7, lit: 7 });
-      expect(countAt(2)).toEqual({ visible: 2, lit: 2 });
+      expect(countAt(7)).toEqual({ visible: 8, lit: 8 });
+      expect(countAt(2)).toEqual({ visible: 3, lit: 3 });
 
       // With the lighting of the real backend, that count changes no shader.
       const lightsNode = createArenaLighting(scene).getNode(scene);

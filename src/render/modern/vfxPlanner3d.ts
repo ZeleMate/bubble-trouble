@@ -2663,7 +2663,18 @@ function planDynamicLights3d(
   maxLights: number,
 ): PlannedDynamicLight3d[] {
   const palette = getModernThemePalette(theme);
-  const candidates: PlannedDynamicLight3d[] = [];
+  const candidates: PlannedDynamicLight3d[] = [
+    // Always on, so the Arena doesn't dim when a fuse starts to burn.
+    {
+      x: 0,
+      y: 3.5,
+      z: 0,
+      color: palette.causticTint,
+      intensity: 1.2,
+      distance: 14,
+      priority: 1000,
+    },
+  ];
 
   if (explosions.length > 0) {
     const core = explosions.find((e) => e.isCore) ?? explosions[0];
@@ -2706,18 +2717,6 @@ function planDynamicLights3d(
         priority: 80 + b.fuseUrgency * 10,
       });
     }
-  }
-
-  if (candidates.length === 0) {
-    candidates.push({
-      x: 0,
-      y: 3.5,
-      z: 0,
-      color: palette.causticTint,
-      intensity: 1.2,
-      distance: 14,
-      priority: 10,
-    });
   }
 
   candidates.sort((a, b) => b.priority - a.priority);

@@ -140,8 +140,10 @@ export interface SharedTslMaterials {
   setReefPulses(pulses: readonly PlannedReefPulse[]): void;
   /** Show a new state of the water over the Arena, as `RippleField` paints it. */
   setRipples(texels: Uint8Array): void;
-  /** Show new coloured light in the Arena, as `ArenaGlow` paints it. */
-  setArenaGlow(texels: Uint8Array): void;
+  /** Show new coloured light on the stone, as `ArenaGlow` paints it. */
+  setStoneGlow(texels: Uint8Array): void;
+  /** Show new coloured light on clear Bubbles, as `ArenaGlow` paints it. */
+  setPearlGlow(texels: Uint8Array): void;
   /** `direction` points from the scene to the sun. */
   setSunlight(color: Color, intensity: number, direction: Vector3): void;
   update(
@@ -344,15 +346,26 @@ export function createSharedTslMaterials(
     .mul(insideArena)
     .mul(onFloor);
   // Light that glowing things cast on the stone around them.
-  const glowMap = createArenaTexture("arena-glow", GLOW_COLS, GLOW_ROWS, 0);
-  const arenaGlow = texture(
-    glowMap,
+  const stoneGlowMap = createArenaTexture(
+    "stone-glow",
+    GLOW_COLS,
+    GLOW_ROWS,
+    0,
+  );
+  const stoneGlow = texture(
+    stoneGlowMap,
     positionWorld.xz.div(vec2(ARENA_WIDTH, ARENA_HEIGHT)).add(0.5),
   );
   // A pearl is too bright for more light to show, so what it catches colours it, on the side
   // that faces the light: there the surface looks further out.
+  const pearlGlowMap = createArenaTexture(
+    "pearl-glow",
+    GLOW_COLS,
+    GLOW_ROWS,
+    0,
+  );
   const caughtLight = texture(
-    glowMap,
+    pearlGlowMap,
     positionWorld.xz
       .add(normalWorld.xz.mul(0.35))
       .div(vec2(ARENA_WIDTH, ARENA_HEIGHT))
@@ -362,7 +375,7 @@ export function createSharedTslMaterials(
   const caughtHue = mix(
     vec3(1, 1, 1),
     caughtLight.rgb.div(caughtPeak.max(0.001)),
-    smoothstep(0, 0.25, caughtLight.a).mul(PEARL_BOUNCE),
+    smoothstep(0, 0.25, caughtPeak).mul(PEARL_BOUNCE),
   );
   const brightness = (color: Node<"vec3">): Node<"float"> =>
     dot(color, vec3(...LUMINANCE_WEIGHTS));
@@ -374,9 +387,9 @@ export function createSharedTslMaterials(
   const glowReach = smoothstep(0, 0.9, positionWorld.y)
     .oneMinus()
     .mul(insideArena);
-  const bounceLight = arenaGlow.rgb.mul(glowReach);
+  const bounceLight = stoneGlow.rgb.mul(glowReach);
   // It takes the place of the stone's own colour, since the two would add up to grey.
-  const stoneShare = max(max(arenaGlow.r, arenaGlow.g), arenaGlow.b)
+  const stoneShare = max(max(stoneGlow.r, stoneGlow.g), stoneGlow.b)
     .mul(glowReach)
     .mul(STONE_YIELD)
     .oneMinus();
@@ -628,7 +641,8 @@ export function createSharedTslMaterials(
       metalness: 0,
     });
     mat.name = name;
-    mat.colorNode = materialColor.mul(stoneShare);
+    // Without alpha, or the walls would turn see-through.
+    mat.colorNode = materialColor.rgb.mul(stoneShare);
     // Mostly the light of the water itself: a pure tint would turn teal stone to mud.
     mat.emissiveNode = pulseLight
       .mul(vec3(0.02, 0.17, 0.2))
@@ -1287,9 +1301,13 @@ export function createSharedTslMaterials(
       rippleMap.image.data.set(texels);
       rippleMap.needsUpdate = true;
     },
-    setArenaGlow(texels) {
-      glowMap.image.data.set(texels);
-      glowMap.needsUpdate = true;
+    setStoneGlow(texels) {
+      stoneGlowMap.image.data.set(texels);
+      stoneGlowMap.needsUpdate = true;
+    },
+    setPearlGlow(texels) {
+      pearlGlowMap.image.data.set(texels);
+      pearlGlowMap.needsUpdate = true;
     },
     setSunlight(color, intensity, direction) {
       uSunRadiance.value.copy(color).multiplyScalar(intensity);
@@ -1337,7 +1355,8 @@ export function createSharedTslMaterials(
       planktonGlow.dispose();
       fireball.dispose();
       rippleMap.dispose();
-      glowMap.dispose();
+      stoneGlowMap.dispose();
+      pearlGlowMap.dispose();
       airBead.dispose();
       toyGlow.dispose();
       snellsWindowCanopy.dispose();

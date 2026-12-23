@@ -9,6 +9,7 @@ import {
 import {
   instanceIndex,
   diffuseColor,
+  materialColor,
   normalGeometry,
   normalView,
   normalWorld,
@@ -473,12 +474,35 @@ describe("createSharedTslMaterials stone, reef and effects", () => {
         ]),
       );
     expect(lightAt([2, 0, 1])).toEqual([0, 0, 0]);
-    materials.setArenaGlow(greenGlow());
+    materials.setStoneGlow(greenGlow());
     const [r = NaN, g = NaN, b = NaN] = lightAt([2, 0, 1]) as readonly number[];
     expect(g).toBeGreaterThan(0.1);
     expect([r, b]).toEqual([0, 0]);
     expect(lightAt([2, 1, 1])).toEqual([0, 0, 0]);
     materials.dispose();
+  });
+
+  it("keeps walls solid where light falls on them", () => {
+    const textures = createProceduralPbrTextureSet(8);
+    const materials = createSharedTslMaterials(PALETTE, HIGH, textures);
+    materials.setStoneGlow(greenGlow());
+    for (const wall of [
+      materials.reefCausticsWall,
+      materials.reefCausticsInnerWall,
+    ]) {
+      const color = evaluate(
+        wall.colorNode,
+        new Map<unknown, Value>([
+          [positionWorld, [2, 0, 1]],
+          [materialColor, [1, 1, 1, 1]],
+        ]),
+      );
+      // No alpha, and less of the stone's own colour.
+      expect(color).toHaveLength(3);
+      expect(Math.max(...(color as readonly number[]))).toBeLessThan(0.5);
+    }
+    materials.dispose();
+    textures.dispose();
   });
 
   it("colours clear Bubbles near a light, but never Bounce Bubbles", () => {
@@ -497,7 +521,7 @@ describe("createSharedTslMaterials stone, reef and effects", () => {
         ]),
       );
     const before = [0, 1, 2, 3].map(colorOf);
-    materials.setArenaGlow(greenGlow());
+    materials.setPearlGlow(greenGlow());
     const after = [0, 1, 2, 3].map(colorOf);
     expect(after.slice(1)).toEqual(before.slice(1));
     const [clear, lit] = [before[0], after[0]].map(

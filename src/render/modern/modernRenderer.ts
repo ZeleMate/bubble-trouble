@@ -432,7 +432,8 @@ export class ModernRenderer implements Renderer {
   private calderaUnderLight: PointLight | null = null;
   private appliedCalderaHigh: boolean | null = null;
   private readonly ripples = new RippleField();
-  private readonly arenaGlow = new ArenaGlow();
+  private readonly stoneGlow = new ArenaGlow();
+  private readonly pearlGlow = new ArenaGlow();
   private explosionInstanced: InstancedMesh | null = null;
   private puffState: InstancedBufferAttribute | null = null;
   private particleInstanced: Readonly<
@@ -1197,9 +1198,7 @@ export class ModernRenderer implements Renderer {
     );
     this.materials?.setReefPulses(plan.reefPulses);
     this.stirWater(plan, frame.events, dtSec);
-    if (this.arenaGlow.paint(planGlowSources(plan))) {
-      this.materials?.setArenaGlow(this.arenaGlow.texels);
-    }
+    this.spreadLight(plan);
     const braziers = planSanctuaryBraziers(
       palette,
       plan.bonusMultiplier,
@@ -1254,6 +1253,16 @@ export class ModernRenderer implements Renderer {
       )
     ) {
       this.materials?.setRipples(this.ripples.texels);
+    }
+  }
+
+  private spreadLight(plan: ModernScenePlan): void {
+    const sources = planGlowSources(plan);
+    if (this.stoneGlow.paint(sources)) {
+      this.materials?.setStoneGlow(this.stoneGlow.texels);
+    }
+    if (this.pearlGlow.paint(sources.filter((s) => s.stoneOnly !== true))) {
+      this.materials?.setPearlGlow(this.pearlGlow.texels);
     }
   }
 
@@ -3945,7 +3954,8 @@ export class ModernRenderer implements Renderer {
 
   private teardownSceneObjectsOnly(): void {
     this.ripples.reset();
-    this.arenaGlow.forget();
+    this.stoneGlow.forget();
+    this.pearlGlow.forget();
     for (const entry of this.bubblePool.values()) {
       this.disposePoolEntry(entry);
     }

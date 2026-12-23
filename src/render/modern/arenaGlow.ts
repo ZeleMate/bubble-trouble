@@ -142,8 +142,7 @@ function sameLight(
         a.z === b.z &&
         a.color === b.color &&
         a.strength === b.strength &&
-        a.reach === b.reach &&
-        a.stoneOnly === b.stoneOnly
+        a.reach === b.reach
       );
     })
   );
@@ -151,7 +150,7 @@ function sameLight(
 
 /** A small picture of the coloured light in the Arena, seen from above. */
 export class ArenaGlow {
-  /** One texel per cell, rows along z. Alpha is how much of the light colours clear Bubbles. */
+  /** RGBA, one texel per cell, rows along z. Alpha is not used. */
   readonly texels = new Uint8Array(GLOW_COLS * GLOW_ROWS * 4);
   private readonly light = new Float32Array(GLOW_COLS * GLOW_ROWS * 4);
 
@@ -177,7 +176,7 @@ export class ArenaGlow {
       // All channels by the same factor, or a bright light would lose its colour.
       const share =
         peak === 0 ? 0 : (BRIGHTEST * (1 - Math.exp(-peak / BRIGHTEST))) / peak;
-      for (let channel = i; channel < i + 4; channel += 1) {
+      for (let channel = i; channel < i + 3; channel += 1) {
         texels[channel] = Math.round(255 * share * (light[channel] ?? 0));
       }
     }
@@ -194,7 +193,6 @@ export class ArenaGlow {
     const { x, z, color, strength, reach } = source;
     const { light } = this;
     const { r, g, b } = linearColor(color);
-    const caught = source.stoneOnly === true ? 0 : Math.max(r, g, b);
     const col = (x + ARENA_WIDTH / 2) * CELLS_PER_TILE - 0.5;
     const row = (z + ARENA_HEIGHT / 2) * CELLS_PER_TILE - 0.5;
     const cells = reach * CELLS_PER_TILE;
@@ -211,7 +209,6 @@ export class ArenaGlow {
         light[i] = (light[i] ?? 0) + r * share;
         light[i + 1] = (light[i + 1] ?? 0) + g * share;
         light[i + 2] = (light[i + 2] ?? 0) + b * share;
-        light[i + 3] = (light[i + 3] ?? 0) + caught * share;
       }
     }
   }
