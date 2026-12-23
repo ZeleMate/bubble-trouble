@@ -293,15 +293,6 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
     retroScaling: uiSettings.scaling,
   });
 
-  /** The current state as a picture without motion. */
-  const stillFrame = (): RenderFrame => ({
-    prevState,
-    currState,
-    alpha: 0,
-    events: [],
-    simSpeedMultiplier: replay.speedMultiplier,
-  });
-
   /** The ghost to race, for a picture between the last two Ticks. */
   const ghostCue = (alpha: number): { ghost?: GhostPip } => {
     const ghost =
@@ -310,6 +301,16 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
         : null;
     return ghost === null ? {} : { ghost };
   };
+
+  /** The current state as a picture without motion. */
+  const stillFrame = (): RenderFrame => ({
+    prevState,
+    currState,
+    alpha: 0,
+    events: [],
+    simSpeedMultiplier: replay.speedMultiplier,
+    ...ghostCue(0),
+  });
 
   // --- Keeping the shell and the sound in step with the Run ---
 
@@ -638,6 +639,15 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
     });
     shell.updateSettings(uiSettings);
     syncRadar();
+    if (
+      patch.showGhost !== undefined &&
+      paused &&
+      shotPlayer === null &&
+      !titleScreenVisible
+    ) {
+      // No other picture comes until the Run goes on.
+      slot.render(stillFrame());
+    }
   };
 
   const orbitCamera = (steps: number): void => {

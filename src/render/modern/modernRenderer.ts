@@ -200,8 +200,8 @@ const MAX_FLOOR_INSTANCES = 195;
 const MAX_WALL_INSTANCES = 260;
 const MAX_BUBBLE_INSTANCES = 195;
 const MAX_ACTOR_SHADOWS = 64;
-/** After what is see-through on the board, and before sparks and score labels. */
-const GHOST_RENDER_ORDER = 0.5;
+/** After blasts and sparks, which its depth would cut holes in, and before score labels. */
+const GHOST_RENDER_ORDER = 1.5;
 const MAX_TELEGRAPH_INSTANCES = 195;
 /** A fusion takes three Jewels. */
 const MAX_AIM_RIPPLES = 3;

@@ -1270,6 +1270,9 @@ export function createSharedTslMaterials(
   const ghostDepth = new MeshBasicNodeMaterial({
     transparent: true,
     colorWrite: false,
+    // Fins are single sheets, seen from both sides.
+    side: DoubleSide,
+    forceSinglePass: true,
   });
   ghostDepth.name = "GhostDepthMaterial";
   ghostDepth.positionNode = ghostPosition;
@@ -1277,6 +1280,8 @@ export function createSharedTslMaterials(
     color: "#ffffff",
     transparent: true,
     depthWrite: false,
+    side: DoubleSide,
+    forceSinglePass: true,
   });
   ghostPip.name = "GhostPipMaterial";
   ghostPip.positionNode = ghostPosition;

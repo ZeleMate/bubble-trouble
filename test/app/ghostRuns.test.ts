@@ -45,7 +45,7 @@ function play(
 ): RunState[] {
   const states = [start()];
   let state = start();
-  for (let i = 0; i < 400 && state.phase !== "level_clear"; i += 1) {
+  for (let i = 0; i < 400 + wait && state.phase !== "level_clear"; i += 1) {
     const move: CardinalDir | null = i < 10 + wait ? null : "right";
     const stepped = stepSimulation(state, {
       move,
@@ -124,6 +124,15 @@ describe("Ghost Runs", () => {
     const slower = ghosts.timeOf(last(play(ghosts, { wait: 8 })), true);
     expect(slower?.bestTicks).toBe(fast?.ticks);
     expect(storage.raw).toBe(saved);
+  });
+
+  it("times a clear of more than five minutes, but doesn't keep it", () => {
+    const storage = memoryStorage();
+    const ghosts = new GhostRuns(storage);
+    const states = play(ghosts, { wait: 5 * 60 * 60 });
+    expect(ghosts.timeOf(last(states), true)?.ticks).toBeGreaterThan(18_000);
+    expect(ghosts.timeOf(start(), true)?.bestTicks).toBeNull();
+    expect(storage.raw).toBeNull();
   });
 
   it("takes no Run of an Agent or a Replay, and shows none during one", () => {
@@ -206,7 +215,8 @@ describe("Ghost Runs", () => {
       },
     };
     storage.raw = JSON.stringify(other);
-    play(ghosts);
+    const time = ghosts.timeOf(last(play(ghosts)), true);
+    expect(time?.bestTicks).toBe(1);
     expect(JSON.parse(storage.raw)).toEqual(other);
 
     const blocked = new GhostRuns({

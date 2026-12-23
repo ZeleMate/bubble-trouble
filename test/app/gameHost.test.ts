@@ -2543,8 +2543,21 @@ describe("createGameHost", () => {
       expect(ghosts()).toBeGreaterThan(5);
 
       const toggle = mustInput(t.container, '[data-testid="setting-ghost"]');
-      toggle.checked = false;
-      toggle.dispatchEvent(new Event("change"));
+      const show = (checked: boolean): void => {
+        toggle.checked = checked;
+        toggle.dispatchEvent(new Event("change"));
+      };
+      const ghostShown = (): boolean =>
+        t.fake.frames.at(-1)?.ghost !== undefined;
+      // The picture follows at once, also while paused.
+      t.host.togglePause();
+      expect(ghostShown()).toBe(true);
+      show(false);
+      expect(ghostShown()).toBe(false);
+      show(true);
+      expect(ghostShown()).toBe(true);
+      t.host.togglePause();
+      show(false);
       const before = ghosts();
       t.host.restartRun(1);
       away();

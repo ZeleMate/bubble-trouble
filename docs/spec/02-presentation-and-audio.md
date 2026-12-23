@@ -50,7 +50,7 @@ They are a reaction, never a rule ([ADR 0012](../decisions/0012-living-reef-and-
 
 The host keeps the player's fastest clear of each **Level**, counted from the end of `ready`. The banner names the best time when a **Level** starts and compares with it when the **Level** ends. The next time, a **Ghost** swims the same way beside **Pip**: blue light in Modern (`ghostGeometry.ts`), **Pip**'s own sprites at half strength in Retro. It makes room when it comes within a tile of **Pip**, and fades when its clear is over. The Settings can switch it off.
 
-The host passes it on as `RenderFrame.ghost`, so the simulation knows nothing of it. The rules for who counts are those of the **Medals**: no **Agent Run**, no **Replay**. One position every `4` **Ticks** is kept in `localStorage` (`tide_poppers_ghosts_v1`), about `4 KB` for a minute, and checked with a schema when read back. A new `rulesVersion` drops all ghosts, because the walls may have moved.
+The host passes it on as `RenderFrame.ghost`, so the simulation knows nothing of it. The rules for who counts are those of the **Medals**: no **Agent Run**, no **Replay**. One position every `4` **Ticks** is kept in `localStorage` (`tide_poppers_ghosts_v1`), about `4 KB` for a minute (a clear slower than `5` minutes is not kept), and checked with a schema when read back. A new `rulesVersion` drops all ghosts, because the walls may have moved.
 
 ---
 

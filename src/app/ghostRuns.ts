@@ -17,7 +17,7 @@ export const GHOSTS_STORAGE_KEY = "tide_poppers_ghosts_v1";
 
 /** One point of the way is kept every so many Ticks. */
 const SAMPLE_TICKS = 4;
-/** A slower Run than this (five minutes) leaves no ghost, to keep the storage small. */
+/** A slower clear than this (five minutes) is not kept, so that the storage stays small. */
 const MAX_GHOST_TICKS = 5 * 60 * 60;
 /** Stored positions are whole numbers of these. */
 const STEPS_PER_TILE = 20;
@@ -278,16 +278,17 @@ export class GhostRuns {
   }
 
   private finish(levelId: string, run: LevelRun): void {
+    // Another tab may have saved some since.
+    this.best = fasterOf(this.best, readBestRuns(this.storage));
     const bestTicks = this.best.get(levelId)?.ticks ?? null;
     run.result = { ticks: run.ticks, bestTicks };
     if (run.ticks > MAX_GHOST_TICKS || run.ticks >= (bestTicks ?? Infinity)) {
       return;
     }
-    // Another tab may have saved some since.
-    this.best = fasterOf(
-      fasterOf(readBestRuns(this.storage), this.best),
-      new Map([[levelId, { ticks: run.ticks, path: encodePath(run.points) }]]),
-    );
+    this.best = new Map(this.best).set(levelId, {
+      ticks: run.ticks,
+      path: encodePath(run.points),
+    });
     writeBestRuns(this.best, this.storage);
   }
 }
