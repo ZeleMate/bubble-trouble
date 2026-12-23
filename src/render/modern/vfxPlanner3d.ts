@@ -34,6 +34,7 @@ import {
 } from "../reactions.js";
 import type { RenderFrame, ResolvedRendererOptions } from "../renderer.js";
 import { arenaTileToWorld, yawForCardinalDir } from "./cameraPlanner.js";
+import { planPushPath, type PushPath } from "./pushPath.js";
 import {
   SANCTUARY_BRAZIER_COORDS,
   startleWildlife,
@@ -263,19 +264,6 @@ export interface PlannedBubble3d {
   readonly adjacentJewelLink: boolean;
 }
 
-export interface PlannedPushAimLane3d {
-  readonly startX: number;
-  readonly startZ: number;
-  readonly targetX: number;
-  readonly targetZ: number;
-  readonly midX: number;
-  readonly midZ: number;
-  readonly length: number;
-  readonly yaw: number;
-  readonly isBounceRelic: boolean;
-  readonly accentColor: string;
-}
-
 export interface PlannedPip3d {
   readonly x: number;
   readonly y: number;
@@ -455,7 +443,8 @@ export interface ModernScenePlan {
   readonly currents: readonly PlannedCurrent3d[];
   readonly ammoSpawners: readonly PlannedSpawner3d[];
   readonly floorTelegraphs: readonly PlannedFloorTelegraph3d[];
-  readonly pushAimLane: PlannedPushAimLane3d | null;
+  /** The way of the Bubble in front of Pip, if a push moves it. */
+  readonly pushPath: PushPath | null;
   readonly bubbles: readonly PlannedBubble3d[];
   readonly pip: PlannedPip3d;
   readonly enemies: readonly PlannedEnemy3d[];
@@ -1678,76 +1667,6 @@ function planFloorTelegraphs3d(
   return telegraphs;
 }
 
-function planPushAimLane3d(
-  state: Readonly<RunState>,
-): PlannedPushAimLane3d | null {
-  if (state.phase !== "playing" || !state.arena.pip.alive) {
-    return null;
-  }
-  const { arena } = state;
-  const px = Math.round(arena.pip.x);
-  const py = Math.round(arena.pip.y);
-  const delta = DIR_DELTA[arena.pip.facing];
-  const startTileX = px + delta.x;
-  const startTileY = py + delta.y;
-  if (!inBounds(startTileX, startTileY)) {
-    return null;
-  }
-  const bubble = arena.bubbles.resting[startTileY]?.[startTileX] ?? null;
-  if (bubble === null) {
-    return null;
-  }
-
-  const activeBoss =
-    arena.boss !== undefined && arena.boss.hp > 0 ? arena.boss : undefined;
-  let stopTileX = startTileX;
-  let stopTileY = startTileY;
-  let steps = 0;
-
-  for (let i = 0; i < Math.max(ARENA_WIDTH, ARENA_HEIGHT); i += 1) {
-    const nx = stopTileX + delta.x;
-    const ny = stopTileY + delta.y;
-    if (
-      !inBounds(nx, ny) ||
-      !isWalkableCell(arena.walls, arena.bubbles.resting, nx, ny, activeBoss)
-    ) {
-      break;
-    }
-    stopTileX = nx;
-    stopTileY = ny;
-    steps += 1;
-  }
-
-  if (steps <= 0) {
-    return null;
-  }
-
-  const startWorld = arenaTileToWorld(startTileX, startTileY, 0.032);
-  const targetWorld = arenaTileToWorld(stopTileX, stopTileY, 0.032);
-  const isBounceRelic =
-    bubble.kind === "bounce1" ||
-    bubble.kind === "bounce2" ||
-    bubble.kind === "bounce3";
-
-  return {
-    startX: startWorld.x,
-    startZ: startWorld.z,
-    targetX: targetWorld.x,
-    targetZ: targetWorld.z,
-    midX: (startWorld.x + targetWorld.x) * 0.5,
-    midZ: (startWorld.z + targetWorld.z) * 0.5,
-    length: Math.hypot(
-      targetWorld.x - startWorld.x,
-      targetWorld.z - startWorld.z,
-    ),
-    yaw: yawForCardinalDir(arena.pip.facing),
-    isBounceRelic,
-    accentColor: isBounceRelic
-      ? MODERN_ENTITY_COLORS.pearlGold
-      : MODERN_ENTITY_COLORS.freezeCyan,
-  };
-}
-
 function hasAdjacentRestingJewel(
   resting: readonly (readonly (RestingBubble | null)[])[],
   x: number,
@@ -2884,7 +2803,7 @@ export function planModernScene(
       frame.currState,
       options.reducedMotion,
     ),
-    pushAimLane: planPushAimLane3d(frame.currState),
+    pushPath: planPushPath(frame.currState),
     bubbles,
     pip,
     enemies,

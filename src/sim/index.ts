@@ -20,6 +20,7 @@ export * from "./rules.js";
 export * from "./types.js";
 export * from "./prng.js";
 export * from "./grid.js";
+export * from "./jewelFusion.js";
 export * from "./levels/schema.js";
 export * from "./levels/validateLevel.js";
 export * from "./levels/act1.js";

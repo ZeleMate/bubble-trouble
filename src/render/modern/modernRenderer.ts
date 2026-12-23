@@ -54,6 +54,8 @@ import {
 import { mineSparkPoint, type ToyMaterial } from "./toyModels.js";
 import { planWaterBends } from "./waterBend.js";
 import { advanceDive, NO_DIVE } from "./divePlanner.js";
+import { AimRibbon } from "./aimRibbon.js";
+import type { PushPath } from "./pushPath.js";
 import {
   createKrakenShieldModel,
   type CastMaterialFactory,
@@ -80,6 +82,7 @@ import {
   SteadySunLight,
 } from "./arenaLighting.js";
 import {
+  arenaTileToWorld,
   ARENA_WORLD_DEPTH,
   ARENA_WORLD_WIDTH,
   FALLBACK_VIEWPORT_HEIGHT,
@@ -184,7 +187,6 @@ import {
   type PlannedBubble3d,
   type PlannedEnemy3d,
   type PlannedPip3d,
-  type PlannedPushAimLane3d,
 } from "./vfxPlanner3d.js";
 import {
   createWaterAtmosphere,
@@ -197,6 +199,8 @@ const MAX_WALL_INSTANCES = 260;
 const MAX_BUBBLE_INSTANCES = 195;
 const MAX_ACTOR_SHADOWS = 64;
 const MAX_TELEGRAPH_INSTANCES = 195;
+/** A fusion takes three Jewels. */
+const MAX_AIM_RIPPLES = 3;
 /** Fire on every tile at once, and as much smoke again. Fire comes first in the plan. */
 const MAX_EXPLOSION_INSTANCES = ARENA_WIDTH * ARENA_HEIGHT * PUFFS_PER_TILE * 2;
 /** Enough for air from every tile of the Arena on top of everything else. */
@@ -501,7 +505,8 @@ export class ModernRenderer implements Renderer {
   private actorContactShadowInstanced: InstancedMesh | null = null;
   private telegraphInstanced: InstancedMesh | null = null;
   private aimThreadMesh: Mesh | null = null;
-  private aimTargetRippleMesh: Mesh | null = null;
+  private aimRibbon: AimRibbon | null = null;
+  private aimRipples: InstancedMesh | null = null;
   private calderaRiftMesh: Mesh | null = null;
   private calderaRimMesh: Mesh | null = null;
   private calderaMat: MeshStandardMaterial | null = null;
@@ -1032,21 +1037,25 @@ export class ModernRenderer implements Renderer {
       false,
       "instanced_telegraphs",
     );
-    const aimThreadGeo = new PlaneGeometry(0.34, 1);
-    aimThreadGeo.rotateX(-Math.PI / 2);
-    const aimThreadMesh = new Mesh(aimThreadGeo, mats.aimThread);
+    const aimRibbon = new AimRibbon();
+    this.aimRibbon = aimRibbon;
+    const aimThreadMesh = new Mesh(aimRibbon.geometry, mats.aimThread);
     aimThreadMesh.name = "vfx_push_aim_thread";
     aimThreadMesh.visible = false;
+    aimThreadMesh.frustumCulled = false;
     scene.add(aimThreadMesh);
     this.aimThreadMesh = aimThreadMesh;
 
     const aimRippleGeo = new PlaneGeometry(0.88, 0.88);
     aimRippleGeo.rotateX(-Math.PI / 2);
-    const aimTargetRippleMesh = new Mesh(aimRippleGeo, mats.aimTargetRipple);
-    aimTargetRippleMesh.name = "vfx_push_aim_ripple";
-    aimTargetRippleMesh.visible = false;
-    scene.add(aimTargetRippleMesh);
-    this.aimTargetRippleMesh = aimTargetRippleMesh;
+    this.aimRipples = mkInstanced(
+      aimRippleGeo,
+      mats.aimTargetRipple,
+      MAX_AIM_RIPPLES,
+      false,
+      false,
+      "vfx_push_aim_ripples",
+    );
     const puffGeo = new IcosahedronGeometry(1, 4);
     this.puffState = new InstancedBufferAttribute(
       new Float32Array(MAX_EXPLOSION_INSTANCES * 3),
@@ -1310,9 +1319,7 @@ export class ModernRenderer implements Renderer {
     this.syncCaldera(scene, plan, preset);
     this.syncBubbles(plan, preset, dtSec);
     // Nobody aims in a shot.
-    this.syncPushAimLane(
-      frame.actionShot === undefined ? plan.pushAimLane : null,
-    );
+    this.syncPushPath(frame.actionShot === undefined ? plan.pushPath : null);
     this.syncPip(plan.pip, plan, preset, dtSec);
     this.syncEnemies(plan.enemies, plan, preset, dtSec);
     this.syncInkTraps(plan);
@@ -2545,29 +2552,30 @@ export class ModernRenderer implements Renderer {
     }
   }
 
-  private syncPushAimLane(aim: PlannedPushAimLane3d | null): void {
-    const mats = this.materials;
-    if (mats !== null && aim !== null) {
-      mats.setAimThreadBounceAccent(aim.isBounceRelic);
+  /** Show where the Bubble in front of Pip goes, and which Jewels fuse when it gets there. */
+  private syncPushPath(path: PushPath | null): void {
+    const { aimThreadMesh, aimRipples } = this;
+    if (aimThreadMesh === null || aimRipples === null) {
+      return;
     }
-    if (this.aimThreadMesh !== null) {
-      if (aim === null) {
-        this.aimThreadMesh.visible = false;
-      } else {
-        this.aimThreadMesh.visible = true;
-        this.aimThreadMesh.position.set(aim.midX, 0.032, aim.midZ);
-        this.aimThreadMesh.rotation.set(0, aim.yaw, 0);
-        this.aimThreadMesh.scale.set(1, 1, Math.max(0.4, aim.length));
-      }
+    aimThreadMesh.visible = path !== null;
+    aimRipples.count = 0;
+    if (path === null) {
+      return;
     }
-    if (this.aimTargetRippleMesh !== null) {
-      if (aim === null) {
-        this.aimTargetRippleMesh.visible = false;
-      } else {
-        this.aimTargetRippleMesh.visible = true;
-        this.aimTargetRippleMesh.position.set(aim.targetX, 0.034, aim.targetZ);
-      }
+    const fuses = path.fusion.length > 0;
+    this.materials?.setAimTint(
+      fuses ? "fusion" : path.bounces ? "bounce" : "plain",
+    );
+    this.aimRibbon?.lay(path);
+    for (const tile of fuses ? path.fusion : path.out.slice(-1)) {
+      const { x, y, z } = arenaTileToWorld(tile.x, tile.y, 0.034);
+      const scale = fuses ? 1.25 : 1;
+      this.dummyMatrix.makeScale(scale, 1, scale).setPosition(x, y, z);
+      aimRipples.setMatrixAt(aimRipples.count, this.dummyMatrix);
+      aimRipples.count += 1;
     }
+    aimRipples.instanceMatrix.needsUpdate = true;
   }
 
   private getCausticPuddleTint(b: PlannedBubble3d): string {
@@ -3897,6 +3905,7 @@ export class ModernRenderer implements Renderer {
     warmInstanced(this.innerWallInstanced, true);
     warmInstanced(this.currentInstanced, false);
     warmInstanced(this.spawnerInstanced, false);
+    warmInstanced(this.aimRipples, false);
     warmInstanced(this.restingClearBubbleInstanced, false);
     warmInstanced(this.bubbleCausticPuddleInstanced, true);
     warmInstanced(this.actorContactShadowInstanced, false);
@@ -3953,7 +3962,6 @@ export class ModernRenderer implements Renderer {
     };
 
     stageWarmObject(this.aimThreadMesh);
-    stageWarmObject(this.aimTargetRippleMesh);
     stageWarmObject(this.calderaRiftMesh);
     stageWarmObject(this.calderaRimMesh);
     stageWarmObject(this.captureRingPool[0]);
@@ -4333,7 +4341,10 @@ export class ModernRenderer implements Renderer {
     this.actorContactShadowInstanced = null;
     this.telegraphInstanced = null;
     this.aimThreadMesh = null;
-    this.aimTargetRippleMesh = null;
+    this.aimRibbon?.dispose();
+    this.aimRibbon = null;
+    this.aimRipples?.dispose();
+    this.aimRipples = null;
     this.calderaRiftMesh = null;
     this.calderaRimMesh = null;
     this.calderaMat = null;

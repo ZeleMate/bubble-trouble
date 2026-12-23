@@ -46,6 +46,7 @@ import {
   reflectVector,
   sin,
   smoothstep,
+  step,
   texture,
   uniform,
   uv,
@@ -107,6 +108,16 @@ export type TslMaterialFamilyId =
   | "CurrentFlowMaterial"
   | "BiolumEmissiveMaterial";
 
+/** A plain way, one that comes back from the wall, and one that ends in a Jewel fusion. */
+export type AimTint = "plain" | "bounce" | "fusion";
+
+const AIM_TINTS: Readonly<Record<AimTint, readonly [number, number, number]>> =
+  {
+    plain: [0.42, 0.95, 1],
+    bounce: [1, 0.88, 0.48],
+    fusion: [0.3, 1, 0.6],
+  };
+
 /**
  * Shared TSL material families driving bubbles, sunlight with caustics, the living reef,
  * current chevrons, camera-ray proximity fade, and selective HDR bioluminescent bloom
@@ -163,7 +174,8 @@ export interface SharedTslMaterials {
    */
   readonly bounceRing: MeshStandardNodeMaterial;
   setCameraRayTargets(camPos: Vec3Tuple, pipPos: Vec3Tuple): void;
-  setAimThreadBounceAccent(isBounce: boolean): void;
+  /** The colour of the way that a pushed Bubble will take. */
+  setAimTint(tint: AimTint): void;
   /** Waves of light that run over the Arena and through the reef. */
   setReefPulses(pulses: readonly PlannedReefPulse[]): void;
   /** Show a new state of the water over the Arena, as `RippleField` paints it. */
@@ -343,7 +355,7 @@ export function createSharedTslMaterials(
     kind === "biolum_spores" ? 1 : kind === "hydrothermal_plumes" ? 2 : 0;
   const uCanopyMode = uniform(canopyKindValue(initialPalette.canopyKind));
   const uMotionEnabled = uniform(1);
-  const uAimBounceAccent = uniform(0);
+  const uAimTint = uniform(new Color(...AIM_TINTS.plain));
   const uCamPos = uniform(new Vector3(0, 24, 24));
   const uPipPos = uniform(new Vector3(0, 0.45, 4));
   const cameraRayFadeNode = createCameraRayFadeNode(uCamPos, uPipPos);
@@ -1197,11 +1209,6 @@ export function createSharedTslMaterials(
   );
 
   // 9. Hydrodynamic Silk Push-Lane Aim-Thread & Target Tile Ripple
-  const aimTint = mix(
-    vec3(0.42, 0.95, 1.0),
-    vec3(1.0, 0.88, 0.48),
-    uAimBounceAccent,
-  );
   const aimThread = new MeshBasicNodeMaterial({
     color: "#ffffff",
     transparent: true,
@@ -1214,17 +1221,30 @@ export function createSharedTslMaterials(
     clamp(float(1.0).sub(abs(uv().x.sub(0.5)).mul(2.0)), 0.0, 1.0),
     2.4,
   );
-  const threadLenFade = smoothstep(0.0, 0.14, uv().y).mul(
-    smoothstep(1.0, 0.84, uv().y),
-  );
+  // Tiles from the start, tiles to the end, and brightness, as `AimRibbon` writes them.
+  const threadReach = attribute("aimReach", "vec3");
+  const threadLenFade = smoothstep(0.0, 0.45, threadReach.x)
+    .mul(smoothstep(0.0, 0.5, threadReach.y))
+    .mul(abs(threadReach.z));
   const threadFlow = sin(
-    uv().y.mul(14.0).sub(uTime.mul(6.5).mul(uMotionEnabled)),
+    threadReach.x.mul(4.2).sub(uTime.mul(6.5).mul(uMotionEnabled)),
   )
     .mul(0.25)
     .add(0.75);
-  aimThread.colorNode = aimTint.mul(threadFlow.mul(1.35));
+  // Short dashes on the way back from the wall.
+  const threadDash = mix(
+    smoothstep(
+      -0.35,
+      0.25,
+      sin(threadReach.x.mul(14).sub(uTime.mul(6.5).mul(uMotionEnabled))),
+    ),
+    float(1),
+    step(0, threadReach.z),
+  );
+  aimThread.colorNode = uAimTint.mul(threadFlow.mul(1.35));
   aimThread.opacityNode = threadCore
     .mul(threadLenFade)
+    .mul(threadDash)
     .mul(threadFlow)
     .mul(0.72);
 
@@ -1249,7 +1269,7 @@ export function createSharedTslMaterials(
   const rippleMask = smoothstep(1.0, 0.82, rippleRad).mul(
     smoothstep(0.12, 0.35, rippleRad),
   );
-  aimTargetRipple.colorNode = aimTint.mul(1.25);
+  aimTargetRipple.colorNode = uAimTint.mul(1.25);
   aimTargetRipple.opacityNode = rippleOuterRing
     .mul(0.65)
     .add(rippleInnerWave.mul(rippleMask).mul(0.38));
@@ -1478,8 +1498,8 @@ export function createSharedTslMaterials(
       uCamPos.value.set(camPos.x, camPos.y, camPos.z);
       uPipPos.value.set(pipPos.x, pipPos.y, pipPos.z);
     },
-    setAimThreadBounceAccent(isBounce) {
-      uAimBounceAccent.value = isBounce ? 1 : 0;
+    setAimTint(tint) {
+      uAimTint.value.setRGB(...AIM_TINTS[tint]);
     },
     setReefPulses(pulses) {
       for (const [i, { place, color }] of pulseUniforms.entries()) {
