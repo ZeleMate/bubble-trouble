@@ -245,6 +245,7 @@ export class MeshSketch {
     shade: (nx: number, ny: number, nz: number) => Shade,
     yaw = 0,
     tilt = 0,
+    glow = 0,
   ): void {
     const half = size.map((s) => s / 2) as [number, number, number];
     const cosYaw = Math.cos(yaw);
@@ -285,7 +286,7 @@ export class MeshSketch {
               at[0] + x * cosYaw + tz * sinYaw,
               at[1] + ty,
               at[2] - x * sinYaw + tz * cosYaw,
-              { shade: shade(n.x, n.y, n.z) },
+              { shade: shade(n.x, n.y, n.z), glow },
             );
           }
         }

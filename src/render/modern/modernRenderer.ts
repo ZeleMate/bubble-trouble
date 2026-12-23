@@ -101,6 +101,8 @@ import {
   createColumnStumpGeometry,
   createShrineLampGeometries,
   createTerraceGeometry,
+  getRuinArchitecture,
+  type RuinArchitecture,
 } from "./ruinGeometry.js";
 import { createSeabedGeometry, distanceFromTerrace } from "./seabedTerrain.js";
 import {
@@ -471,6 +473,7 @@ export class ModernRenderer implements Renderer {
   private lastFrame: RenderFrame | null = null;
   private activeTheme: LevelTheme = "act1_shallows";
   private activeCathedralQuality: "high" | "balanced" | null = null;
+  private activeRuinArchitecture: RuinArchitecture | null = null;
   private lastStaticArenaKey = "";
   private mountVersion = 0;
   private disposed = false;
@@ -1567,25 +1570,32 @@ export class ModernRenderer implements Renderer {
     }
   }
 
-  /** Seabed and columns in the detail of the quality preset. */
+  /** Seabed and terrace shadows in the detail of the quality preset. */
   private buildScenery(isHigh: boolean): void {
-    const detail: ReefDetail = isHigh ? "full" : "light";
     if (this.seabedMesh !== null) {
       this.seabedMesh.geometry.dispose();
       this.seabedMesh.geometry = createSeabedGeometry(isHigh ? 150 : 72);
     }
+    if (this.terraceInstanced !== null) {
+      this.terraceInstanced.castShadow = isHigh;
+    }
+  }
+
+  /** Column geometries for the given biome ruin architecture and quality preset. */
+  private buildColumnGeometries(
+    architecture: RuinArchitecture,
+    isHigh: boolean,
+  ): void {
+    const detail: ReefDetail = isHigh ? "full" : "light";
     const columns: Readonly<Record<ColumnPart, BufferGeometry>> = {
-      base: createColumnBaseGeometry(detail),
-      shaft: createColumnShaftGeometry(detail),
-      capital: createColumnCapitalGeometry(detail),
-      stump: createColumnStumpGeometry(detail),
+      base: createColumnBaseGeometry(detail, architecture),
+      shaft: createColumnShaftGeometry(detail, architecture),
+      capital: createColumnCapitalGeometry(detail, architecture),
+      stump: createColumnStumpGeometry(detail, architecture),
     };
     for (const [part, inst] of this.columnInstanced) {
       inst.geometry.dispose();
       inst.geometry = columns[part];
-    }
-    if (this.terraceInstanced !== null) {
-      this.terraceInstanced.castShadow = isHigh;
     }
   }
 
@@ -1594,10 +1604,16 @@ export class ModernRenderer implements Renderer {
     preset: ReturnType<typeof resolveQualityPreset>,
   ): void {
     const isHigh = preset.quality === "high";
-    if (this.activeCathedralQuality !== preset.quality) {
+    const qualityChanged = this.activeCathedralQuality !== preset.quality;
+    if (qualityChanged) {
       this.buildScenery(isHigh);
     }
+    const architecture = getRuinArchitecture(palette.theme);
+    if (qualityChanged || this.activeRuinArchitecture !== architecture) {
+      this.buildColumnGeometries(architecture, isHigh);
+    }
     this.activeCathedralQuality = preset.quality;
+    this.activeRuinArchitecture = architecture;
     const layout = planCathedralEnvironment(palette.theme);
 
     const columns = layout.columns
@@ -1646,6 +1662,7 @@ export class ModernRenderer implements Renderer {
       this.archesMesh.geometry = createArchesGeometry(
         layout.arches.filter((a) => isHigh || Math.hypot(a.x, a.z) <= 18.5),
         palette.colonnadeColor,
+        architecture,
       );
     }
 
@@ -4039,6 +4056,7 @@ export class ModernRenderer implements Renderer {
     this.reefLitBy = null;
     this.columnInstanced = new Map();
     this.activeCathedralQuality = null;
+    this.activeRuinArchitecture = null;
     this.lastStaticArenaKey = "";
 
     for (const pl of this.dynamicLights) {

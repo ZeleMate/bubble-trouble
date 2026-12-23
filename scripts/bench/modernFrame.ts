@@ -11,9 +11,9 @@
  *
  * Other query parameters: `variants=high,no-ao`, `rounds=3`, `frames=120`, and
  * `still=600` to draw every chosen variant up to the same frame and keep the pictures in
- * `window.benchStills`. A still can also show another Level, `level=showcase-01`, in
- * which Pip stands still from the start. `camera=diorama` picks the camera for stills and
- * timings; third person is the default, so results stay comparable.
+ * `window.benchStills`. `level=showcase-01` shows or times another Level, in which Pip
+ * stands still from the start. `camera=diorama` picks the camera. Third person and the
+ * recorded Run are the defaults, so results stay comparable.
  */
 import {
   CLASSIC_CAMPAIGN_LEVELS,
@@ -276,10 +276,12 @@ const cameraMode =
   CAMERA_MODES.find((mode) => mode === requestedCamera) ??
   fail(`Unknown camera: ${requestedCamera}.`);
 
+const level = params.get("level");
+const chooseFrames = async (count: number): Promise<readonly RenderFrame[]> =>
+  level === null ? loadFrames(count) : idleFrames(level, count);
+
 if (still > 0) {
-  const level = params.get("level");
-  const frames =
-    level === null ? await loadFrames(still) : idleFrames(level, still);
+  const frames = await chooseFrames(still);
   const stills: Record<string, string> = {};
   for (const id of variants) {
     report.textContent = `Drawing ${id}`;
@@ -302,7 +304,7 @@ if (still > 0) {
   const rounds = readCount("rounds", 3);
   const framesPerRound = readCount("frames", 120);
   const total = WARM_UP_FRAMES + framesPerRound;
-  const frames = await loadFrames(total);
+  const frames = await chooseFrames(total);
   const runs = new Map<VariantId, Run[]>(variants.map((id) => [id, []]));
   for (const [round, order] of interleave(variants, rounds).entries()) {
     for (const id of order) {
