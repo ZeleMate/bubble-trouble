@@ -143,6 +143,20 @@ export function isWalkableCell(
   return (resting[y]?.[x] ?? null) === null;
 }
 
+/** The directions in which an actor could leave this cell. */
+export function openDirections(
+  walls: readonly (readonly boolean[])[],
+  resting: readonly (readonly (object | null)[])[],
+  x: number,
+  y: number,
+  boss?: BossFootprintRect,
+): CardinalDir[] {
+  return CARDINAL_DIRS.filter((dir) => {
+    const delta = DIR_DELTA[dir];
+    return isWalkableCell(walls, resting, x + delta.x, y + delta.y, boss);
+  });
+}
+
 /** Return initial wall/obstacle rebound count for a BubbleKind. */
 export function initialBouncesForKind(kind: BubbleKind): number {
   switch (kind) {

@@ -1,8 +1,7 @@
 import {
   CARDINAL_DIRS,
-  DIR_DELTA,
   computeBossIdleTicks,
-  isWalkableCell,
+  openDirections,
   parseCurrentGrid,
 } from "./grid.js";
 import { normalizeSeed, pickOne } from "./prng.js";
@@ -20,7 +19,6 @@ import type {
   ArenaState,
   BossState,
   BubbleKind,
-  CardinalDir,
   CreateInitialRunStateOptions,
   CurrentDir,
   EnemyState,
@@ -149,22 +147,7 @@ export function buildArenaFromLevel(
 
   const enemies: EnemyState[] = [];
   for (const spawn of level.enemies) {
-    const openDirs: CardinalDir[] = [];
-    for (const dir of CARDINAL_DIRS) {
-      const delta = DIR_DELTA[dir];
-      if (
-        isWalkableCell(
-          walls,
-          resting,
-          spawn.x + delta.x,
-          spawn.y + delta.y,
-          boss,
-        )
-      ) {
-        openDirs.push(dir);
-      }
-    }
-
+    const openDirs = openDirections(walls, resting, spawn.x, spawn.y, boss);
     const picked = pickOne(
       rngState,
       openDirs.length > 0 ? openDirs : CARDINAL_DIRS,
