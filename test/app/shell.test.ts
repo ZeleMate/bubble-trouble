@@ -5,12 +5,7 @@ import {
   deriveHudSnapshot,
 } from "../../src/app/hudState.js";
 import { deriveReefRadarSnapshot } from "../../src/app/reefRadar.js";
-import {
-  mountClassicMacShell,
-  mountGameShell,
-  mountModernGlassShell,
-  type ShellUiSettings,
-} from "../../src/app/shell.js";
+import { mountGameShell, type ShellUiSettings } from "../../src/app/shell.js";
 import { mountTitleScreen } from "../../src/app/titleScreen.js";
 import { MAX_REPLAY_JSON_BYTES } from "../../src/controllers/index.js";
 import {
@@ -67,7 +62,7 @@ describe("Borderless Retro shell and slim outer utility bar", () => {
       onChangeSettings: vi.fn(),
     };
 
-    const shell = mountClassicMacShell(container, callbacks);
+    const shell = mountGameShell("retro", container, callbacks);
 
     expect(container.contains(shell.root)).toBe(true);
     expect(shell.root.querySelector("h1")?.textContent).toBe("Tide Poppers");
@@ -197,7 +192,7 @@ describe("Borderless Retro shell and slim outer utility bar", () => {
   it("toggles Settings drawer and dispatches scaling, scanlines, motion, and volume updates", () => {
     const container = document.createElement("div");
     const onChangeSettings = vi.fn();
-    const shell = mountClassicMacShell(container, { onChangeSettings });
+    const shell = mountGameShell("retro", container, { onChangeSettings });
 
     const initial: ShellUiSettings = {
       scaling: "integer",
@@ -336,7 +331,7 @@ describe("Borderless Retro shell and slim outer utility bar", () => {
     const onSelectMode = vi.fn();
     const onSelectRenderer = vi.fn();
     const onChangeSettings = vi.fn();
-    const shell = mountClassicMacShell(container, {
+    const shell = mountGameShell("retro", container, {
       onTogglePause: vi.fn(),
       onToggleMute: vi.fn(),
       onRestartRun: vi.fn(),
@@ -455,7 +450,7 @@ describe("Borderless Retro shell and slim outer utility bar", () => {
       onStopReplay: vi.fn(),
     };
 
-    const shell = mountClassicMacShell(container, callbacks);
+    const shell = mountGameShell("retro", container, callbacks);
     const replayDrawer = mustEl(container, '[data-testid="replay-drawer"]');
     const replayBtn = mustButton(container, '[data-testid="btn-replay"]');
     const agentBtn = mustButton(container, '[data-testid="btn-agent"]');
@@ -693,7 +688,7 @@ describe("Borderless Retro shell and slim outer utility bar", () => {
     expect(callbacks.onChangeSettings).toHaveBeenCalledWith({
       showRadar: false,
     });
-    shell.updateRadar?.(
+    shell.updateRadar(
       deriveReefRadarSnapshot(
         {
           ...bossRun,
@@ -722,7 +717,7 @@ describe("Borderless Retro shell and slim outer utility bar", () => {
     expect(
       mustEl(container, '[data-edge="bottom"]').getAttribute("data-color"),
     ).toBe("crimson");
-    shell.updateRadar?.(deriveReefRadarSnapshot(bossRun, 0), false, true);
+    shell.updateRadar(deriveReefRadarSnapshot(bossRun, 0), false, true);
     expect(radarCanvas.hidden).toBe(true);
 
     // Top-strip ready banner & center-modal pause banner
@@ -811,7 +806,7 @@ describe("Borderless Retro shell and slim outer utility bar", () => {
     }
 
     shell.dispose();
-    const standalone = mountModernGlassShell(container);
+    const standalone = mountGameShell("modern", container);
     expect(standalone.root.getAttribute("data-shell")).toBe("modern");
     standalone.dispose();
     expect(container.children).toHaveLength(0);
@@ -820,7 +815,7 @@ describe("Borderless Retro shell and slim outer utility bar", () => {
   it("frames a shot of the Level in Modern only", () => {
     const container = document.createElement("div");
     const onSkipShot = vi.fn();
-    const modern = mountModernGlassShell(container, { onSkipShot });
+    const modern = mountGameShell("modern", container, { onSkipShot });
     const frame = mustEl(container, '[data-testid="modern-shot"]');
     expect(frame.hidden).toBe(true);
     modern.setShotVisible(true);
@@ -833,7 +828,7 @@ describe("Borderless Retro shell and slim outer utility bar", () => {
     expect(modern.root.className).not.toContain("modern-shell--shot");
     modern.dispose();
 
-    const retro = mountClassicMacShell(container);
+    const retro = mountGameShell("retro", container);
     retro.setShotVisible(true);
     expect(container.querySelector('[data-testid="modern-shot"]')).toBeNull();
     retro.dispose();
@@ -851,7 +846,7 @@ describe("Borderless Retro shell and slim outer utility bar", () => {
     };
 
     try {
-      const retroShell = mountClassicMacShell(container, callbacks);
+      const retroShell = mountGameShell("retro", container, callbacks);
       retroShell.setTitleScreenVisible(true);
       expect(retroShell.isTitleScreenVisible()).toBe(true);
       const titleRoot = mustEl(container, '[data-testid="title-screen"]');
@@ -914,7 +909,7 @@ describe("Borderless Retro shell and slim outer utility bar", () => {
       expect(retroShell.isTitleScreenVisible()).toBe(false);
       retroShell.dispose();
 
-      const modernShell = mountModernGlassShell(container, callbacks);
+      const modernShell = mountGameShell("modern", container, callbacks);
       modernShell.setTitleScreenVisible(true);
       expect(
         mustEl(container, '[data-testid="title-screen"]').getAttribute(
@@ -957,7 +952,7 @@ describe("Borderless Retro shell and slim outer utility bar", () => {
         // Reduced motion draws the still picture: the emblem and the backdrop.
         title.setReducedMotion(true);
         title.setVisible(true);
-        title.focusDefault();
+        title.root.dispatchEvent(new KeyboardEvent("keydown", { key: "Home" }));
         expect(document.activeElement).toBe(
           mustButton(container, '[data-testid="title-btn-classic"]'),
         );
@@ -986,21 +981,33 @@ describe("Borderless Retro shell and slim outer utility bar", () => {
         showcaseBtn.dispatchEvent(new Event("pointerenter"));
 
         // Pointer movement spawns star trail and draws star PixelBuffer
+        const lastSprite = (): unknown => drawImageSpy.mock.lastCall?.[0];
+        const lastAirBubble = lastSprite();
         title.root.dispatchEvent(
           new PointerEvent("pointermove", { clientX: 120, clientY: 160 }),
         );
         title.root.dispatchEvent(
           new PointerEvent("pointermove", { clientX: 160, clientY: 200 }),
         );
-        expect(title.getTrailLength()).toBe(2);
+        expect(lastSprite()).not.toBe(lastAirBubble);
         title.stepAnimation();
-        title.setControlsOpen(true);
-        expect(title.isControlsOpen()).toBe(true);
+        const controls = mustEl(
+          container,
+          '[data-testid="title-controls-panel"]',
+        );
+        mustButton(container, '[data-testid="title-btn-controls"]').click();
+        expect(controls.hidden).toBe(false);
         mustButton(container, '[data-testid="title-controls-close"]').click();
-        expect(title.isControlsOpen()).toBe(false);
+        expect(controls.hidden).toBe(true);
 
+        // Reduced motion takes the stars away again.
         title.setReducedMotion(true);
-        expect(title.getTrailLength()).toBe(0);
+        const stillDraws = drawImageSpy.mock.calls.length;
+        title.root.dispatchEvent(
+          new PointerEvent("pointermove", { clientX: 300, clientY: 300 }),
+        );
+        title.stepAnimation();
+        expect(drawImageSpy).toHaveBeenCalledTimes(stillDraws);
         title.dispose();
 
         // Once the manifest's Act 1 seabed has loaded, it is tiled over the backdrop.
@@ -1087,7 +1094,7 @@ describe("Borderless Retro shell and slim outer utility bar", () => {
 
   it("reuses existing plan-list <li> nodes when updateAgentHud receives unchanged planSteps", () => {
     const container = document.createElement("div");
-    const shell = mountModernGlassShell(container);
+    const shell = mountGameShell("modern", container);
     const planList = mustEl(container, '[data-testid="agent-plan-list"]');
 
     const base = createDefaultAgentHudSnapshot();

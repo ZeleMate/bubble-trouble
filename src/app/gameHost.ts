@@ -324,7 +324,7 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
       return;
     }
     lastRadarInputs = inputs;
-    shell.updateRadar?.(
+    shell.updateRadar(
       deriveReefRadarSnapshot(currState, yawSteps * QUARTER_TURN_RAD, {
         includeMap: showRadar,
       }),
