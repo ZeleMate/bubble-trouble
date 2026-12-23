@@ -42,6 +42,8 @@ const BRASS = "#D9A048";
 const EMBER = "#FF9A3C";
 
 const MINE_CENTER_Y = 0.385;
+/** How far the seams and horns are turned, so that none of them faces the camera squarely. */
+export const MINE_TURN = 0.32;
 /** Share of the burning time in which the spark eats the cord, before the seams catch fire. */
 export const CORD_BURNS = 0.35;
 
@@ -171,11 +173,11 @@ export function buildDynamite(
   parts.push(paint(band, trim, METAL));
 
   // Contact horns, six between the seams, high and low by turns: two at the same height would look
-  // like eyes. A Super has six more around the middle.
+  // like eyes. A Super has six more under the ring that swings around it.
   for (let i = 0; i < (isSuper ? 12 : 6); i += 1) {
     const isLow = i >= 6;
-    const around = ((i + (isLow ? 0 : 0.5)) * Math.PI) / 3;
-    const rise = isLow ? 0 : i % 2 === 0 ? 0.36 : 0.74;
+    const around = ((i + 0.5) * Math.PI) / 3 - MINE_TURN;
+    const rise = isLow ? -0.55 : i % 2 === 0 ? 0.36 : 0.74;
     const outward = new Vector3(
       Math.cos(around) * Math.cos(rise),
       Math.sin(rise),
@@ -208,8 +210,6 @@ export function buildDynamite(
   collar.translate(0, hullRadius + 0.03, 0);
   parts.push(paint(collar, BRASS, METAL));
   for (const part of parts) {
-    // Off centre, so that no seam or horn faces the camera squarely.
-    part.rotateY(0.32);
     part.translate(0, MINE_CENTER_Y, 0);
   }
   parts.push(paint(new TubeGeometry(FUSES[id], 16, 0.017, 5), "#E8D2A0", CORD));

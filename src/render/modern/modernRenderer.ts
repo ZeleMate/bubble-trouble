@@ -303,7 +303,7 @@ interface PooledBubbleRefs {
   readonly mineHull: Object3D | undefined;
   readonly mineSpark: Object3D | undefined;
   readonly mineSuperRing: Object3D | undefined;
-  /** Whose rings these were in the last picture. */
+  /** Whose rings these were in the last picture, or `null` to put them in place at once. */
   readonly rings: { entityId: number | null };
   appliedBronze: boolean | null;
 }
@@ -345,6 +345,11 @@ interface PipRigRefs {
   readonly clonedMaterials: readonly Material[];
   appliedBronze: boolean | null;
   readonly mixer: ModelAnimationController | null;
+}
+
+/** Whether it is one of our own parts. Those of a custom `.glb` stay where its author put them. */
+function isToy(part: Object3D): boolean {
+  return part.userData.toyMaterial !== undefined;
 }
 
 /** Draw it even where the camera doesn't look, so that its shaders are built. */
@@ -1239,6 +1244,11 @@ export class ModernRenderer implements Renderer {
     if (levelId !== this.vfxState.levelId || tick < this.vfxState.lastTick) {
       // A new Level, or a jump back in time: the old waves never happened here.
       this.calmWater();
+      for (const { bubbleRefs } of this.bubblePool.values()) {
+        if (bubbleRefs !== null) {
+          bubbleRefs.rings.entityId = null;
+        }
+      }
     }
     this.vfxState = advanceModernVfxState(
       this.vfxState,
@@ -2464,6 +2474,8 @@ export class ModernRenderer implements Renderer {
     }
     if (mineSpark !== undefined) {
       mineSpark.visible = b.fuseLit;
+    }
+    if (mineSpark !== undefined && isToy(mineSpark)) {
       mineSparkPoint(b.modelId, b.fuseUrgency, mineSpark.position);
       // Uneven steps make it crackle instead of spin.
       const crackle = Math.floor(seconds * 24);
@@ -2474,11 +2486,11 @@ export class ModernRenderer implements Renderer {
           (plan.suppressMotion ? 0 : 0.28 * Math.sin(crackle * 2.6)),
       );
     }
-    if (mineSuperRing !== undefined) {
+    if (mineSuperRing !== undefined && isToy(mineSuperRing)) {
       mineSuperRing.rotation.set(
-        Math.sin(seconds * 1.3) * 0.22,
+        Math.sin(seconds * 1.3) * 0.16,
         0,
-        Math.cos(seconds * 1.3) * 0.22,
+        Math.cos(seconds * 1.3) * 0.16,
       );
     }
   }
@@ -2507,8 +2519,12 @@ export class ModernRenderer implements Renderer {
       ring.userData.loose = loose;
       // One that flies off keeps the colour it had.
       ring.userData.tier = goal === 0 ? b.bouncePipCount : i + 1;
-      ring.visible = loose < 1;
-      ring.scale.setScalar(1 + loose * RING_FLIGHT);
+      if (isToy(ring)) {
+        ring.visible = loose < 1;
+        ring.scale.setScalar(1 + loose * RING_FLIGHT);
+      } else {
+        ring.visible = goal === 0;
+      }
     }
     if (limbs !== null && b.bouncePipCount !== 0 && !plan.suppressMotion) {
       limbs.rotation.y += dtSec * (b.isSliding ? 4.2 : 0.7);

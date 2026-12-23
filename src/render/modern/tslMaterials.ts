@@ -93,7 +93,12 @@ import {
   MIRROR_ROWS,
 } from "./arenaMirror.js";
 import { RIPPLE_COLS, RIPPLE_ROWS } from "./rippleField.js";
-import { BOUNCE_RING_TUBE, CORD_BURNS, RING_COLORS } from "./toyModels.js";
+import {
+  BOUNCE_RING_TUBE,
+  CORD_BURNS,
+  RING_COLORS,
+  MINE_TURN,
+} from "./toyModels.js";
 import type { ProceduralPbrTextureSet } from "./proceduralTextures.js";
 
 export type TslMaterialFamilyId =
@@ -805,7 +810,7 @@ export function createSharedTslMaterials(
   const onHull = smoothstep(0.05, 0.15, minePart.x).oneMinus();
   const hullPoint = normalGeometry;
   // Seams run from pole to pole, 60 degrees apart. The band hides where they cross the middle.
-  const seamGap = abs(sin(atan(hullPoint.z, hullPoint.x).mul(3)))
+  const seamGap = abs(sin(atan(hullPoint.z, hullPoint.x).add(MINE_TURN).mul(3)))
     .mul(length(hullPoint.xz))
     .div(3);
   const seam = smoothstep(0.012, 0.034, seamGap).oneMinus().mul(onHull);

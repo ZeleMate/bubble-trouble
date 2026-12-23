@@ -2837,6 +2837,24 @@ describe("Modern 3D VFX planner and ModernRenderer", () => {
       expect(rings().map((r) => r.visible)).toEqual([true, true, true]);
       expect(last?.scale.x).toBe(1);
 
+      // After a jump back in time they are in place at once.
+      showToys(null, slide(1), 9);
+      showToys(null, slide(1), 10);
+      showToys(null, slide(3), 2);
+      expect(rings().map((r) => r.userData.loose as number)).toEqual([0, 0, 0]);
+
+      // The parts of a custom model stay where its author put them.
+      const spark = partOf("mine_spark");
+      const authored = rings()[2];
+      delete spark.userData.toyMaterial;
+      delete authored?.userData.toyMaterial;
+      spark.position.set(1, 2, 3);
+      authored?.scale.setScalar(0.5);
+      showToys(mine(45), slide(3));
+      expect(spark.position.toArray()).toEqual([1, 2, 3]);
+      expect(authored?.scale.x).toBe(0.5);
+      expect(authored?.visible).toBe(true);
+
       // With reduced motion it is simply gone.
       renderer.setOptions({ ...DEFAULT_RENDERER_OPTIONS, reducedMotion: true });
       showToys(null, slide(1));

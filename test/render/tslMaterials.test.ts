@@ -41,6 +41,7 @@ import {
 } from "../../src/render/modern/rippleField.js";
 import {
   BOUNCE_RING_TUBE,
+  MINE_TURN,
   RING_COLORS,
 } from "../../src/render/modern/toyModels.js";
 import { createSharedTslMaterials } from "../../src/render/modern/tslMaterials.js";
@@ -568,7 +569,7 @@ describe("createSharedTslMaterials stone, reef and effects", () => {
 
     const redAt = (height: number, burnt: number, isSeam = true): number => {
       const wide = Math.sqrt(1 - height * height);
-      const around = isSeam ? 0 : Math.PI / 6;
+      const around = (isSeam ? 0 : Math.PI / 6) - MINE_TURN;
       const [red = NaN] = evaluateOnMesh(
         emissiveNode,
         { color: [0.5, 0.2, 0.1], minePart: HULL },
