@@ -2,7 +2,6 @@ import { z } from "zod";
 import {
   MAX_SESSION_USD,
   MAX_STRATEGY_PROMPT_LENGTH,
-  NEUTRAL_WAIT_PLAN,
   PinnedAgentModelSchema,
   ReasoningEffortSchema,
   parseAgentPlan,
@@ -173,6 +172,61 @@ function parseFailureEnvelope(
   };
 }
 
+function retryLater(reason: string): AgentPlanFailure {
+  return { ok: false, retryable: true, reason };
+}
+
+/** Turn an answer of the agent endpoint into a checked Plan or a failure. */
+async function readPlanResponse(
+  response: AgentTransportResponse,
+  elapsedMs: number,
+): Promise<AgentPlanResult> {
+  const { status } = response;
+  const httpError = `Agent endpoint returned HTTP ${String(status)}.`;
+
+  let body: unknown;
+  try {
+    body = await response.json();
+  } catch {
+    return response.ok
+      ? {
+          ...retryLater("Malformed JSON response from agent endpoint."),
+          status,
+        }
+      : {
+          ok: false,
+          retryable: !isNonRetryableHttpStatus(status) && status !== 429,
+          status,
+          reason: httpError,
+        };
+  }
+  if (!response.ok) return parseFailureEnvelope(body, status, httpError);
+  if (isFailureEnvelope(body)) {
+    return parseFailureEnvelope(body, status, "Agent request failed.");
+  }
+
+  const envelope = HttpSuccessEnvelopeSchema.safeParse(body);
+  if (!envelope.success) {
+    return {
+      ok: false,
+      retryable: false,
+      status,
+      reason: "Invalid or missing agent response cost metadata.",
+    };
+  }
+  const { plan, costUsd, latencyMs = elapsedMs } = envelope.data;
+  const parsed = parseAgentPlan(plan);
+  return parsed.ok
+    ? { ok: true, plan: parsed.plan, costUsd, latencyMs }
+    : {
+        ok: false,
+        retryable: true,
+        status,
+        reason: sanitizeErrorReason(`Invalid agent plan: ${parsed.reason}`),
+        costUsd,
+      };
+}
+
 /**
  * Browser/BFF AgentTransport calling same-origin POST /api/agent/act and validating
  * every response via AgentPlanSchema.safeParse() before returning to the simulation adapter.
@@ -192,13 +246,7 @@ export class HttpAgentTransport implements AgentTransport {
     req: AgentPlanRequest,
     signal: AbortSignal,
   ): Promise<AgentPlanResult> {
-    if (signal.aborted) {
-      return {
-        ok: false,
-        retryable: true,
-        reason: "Agent request aborted.",
-      };
-    }
+    if (signal.aborted) return retryLater("Agent request aborted.");
 
     const startedAt = this.now();
     let response: AgentTransportResponse;
@@ -214,241 +262,15 @@ export class HttpAgentTransport implements AgentTransport {
       });
     } catch (err) {
       if (isAbortError(err, signal)) {
-        return {
-          ok: false,
-          retryable: true,
-          reason: "Agent request timed out or aborted.",
-        };
+        return retryLater("Agent request timed out or aborted.");
       }
-      const message =
-        err instanceof Error ? err.message : "Network transport error.";
-      return {
-        ok: false,
-        retryable: true,
-        reason: sanitizeErrorReason(message),
-      };
+      return retryLater(
+        sanitizeErrorReason(
+          err instanceof Error ? err.message : "Network transport error.",
+        ),
+      );
     }
-
     const elapsedMs = Math.max(0, Math.round(this.now() - startedAt));
-
-    let body: unknown;
-    try {
-      body = await response.json();
-    } catch {
-      if (!response.ok) {
-        const retryable =
-          isNonRetryableHttpStatus(response.status) || response.status === 429
-            ? false
-            : true;
-        return {
-          ok: false,
-          retryable,
-          status: response.status,
-          reason: `Agent endpoint returned HTTP ${String(response.status)}.`,
-        };
-      }
-      return {
-        ok: false,
-        retryable: true,
-        status: response.status,
-        reason: "Malformed JSON response from agent endpoint.",
-      };
-    }
-
-    if (!response.ok) {
-      return parseFailureEnvelope(
-        body,
-        response.status,
-        `Agent endpoint returned HTTP ${String(response.status)}.`,
-      );
-    }
-
-    if (isFailureEnvelope(body)) {
-      return parseFailureEnvelope(
-        body,
-        response.status,
-        "Agent request failed.",
-      );
-    }
-
-    const parsedEnvelope = HttpSuccessEnvelopeSchema.safeParse(body);
-    if (!parsedEnvelope.success) {
-      return {
-        ok: false,
-        retryable: false,
-        status: response.status,
-        reason: "Invalid or missing agent response cost metadata.",
-      };
-    }
-
-    const parsedPlan = parseAgentPlan(parsedEnvelope.data.plan);
-    if (!parsedPlan.ok) {
-      return {
-        ok: false,
-        retryable: true,
-        status: response.status,
-        reason: sanitizeErrorReason(`Invalid agent plan: ${parsedPlan.reason}`),
-        costUsd: parsedEnvelope.data.costUsd,
-      };
-    }
-
-    return {
-      ok: true,
-      plan: parsedPlan.plan,
-      costUsd: parsedEnvelope.data.costUsd,
-      latencyMs: parsedEnvelope.data.latencyMs ?? elapsedMs,
-    };
-  }
-}
-
-export type MockAgentTransportStep = AgentPlan | AgentPlanResult;
-
-export type MockAgentTransportHandler = (
-  req: AgentPlanRequest,
-  callIndex: number,
-  signal: AbortSignal,
-) => MockAgentTransportStep | Promise<MockAgentTransportStep>;
-
-export interface MockAgentTransportOptions {
-  readonly responses?: readonly MockAgentTransportStep[];
-  readonly handler?: MockAgentTransportHandler;
-  readonly delayMs?: number;
-  readonly defaultCostUsd?: number;
-  readonly defaultLatencyMs?: number;
-  readonly repeatLast?: boolean;
-}
-
-function isAgentPlanResult(value: unknown): value is AgentPlanResult {
-  return (
-    typeof value === "object" &&
-    value !== null &&
-    "ok" in value &&
-    typeof value.ok === "boolean"
-  );
-}
-
-function isSignalAborted(signal: AbortSignal): boolean {
-  return signal.aborted;
-}
-
-function waitWithAbort(ms: number, signal: AbortSignal): Promise<boolean> {
-  return new Promise((resolve) => {
-    const onAbort = (): void => {
-      clearTimeout(timer);
-      resolve(false);
-    };
-    const timer = setTimeout(() => {
-      signal.removeEventListener("abort", onAbort);
-      resolve(!isSignalAborted(signal));
-    }, ms);
-    signal.addEventListener("abort", onAbort, { once: true });
-  });
-}
-
-/**
- * Deterministic AgentTransport stub for Vitest, Playwright smoke tests, and headless evaluation.
- */
-export class MockAgentTransport implements AgentTransport {
-  private readonly responses: readonly MockAgentTransportStep[];
-  private readonly handler: MockAgentTransportHandler | undefined;
-  private readonly delayMs: number;
-  private readonly defaultCostUsd: number;
-  private readonly defaultLatencyMs: number;
-  private readonly repeatLast: boolean;
-  private readonly recordedRequests: AgentPlanRequest[] = [];
-
-  constructor(options: MockAgentTransportOptions = {}) {
-    this.responses = options.responses ?? [NEUTRAL_WAIT_PLAN];
-    this.handler = options.handler;
-    this.delayMs = Math.max(0, options.delayMs ?? 0);
-    this.defaultCostUsd = Math.max(0, options.defaultCostUsd ?? 0.00003);
-    this.defaultLatencyMs = Math.max(0, options.defaultLatencyMs ?? 12);
-    this.repeatLast = options.repeatLast ?? true;
-  }
-
-  get requests(): readonly AgentPlanRequest[] {
-    return this.recordedRequests;
-  }
-
-  async requestPlan(
-    req: AgentPlanRequest,
-    signal: AbortSignal,
-  ): Promise<AgentPlanResult> {
-    if (isSignalAborted(signal)) {
-      return {
-        ok: false,
-        retryable: true,
-        reason: "Mock request aborted.",
-      };
-    }
-
-    const callIndex = this.recordedRequests.length;
-    this.recordedRequests.push(req);
-
-    if (this.delayMs > 0) {
-      const completedDelay = await waitWithAbort(this.delayMs, signal);
-      if (!completedDelay || isSignalAborted(signal)) {
-        return {
-          ok: false,
-          retryable: true,
-          reason: "Mock request aborted during delay.",
-        };
-      }
-    }
-
-    let step: MockAgentTransportStep;
-    if (this.handler !== undefined) {
-      step = await this.handler(req, callIndex, signal);
-    } else if (callIndex < this.responses.length) {
-      step = this.responses[callIndex] ?? NEUTRAL_WAIT_PLAN;
-    } else if (this.repeatLast && this.responses.length > 0) {
-      step = this.responses[this.responses.length - 1] ?? NEUTRAL_WAIT_PLAN;
-    } else {
-      step = NEUTRAL_WAIT_PLAN;
-    }
-
-    if (isSignalAborted(signal)) {
-      return {
-        ok: false,
-        retryable: true,
-        reason: "Mock request aborted.",
-      };
-    }
-
-    if (isAgentPlanResult(step)) {
-      if (!step.ok) {
-        return step;
-      }
-      const parsed = parseAgentPlan(step.plan);
-      if (!parsed.ok) {
-        return {
-          ok: false,
-          retryable: true,
-          reason: `Invalid mock plan: ${parsed.reason}`,
-        };
-      }
-      return {
-        ok: true,
-        plan: parsed.plan,
-        costUsd: step.costUsd,
-        latencyMs: step.latencyMs,
-      };
-    }
-
-    const parsed = parseAgentPlan(step);
-    if (!parsed.ok) {
-      return {
-        ok: false,
-        retryable: true,
-        reason: `Invalid mock plan: ${parsed.reason}`,
-      };
-    }
-
-    return {
-      ok: true,
-      plan: parsed.plan,
-      costUsd: this.defaultCostUsd,
-      latencyMs: this.defaultLatencyMs,
-    };
+    return readPlanResponse(response, elapsedMs);
   }
 }

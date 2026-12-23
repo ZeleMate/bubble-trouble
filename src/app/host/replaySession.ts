@@ -3,6 +3,7 @@ import {
   MAX_REPLAY_TICKS,
   ReplayController,
   ReplayVerifier,
+  createReplayStart,
   deserializeReplay,
   isReplayJsonWithinByteLimit,
   recordReplay,
@@ -12,7 +13,6 @@ import {
 } from "../../controllers/index.js";
 import {
   SIM_RULES_VERSION,
-  createInitialRunState,
   type GameMode,
   type InputController,
   type Intent,
@@ -154,19 +154,11 @@ export class ReplaySession {
         `Rules mismatch: ${replay.rulesVersion} != ${SIM_RULES_VERSION}`,
       );
     }
-    const levels = levelsOf(replay.mode);
-    const startLevelIndex = levels.findIndex(
-      (level) => level.id === replay.levelId && level.mode === replay.mode,
-    );
-    if (startLevelIndex < 0) {
+    const initialState = createReplayStart(levelsOf(replay.mode), replay);
+    if (initialState === null) {
       return this.fail(`Level "${replay.levelId}" (${replay.mode}) not found.`);
     }
 
-    const initialState = createInitialRunState(levels, {
-      mode: replay.mode,
-      seed: replay.seed,
-      startLevelIndex,
-    });
     const verifier = new ReplayVerifier(replay);
     const mismatch = verifier.check(initialState);
     if (mismatch?.reason === "checkpoint_hash_mismatch") {
