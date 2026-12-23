@@ -44,6 +44,7 @@ type ReplayStartResult =
 /** What a live Run was started with, so that it can be recorded. */
 interface LiveRun {
   readonly levels: readonly LevelDefinition[];
+  readonly startLevelIndex: number;
   readonly mode: GameMode;
   readonly seed: number;
 }
@@ -184,7 +185,7 @@ export class ReplaySession {
     this.error = null;
     let replay = this.playback?.controller.artifact;
     if (replay === undefined) {
-      const startLevel = run.levels[0];
+      const startLevel = run.levels[run.startLevelIndex];
       if (startLevel === undefined) {
         throw new RangeError("Cannot export replay without loaded levels.");
       }

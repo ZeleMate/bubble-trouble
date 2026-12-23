@@ -5,6 +5,7 @@ import type {
 } from "../../controllers/index.js";
 import type { CameraMode, RendererKind } from "../../render/index.js";
 import type { GameMode } from "../../sim/index.js";
+import type { LevelBoardSnapshot } from "../levelBoard.js";
 import type { AgentHudSnapshot, HudSnapshot } from "../hudState.js";
 import type { ReefRadarSnapshot } from "../reefRadar.js";
 
@@ -58,6 +59,8 @@ export interface GameShellCallbacks {
   readonly onLoadReplayError?: (message: string) => void;
   readonly onChangeReplaySpeed?: (speed: ReplaySpeed) => void;
   readonly onStopReplay?: () => void;
+  readonly onOpenLevelBoard?: () => void;
+  readonly onStartLevel?: (mode: GameMode, levelIndex: number) => void;
   readonly onTitleStartClassic?: () => void;
   readonly onTitleStartShowcase?: () => void;
   readonly onTitleOpenReplay?: () => void;
@@ -84,6 +87,9 @@ export interface GameShellHandle {
   isAgentDrawerOpen(): boolean;
   setReplayOpen(open: boolean): void;
   isReplayOpen(): boolean;
+  updateLevelBoard(board: LevelBoardSnapshot): void;
+  setLevelBoardOpen(open: boolean): void;
+  isLevelBoardOpen(): boolean;
   setTitleScreenVisible(visible: boolean): void;
   isTitleScreenVisible(): boolean;
   /**

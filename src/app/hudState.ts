@@ -17,6 +17,7 @@ import {
   type RunState,
 } from "../sim/index.js";
 import type { LevelTime } from "./ghostRuns.js";
+import { formatLevelTime } from "./levelBoard.js";
 import type { MedalView } from "./medals.js";
 
 export const HIGH_SCORE_STORAGE_KEY = "tide_poppers_high_score_v1";
@@ -219,10 +220,6 @@ function formatScore(value: number): string {
   return Math.max(0, Math.floor(value)).toLocaleString("en-US");
 }
 
-function formatTime(ticks: number, state: Readonly<RunState>): string {
-  return `${(ticks / Math.max(1, state.rules.tickRateHz)).toFixed(1)} S`;
-}
-
 /** The time of this clear, next to the best one before it. */
 function describeClear(
   state: Readonly<RunState>,
@@ -238,8 +235,8 @@ function describeClear(
       ? ""
       : ticks < bestTicks
         ? " · NEW BEST!"
-        : ` · BEST ${formatTime(bestTicks, state)}`;
-  return `${score} · ${formatTime(ticks, state)}${compared}`;
+        : ` · BEST ${formatLevelTime(bestTicks)}`;
+  return `${score} · ${formatLevelTime(ticks)}${compared}`;
 }
 
 function deriveBanner(
@@ -299,7 +296,7 @@ function deriveBanner(
       subtitle:
         levelTime?.bestTicks == null
           ? "READY!"
-          : `READY! · BEST ${formatTime(levelTime.bestTicks, state)}`,
+          : `READY! · BEST ${formatLevelTime(levelTime.bestTicks)}`,
       showAction: false,
       actionLabel: "",
       medals,

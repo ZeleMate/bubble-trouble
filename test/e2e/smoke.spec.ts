@@ -484,3 +484,36 @@ test("1996 Title Screen renders foamy 3D logo across Retro & Modern and launches
   );
   await expect(titleScreen).toBeHidden();
 });
+
+test("starts a Run at a Level picked on the Level Board", async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem(
+      "tide_poppers_levels_v1",
+      JSON.stringify(["classic-05"]),
+    );
+  });
+  await page.goto("/");
+  await page.getByTestId("title-btn-levels").click();
+  await expect(page.getByTestId("level-tile-classic-4")).toBeDisabled();
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("level-board")).toBeHidden();
+
+  await page.getByTestId("title-btn-levels").click();
+  await page.getByTestId("level-tile-classic-5").click();
+  await expect(page.getByTestId("title-screen")).toBeHidden();
+  await expect(page.getByTestId("hud-level")).toHaveText("LV 5/12");
+  await expect(page.locator('[data-banner-kind="none"]')).toBeAttached();
+
+  await page.getByTestId("btn-pause").click();
+  await page.getByTestId("btn-replay").click();
+  const downloading = page.waitForEvent("download");
+  await page.getByTestId("btn-export-replay").click();
+  const parsed = deserializeReplay(
+    await readFile(await (await downloading).path(), "utf8"),
+  );
+  if (!parsed.ok) {
+    throw new Error(`Invalid Replay export: ${JSON.stringify(parsed.issues)}`);
+  }
+  expect(parsed.replay.levelId).toBe("classic-05");
+  expect(verifyReplay(parsed.replay, CLASSIC_CAMPAIGN_LEVELS).ok).toBe(true);
+});

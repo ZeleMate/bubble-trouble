@@ -20,6 +20,7 @@ export function captureShellCarryOver(
   const settingsOpen = shell.isSettingsOpen();
   const agentOpen = shell.isAgentDrawerOpen();
   const replayOpen = shell.isReplayOpen();
+  const levelBoardOpen = shell.isLevelBoardOpen();
   const focused = doc.activeElement;
   const editor =
     focused instanceof HTMLTextAreaElement &&
@@ -39,9 +40,14 @@ export function captureShellCarryOver(
       next.setSettingsOpen(settingsOpen);
       next.setAgentDrawerOpen(agentOpen);
       next.setReplayOpen(replayOpen);
+      next.setLevelBoardOpen(levelBoardOpen);
     },
     restoreFocus() {
       if (editor === null) {
+        if (levelBoardOpen) {
+          // It has taken the focus when it was opened again.
+          return;
+        }
         const active = doc.activeElement;
         if (active instanceof HTMLElement && active !== doc.body) {
           active.blur();

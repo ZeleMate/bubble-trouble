@@ -149,6 +149,12 @@ export class MedalCase {
     }));
   }
 
+  /** The Medals that the player has won in a Level. */
+  heldIn(levelId: string): readonly MedalKind[] {
+    const held = this.medals.get(levelId) ?? [];
+    return MEDAL_KINDS.filter((kind) => held.includes(kind));
+  }
+
   private award(
     level: LevelRecord,
     { levelId, arena }: Readonly<RunState>,
