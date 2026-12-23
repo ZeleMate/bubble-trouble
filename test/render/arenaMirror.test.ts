@@ -79,14 +79,13 @@ describe("ArenaMirror", () => {
     );
   });
 
-  it("paints again only when something moved, or for new materials", () => {
+  it("paints again only when something moved", () => {
     const mirror = new ArenaMirror();
     mirror.paint([BODY]);
     expect(mirror.paint([{ ...BODY }])).toBe(false);
     expect(mirror.paint([{ ...BODY, x: 0.1 }])).toBe(true);
     expect(mirror.paint([])).toBe(true);
-    mirror.forget();
-    expect(mirror.paint([])).toBe(true);
+    expect(mirror.paint([])).toBe(false);
   });
 });
 

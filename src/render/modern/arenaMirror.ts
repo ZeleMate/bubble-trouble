@@ -137,11 +137,6 @@ export class ArenaMirror {
     return true;
   }
 
-  /** Paint again next time, for new materials. */
-  forget(): void {
-    this.painted = null;
-  }
-
   private dab({ x, z, color, radius, strength = 1 }: MirroredBody): void {
     const { texels } = this;
     const { r, g, b } = linearColor(color);
