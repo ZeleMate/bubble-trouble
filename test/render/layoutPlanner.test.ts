@@ -8,13 +8,15 @@ import {
   RETRO_HUD_HEIGHT,
   RETRO_PLAYFIELD_HEIGHT,
   RETRO_PLAYFIELD_WIDTH,
-  canInterpolateStates,
-  clampAlpha,
   computeCanvasDisplaySize,
   dirOffsetPixels,
   interiorCellToLogicalPixels,
   snapTilePositionToLogicalPixels,
 } from "../../src/render/retro/layoutPlanner.js";
+import {
+  canInterpolateStates,
+  clampAlpha,
+} from "../../src/render/interpolation.js";
 import {
   ACT1_CLASSIC_LEVELS,
   createInitialRunState,

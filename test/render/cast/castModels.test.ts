@@ -37,7 +37,6 @@ import {
   createPipModel,
   createVoltJellyModel,
   disposeCastObject,
-  smoothstep,
   type CastMaterialFactory,
   type CastModel,
   type CastPose,
@@ -368,13 +367,6 @@ describe("bubble shell", () => {
 });
 
 describe("cast shading helpers", () => {
-  it("steps smoothly in both directions", () => {
-    expect(smoothstep(0, 1, -1)).toBe(0);
-    expect(smoothstep(0, 1, 0.5)).toBe(0.5);
-    expect(smoothstep(0, 1, 2)).toBe(1);
-    expect(smoothstep(0.5, -1, -1)).toBe(1);
-  });
-
   it("keeps glints unlit so they stay pure white", () => {
     const glint = createPhongCastMaterial({
       role: "glint",

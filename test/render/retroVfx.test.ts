@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
 
+import { SCATTER_STAR_COLORS } from "../../src/render/reactions.js";
 import {
   AMBIENT_BUBBLE_DIAMETERS,
   AMBIENT_BUBBLE_PADDING,
   AMBIENT_WOBBLE_STEPS,
   CAPTURE_FLASH_FRAME_COUNT,
-  SCATTER_STAR_COLORS,
   STARBURST_FRAME_COUNT,
   getAmbientBubbleBuffer,
   getCaptureFlashBuffer,

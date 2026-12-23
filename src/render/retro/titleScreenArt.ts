@@ -13,6 +13,7 @@ import {
 import { getScatterStarBuffer, type ScatterStarSize } from "./retroVfx.js";
 import { getSeabedTile } from "./seabedBackgrounds.js";
 import type { PixelBuffer } from "./spriteManifest.js";
+import { clamp01, clampByte } from "../scalar.js";
 
 export const TITLE_EMBLEM_WIDTH = 580;
 export const TITLE_EMBLEM_HEIGHT = 215;
@@ -58,14 +59,6 @@ let cachedLetters: readonly TitleLetter[] | null = null;
 /** Number of times the shared emblem studio has been rasterized in this module instance. */
 export function getTitleEmblemStudioRenderCount(): number {
   return studioRenderCount;
-}
-
-function clamp01(v: number): number {
-  return v < 0 ? 0 : v > 1 ? 1 : v;
-}
-
-function clampByte(v: number): number {
-  return Math.max(0, Math.min(255, Math.round(v)));
 }
 
 function deterministicHash(seed: number): number {

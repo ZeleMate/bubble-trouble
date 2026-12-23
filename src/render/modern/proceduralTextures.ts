@@ -12,6 +12,7 @@ import {
   type Wrapping,
 } from "three";
 import { createCausticTexture } from "./causticTexture.js";
+import { clamp01, clampByte, smoothstep } from "../scalar.js";
 
 export interface PbrColorNormalRoughnessMaps {
   readonly map: Texture;
@@ -113,23 +114,6 @@ export function clampAnisotropy(maxAnisotropy: number): number {
     return 1;
   }
   return Math.min(16, Math.round(maxAnisotropy));
-}
-
-function clamp01(value: number): number {
-  if (value <= 0) return 0;
-  if (value >= 1) return 1;
-  return value;
-}
-
-function clampByte(value: number): number {
-  if (value <= 0) return 0;
-  if (value >= 255) return 255;
-  return Math.round(value);
-}
-
-function smoothstep(edge0: number, edge1: number, x: number): number {
-  const t = clamp01((x - edge0) / (edge1 - edge0));
-  return t * t * (3 - 2 * t);
 }
 
 function lerp(a: number, b: number, t: number): number {

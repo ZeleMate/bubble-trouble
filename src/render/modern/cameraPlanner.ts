@@ -11,6 +11,7 @@ import {
   type RenderFrame,
   type ResolvedRendererOptions,
 } from "../renderer.js";
+import { clamp01 } from "../scalar.js";
 
 export const THIRD_PERSON_PITCH_DEG = 18;
 export const THIRD_PERSON_FOV_DEG = 57;
@@ -196,16 +197,6 @@ export function yawForCardinalDir(dir: CardinalDir): number {
 
 function degToRad(deg: number): number {
   return (deg * Math.PI) / 180;
-}
-
-function clamp01(value: number): number {
-  if (!Number.isFinite(value) || value <= 0) {
-    return 0;
-  }
-  if (value >= 1) {
-    return 1;
-  }
-  return value;
 }
 
 function easeOutCubic(t: number): number {

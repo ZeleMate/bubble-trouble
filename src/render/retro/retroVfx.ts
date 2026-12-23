@@ -9,15 +9,8 @@ import {
   type HudTiltSlot,
 } from "./retroHud.js";
 import { RETRO_TILE_SIZE, type PixelBuffer } from "./spriteManifest.js";
-
-/** Vivid 1996 arcade 5-pointed star scatter palette. */
-export const SCATTER_STAR_COLORS = Object.freeze([
-  "#FF384B",
-  "#2CEEFF",
-  "#FF3EA5",
-  "#5EFF4A",
-  "#FFD426",
-] as const);
+import { SCATTER_STAR_COLORS } from "../reactions.js";
+import { clampByte } from "../scalar.js";
 
 /** Star colours that disappear into a theme's seabed. */
 const HIDDEN_STAR_COLORS: Readonly<Partial<Record<LevelTheme, string>>> = {
@@ -65,10 +58,6 @@ const captureFlashCache = new Map<string, PixelBuffer>();
 const enemySilhouetteCache = new Map<string, PixelBuffer>();
 
 const SUB_OFFSETS = [0.25, 0.75] as const;
-
-function clampByte(v: number): number {
-  return Math.max(0, Math.min(255, Math.round(v)));
-}
 
 function mixRgb(a: number, b: number, t: number): number {
   const ct = Math.max(0, Math.min(1, t));
