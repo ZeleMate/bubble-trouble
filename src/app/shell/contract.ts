@@ -28,6 +28,8 @@ export interface ShellUiSettings {
   readonly cameraMode?: CameraMode;
   readonly quality?: "high" | "balanced";
   readonly showRadar?: boolean;
+  /** Race against the best Run of the Level. */
+  readonly showGhost?: boolean;
 }
 
 export interface GameShellCallbacks {

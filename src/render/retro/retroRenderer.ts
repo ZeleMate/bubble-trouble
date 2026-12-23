@@ -387,6 +387,10 @@ export class RetroRenderer implements Renderer {
       }
     }
 
+    if (scene.ghost !== null) {
+      this.drawPlannedSprite(ctx, scene.ghost);
+    }
+
     for (const bubble of scene.bubbles) {
       this.drawPlannedSprite(ctx, bubble);
       if (bubble.bouncePips !== null) {

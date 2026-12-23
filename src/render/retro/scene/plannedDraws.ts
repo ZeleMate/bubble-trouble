@@ -142,6 +142,8 @@ export interface RetroScenePlan {
   readonly knockouts: readonly PlannedKnockoutDraw[];
   readonly inkTraps: readonly PlannedSpriteDraw[];
   readonly pip: PlannedPipDraw;
+  /** The best Run of the Level, see-through and under everything that matters. */
+  readonly ghost: PlannedSpriteDraw | null;
   readonly drifters: readonly PlannedSpriteDraw[];
   readonly tentacles: readonly PlannedSpriteDraw[];
   readonly explosions: readonly PlannedSpriteDraw[];

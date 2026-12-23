@@ -9,7 +9,7 @@ import {
 import { RETRO_FOREGROUND_PALETTE } from "../palette.js";
 import { FRAMES_PER_SEC } from "../retroEffects.js";
 import type { SpriteId } from "../spriteManifest.js";
-import type { PlannedPipDraw } from "./plannedDraws.js";
+import type { PlannedPipDraw, PlannedSpriteDraw } from "./plannedDraws.js";
 import {
   loopFrame,
   placeMoving,
@@ -245,5 +245,32 @@ export function planPip(ctx: SceneContext): PlannedPipDraw {
     cheer,
     hopPx,
     celebrating,
+  };
+}
+
+/** Strong enough to follow, too faint to be taken for Pip. */
+const GHOST_ALPHA = 0.5;
+
+/** The best Run of the Level swims along in Pip's own sprites. */
+export function planGhost(ctx: SceneContext): PlannedSpriteDraw | null {
+  const { ghost, currState } = ctx.frame;
+  if (ghost === undefined) {
+    return null;
+  }
+  const { spriteId, flipX } = spriteForView(
+    ghost.moving ? PIP_SWIM_VIEWS : PIP_IDLE_VIEWS,
+    viewForDir(ghost.facing),
+  );
+  return {
+    spriteId,
+    frameIndex: loopFrame(
+      ctx,
+      spriteId,
+      currState.tick,
+      ghost.moving ? PIP_SWIM_CYCLE_TICKS : PIP_IDLE_CYCLE_TICKS,
+    ),
+    flipX,
+    ...placeMoving(ctx, undefined, ghost),
+    alpha: GHOST_ALPHA * ghost.opacity,
   };
 }

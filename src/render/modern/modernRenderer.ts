@@ -186,18 +186,22 @@ import {
   type ModernVfxState,
   type PlannedBubble3d,
   type PlannedEnemy3d,
+  type PlannedGhost3d,
   type PlannedPip3d,
 } from "./vfxPlanner3d.js";
 import {
   createWaterAtmosphere,
   type WaterAtmosphere,
 } from "./waterAtmosphere.js";
+import { buildGhostGeometry } from "./ghostGeometry.js";
 import type { ModernRenderBackend } from "./webgpuPipeline.js";
 
 const MAX_FLOOR_INSTANCES = 195;
 const MAX_WALL_INSTANCES = 260;
 const MAX_BUBBLE_INSTANCES = 195;
 const MAX_ACTOR_SHADOWS = 64;
+/** After what is see-through on the board, and before sparks and score labels. */
+const GHOST_RENDER_ORDER = 0.5;
 const MAX_TELEGRAPH_INSTANCES = 195;
 /** A fusion takes three Jewels. */
 const MAX_AIM_RIPPLES = 3;
@@ -505,6 +509,8 @@ export class ModernRenderer implements Renderer {
   private actorContactShadowInstanced: InstancedMesh | null = null;
   private telegraphInstanced: InstancedMesh | null = null;
   private aimThreadMesh: Mesh | null = null;
+  private ghostMesh: Mesh | null = null;
+  private ghostSwimPhase = 0;
   private aimRibbon: AimRibbon | null = null;
   private aimRipples: InstancedMesh | null = null;
   private calderaRiftMesh: Mesh | null = null;
@@ -579,7 +585,7 @@ export class ModernRenderer implements Renderer {
 
   private readonly dummyMatrix = new Matrix4();
   /** Which way every cast member faces right now, while it may still be turning. */
-  private readonly headings = new Map<number | "pip", number>();
+  private readonly headings = new Map<number | "pip" | "ghost", number>();
   private readonly bubbleRolls = new Map<
     number,
     { x: number; z: number; readonly turn: Quaternion }
@@ -1045,6 +1051,20 @@ export class ModernRenderer implements Renderer {
     aimThreadMesh.frustumCulled = false;
     scene.add(aimThreadMesh);
     this.aimThreadMesh = aimThreadMesh;
+    const ghostMesh = new Mesh(
+      buildGhostGeometry(this.modelRegistry),
+      mats.ghostPip,
+    );
+    ghostMesh.name = "ghost_pip";
+    ghostMesh.visible = false;
+    ghostMesh.renderOrder = GHOST_RENDER_ORDER + 0.1;
+    const ghostDepth = new Mesh(ghostMesh.geometry, mats.ghostDepth);
+    ghostDepth.renderOrder = GHOST_RENDER_ORDER;
+    // The warm-up builds its shader out of sight.
+    ghostDepth.frustumCulled = false;
+    ghostMesh.add(ghostDepth);
+    scene.add(ghostMesh);
+    this.ghostMesh = ghostMesh;
 
     const aimRippleGeo = new PlaneGeometry(0.88, 0.88);
     aimRippleGeo.rotateX(-Math.PI / 2);
@@ -1323,6 +1343,7 @@ export class ModernRenderer implements Renderer {
     // Nobody aims in a shot.
     this.syncPushPath(frame.actionShot === undefined ? plan.pushPath : null);
     this.syncPip(plan.pip, plan, preset, dtSec);
+    this.syncGhost(plan.ghost, dtSec, plan.suppressMotion);
     this.syncEnemies(plan.enemies, plan, preset, dtSec);
     this.syncInkTraps(plan);
     this.syncDrifters(plan);
@@ -1469,7 +1490,7 @@ export class ModernRenderer implements Renderer {
 
   /** Swing an actor round to its new heading instead of snapping it there. */
   private easeHeading(
-    actor: number | "pip",
+    actor: number | "pip" | "ghost",
     yaw: number,
     dtSec: number,
     suppressMotion: boolean,
@@ -3090,6 +3111,41 @@ export class ModernRenderer implements Renderer {
     }
   }
 
+  private syncGhost(
+    ghost: PlannedGhost3d | null,
+    dtSec: number,
+    suppressMotion: boolean,
+  ): void {
+    const { ghostMesh, materials } = this;
+    if (ghostMesh === null) {
+      return;
+    }
+    ghostMesh.visible = ghost !== null;
+    if (ghost === null) {
+      this.headings.delete("ghost");
+      return;
+    }
+    if (!suppressMotion) {
+      this.ghostSwimPhase += dtSec * (ghost.moving ? 13 : 3.5);
+    }
+    ghostMesh.position.set(
+      ghost.x,
+      suppressMotion ? 0 : 0.04 + Math.sin(this.ghostSwimPhase * 0.4) * 0.03,
+      ghost.z,
+    );
+    ghostMesh.rotation.y = this.easeHeading(
+      "ghost",
+      ghost.yaw,
+      dtSec,
+      suppressMotion,
+    );
+    materials?.setGhost(
+      ghost.opacity,
+      suppressMotion ? 0 : ghost.moving ? 0.1 : 0.03,
+      this.ghostSwimPhase,
+    );
+  }
+
   private syncEnemies(
     enemies: readonly PlannedEnemy3d[],
     plan: ModernScenePlan,
@@ -3300,7 +3356,7 @@ export class ModernRenderer implements Renderer {
 
     this.pruneUnusedPool(this.enemyPool, activeIds);
     for (const actor of this.headings.keys()) {
-      if (actor !== "pip" && !activeIds.has(actor)) {
+      if (typeof actor === "number" && !activeIds.has(actor)) {
         this.headings.delete(actor);
       }
     }
@@ -3957,6 +4013,7 @@ export class ModernRenderer implements Renderer {
     };
 
     stageWarmObject(this.aimThreadMesh);
+    stageWarmObject(this.ghostMesh);
     stageWarmObject(this.calderaRiftMesh);
     stageWarmObject(this.calderaRimMesh);
     stageWarmObject(this.captureRingPool[0]);
@@ -4336,6 +4393,8 @@ export class ModernRenderer implements Renderer {
     this.actorContactShadowInstanced = null;
     this.telegraphInstanced = null;
     this.aimThreadMesh = null;
+    this.ghostMesh?.geometry.dispose();
+    this.ghostMesh = null;
     this.aimRibbon?.dispose();
     this.aimRibbon = null;
     this.aimRipples?.dispose();

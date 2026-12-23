@@ -307,6 +307,15 @@ export interface PlannedPip3d {
   readonly gasp: number;
 }
 
+/** The best Run of the Level, to race against. */
+export interface PlannedGhost3d {
+  readonly x: number;
+  readonly z: number;
+  readonly yaw: number;
+  readonly moving: boolean;
+  readonly opacity: number;
+}
+
 export interface PlannedEnemy3d {
   readonly entityId: number;
   readonly archetype: EnemyArchetype;
@@ -474,6 +483,7 @@ export interface ModernScenePlan {
   readonly pushPath: PushPath | null;
   readonly bubbles: readonly PlannedBubble3d[];
   readonly pip: PlannedPip3d;
+  readonly ghost: PlannedGhost3d | null;
   readonly enemies: readonly PlannedEnemy3d[];
   readonly inkTraps: readonly PlannedInkTrap3d[];
   readonly drifters: readonly PlannedDrifter3d[];
@@ -2043,6 +2053,20 @@ function greetingAt(elapsedSec: number): ActiveCheer3d | null {
     : null;
 }
 
+function planGhost3d({ ghost }: RenderFrame): PlannedGhost3d | null {
+  if (ghost === undefined) {
+    return null;
+  }
+  const { x, z } = arenaTileToWorld(ghost.x, ghost.y, 0);
+  return {
+    x,
+    z,
+    yaw: yawForCardinalDir(ghost.facing),
+    moving: ghost.moving,
+    opacity: ghost.opacity,
+  };
+}
+
 function planPip3d(
   frame: RenderFrame,
   vfx: ModernVfxState,
@@ -2955,6 +2979,7 @@ export function planModernScene(
     pushPath: planPushPath(frame.currState),
     bubbles,
     pip,
+    ghost: planGhost3d(frame),
     enemies,
     inkTraps: planInkTraps3d(frame, vfx, options, interpolate),
     drifters,

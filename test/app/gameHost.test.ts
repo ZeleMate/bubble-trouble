@@ -2506,6 +2506,52 @@ describe("createGameHost", () => {
       t.host.dispose();
     });
 
+    it("lets the best Run swim along, unless it is switched off", async () => {
+      const store = new Map<string, string>();
+      const t = await setUp("retro", LEVELS, {
+        getItem: (key) => store.get(key) ?? null,
+        setItem: (key, value) => {
+          store.set(key, value);
+        },
+      });
+      const subtitle = (): string =>
+        mustEl(t.container, ".mac-banner-subtitle").textContent;
+      const clear = (): void => {
+        t.push();
+        for (
+          let i = 0;
+          i < 100 && t.host.getState().phase !== "level_clear";
+          i += 1
+        ) {
+          t.step();
+        }
+      };
+      const ghosts = (): number =>
+        t.fake.frames.filter((frame) => frame.ghost !== undefined).length;
+      clear();
+      expect(ghosts()).toBe(0);
+      expect(subtitle()).toMatch(/^SCORE [\d,]+ · \d+\.\d S$/);
+
+      // Pip swims away from the ghost this time.
+      t.host.restartRun(1);
+      const away = (): void => {
+        t.fakeWin.emitKey("keydown", { code: "ArrowUp" });
+        t.step(30);
+        t.fakeWin.emitKey("keyup", { code: "ArrowUp" });
+      };
+      away();
+      expect(ghosts()).toBeGreaterThan(5);
+
+      const toggle = mustInput(t.container, '[data-testid="setting-ghost"]');
+      toggle.checked = false;
+      toggle.dispatchEvent(new Event("change"));
+      const before = ghosts();
+      t.host.restartRun(1);
+      away();
+      expect(ghosts()).toBe(before);
+      t.host.dispose();
+    });
+
     /** The same Run as `push`, long enough to reach the second Level. */
     const recording = recordReplay(LEVELS, {
       levelId: "classic-01",

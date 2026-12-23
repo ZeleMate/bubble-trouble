@@ -5,6 +5,7 @@ import type {
   SimEvent,
 } from "../sim/index.js";
 import type { Callout } from "./callouts.js";
+import type { GhostPip } from "./ghost.js";
 
 /** What the camera needs to film a slowed-down hit. Places are in Arena tiles. */
 export interface ActionShotCue {
@@ -30,6 +31,8 @@ export interface RenderFrame {
   readonly simSpeedMultiplier?: number;
   /** Close calls and the like since the last picture. */
   readonly callouts?: readonly Callout[];
+  /** The best Run of this Level, to race against. */
+  readonly ghost?: GhostPip;
   /** Nobody is playing yet: Modern shows its opening shot behind the Title Screen. */
   readonly openingShot?: boolean;
   /** A hit is shown again: Modern films it from close by. Retro ignores it. */
