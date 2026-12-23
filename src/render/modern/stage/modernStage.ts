@@ -1,5 +1,5 @@
 import type { CameraPose } from "../cameraPlanner.js";
-import { disposeObject3DResources } from "../proceduralModels.js";
+import { disposeObject3DResources } from "../objectResources.js";
 import { ArenaLights } from "./arenaLights.js";
 import { ArenaStone } from "./arenaStone.js";
 import { Bubbles } from "./bubbles.js";

@@ -11,7 +11,7 @@ import { computeFlagstoneVariation } from "../environmentPlanner.js";
 import type { ModelId } from "../modelManifest.js";
 import type { ModelRegistry } from "../modelRegistry.js";
 import type { ModernThemePalette } from "../palette3d.js";
-import { bakeModelGeometry } from "../proceduralModels.js";
+import { bakeModelGeometry } from "../objectResources.js";
 import type { ProceduralPbrTextureSet } from "../proceduralTextures.js";
 import type { ModernScenePlan } from "../vfxPlanner3d.js";
 import { InstanceBatch } from "./instanceBatch.js";

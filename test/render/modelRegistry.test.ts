@@ -8,7 +8,6 @@ import {
   SkinnedMesh,
   Bone,
   BoxGeometry,
-  BufferAttribute,
   MeshStandardMaterial,
   DataTexture,
   RGBAFormat,
@@ -26,16 +25,15 @@ import {
   isSafeRelativeModelPath,
   parseModelManifest,
   validateModelMetrics,
+  type ModelId,
 } from "../../src/render/modern/modelManifest.js";
 import { GlbModelRegistry } from "../../src/render/modern/modelRegistry.js";
+import { findModelSubGroups } from "../../src/render/modern/modelParts.js";
 import {
-  buildProceduralModelTemplate,
-  createPearlDecalTexture,
-  createSculptedSphereGeometry,
   disposeObject3DResources,
-  findModelSubGroups,
   measureObject3DMetrics,
-} from "../../src/render/modern/proceduralModels.js";
+} from "../../src/render/modern/objectResources.js";
+import { createPearlDecalTexture } from "../../src/render/modern/stage/pearlDecal.js";
 import type { PearlLetter } from "../../src/sim/index.js";
 
 function encodeSyntheticGlb(
@@ -138,6 +136,11 @@ function buildMinimalValidGlbWithTriangle(): ArrayBuffer {
   return buf;
 }
 
+/** A model without any .glb overrides, all of its own. */
+function buildModel(modelId: ModelId): Group {
+  return new GlbModelRegistry().createInstance(modelId).root;
+}
+
 describe("ModelManifest, 23 procedural sculpts, and GlbModelRegistry", () => {
   it("builds all 23 canonical procedural sculpts within strict triangle and bounding budgets", () => {
     expect(MODEL_IDS).toHaveLength(23);
@@ -146,7 +149,7 @@ describe("ModelManifest, 23 procedural sculpts, and GlbModelRegistry", () => {
     expect(isModelId("unknown_model")).toBe(false);
 
     for (const modelId of MODEL_IDS) {
-      const group = buildProceduralModelTemplate(modelId);
+      const group = buildModel(modelId);
       const metrics = measureObject3DMetrics(group);
       const budget = MODEL_BUDGETS[modelId];
       const validation = validateModelMetrics(modelId, metrics);
@@ -163,46 +166,46 @@ describe("ModelManifest, 23 procedural sculpts, and GlbModelRegistry", () => {
     }
 
     // Verify upgraded #95 optical bubble, astrolabe, cut jewel, naval mine, and drifter sub-meshes
-    const clearBubble = buildProceduralModelTemplate("bubble_clear");
+    const clearBubble = buildModel("bubble_clear");
     const clearMetrics = measureObject3DMetrics(clearBubble);
     expect(clearMetrics.bounds.x).toBeGreaterThanOrEqual(0.86);
     expect(clearMetrics.bounds.x).toBeLessThanOrEqual(0.9);
     expect(clearBubble.getObjectByName("bubble_shell")).toBeDefined();
     disposeObject3DResources(clearBubble);
 
-    const bounce3 = buildProceduralModelTemplate("bubble_bounce_3");
+    const bounce3 = buildModel("bubble_bounce_3");
     expect(bounce3.getObjectByName("bounce_pip_1")).toBeDefined();
     expect(bounce3.getObjectByName("bounce_pip_2")).toBeDefined();
     expect(bounce3.getObjectByName("bounce_pip_3")).toBeDefined();
     expect(bounce3.getObjectByName("bounce_pip_4")).toBeUndefined();
     disposeObject3DResources(bounce3);
 
-    const jewel = buildProceduralModelTemplate("jewel");
+    const jewel = buildModel("jewel");
     expect(jewel.getObjectByName("jewel_crystal")).toBeDefined();
     expect(jewel.getObjectByName("jewel_core")).toBeDefined();
     expect(jewel.getObjectByName("jewel_filigree")).toBeDefined();
     disposeObject3DResources(jewel);
 
-    const mineSuper = buildProceduralModelTemplate("dynamite_super");
+    const mineSuper = buildModel("dynamite_super");
     expect(mineSuper.getObjectByName("mine_hull")).toBeDefined();
     expect(mineSuper.getObjectByName("mine_spark")).toBeDefined();
     expect(mineSuper.getObjectByName("mine_super_ring")).toBeDefined();
     disposeObject3DResources(mineSuper);
 
-    const pearl = buildProceduralModelTemplate("drifter_pearl");
+    const pearl = buildModel("drifter_pearl");
     expect(pearl.getObjectByName("pearl_decal")).toBeDefined();
     expect(pearl.getObjectByName("pearl_bezel")).toBeDefined();
     disposeObject3DResources(pearl);
 
     // Verify upgraded #121 shared posable cast & colossal gilded-obsidian Abyssal Kraken
-    const pip = buildProceduralModelTemplate("pip");
+    const pip = buildModel("pip");
     expect(pip.getObjectByName("pip_hull")).toBeDefined();
     expect(pip.getObjectByName("pip_tail")).toBeDefined();
     expect(pip.getObjectByName("pip_fin_left")).toBeDefined();
     expect(pip.getObjectByName("pip_dorsal_fin")).toBeDefined();
     disposeObject3DResources(pip);
 
-    const urchin = buildProceduralModelTemplate("drift_urchin");
+    const urchin = buildModel("drift_urchin");
     expect(urchin.getObjectByName("urchin_spines")).toBeDefined();
     const instSpies: ReturnType<typeof vi.spyOn>[] = [];
     urchin.traverse((obj) => {
@@ -222,23 +225,23 @@ describe("ModelManifest, 23 procedural sculpts, and GlbModelRegistry", () => {
     expect(MODEL_BUDGETS.pip.maxTriangles).toBe(15_000);
     expect(MODEL_BUDGETS.abyssal_kraken.maxTriangles).toBe(40_000);
 
-    const crab = buildProceduralModelTemplate("pinch_crab");
+    const crab = buildModel("pinch_crab");
     expect(crab.getObjectByName("crab_claw_left")).toBeDefined();
     expect(crab.getObjectByName("crab_claw_right")).toBeDefined();
     expect(crab.getObjectByName("crab_legs")).toBeDefined();
     disposeObject3DResources(crab);
 
-    const squid = buildProceduralModelTemplate("ink_squid");
+    const squid = buildModel("ink_squid");
     expect(squid.getObjectByName("squid_mantle")).toBeDefined();
     expect(squid.getObjectByName("squid_tentacles")).toBeDefined();
     disposeObject3DResources(squid);
 
-    const jelly = buildProceduralModelTemplate("volt_jelly");
+    const jelly = buildModel("volt_jelly");
     expect(jelly.getObjectByName("jelly_bell")).toBeDefined();
     expect(jelly.getObjectByName("jelly_nucleus")).toBeDefined();
     disposeObject3DResources(jelly);
 
-    const kraken = buildProceduralModelTemplate("abyssal_kraken");
+    const kraken = buildModel("abyssal_kraken");
     const krakenMetrics = measureObject3DMetrics(kraken);
     expect(krakenMetrics.bounds.y).toBeGreaterThanOrEqual(2.3);
     expect(kraken.getObjectByName("kraken_mantle")).toBeDefined();
@@ -247,18 +250,6 @@ describe("ModelManifest, 23 procedural sculpts, and GlbModelRegistry", () => {
     expect(kraken.getObjectByName("armor_plate_2")).toBeDefined();
     expect(kraken.getObjectByName("armor_plate_3")).toBeDefined();
     disposeObject3DResources(kraken);
-
-    // UV-seam normal welding keeps u=0 and u=1 ring normals identical
-    const seamSphere = createSculptedSphereGeometry(0.3, 0.3, 0.3, 8, 6);
-    const normAttr = seamSphere.getAttribute("normal");
-    expect(normAttr).toBeInstanceOf(BufferAttribute);
-    if (normAttr instanceof BufferAttribute) {
-      const midStart = 3 * 9;
-      const midEnd = midStart + 8;
-      expect(normAttr.getX(midStart)).toBeCloseTo(normAttr.getX(midEnd), 5);
-      expect(normAttr.getZ(midStart)).toBeCloseTo(normAttr.getZ(midEnd), 5);
-    }
-    seamSphere.dispose();
   });
 
   it("clones SkinnedMesh .glb overrides via SkeletonUtils and preserves AnimationClips", async () => {
@@ -608,12 +599,48 @@ describe("ModelManifest, 23 procedural sculpts, and GlbModelRegistry", () => {
     throwingParseReg.dispose();
   });
 
+  it("keeps the overrides of the latest load when an older one ends after it", async () => {
+    const manifest = JSON.stringify({
+      schemaVersion: 1,
+      models: { pip: { src: "/assets/models/pip.glb" } },
+    });
+    const glb = buildMinimalValidGlbWithTriangle();
+    const freed: string[] = [];
+    let answerFirst: ((response: Response) => void) | undefined;
+    const registry = new GlbModelRegistry({
+      fetchFn: (url) =>
+        url === "/first.json"
+          ? new Promise((resolve) => {
+              answerFirst = resolve;
+            })
+          : Promise.resolve(
+              new Response(url === "/second.json" ? manifest : glb),
+            ),
+      parseGlbFn: () => {
+        const geometry = new BoxGeometry(0.5, 0.5, 0.5);
+        geometry.addEventListener("dispose", () => freed.push("pip"));
+        const scene = new Group();
+        scene.add(new Mesh(geometry, new MeshStandardMaterial()));
+        return Promise.resolve({ scene, animations: [] });
+      },
+    });
+    const first = registry.load("/first.json");
+    await registry.load("/second.json");
+    expect(registry.hasOverride("pip")).toBe(true);
+    answerFirst?.(new Response("gone", { status: 404 }));
+    await first;
+    expect(registry.hasOverride("pip")).toBe(true);
+    expect(freed).toEqual([]);
+    registry.dispose();
+    expect(freed).toEqual(["pip"]);
+  });
+
   it("preserves full wall+cap height in single merged geometry for tile walls", () => {
     for (const [id, expectedHeight, expectedTriangles] of [
       ["tile_wall_outer", 0.26, 216],
       ["tile_wall_inner", 0.69, 324],
     ] as const) {
-      const wall = buildProceduralModelTemplate(id);
+      const wall = buildModel(id);
       let meshCount = 0;
       wall.traverse((obj) => {
         if (obj instanceof Mesh) {

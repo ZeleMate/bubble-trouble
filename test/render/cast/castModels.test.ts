@@ -42,7 +42,7 @@ import {
   type CastPose,
   type CastSurface,
 } from "../../../src/render/cast/index.js";
-import { measureObject3DMetrics } from "../../../src/render/modern/proceduralModels.js";
+import { measureObject3DMetrics } from "../../../src/render/modern/objectResources.js";
 
 /** Every vertex in world space, so two poses can be compared. */
 function worldVertices(root: Object3D): number[] {

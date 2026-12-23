@@ -2,7 +2,7 @@ import { DoubleSide, MeshStandardMaterial } from "three";
 import type { PearlLetter } from "../../../sim/index.js";
 import type { ModelInstance } from "../modelRegistry.js";
 import { MODERN_ENTITY_COLORS } from "../palette3d.js";
-import { createPearlDecalTexture } from "../proceduralModels.js";
+import { createPearlDecalTexture } from "./pearlDecal.js";
 import { findMesh } from "./modelMaterials.js";
 import { ModelPool, type PooledModel } from "./modelPool.js";
 import type { Rehearsal } from "./rehearsal.js";
