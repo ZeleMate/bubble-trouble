@@ -345,7 +345,7 @@ describe("createSharedTslMaterials stone, reef and effects", () => {
     materials.setReefPulses([]);
     expect(glowAt(4)).toBe(0);
     materials.setReefPulses([
-      { x: 0, z: 0, radius: 4, strength: 1, color: "#ffffff" },
+      { x: 0, z: 0, radius: 4, strength: 1, bend: 0, color: "#ffffff" },
     ]);
     expect(glowAt(4)).toBeGreaterThan(0.1);
     expect(glowAt(0)).toBeLessThan(0.001);
@@ -358,8 +358,9 @@ describe("createSharedTslMaterials stone, reef and effects", () => {
     const materials = createSharedTslMaterials(PALETTE, HIGH);
     expect(materials.reefFlora.positionNode).not.toBeNull();
     expect(materials.reefSolid.positionNode).toBeNull();
-    expect(materials.fireball.positionNode).not.toBeNull();
-    expect(materials.fireball.alphaTest).toBeGreaterThan(0);
+    // Gas has soft edges, so it has to blend.
+    expect(materials.fireball.opacityNode).not.toBeNull();
+    expect(materials.fireball.transparent).toBe(true);
     expect(materials.airBead.transparent).toBe(true);
     expect(materials.toyGlow.emissiveNode).not.toBeNull();
     expect(materials.snellsWindowCanopy.transparent).toBe(true);

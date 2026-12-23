@@ -2,11 +2,13 @@ import {
   BackSide,
   BufferAttribute,
   Color,
+  MaterialBlending,
   Mesh,
   MeshBasicMaterial,
   NeutralToneMapping,
   Scene,
   SphereGeometry,
+  Vector4,
   type PerspectiveCamera,
 } from "three";
 import { ao } from "three/addons/tsl/display/GTAONode.js";
@@ -14,12 +16,16 @@ import { bloom } from "three/addons/tsl/display/BloomNode.js";
 import { dof } from "three/addons/tsl/display/DepthOfFieldNode.js";
 import { fsr1 } from "three/addons/tsl/display/FSR1Node.js";
 import {
+  BlendMode,
   PMREMGenerator,
   RenderPipeline,
   TSL,
   WebGPURenderer,
   type CubeRenderTarget,
   type Node,
+  type PassNode,
+  type TextureNode,
+  type UniformNode,
 } from "three/webgpu";
 import type { LevelTheme } from "../../sim/index.js";
 import type { ResolvedRendererOptions } from "../renderer.js";
@@ -36,19 +42,29 @@ import {
   type QualityPresetConfig,
 } from "./palette3d.js";
 import { clampAnisotropy } from "./proceduralTextures.js";
+import { MAX_REEF_PULSES } from "./reefPulse.js";
+import type { WaterBend } from "./waterBend.js";
 
 const {
   builtinAOContext,
   emissive,
+  exp,
+  float,
+  length,
+  max,
   mrt,
   normalView,
   output,
   pass,
+  passTexture,
   renderOutput,
   rtt,
+  screenSize,
   screenUV,
   smoothstep,
   uniform,
+  vec2,
+  vec4,
 } = TSL;
 
 /** In stops below FSR1's maximum sharpening; higher is softer. */
@@ -61,6 +77,9 @@ const VIGNETTE = 0.42;
 const SHOT_FOCUS_RANGE = 11;
 const SHOT_BOKEH_SCALE = 2.4;
 
+/** How strongly the front of a pressure wave catches the light. */
+const CREST_LIGHT = 14;
+
 /** Imperative WebGPU / WebGL2 pipeline seam allowing headless testing of ModernRenderer. */
 export interface ModernRenderBackend {
   readonly canvas: HTMLCanvasElement;
@@ -71,10 +90,39 @@ export interface ModernRenderBackend {
   setEnvironmentTheme(palette: ModernThemePalette): void;
   /** Execute one off-loop pipeline pass to compile shaders during mount. */
   warmUp?(): void;
+  /** Bend the pictures from now on where pressure waves pass through the water. */
+  setWaterBends?(bends: readonly WaterBend[]): void;
   /** `shotFocus` is the distance of the action in a shot, for depth of field. */
   render(shotFocus?: number): void;
   setSize(width: number, height: number, dpr: number): void;
   dispose(): void;
+}
+
+/** The picture that an effect makes. The types of three's effects misname this method. */
+function textureOf(effect: unknown): TextureNode {
+  return (effect as { getTextureNode(): TextureNode }).getTextureNode();
+}
+
+/** Where the picture is read from at each point, and how much light the waves gather there. */
+function bendPicture(waves: readonly UniformNode<"vec4">[]): {
+  readonly at: Node<"vec2">;
+  readonly gathered: Node<"float">;
+} {
+  // Work in picture heights, or a ring would be an ellipse on a wide screen.
+  const perHeight = vec2(screenSize.x.div(screenSize.y), 1);
+  let at: Node<"vec2"> = screenUV;
+  let gathered: Node<"float"> = float(1);
+  for (const wave of waves) {
+    const away = screenUV.sub(wave.xy).mul(perHeight);
+    const distance = max(length(away), 1e-4);
+    // The front gets wider as it spreads out.
+    const offset = distance.sub(wave.z).div(wave.z.mul(0.16).add(0.022));
+    const front = exp(offset.mul(offset).negate());
+    at = at.sub(away.div(distance).div(perHeight).mul(front).mul(wave.w));
+    // Light at the edge of the front, shade just behind it.
+    gathered = gathered.add(front.mul(offset).mul(wave.w).mul(CREST_LIGHT));
+  }
+  return { at, gathered };
 }
 
 /** Height of a ripple in the reflected water surface, from 0 to 1. */
@@ -217,6 +265,11 @@ export async function createWebGpuRenderBackend(
   const renderPipeline = new RenderPipeline(renderer);
   const shotPipeline = new RenderPipeline(renderer);
   const shotFocusDistance = uniform(5);
+  /** Middle, radius and shift of each wave that bends the picture. */
+  const bendUniforms = Array.from({ length: MAX_REEF_PULSES }, () =>
+    uniform(new Vector4(0, 0, 0, 0)),
+  );
+  const bent = bendPicture(bendUniforms);
   let shotPipelineReady = false;
   let shotPipelineWarm = false;
   let disposableNodes: { dispose(): void }[] = [];
@@ -246,9 +299,16 @@ export async function createWebGpuRenderBackend(
 
     // @types/three models TSL Node via a NodeClass & interface intersection
     /* eslint-disable @typescript-eslint/no-unsafe-class-instance-assignment */
-    let glow: Node<"vec4"> | null = null;
+    let glow: TextureNode | null = null;
     if (preset.bloomEnabled) {
-      scenePass.setMRT(mrt({ output, emissive }));
+      // Glow blends like the surface it comes from. Otherwise thin gas would glow like solid
+      // fire, and clear water in front of a lamp would put out its halo.
+      scenePass.setMRT(
+        mrt({ output, emissive: vec4(emissive, output.a) }).setBlendMode(
+          "emissive",
+          new BlendMode(MaterialBlending),
+        ),
+      );
       const bloomPass = bloom(
         scenePass.getTextureNode("emissive"),
         preset.bloomStrength,
@@ -257,7 +317,7 @@ export async function createWebGpuRenderBackend(
       );
       bloomPass.setResolutionScale((isWebGLFallback ? 0.25 : 0.5) * scale);
       disposableNodes.push(bloomPass);
-      glow = bloomPass;
+      glow = textureOf(bloomPass);
     }
 
     if (preset.gtaoEnabled) {
@@ -283,8 +343,11 @@ export async function createWebGpuRenderBackend(
     // FSR1 works on the final display colours, so tone mapping has to come first. The
     // explicit render target keeps its input small: `fsr1` alone would resize it.
     const upscaled = scale < 1;
-    const finish = (pipeline: RenderPipeline, picture: Node<"vec4">): void => {
-      let composed = glow === null ? picture : picture.add(glow);
+    const finish = (pipeline: RenderPipeline, picture: TextureNode): void => {
+      const seen = picture.sample(bent.at);
+      let composed: Node<"vec4"> = (
+        glow === null ? seen : seen.add(glow.sample(bent.at))
+      ).mul(bent.gathered);
       // Dimmer corners draw the eye to the Arena.
       const fromMiddle = screenUV.sub(0.5).length();
       composed = composed.mul(
@@ -322,8 +385,10 @@ export async function createWebGpuRenderBackend(
         SHOT_BOKEH_SCALE,
       );
       disposableNodes.push(blurred);
-      // Its type leaves out that the node is a vec4.
-      finish(shotPipeline, blurred as unknown as Node<"vec4">);
+      // Its texture alone would not make the renderer draw the blur first, so it is tied to
+      // the node that does.
+      const blurPass = blurred as unknown as PassNode;
+      finish(shotPipeline, passTexture(blurPass, textureOf(blurred).value));
     }
     /* eslint-enable @typescript-eslint/no-unsafe-class-instance-assignment */
   };
@@ -397,6 +462,17 @@ export async function createWebGpuRenderBackend(
         shotPipeline.render();
       }
       renderPipeline.render();
+    },
+    setWaterBends(bends) {
+      for (const [i, wave] of bendUniforms.entries()) {
+        const bend = bends[i];
+        wave.value.set(
+          bend?.u ?? 0,
+          bend?.v ?? 0,
+          bend?.radius ?? 0,
+          bend?.shift ?? 0,
+        );
+      }
     },
     render(shotFocus) {
       if (disposed) {
