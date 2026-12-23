@@ -7,6 +7,7 @@ import {
   type RulesConfig,
 } from "../rules.js";
 import type { LevelDefinition } from "../types.js";
+import { withoutUndefined } from "../withoutUndefined.js";
 
 const GRID_ROW_REGEX = new RegExp(`^[.#c123dDJP]{${String(ARENA_WIDTH)}}$`);
 const CURRENT_ROW_REGEX = new RegExp(`^[.^v<>]{${String(ARENA_WIDTH)}}$`);
@@ -61,7 +62,7 @@ export const EnemySpawnSchema = z
     archetype: EnemyArchetypeSchema,
     x: z.number().int(),
     y: z.number().int(),
-    spawnDelayTicks: z.number().int().nonnegative().exactOptional(),
+    spawnDelayTicks: z.number().int().nonnegative().optional(),
   })
   .strict();
 
@@ -103,18 +104,7 @@ export const RULES_SHAPE = {
   maxCurrentDeflections: z.number().int().nonnegative(),
 } satisfies Record<keyof RulesConfig, z.ZodType>;
 
-/** The same fields, but each may be left out. An explicit `undefined` is not accepted. */
-function exactPartial<Shape extends z.ZodRawShape>(
-  shape: Shape,
-): { [K in keyof Shape]: z.ZodExactOptional<Shape[K]> } {
-  return Object.fromEntries(
-    Object.entries(shape).map(([key, field]) => [key, z.exactOptional(field)]),
-  ) as { [K in keyof Shape]: z.ZodExactOptional<Shape[K]> };
-}
-
-export const RulesOverridesSchema = z
-  .object(exactPartial(RULES_SHAPE))
-  .strict();
+export const RulesOverridesSchema = z.object(RULES_SHAPE).partial().strict();
 
 export const BossPhaseConfigSchema = z
   .object({
@@ -172,7 +162,7 @@ const LevelBaseFields = {
   enemies: z.array(EnemySpawnSchema),
   parSeconds: z.number().positive(),
   parTimeBonus: z.number().int().nonnegative(),
-  rulesOverrides: RulesOverridesSchema.exactOptional(),
+  rulesOverrides: RulesOverridesSchema.optional(),
 };
 
 export const ClassicLevelDefinitionSchema = z
@@ -190,8 +180,8 @@ export const ShowcaseLevelDefinitionSchema = z
     currentGrid: z
       .array(z.string().regex(CURRENT_ROW_REGEX))
       .length(ARENA_HEIGHT)
-      .exactOptional(),
-    boss: BossConfigSchema.exactOptional(),
+      .optional(),
+    boss: BossConfigSchema.optional(),
   })
   .strict();
 
@@ -213,7 +203,7 @@ export type ParseLevelResult =
 export function parseLevelDefinition(input: unknown): ParseLevelResult {
   const parsed = LevelDefinitionSchema.safeParse(input);
   if (parsed.success) {
-    return { ok: true, level: parsed.data };
+    return { ok: true, level: withoutUndefined(parsed.data) };
   }
   return {
     ok: false,
