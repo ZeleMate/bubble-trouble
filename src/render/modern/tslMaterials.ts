@@ -20,6 +20,7 @@ import {
   dFdx,
   dFdy,
   diffuseColor,
+  materialColor,
   dot,
   exp,
   float,
@@ -62,6 +63,7 @@ import type { Vec3Tuple } from "./cameraPlanner.js";
 import {
   BUBBLE_PEARLS,
   MODERN_ENTITY_COLORS,
+  LUMINANCE_WEIGHTS,
   PEARL_GLOW,
   pearlVeils,
   type ModernThemePalette,
@@ -72,6 +74,12 @@ import {
   REEF_PULSE_WIDTH,
   type PlannedReefPulse,
 } from "./reefPulse.js";
+import {
+  BOUNCE_ALBEDO,
+  GLOW_COLS,
+  GLOW_ROWS,
+  STONE_YIELD,
+} from "./arenaGlow.js";
 import { RIPPLE_COLS, RIPPLE_ROWS } from "./rippleField.js";
 import type { ProceduralPbrTextureSet } from "./proceduralTextures.js";
 
@@ -132,6 +140,10 @@ export interface SharedTslMaterials {
   setReefPulses(pulses: readonly PlannedReefPulse[]): void;
   /** Show a new state of the water over the Arena, as `RippleField` paints it. */
   setRipples(texels: Uint8Array): void;
+  /** Show new coloured light on the stone, as `ArenaGlow` paints it. */
+  setStoneGlow(texels: Uint8Array): void;
+  /** Show new coloured light on clear Bubbles, as `ArenaGlow` paints it. */
+  setPearlGlow(texels: Uint8Array): void;
   /** `direction` points from the scene to the sun. */
   setSunlight(color: Color, intensity: number, direction: Vector3): void;
   update(
@@ -252,13 +264,19 @@ const RIPPLE_SHADE = 0.4;
 /** How brightly a crest glints on the dark stone of the Arena. */
 const RIPPLE_GLINT = 0.5;
 
-/** Flat water, until `setRipples` changes it. */
-function createRippleTexture(): DataTexture & {
-  readonly image: { readonly data: Uint8Array };
-} {
-  const data = new Uint8Array(RIPPLE_COLS * RIPPLE_ROWS * 4).fill(128);
-  const map = new DataTexture(data, RIPPLE_COLS, RIPPLE_ROWS, RGBAFormat);
-  map.name = "ripples";
+/** How far a neighbour's light can colour a pearl. */
+const PEARL_BOUNCE = 0.65;
+
+/** A small picture of the whole Arena, seen from above, that is painted again while playing. */
+function createArenaTexture(
+  name: string,
+  cols: number,
+  rows: number,
+  fill: number,
+): DataTexture & { readonly image: { readonly data: Uint8Array } } {
+  const data = new Uint8Array(cols * rows * 4).fill(fill);
+  const map = new DataTexture(data, cols, rows, RGBAFormat);
+  map.name = name;
   map.magFilter = LinearFilter;
   map.minFilter = LinearFilter;
   map.needsUpdate = true;
@@ -307,7 +325,13 @@ export function createSharedTslMaterials(
     ),
   );
   // Whatever moves in the Arena stirs the water, which bends the net and draws its own lines.
-  const rippleMap = createRippleTexture();
+  // Flat water, until `setRipples` changes it.
+  const rippleMap = createArenaTexture(
+    "ripples",
+    RIPPLE_COLS,
+    RIPPLE_ROWS,
+    128,
+  );
   const insideArena = smoothstep(9.2, 7.9, abs(positionWorld.x)).mul(
     smoothstep(6.7, 5.4, abs(positionWorld.z)),
   );
@@ -321,6 +345,54 @@ export function createSharedTslMaterials(
     .sub(128 / 127)
     .mul(insideArena)
     .mul(onFloor);
+  // Light that glowing things cast on the stone around them.
+  const stoneGlowMap = createArenaTexture(
+    "stone-glow",
+    GLOW_COLS,
+    GLOW_ROWS,
+    0,
+  );
+  const stoneGlow = texture(
+    stoneGlowMap,
+    positionWorld.xz.div(vec2(ARENA_WIDTH, ARENA_HEIGHT)).add(0.5),
+  );
+  // A pearl is too bright for more light to show, so what it catches colours it, on the side
+  // that faces the light: there the surface looks further out.
+  const pearlGlowMap = createArenaTexture(
+    "pearl-glow",
+    GLOW_COLS,
+    GLOW_ROWS,
+    0,
+  );
+  const caughtLight = texture(
+    pearlGlowMap,
+    positionWorld.xz
+      .add(normalWorld.xz.mul(0.35))
+      .div(vec2(ARENA_WIDTH, ARENA_HEIGHT))
+      .add(0.5),
+  );
+  const caughtPeak = max(max(caughtLight.r, caughtLight.g), caughtLight.b);
+  const caughtHue = mix(
+    vec3(1, 1, 1),
+    caughtLight.rgb.div(caughtPeak.max(0.001)),
+    smoothstep(0, 0.25, caughtPeak).mul(PEARL_BOUNCE),
+  );
+  const brightness = (color: Node<"vec3">): Node<"float"> =>
+    dot(color, vec3(...LUMINANCE_WEIGHTS));
+  /** As bright as before: a Bubble is a wall of the maze and has to stand out from the floor. */
+  const catchLight = (surface: Node<"vec3">): Node<"vec3"> => {
+    const lit = surface.mul(caughtHue);
+    return lit.mul(brightness(surface).div(brightness(lit)));
+  };
+  const glowReach = smoothstep(0, 0.9, positionWorld.y)
+    .oneMinus()
+    .mul(insideArena);
+  const bounceLight = stoneGlow.rgb.mul(glowReach);
+  // It takes the place of the stone's own colour, since the two would add up to grey.
+  const stoneShare = max(max(stoneGlow.r, stoneGlow.g), stoneGlow.b)
+    .mul(glowReach)
+    .mul(STONE_YIELD)
+    .oneMinus();
   const onWaterPlane = calmWaterPlane.add(ripple.xy.mul(RIPPLE_BEND));
   /** Slow bending of the net, so it looks alive instead of sliding past. */
   const wobble = (at: Node<"vec2">, phase: number): Node<"vec2"> =>
@@ -486,6 +558,7 @@ export function createSharedTslMaterials(
   const buildPearlMat = (
     pearl: (typeof BUBBLE_PEARLS)[keyof typeof BUBBLE_PEARLS],
     filmStrength: number,
+    catchesLight = false,
   ): MeshPhysicalNodeMaterial => {
     const core = new Color(pearl.core);
     const rim = new Color(pearl.rim);
@@ -509,7 +582,8 @@ export function createSharedTslMaterials(
       shallowVeil,
     );
     const inside = nacre.mul(mix(vec3(1, 1, 1), opal, pearl.veil));
-    const surface = mix(inside, rimColor, pearlRim);
+    const shell = mix(inside, rimColor, pearlRim);
+    const surface = catchesLight ? catchLight(shell) : shell;
     mat.colorNode = surface;
     // Light passing through the milk keeps the shaded side from going dark.
     mat.emissiveNode = surface
@@ -522,7 +596,8 @@ export function createSharedTslMaterials(
   };
 
   const bubbleTiers = {
-    0: buildPearlMat(BUBBLE_PEARLS[0], 0.13),
+    // Only the white ones: the colour of the others tells them apart.
+    0: buildPearlMat(BUBBLE_PEARLS[0], 0.13, true),
     1: buildPearlMat(BUBBLE_PEARLS[1], 0.1),
     2: buildPearlMat(BUBBLE_PEARLS[2], 0.1),
     3: buildPearlMat(BUBBLE_PEARLS[3], 0.07),
@@ -566,11 +641,14 @@ export function createSharedTslMaterials(
       metalness: 0,
     });
     mat.name = name;
+    // Without alpha, or the walls would turn see-through.
+    mat.colorNode = materialColor.rgb.mul(stoneShare);
     // Mostly the light of the water itself: a pure tint would turn teal stone to mud.
     mat.emissiveNode = pulseLight
       .mul(vec3(0.02, 0.17, 0.2))
       .add(pulseGlow.mul(0.05))
-      .add(rippleGlint);
+      .add(rippleGlint)
+      .add(diffuseColor.rgb.add(BOUNCE_ALBEDO).mul(bounceLight));
     return mat;
   };
 
@@ -1223,6 +1301,14 @@ export function createSharedTslMaterials(
       rippleMap.image.data.set(texels);
       rippleMap.needsUpdate = true;
     },
+    setStoneGlow(texels) {
+      stoneGlowMap.image.data.set(texels);
+      stoneGlowMap.needsUpdate = true;
+    },
+    setPearlGlow(texels) {
+      pearlGlowMap.image.data.set(texels);
+      pearlGlowMap.needsUpdate = true;
+    },
     setSunlight(color, intensity, direction) {
       uSunRadiance.value.copy(color).multiplyScalar(intensity);
       uSunDirection.value.copy(direction).normalize();
@@ -1269,6 +1355,8 @@ export function createSharedTslMaterials(
       planktonGlow.dispose();
       fireball.dispose();
       rippleMap.dispose();
+      stoneGlowMap.dispose();
+      pearlGlowMap.dispose();
       airBead.dispose();
       toyGlow.dispose();
       snellsWindowCanopy.dispose();

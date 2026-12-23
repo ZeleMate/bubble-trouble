@@ -8,7 +8,11 @@ import {
 } from "three";
 import {
   instanceIndex,
+  diffuseColor,
+  materialColor,
+  normalGeometry,
   normalView,
+  normalWorld,
   positionGeometry,
   positionLocal,
   positionViewDirection,
@@ -19,9 +23,11 @@ import { MeshSSSNodeMaterial, MeshStandardNodeMaterial } from "three/webgpu";
 import { describe, expect, it } from "vitest";
 import {
   getModernThemePalette,
+  luminance,
   resolveQualityPreset,
 } from "../../src/render/modern/palette3d.js";
 import { createProceduralPbrTextureSet } from "../../src/render/modern/proceduralTextures.js";
+import { GLOW_COLS, GLOW_ROWS } from "../../src/render/modern/arenaGlow.js";
 import {
   RIPPLE_COLS,
   RIPPLE_ROWS,
@@ -68,6 +74,9 @@ const OPERATORS: Readonly<Record<string, (a: number, b: number) => number>> = {
 const FUNCTIONS: Readonly<Record<string, (...args: number[]) => number>> = {
   sin: (a = NaN) => Math.sin(a),
   cos: (a = NaN) => Math.cos(a),
+  // One fragment has no neighbours to differ from.
+  dFdx: () => 0,
+  dFdy: () => 0,
   abs: (a = NaN) => Math.abs(a),
   exp: (a = NaN) => Math.exp(a),
   oneMinus: (a = NaN) => 1 - a,
@@ -166,6 +175,11 @@ function evaluate(raw: unknown, inputs: Inputs): Value {
         0,
       );
     }
+    if (node.method === "cross" && Array.isArray(a) && Array.isArray(b)) {
+      const [ax = NaN, ay = NaN, az = NaN] = a as readonly number[];
+      const [bx = NaN, by = NaN, bz = NaN] = b as readonly number[];
+      return [ay * bz - az * by, az * bx - ax * bz, ax * by - ay * bx];
+    }
     if (node.method === "normalize" && Array.isArray(a)) {
       const parts = a as readonly number[];
       const size = Math.hypot(...parts);
@@ -222,6 +236,13 @@ function countShaderCallNodes(root: unknown): number {
     }
   }
   return count;
+}
+
+/** Green light all over the Arena, on the stone and on clear Bubbles. */
+function greenGlow(): Uint8Array {
+  return new Uint8Array(GLOW_COLS * GLOW_ROWS * 4).map((_, i) =>
+    i % 2 === 1 ? 128 : 0,
+  );
 }
 
 const PALETTE = getModernThemePalette("act1_shallows");
@@ -380,7 +401,10 @@ describe("createSharedTslMaterials stone, reef and effects", () => {
     const glowAt = (x: number): number => {
       const glow = evaluate(
         materials.reefCausticsFloor.emissiveNode,
-        new Map<unknown, Value>([[positionWorld, [x, 0, 0]]]),
+        new Map<unknown, Value>([
+          [positionWorld, [x, 0, 0]],
+          [diffuseColor, [0, 0, 0]],
+        ]),
       );
       return typeof glow === "number" ? glow : Math.max(...glow);
     };
@@ -401,7 +425,10 @@ describe("createSharedTslMaterials stone, reef and effects", () => {
     const glintAt = (height: number): number => {
       const glow = evaluate(
         materials.reefCausticsFloor.emissiveNode,
-        new Map<unknown, Value>([[positionWorld, [2, height, 1]]]),
+        new Map<unknown, Value>([
+          [positionWorld, [2, height, 1]],
+          [diffuseColor, [0, 0, 0]],
+        ]),
       );
       return typeof glow === "number" ? glow : Math.max(...glow);
     };
@@ -433,6 +460,79 @@ describe("createSharedTslMaterials stone, reef and effects", () => {
     expect(sunAt(200)).toBeGreaterThan(flat);
     expect(sunAt(60)).toBeLessThan(flat);
     expect(sunAt(0)).toBeGreaterThan(flat * 0.4);
+    materials.dispose();
+  });
+
+  it("lights dark stone in the colour of what glows, low down and in the Arena", () => {
+    const materials = createSharedTslMaterials(PALETTE, HIGH);
+    const lightAt = (at: readonly number[]): Value =>
+      evaluate(
+        materials.reefCausticsFloor.emissiveNode,
+        new Map<unknown, Value>([
+          [positionWorld, at],
+          [diffuseColor, [0, 0, 0]],
+        ]),
+      );
+    expect(lightAt([2, 0, 1])).toEqual([0, 0, 0]);
+    materials.setStoneGlow(greenGlow());
+    const [r = NaN, g = NaN, b = NaN] = lightAt([2, 0, 1]) as readonly number[];
+    expect(g).toBeGreaterThan(0.1);
+    expect([r, b]).toEqual([0, 0]);
+    expect(lightAt([2, 1, 1])).toEqual([0, 0, 0]);
+    materials.dispose();
+  });
+
+  it("keeps walls solid where light falls on them", () => {
+    const textures = createProceduralPbrTextureSet(8);
+    const materials = createSharedTslMaterials(PALETTE, HIGH, textures);
+    materials.setStoneGlow(greenGlow());
+    for (const wall of [
+      materials.reefCausticsWall,
+      materials.reefCausticsInnerWall,
+    ]) {
+      const color = evaluate(
+        wall.colorNode,
+        new Map<unknown, Value>([
+          [positionWorld, [2, 0, 1]],
+          [materialColor, [1, 1, 1, 1]],
+        ]),
+      );
+      // No alpha, and less of the stone's own colour.
+      expect(color).toHaveLength(3);
+      expect(Math.max(...(color as readonly number[]))).toBeLessThan(0.5);
+    }
+    materials.dispose();
+    textures.dispose();
+  });
+
+  it("colours clear Bubbles near a light, but never Bounce Bubbles", () => {
+    const materials = createSharedTslMaterials(PALETTE, HIGH);
+    const colorOf = (tier: number): Value =>
+      evaluate(
+        materials.getBubbleTierMaterial(tier).colorNode,
+        new Map<unknown, Value>([
+          [positionWorld, [2, 0.5, 1]],
+          [normalWorld, [0, 1, 0]],
+          [normalView, [0, 0, 1]],
+          [normalGeometry, [0, 1, 0]],
+          [positionGeometry, [0, 0.45, 0]],
+          [positionViewDirection, [0, 0, 1]],
+          [reflectVector, [0, 0, 1]],
+        ]),
+      );
+    const before = [0, 1, 2, 3].map(colorOf);
+    materials.setPearlGlow(greenGlow());
+    const after = [0, 1, 2, 3].map(colorOf);
+    expect(after.slice(1)).toEqual(before.slice(1));
+    const [clear, lit] = [before[0], after[0]].map(
+      (color) => color as readonly [number, number, number],
+    );
+    if (clear === undefined || lit === undefined) {
+      throw new Error("Expected two colours");
+    }
+    expect(lit[0] / lit[1]).toBeLessThan((clear[0] / clear[1]) * 0.6);
+    // A Bubble is a wall of the maze: it stays as bright.
+    expect(luminance(...lit)).toBeCloseTo(luminance(...clear), 5);
     materials.dispose();
   });
 
