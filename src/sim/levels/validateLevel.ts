@@ -6,6 +6,12 @@ import type {
   GridCoord,
   LevelDefinition,
 } from "../types.js";
+import {
+  LevelSurvey,
+  connectedCells,
+  isInArena,
+  neighborsOf,
+} from "./levelSurvey.js";
 import { parseLevelDefinition } from "./schema.js";
 
 export type LevelValidationErrorCode =
@@ -47,654 +53,411 @@ export type LevelValidationResult =
   | { readonly ok: true }
   | { readonly ok: false; readonly issues: readonly LevelValidationIssue[] };
 
-const VALID_GRID_CHARS = new Set([
-  ".",
-  "#",
-  "c",
-  "1",
-  "2",
-  "3",
-  "d",
-  "D",
-  "J",
-  "P",
-]);
-const PUSHABLE_BUBBLE_CHARS = new Set(["c", "1", "2", "3", "d", "D", "J"]);
-const SPECIAL_AMMO_CHARS = new Set(["1", "2", "3", "d", "D"]);
-const VALID_CURRENT_CHARS = new Set([".", "^", "v", "<", ">"]);
-const CARDINAL_DELTAS: readonly GridCoord[] = [
-  { x: 0, y: -1 },
-  { x: 1, y: 0 },
-  { x: 0, y: 1 },
-  { x: -1, y: 0 },
-];
+const VALID_GRID_CHARS = ".#c123dDJP";
+const PUSHABLE_BUBBLE_CHARS = "c123dDJ";
+const SPECIAL_AMMO_CHARS = "123dD";
+const VALID_CURRENT_CHARS = ".^v<>";
 
-function isInBounds(x: number, y: number): boolean {
+const BUBBLES_PER_ENEMY = 3;
+const MIN_ENEMY_DISTANCE = 4;
+const MIN_OPEN_NEIGHBORS = 2;
+const FUSION_SIZE = 3;
+const SLAM_LANE_IDS = ["N", "S", "W", "E"] as const;
+
+type Issues = Iterable<LevelValidationIssue>;
+
+function at({ x, y }: GridCoord): string {
+  return `(${String(x)}, ${String(y)})`;
+}
+
+/** The path of a tile in a grid, which is a list of rows. */
+function tilePath(grid: string, { x, y }: GridCoord): string {
+  return `${grid}[${String(y)}][${String(x)}]`;
+}
+
+function hasArenaSize(grid: readonly string[]): boolean {
   return (
-    Number.isInteger(x) &&
-    Number.isInteger(y) &&
-    x >= 0 &&
-    x < ARENA_WIDTH &&
-    y >= 0 &&
-    y < ARENA_HEIGHT
+    grid.length === ARENA_HEIGHT &&
+    grid.every((row) => row.length === ARENA_WIDTH)
   );
 }
 
-function getTile(grid: readonly string[], x: number, y: number): string {
-  return grid[y]?.[x] ?? "";
-}
-
-function computeReachableCells(
-  grid: readonly string[],
-  start: GridCoord,
-  bossFootprint: ReadonlySet<string>,
-): Set<string> {
-  const visited = new Set<string>([coordKey(start.x, start.y)]);
-  const queue: GridCoord[] = [start];
-
-  for (const current of queue) {
-    for (const delta of CARDINAL_DELTAS) {
-      const nx = current.x + delta.x;
-      const ny = current.y + delta.y;
-      if (!isInBounds(nx, ny)) {
-        continue;
-      }
-      const key = coordKey(nx, ny);
-      if (visited.has(key) || bossFootprint.has(key)) {
-        continue;
-      }
-      if (getTile(grid, nx, ny) === "#") {
-        continue;
-      }
-      visited.add(key);
-      queue.push({ x: nx, y: ny });
-    }
-  }
-
-  return visited;
-}
-
-function hasUnobstructedCardinalLos(
-  grid: readonly string[],
-  from: GridCoord,
-  to: GridCoord,
-  bossFootprint: ReadonlySet<string>,
-): boolean {
-  if (from.x !== to.x && from.y !== to.y) {
-    return false;
-  }
-
-  const dx = Math.sign(to.x - from.x);
-  const dy = Math.sign(to.y - from.y);
-  let cx = from.x + dx;
-  let cy = from.y + dy;
-
-  while (cx !== to.x || cy !== to.y) {
-    if (bossFootprint.has(coordKey(cx, cy)) || getTile(grid, cx, cy) !== ".") {
-      return false;
-    }
-    cx += dx;
-    cy += dy;
-  }
-
-  return true;
-}
-
-function hasContiguousJewelCluster(jewels: readonly GridCoord[]): boolean {
-  const jewelMap = new Map<string, GridCoord>();
-  for (const jewel of jewels) {
-    jewelMap.set(coordKey(jewel.x, jewel.y), jewel);
-  }
-
-  const visited = new Set<string>();
-  for (const jewel of jewels) {
-    const startKey = coordKey(jewel.x, jewel.y);
-    if (visited.has(startKey)) {
-      continue;
-    }
-
-    const queue: GridCoord[] = [jewel];
-    visited.add(startKey);
-    let componentSize = 0;
-
-    for (const current of queue) {
-      componentSize += 1;
-
-      for (const delta of CARDINAL_DELTAS) {
-        const nx = current.x + delta.x;
-        const ny = current.y + delta.y;
-        const neighborKey = coordKey(nx, ny);
-        const neighbor = jewelMap.get(neighborKey);
-        if (neighbor !== undefined && !visited.has(neighborKey)) {
-          visited.add(neighborKey);
-          queue.push(neighbor);
-        }
-      }
-    }
-
-    if (componentSize >= 3) {
-      return true;
-    }
-  }
-
-  return false;
-}
-
-function isJewelPushableOnAxis(
-  grid: readonly string[],
-  jewel: GridCoord,
-  dx: number,
-  dy: number,
-  bossFootprint: ReadonlySet<string>,
-  reachable: ReadonlySet<string> | null,
-): boolean {
-  const ax = jewel.x - dx;
-  const ay = jewel.y - dy;
-  const bx = jewel.x + dx;
-  const by = jewel.y + dy;
-
-  if (!isInBounds(ax, ay) || !isInBounds(bx, by)) {
-    return false;
-  }
-
-  const aKey = coordKey(ax, ay);
-  const bKey = coordKey(bx, by);
-  if (bossFootprint.has(aKey) || bossFootprint.has(bKey)) {
-    return false;
-  }
-  if (getTile(grid, ax, ay) === "#" || getTile(grid, bx, by) === "#") {
-    return false;
-  }
-  if (reachable !== null && (!reachable.has(aKey) || !reachable.has(bKey))) {
-    return false;
-  }
-
-  return true;
-}
-
-function validateCurrentGrid(
-  currentGrid: readonly string[],
-  arenaGrid: readonly string[],
-  bossFootprint: ReadonlySet<string>,
-  pathPrefix: string,
-  issues: LevelValidationIssue[],
-): void {
-  if (
-    currentGrid.length !== ARENA_HEIGHT ||
-    currentGrid.some((row) => row.length !== ARENA_WIDTH)
-  ) {
-    issues.push({
-      code: "INVALID_CURRENT_GRID_DIMENSIONS",
-      path: pathPrefix,
-      message: `currentGrid must be exactly ${String(ARENA_WIDTH)}x${String(ARENA_HEIGHT)}.`,
-    });
-    return;
-  }
-
-  for (let y = 0; y < ARENA_HEIGHT; y += 1) {
-    const row = currentGrid[y] ?? "";
-    for (let x = 0; x < ARENA_WIDTH; x += 1) {
-      const ch = row[x] ?? "";
-      if (!VALID_CURRENT_CHARS.has(ch)) {
-        issues.push({
-          code: "INVALID_CURRENT_GRID_CHAR",
-          path: `${pathPrefix}[${String(y)}][${String(x)}]`,
-          message: `Invalid currentGrid character "${ch}".`,
-        });
-        continue;
-      }
-
-      if (ch !== ".") {
-        if (
-          getTile(arenaGrid, x, y) === "#" ||
-          bossFootprint.has(coordKey(x, y))
-        ) {
-          issues.push({
-            code: "CURRENT_ON_OBSTACLE",
-            path: `${pathPrefix}[${String(y)}][${String(x)}]`,
-            message: `Current arrow "${ch}" at (${String(x)}, ${String(y)}) overlaps a wall or boss footprint.`,
-          });
-        }
-      }
+function* checkGridChars({ tiles }: LevelSurvey): Issues {
+  for (const tile of tiles) {
+    if (!VALID_GRID_CHARS.includes(tile.char)) {
+      yield {
+        code: "INVALID_GRID_CHAR",
+        path: tilePath("grid", tile),
+        message: `Invalid grid character "${tile.char}".`,
+      };
     }
   }
 }
 
-function isReachableFloorCell(
-  grid: readonly string[],
-  coord: GridCoord,
-  bossFootprint: ReadonlySet<string>,
-  reachable: ReadonlySet<string> | null,
-): boolean {
-  if (!isInBounds(coord.x, coord.y)) {
-    return false;
-  }
-  const key = coordKey(coord.x, coord.y);
-  if (bossFootprint.has(key) || getTile(grid, coord.x, coord.y) !== ".") {
-    return false;
-  }
-  if (reachable !== null && !reachable.has(key)) {
-    return false;
-  }
-  return true;
-}
-
-function validateBossConfig(
-  boss: BossConfig,
-  arenaGrid: readonly string[],
-  bossFootprint: ReadonlySet<string>,
-  reachable: ReadonlySet<string> | null,
-  issues: LevelValidationIssue[],
-): void {
-  if (boss.ammoSpawners.length === 0) {
-    issues.push({
-      code: "BOSS_SPAWNER_INVALID",
-      path: "boss.ammoSpawners",
-      message: "Boss ammoSpawners must contain at least one coordinate.",
-    });
-  }
-
-  const seenSpawners = new Set<string>();
-  for (let i = 0; i < boss.ammoSpawners.length; i += 1) {
-    const spawner = boss.ammoSpawners[i];
-    if (spawner === undefined) {
-      continue;
-    }
-    const key = coordKey(spawner.x, spawner.y);
-    if (
-      seenSpawners.has(key) ||
-      !isReachableFloorCell(arenaGrid, spawner, bossFootprint, reachable)
-    ) {
-      issues.push({
-        code: "BOSS_SPAWNER_INVALID",
-        path: `boss.ammoSpawners[${String(i)}]`,
-        message: `Boss ammoSpawner at (${String(spawner.x)}, ${String(spawner.y)}) must be a unique reachable floor tile.`,
-      });
-    }
-    seenSpawners.add(key);
-  }
-
-  const laneEntries = [
-    ["N", boss.slamLanes.N],
-    ["S", boss.slamLanes.S],
-    ["W", boss.slamLanes.W],
-    ["E", boss.slamLanes.E],
-  ] as const;
-
-  for (const [laneId, lane] of laneEntries) {
-    if (lane.length === 0) {
-      issues.push({
-        code: "BOSS_SLAM_LANE_INVALID",
-        path: `boss.slamLanes.${laneId}`,
-        message: `Boss slamLane ${laneId} must not be empty.`,
-      });
-      continue;
-    }
-    for (let i = 0; i < lane.length; i += 1) {
-      const tile = lane[i];
-      if (
-        tile !== undefined &&
-        !isReachableFloorCell(arenaGrid, tile, bossFootprint, reachable)
-      ) {
-        issues.push({
-          code: "BOSS_SLAM_LANE_INVALID",
-          path: `boss.slamLanes.${laneId}[${String(i)}]`,
-          message: `Boss slamLane ${laneId} tile (${String(tile.x)}, ${String(tile.y)}) must be a reachable floor tile.`,
-        });
-      }
-    }
-  }
-
-  const phases: readonly BossPhaseConfig[] = boss.phases;
-  if (phases.length !== 3) {
-    issues.push({
-      code: "BOSS_PHASE_INVALID",
-      path: "boss.phases",
-      message: "Boss must define exactly 3 phases.",
-    });
-    return;
-  }
-
-  for (let i = 0; i < phases.length; i += 1) {
-    const phaseCfg = phases[i];
-    if (phaseCfg === undefined) {
-      continue;
-    }
-    const expectedPhase = i + 1;
-    if (
-      phaseCfg.phase !== expectedPhase ||
-      phaseCfg.slamIntervalTicks <= boss.slamTelegraphTicks ||
-      phaseCfg.ammoPool.length === 0
-    ) {
-      issues.push({
-        code: "BOSS_PHASE_INVALID",
-        path: `boss.phases[${String(i)}]`,
-        message: `Boss phase ${String(expectedPhase)} must have ordered phase index, slamIntervalTicks > slamTelegraphTicks, and non-empty ammoPool.`,
-      });
-    }
-
-    validateCurrentGrid(
-      phaseCfg.currentGrid,
-      arenaGrid,
-      bossFootprint,
-      `boss.phases[${String(i)}].currentGrid`,
-      issues,
-    );
-
-    for (let m = 0; m < phaseCfg.minionWave.length; m += 1) {
-      const minion = phaseCfg.minionWave[m];
-      if (
-        minion !== undefined &&
-        !isReachableFloorCell(arenaGrid, minion, bossFootprint, reachable)
-      ) {
-        issues.push({
-          code: "BOSS_MINION_INVALID",
-          path: `boss.phases[${String(i)}].minionWave[${String(m)}]`,
-          message: `Boss minion at (${String(minion.x)}, ${String(minion.y)}) must be on a reachable floor tile.`,
-        });
-      }
-    }
-  }
-}
-
-/** Validate structural, fairness, and geometry invariants for a LevelDefinition. */
-export function validateLevel(level: LevelDefinition): LevelValidationResult {
-  const issues: LevelValidationIssue[] = [];
-
-  if (
-    (level.width as number) !== ARENA_WIDTH ||
-    (level.height as number) !== ARENA_HEIGHT ||
-    level.grid.length !== ARENA_HEIGHT ||
-    level.grid.some((row) => row.length !== ARENA_WIDTH)
-  ) {
-    issues.push({
-      code: "INVALID_GRID_DIMENSIONS",
-      path: "grid",
-      message: `Level grid must be exactly ${String(ARENA_WIDTH)}x${String(ARENA_HEIGHT)}.`,
-    });
-    return { ok: false, issues };
-  }
-
-  const pipStarts: GridCoord[] = [];
-  const jewels: GridCoord[] = [];
-  let pushableBubbles = 0;
-  let specialAmmo = 0;
-
-  for (let y = 0; y < ARENA_HEIGHT; y += 1) {
-    const row = level.grid[y] ?? "";
-    for (let x = 0; x < ARENA_WIDTH; x += 1) {
-      const ch = row[x] ?? "";
-      if (!VALID_GRID_CHARS.has(ch)) {
-        issues.push({
-          code: "INVALID_GRID_CHAR",
-          path: `grid[${String(y)}][${String(x)}]`,
-          message: `Invalid grid character "${ch}".`,
-        });
-        continue;
-      }
-
-      if (ch === "P") {
-        pipStarts.push({ x, y });
-      }
-      if (ch === "J") {
-        jewels.push({ x, y });
-      }
-      if (PUSHABLE_BUBBLE_CHARS.has(ch)) {
-        pushableBubbles += 1;
-      }
-      if (SPECIAL_AMMO_CHARS.has(ch)) {
-        specialAmmo += 1;
-      }
-    }
-  }
-
-  if (pipStarts.length === 0) {
-    issues.push({
+function* checkPipStart(survey: LevelSurvey): Issues {
+  const count = survey.tilesOf("P").length;
+  if (count === 0) {
+    yield {
       code: "MISSING_PIP_START",
       path: "grid",
       message: 'Level grid must contain exactly one Pip start "P".',
-    });
-  } else if (pipStarts.length > 1) {
-    issues.push({
+    };
+  } else if (count > 1) {
+    yield {
       code: "DUPLICATE_PIP_START",
       path: "grid",
-      message: `Level grid contains ${String(pipStarts.length)} Pip starts; expected exactly 1.`,
-    });
+      message: `Level grid contains ${String(count)} Pip starts; expected exactly 1.`,
+    };
   }
+}
 
-  const bossFootprint = new Set<string>();
-  const boss = level.mode === "showcase" ? level.boss : undefined;
-  if (boss !== undefined) {
-    const validFootprintBounds =
-      Number.isInteger(boss.anchorX) &&
-      Number.isInteger(boss.anchorY) &&
-      Number.isInteger(boss.width) &&
-      Number.isInteger(boss.height) &&
-      boss.width >= 1 &&
-      boss.height >= 1 &&
-      boss.anchorX >= 0 &&
-      boss.anchorY >= 0 &&
-      boss.anchorX + boss.width <= ARENA_WIDTH &&
-      boss.anchorY + boss.height <= ARENA_HEIGHT;
-
-    if (!validFootprintBounds) {
-      issues.push({
-        code: "BOSS_FOOTPRINT_OUT_OF_BOUNDS",
+function* checkBossFootprint(survey: LevelSurvey): Issues {
+  const { boss, bossCells } = survey;
+  if (boss === undefined) {
+    return;
+  }
+  const { anchorX, anchorY, width, height } = boss;
+  const isInsideArena =
+    width >= 1 &&
+    height >= 1 &&
+    isInArena({ x: anchorX, y: anchorY }) &&
+    isInArena({ x: anchorX + width - 1, y: anchorY + height - 1 });
+  if (!isInsideArena) {
+    yield {
+      code: "BOSS_FOOTPRINT_OUT_OF_BOUNDS",
+      path: "boss",
+      message: "Boss footprint exceeds arena bounds.",
+    };
+  }
+  for (const cell of bossCells) {
+    if (!survey.isFloor(cell)) {
+      yield {
+        code: "BOSS_FOOTPRINT_BLOCKED",
         path: "boss",
-        message: "Boss footprint exceeds arena bounds.",
-      });
-    }
-
-    // Width and height are untrusted and unbounded, so visit arena cells only.
-    const endX = Math.min(ARENA_WIDTH, boss.anchorX + boss.width);
-    const endY = Math.min(ARENA_HEIGHT, boss.anchorY + boss.height);
-    for (let by = Math.max(0, boss.anchorY); by < endY; by += 1) {
-      for (let bx = Math.max(0, boss.anchorX); bx < endX; bx += 1) {
-        bossFootprint.add(coordKey(bx, by));
-        if (getTile(level.grid, bx, by) !== ".") {
-          issues.push({
-            code: "BOSS_FOOTPRINT_BLOCKED",
-            path: "boss",
-            message: `Boss footprint tile (${String(bx)}, ${String(by)}) must be open floor ".".`,
-          });
-        }
-      }
+        message: `Boss footprint tile ${at(cell)} must be open floor ".".`,
+      };
     }
   }
+}
 
+function* checkWinCondition({ level, boss }: LevelSurvey): Issues {
   if (level.enemies.length === 0 && boss === undefined) {
-    issues.push({
+    yield {
       code: "NO_WIN_CONDITION",
       path: "enemies",
       message: "Level without a boss must define at least one enemy spawn.",
-    });
+    };
   }
+}
 
-  for (let i = 0; i < level.enemies.length; i += 1) {
-    const spawn = level.enemies[i];
-    if (spawn === undefined) {
-      continue;
-    }
-    if (!isInBounds(spawn.x, spawn.y)) {
-      issues.push({
+function* checkEnemyTiles(survey: LevelSurvey): Issues {
+  for (const [i, spawn] of survey.level.enemies.entries()) {
+    const path = `enemies[${String(i)}]`;
+    if (!isInArena(spawn)) {
+      yield {
         code: "ENEMY_OUT_OF_BOUNDS",
-        path: `enemies[${String(i)}]`,
-        message: `Enemy spawn (${String(spawn.x)}, ${String(spawn.y)}) is out of bounds.`,
-      });
-      continue;
-    }
-    if (bossFootprint.has(coordKey(spawn.x, spawn.y))) {
-      issues.push({
+        path,
+        message: `Enemy spawn ${at(spawn)} is out of bounds.`,
+      };
+    } else if (survey.isBossCell(spawn)) {
+      yield {
         code: "ENEMY_IN_BOSS_FOOTPRINT",
-        path: `enemies[${String(i)}]`,
-        message: `Enemy spawn (${String(spawn.x)}, ${String(spawn.y)}) overlaps boss footprint.`,
-      });
-      continue;
-    }
-    if (getTile(level.grid, spawn.x, spawn.y) !== ".") {
-      issues.push({
+        path,
+        message: `Enemy spawn ${at(spawn)} overlaps boss footprint.`,
+      };
+    } else if (!survey.isFloor(spawn)) {
+      yield {
         code: "ENEMY_INVALID_TILE",
-        path: `enemies[${String(i)}]`,
-        message: `Enemy spawn (${String(spawn.x)}, ${String(spawn.y)}) must sit on open floor ".".`,
-      });
+        path,
+        message: `Enemy spawn ${at(spawn)} must sit on open floor ".".`,
+      };
     }
   }
+}
 
-  if (jewels.length !== 0 && jewels.length !== 3 && jewels.length !== 4) {
-    issues.push({
+function* checkJewelCount(survey: LevelSurvey): Issues {
+  const count = survey.tilesOf("J").length;
+  if (count !== 0 && count !== 3 && count !== 4) {
+    yield {
       code: "INVALID_JEWEL_COUNT",
       path: "grid",
-      message: `Level has ${String(jewels.length)} Jewels; expected 0, 3, or 4.`,
-    });
+      message: `Level has ${String(count)} Jewels; expected 0, 3, or 4.`,
+    };
+  }
+}
+
+/** Pip must be able to move, and must not be attacked right away. */
+function* checkFairStart(survey: LevelSurvey): Issues {
+  const { pipStart } = survey;
+  if (pipStart === null) {
+    return;
+  }
+  const openNeighbors = neighborsOf(pipStart).filter((cell) =>
+    survey.isFreeFloor(cell),
+  );
+  if (openNeighbors.length < MIN_OPEN_NEIGHBORS) {
+    yield {
+      code: "PIP_INSUFFICIENT_OPEN_NEIGHBORS",
+      path: "grid",
+      message: `Pip start ${at(pipStart)} must have at least ${String(MIN_OPEN_NEIGHBORS)} orthogonally adjacent open floor tiles.`,
+    };
   }
 
-  const pipStart = pipStarts.length === 1 ? (pipStarts[0] ?? null) : null;
-  const reachable =
-    pipStart !== null
-      ? computeReachableCells(level.grid, pipStart, bossFootprint)
-      : null;
-
-  if (pipStart !== null && reachable !== null) {
-    let openNeighbors = 0;
-    for (const delta of CARDINAL_DELTAS) {
-      const nx = pipStart.x + delta.x;
-      const ny = pipStart.y + delta.y;
-      if (
-        isInBounds(nx, ny) &&
-        !bossFootprint.has(coordKey(nx, ny)) &&
-        getTile(level.grid, nx, ny) === "."
-      ) {
-        openNeighbors += 1;
-      }
+  for (const [i, spawn] of survey.level.enemies.entries()) {
+    const path = `enemies[${String(i)}]`;
+    if (survey.isPassable(spawn) && !survey.isReachable(spawn)) {
+      yield {
+        code: "ENEMY_UNREACHABLE",
+        path,
+        message: `Enemy spawn ${at(spawn)} is unreachable from Pip.`,
+      };
     }
-
-    if (openNeighbors < 2) {
-      issues.push({
-        code: "PIP_INSUFFICIENT_OPEN_NEIGHBORS",
-        path: "grid",
-        message: `Pip start (${String(pipStart.x)}, ${String(pipStart.y)}) must have at least 2 orthogonally adjacent open floor tiles.`,
-      });
+    if (!isInArena(spawn) || (spawn.spawnDelayTicks ?? 0) !== 0) {
+      continue;
     }
+    const distance =
+      Math.abs(spawn.x - pipStart.x) + Math.abs(spawn.y - pipStart.y);
+    if (distance < MIN_ENEMY_DISTANCE) {
+      yield {
+        code: "ENEMY_TOO_CLOSE_TO_PIP",
+        path,
+        message: `Initial enemy ${at(spawn)} starts at Manhattan distance ${String(distance)} (< ${String(MIN_ENEMY_DISTANCE)}).`,
+      };
+    }
+    if (spawn.archetype === "squid" && survey.hasLineOfSight(spawn, pipStart)) {
+      yield {
+        code: "SQUID_INITIAL_LOS",
+        path,
+        message: `Initial Ink Squid ${at(spawn)} has unobstructed line of sight to Pip.`,
+      };
+    }
+  }
+}
 
-    for (let i = 0; i < level.enemies.length; i += 1) {
-      const spawn = level.enemies[i];
-      if (spawn === undefined || !isInBounds(spawn.x, spawn.y)) {
-        continue;
-      }
+/** There must be enough to push at the Enemies. The Kraken's ammo respawns. */
+function* checkAmmo(survey: LevelSurvey): Issues {
+  const { level, boss } = survey;
+  if (boss !== undefined) {
+    return;
+  }
+  const bubbles = survey.tilesOf(PUSHABLE_BUBBLE_CHARS).length;
+  const required = BUBBLES_PER_ENEMY * level.enemies.length;
+  if (bubbles < required) {
+    yield {
+      code: "INSUFFICIENT_AMMO_FLOOR",
+      path: "grid",
+      message: `Level has ${String(bubbles)} pushable Bubbles for ${String(level.enemies.length)} enemies; need at least ${String(required)}.`,
+    };
+  }
+  const isFirstLevel =
+    level.mode === "classic" && level.act === 1 && level.order === 1;
+  if (!isFirstLevel && survey.tilesOf(SPECIAL_AMMO_CHARS).length === 0) {
+    yield {
+      code: "MISSING_SPECIAL_AMMO",
+      path: "grid",
+      message:
+        "Level must include at least one Bounce Bubble (1/2/3) or Dynamite (d/D).",
+    };
+  }
+}
 
-      const key = coordKey(spawn.x, spawn.y);
-      if (
-        !bossFootprint.has(key) &&
-        getTile(level.grid, spawn.x, spawn.y) !== "#" &&
-        !reachable.has(key)
-      ) {
-        issues.push({
-          code: "ENEMY_UNREACHABLE",
-          path: `enemies[${String(i)}]`,
-          message: `Enemy spawn (${String(spawn.x)}, ${String(spawn.y)}) is unreachable from Pip.`,
-        });
-      }
+/** Jewels must not be fused from the start, and Pip must be able to push each of them. */
+function* checkJewels(survey: LevelSurvey): Issues {
+  const jewels = survey.tilesOf("J");
+  const isJewel = (cell: GridCoord): boolean =>
+    jewels.some(({ x, y }) => x === cell.x && y === cell.y);
+  if (
+    jewels.some((jewel) => connectedCells(jewel, isJewel).size >= FUSION_SIZE)
+  ) {
+    yield {
+      code: "CONTIGUOUS_INITIAL_JEWELS",
+      path: "grid",
+      message:
+        "Initial Jewels must not form an orthogonally contiguous group of 3 or more.",
+    };
+  }
 
-      if ((spawn.spawnDelayTicks ?? 0) === 0) {
-        const manhattan =
-          Math.abs(spawn.x - pipStart.x) + Math.abs(spawn.y - pipStart.y);
-        if (manhattan < 4) {
-          issues.push({
-            code: "ENEMY_TOO_CLOSE_TO_PIP",
-            path: `enemies[${String(i)}]`,
-            message: `Initial enemy (${String(spawn.x)}, ${String(spawn.y)}) starts at Manhattan distance ${String(manhattan)} (< 4).`,
-          });
-        }
+  const canBeEntered = (cell: GridCoord): boolean =>
+    survey.isPassable(cell) && survey.isReachable(cell);
+  for (const jewel of jewels) {
+    const [up, right, down, left] = neighborsOf(jewel).map(canBeEntered);
+    const isPushable =
+      (left === true && right === true) || (up === true && down === true);
+    if (!isPushable) {
+      yield {
+        code: "UNPUSHABLE_JEWEL",
+        path: tilePath("grid", jewel),
+        message: `Jewel at ${at(jewel)} is not pushable along any cardinal axis.`,
+      };
+    }
+  }
+}
 
-        if (
-          spawn.archetype === "squid" &&
-          hasUnobstructedCardinalLos(level.grid, spawn, pipStart, bossFootprint)
-        ) {
-          issues.push({
-            code: "SQUID_INITIAL_LOS",
-            path: `enemies[${String(i)}]`,
-            message: `Initial Ink Squid (${String(spawn.x)}, ${String(spawn.y)}) has unobstructed line of sight to Pip.`,
-          });
-        }
+function* checkCurrents(
+  survey: LevelSurvey,
+  currentGrid: readonly string[],
+  path: string,
+): Issues {
+  if (!hasArenaSize(currentGrid)) {
+    yield {
+      code: "INVALID_CURRENT_GRID_DIMENSIONS",
+      path,
+      message: `currentGrid must be exactly ${String(ARENA_WIDTH)}x${String(ARENA_HEIGHT)}.`,
+    };
+    return;
+  }
+  for (const { x, y } of survey.tiles) {
+    const char = currentGrid[y]?.[x] ?? "";
+    if (!VALID_CURRENT_CHARS.includes(char)) {
+      yield {
+        code: "INVALID_CURRENT_GRID_CHAR",
+        path: tilePath(path, { x, y }),
+        message: `Invalid currentGrid character "${char}".`,
+      };
+    } else if (char !== "." && !survey.isPassable({ x, y })) {
+      yield {
+        code: "CURRENT_ON_OBSTACLE",
+        path: tilePath(path, { x, y }),
+        message: `Current arrow "${char}" at ${at({ x, y })} overlaps a wall or boss footprint.`,
+      };
+    }
+  }
+}
+
+function* checkLevelCurrents(survey: LevelSurvey): Issues {
+  const { level } = survey;
+  if (level.mode === "showcase" && level.currentGrid !== undefined) {
+    yield* checkCurrents(survey, level.currentGrid, "currentGrid");
+  }
+}
+
+function isReachableFloor(survey: LevelSurvey, cell: GridCoord): boolean {
+  return survey.isFreeFloor(cell) && survey.isReachable(cell);
+}
+
+function* checkAmmoSpawners(survey: LevelSurvey, boss: BossConfig): Issues {
+  if (boss.ammoSpawners.length === 0) {
+    yield {
+      code: "BOSS_SPAWNER_INVALID",
+      path: "boss.ammoSpawners",
+      message: "Boss ammoSpawners must contain at least one coordinate.",
+    };
+  }
+  const seen = new Set<string>();
+  for (const [i, spawner] of boss.ammoSpawners.entries()) {
+    const key = coordKey(spawner.x, spawner.y);
+    if (seen.has(key) || !isReachableFloor(survey, spawner)) {
+      yield {
+        code: "BOSS_SPAWNER_INVALID",
+        path: `boss.ammoSpawners[${String(i)}]`,
+        message: `Boss ammoSpawner at ${at(spawner)} must be a unique reachable floor tile.`,
+      };
+    }
+    seen.add(key);
+  }
+}
+
+function* checkSlamLanes(survey: LevelSurvey, boss: BossConfig): Issues {
+  for (const laneId of SLAM_LANE_IDS) {
+    const lane = boss.slamLanes[laneId];
+    if (lane.length === 0) {
+      yield {
+        code: "BOSS_SLAM_LANE_INVALID",
+        path: `boss.slamLanes.${laneId}`,
+        message: `Boss slamLane ${laneId} must not be empty.`,
+      };
+    }
+    for (const [i, tile] of lane.entries()) {
+      if (!isReachableFloor(survey, tile)) {
+        yield {
+          code: "BOSS_SLAM_LANE_INVALID",
+          path: `boss.slamLanes.${laneId}[${String(i)}]`,
+          message: `Boss slamLane ${laneId} tile ${at(tile)} must be a reachable floor tile.`,
+        };
       }
     }
   }
+}
 
-  if (level.mode === "classic" || boss === undefined) {
-    const requiredAmmo = 3 * level.enemies.length;
-    if (pushableBubbles < requiredAmmo) {
-      issues.push({
-        code: "INSUFFICIENT_AMMO_FLOOR",
-        path: "grid",
-        message: `Level has ${String(pushableBubbles)} pushable Bubbles for ${String(level.enemies.length)} enemies; need at least ${String(requiredAmmo)}.`,
-      });
-    }
-
-    const requiresSpecialAmmo =
-      level.mode === "showcase" || !(level.act === 1 && level.order === 1);
-    if (requiresSpecialAmmo && specialAmmo < 1) {
-      issues.push({
-        code: "MISSING_SPECIAL_AMMO",
-        path: "grid",
-        message:
-          "Level must include at least one Bounce Bubble (1/2/3) or Dynamite (d/D).",
-      });
-    }
+function* checkBossPhases(survey: LevelSurvey, boss: BossConfig): Issues {
+  const phases: readonly BossPhaseConfig[] = boss.phases;
+  if (phases.length !== 3) {
+    yield {
+      code: "BOSS_PHASE_INVALID",
+      path: "boss.phases",
+      message: "Boss must define exactly 3 phases.",
+    };
+    return;
   }
-
-  if (jewels.length > 0) {
-    if (hasContiguousJewelCluster(jewels)) {
-      issues.push({
-        code: "CONTIGUOUS_INITIAL_JEWELS",
-        path: "grid",
-        message:
-          "Initial Jewels must not form an orthogonally contiguous group of 3 or more.",
-      });
+  for (const [i, phase] of phases.entries()) {
+    const path = `boss.phases[${String(i)}]`;
+    if (
+      phase.phase !== i + 1 ||
+      phase.slamIntervalTicks <= boss.slamTelegraphTicks ||
+      phase.ammoPool.length === 0
+    ) {
+      yield {
+        code: "BOSS_PHASE_INVALID",
+        path,
+        message: `Boss phase ${String(i + 1)} must have ordered phase index, slamIntervalTicks > slamTelegraphTicks, and non-empty ammoPool.`,
+      };
     }
-
-    for (const jewel of jewels) {
-      const pushableHorizontal = isJewelPushableOnAxis(
-        level.grid,
-        jewel,
-        1,
-        0,
-        bossFootprint,
-        reachable,
-      );
-      const pushableVertical = isJewelPushableOnAxis(
-        level.grid,
-        jewel,
-        0,
-        1,
-        bossFootprint,
-        reachable,
-      );
-      if (!pushableHorizontal && !pushableVertical) {
-        issues.push({
-          code: "UNPUSHABLE_JEWEL",
-          path: `grid[${String(jewel.y)}][${String(jewel.x)}]`,
-          message: `Jewel at (${String(jewel.x)}, ${String(jewel.y)}) is not pushable along any cardinal axis.`,
-        });
+    yield* checkCurrents(survey, phase.currentGrid, `${path}.currentGrid`);
+    for (const [m, minion] of phase.minionWave.entries()) {
+      if (!isReachableFloor(survey, minion)) {
+        yield {
+          code: "BOSS_MINION_INVALID",
+          path: `${path}.minionWave[${String(m)}]`,
+          message: `Boss minion at ${at(minion)} must be on a reachable floor tile.`,
+        };
       }
     }
   }
+}
 
-  if (level.mode === "showcase") {
-    if (level.currentGrid !== undefined) {
-      validateCurrentGrid(
-        level.currentGrid,
-        level.grid,
-        bossFootprint,
-        "currentGrid",
-        issues,
-      );
-    }
-
-    if (boss !== undefined) {
-      validateBossConfig(boss, level.grid, bossFootprint, reachable, issues);
-    }
+function* checkBoss(survey: LevelSurvey): Issues {
+  const { boss } = survey;
+  if (boss !== undefined) {
+    yield* checkAmmoSpawners(survey, boss);
+    yield* checkSlamLanes(survey, boss);
+    yield* checkBossPhases(survey, boss);
   }
+}
 
+const CHECKS: readonly ((survey: LevelSurvey) => Issues)[] = [
+  checkGridChars,
+  checkPipStart,
+  checkBossFootprint,
+  checkWinCondition,
+  checkEnemyTiles,
+  checkJewelCount,
+  checkFairStart,
+  checkAmmo,
+  checkJewels,
+  checkLevelCurrents,
+  checkBoss,
+];
+
+/** Validate structural, fairness, and geometry invariants for a LevelDefinition. */
+export function validateLevel(level: LevelDefinition): LevelValidationResult {
+  if (
+    (level.width as number) !== ARENA_WIDTH ||
+    (level.height as number) !== ARENA_HEIGHT ||
+    !hasArenaSize(level.grid)
+  ) {
+    return {
+      ok: false,
+      issues: [
+        {
+          code: "INVALID_GRID_DIMENSIONS",
+          path: "grid",
+          message: `Level grid must be exactly ${String(ARENA_WIDTH)}x${String(ARENA_HEIGHT)}.`,
+        },
+      ],
+    };
+  }
+  const survey = new LevelSurvey(level);
+  const issues = CHECKS.flatMap((check) => [...check(survey)]);
   return issues.length === 0 ? { ok: true } : { ok: false, issues };
 }
 
