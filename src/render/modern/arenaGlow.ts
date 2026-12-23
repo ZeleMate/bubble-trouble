@@ -183,11 +183,6 @@ export class ArenaGlow {
     return true;
   }
 
-  /** Paint again next time, for new materials. */
-  forget(): void {
-    this.painted = null;
-  }
-
   /** Add a soft round dab that fades to nothing at the reach of the light. */
   private dab(source: GlowSource): void {
     const { x, z, color, strength, reach } = source;

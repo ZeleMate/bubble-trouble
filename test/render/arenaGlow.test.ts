@@ -124,14 +124,13 @@ describe("ArenaGlow", () => {
 });
 
 describe("ArenaGlow on what stands in the light", () => {
-  it("paints again only when a light changed, or for new materials", () => {
+  it("paints again only when a light changed", () => {
     const glow = new ArenaGlow();
     expect(glow.paint([LAMP])).toBe(true);
     expect(glow.paint([{ ...LAMP }])).toBe(false);
     expect(glow.paint([{ ...LAMP, x: 0.1 }])).toBe(true);
     expect(glow.paint([])).toBe(true);
-    glow.forget();
-    expect(glow.paint([])).toBe(true);
+    expect(glow.paint([])).toBe(false);
   });
 
   it.each(Object.values(MODERN_THEME_PALETTES))(

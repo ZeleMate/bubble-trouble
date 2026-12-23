@@ -12,7 +12,7 @@ import {
 } from "../../src/render/modern/bossDrama.js";
 import { burstParticleAt } from "../../src/render/modern/burstPlanner.js";
 import { planKrakenCastPose } from "../../src/render/modern/castPosePlanner.js";
-import { rigArmorPlates } from "../../src/render/modern/modernRenderer.js";
+import { rigArmorPlates } from "../../src/render/modern/stage/krakenModel.js";
 import {
   INITIAL_MODERN_VFX_STATE,
   advanceModernVfxState,

@@ -2330,6 +2330,61 @@ describe("Modern 3D VFX planner and ModernRenderer", () => {
     win.close();
   });
 
+  it("frees the backend when the materials can't be built", async () => {
+    const doc = new Window().document as unknown as Document;
+    const fakeBackend = createFakeBackend(doc, false);
+    const renderer = new ModernRenderer({
+      loadManifestOnMount: false,
+      createBackend: () => Promise.resolve(fakeBackend.backend),
+      createMaterials: () => {
+        throw new Error("no shaders");
+      },
+    });
+    const container = doc.createElement("div");
+    await expect(renderer.mount(container)).rejects.toThrow("no shaders");
+    expect(fakeBackend.calls.dispose).toBe(1);
+    expect(container.querySelector("canvas")).toBeNull();
+    renderer.dispose();
+  });
+
+  it("keeps the ghost in the picture when only the options change", async () => {
+    const doc = new Window().document as unknown as Document;
+    const fakeBackend = createFakeBackend(doc, false);
+    let scene: Scene | null = null;
+    const renderer = new ModernRenderer({
+      loadManifestOnMount: false,
+      createBackend: (_el, created) => {
+        scene = created;
+        return Promise.resolve(fakeBackend.backend);
+      },
+      createMaterials: () => createFakeMaterials().materials,
+      observeResize: () => () => undefined,
+    });
+    await renderer.mount(doc.createElement("div"));
+    const state = createInitialRunState(ACT1_CLASSIC_LEVELS, {
+      mode: "classic",
+      seed: 1,
+    });
+    renderer.render({
+      prevState: state,
+      currState: state,
+      alpha: 0,
+      events: [],
+      ghost: {
+        x: 2,
+        y: 3,
+        facing: "left",
+        moving: true,
+        opacity: 0.4,
+        byAgent: false,
+      },
+    });
+    renderer.setOptions({ ...DEFAULT_RENDERER_OPTIONS, quality: "balanced" });
+    const drawn = scene as Scene | null;
+    expect(drawn?.getObjectByName("ghost_pip")?.visible).toBe(true);
+    renderer.dispose();
+  });
+
   it("never resizes a drawn shadow map when the quality changes", async () => {
     const doc = new Window().document as unknown as Document;
     const fakeBackend = createFakeBackend(doc, false);

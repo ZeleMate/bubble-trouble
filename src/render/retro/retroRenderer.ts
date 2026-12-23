@@ -3,6 +3,7 @@ import {
   type LevelTheme,
   type RunState,
 } from "../../sim/index.js";
+import { observeResize } from "../observeResize.js";
 import {
   DEFAULT_RENDERER_OPTIONS,
   resolveRendererOptions,
@@ -97,22 +98,6 @@ function defaultCreateCanvas(): HTMLCanvasElement {
   return document.createElement("canvas");
 }
 
-function defaultObserveResize(
-  container: HTMLElement,
-  onResize: () => void,
-): () => void {
-  if (typeof ResizeObserver === "undefined") {
-    return () => undefined;
-  }
-  const observer = new ResizeObserver(() => {
-    onResize();
-  });
-  observer.observe(container);
-  return () => {
-    observer.disconnect();
-  };
-}
-
 /** Trims the empty margin of a baked 120x120 Kraken frame for the HUD icon. */
 const KRAKEN_ICON_CROP = { x: 5, y: 2, size: 110 } as const;
 
@@ -145,7 +130,7 @@ export class RetroRenderer implements Renderer {
     );
     this.createCanvas = config?.createCanvas ?? defaultCreateCanvas;
     this.bufferCanvases = new BufferCanvases(this.createCanvas);
-    this.observeResize = config?.observeResize ?? defaultObserveResize;
+    this.observeResize = config?.observeResize ?? observeResize;
     this.now = config?.now ?? (() => performance.now());
   }
 
