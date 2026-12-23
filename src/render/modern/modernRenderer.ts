@@ -134,6 +134,11 @@ import {
   type PlannedColumn3d,
   aimGodRay,
 } from "./environmentPlanner.js";
+import {
+  planKrakenFall,
+  planLoosePlate,
+  type KrakenFallPose,
+} from "./bossDrama.js";
 import type { ParticleShape } from "./burstPlanner.js";
 import {
   createImpactStarTexture,
@@ -194,6 +199,16 @@ const MAX_TELEGRAPH_INSTANCES = 195;
 const MAX_EXPLOSION_INSTANCES = ARENA_WIDTH * ARENA_HEIGHT * PUFFS_PER_TILE * 2;
 /** Enough for air from every tile of the Arena on top of everything else. */
 const MAX_PARTICLE_INSTANCES = 448 + ARENA_WIDTH * ARENA_HEIGHT * AIR_PER_TILE;
+/** Times the size that the crystal shield is modelled in. */
+const BOSS_SHIELD_SIZE = 1.06;
+/** Where the armour plates of the Kraken sit: left, right and back. */
+const PLATE_SIDES = [
+  [0, 1],
+  [0, -1],
+  [-1, 0],
+] as const;
+/** Too small to see, but drawn all the same. */
+const REHEARSAL_SIZE = 0.0001;
 const MAX_TOY_INSTANCES = 192;
 const PARTICLE_SHAPES = ["bead", "ember", "star", "shard"] as const;
 const SOOT = "#080A12";
@@ -323,11 +338,56 @@ interface PipRigRefs {
   readonly mixer: ModelAnimationController | null;
 }
 
+/** Draw it even where the camera doesn't look, so that its shaders are built. */
+function neverCull(root: Object3D): void {
+  root.traverse((obj) => {
+    obj.frustumCulled = false;
+  });
+}
+
+interface ArmorPlateRig {
+  readonly object: Object3D;
+  /** 0 is `armor_plate_1`. A custom model may leave some out. */
+  readonly index: number;
+  readonly home: Vector3;
+  readonly homeRotation: Euler;
+  readonly homeScale: Vector3;
+  /** Level, and away from the middle of the head. */
+  readonly outward: Vector3;
+}
+
+/** Find the armour plates of the Kraken, and remember how they sit. */
+export function rigArmorPlates(root: Object3D): ArmorPlateRig[] {
+  return PLATE_SIDES.flatMap(([x, z], index) => {
+    const object = root.getObjectByName(`armor_plate_${String(index + 1)}`);
+    if (object === undefined) {
+      return [];
+    }
+    const outward = new Vector3(object.position.x, 0, object.position.z);
+    if (outward.length() < 0.05) {
+      // The plate of a custom model may have its pivot in the middle of the head.
+      outward.set(x, 0, z);
+    }
+    return [
+      {
+        object,
+        index,
+        home: object.position.clone(),
+        homeRotation: object.rotation.clone(),
+        homeScale: object.scale.clone(),
+        outward: outward.normalize(),
+      },
+    ];
+  });
+}
+
 interface BossRigRefs {
-  readonly volcanicMaterials: readonly MeshStandardMaterial[];
+  readonly volcanicMaterials: readonly (
+    MeshStandardMaterial | MeshStandardNodeMaterial
+  )[];
   readonly bronzeMaterials: readonly MeshStandardMaterial[];
   readonly plateCrackMaterials: readonly MeshStandardMaterial[];
-  readonly armorPlates: readonly (Object3D | undefined)[];
+  readonly armorPlates: readonly ArmorPlateRig[];
   readonly crownGem: Mesh | null;
   appliedBronze: boolean | null;
   appliedVolcanic: boolean | null;
@@ -3237,6 +3297,10 @@ export class ModernRenderer implements Renderer {
     const tex = this.proceduralTextures;
     const isHigh = preset.quality === "high";
 
+    // A new Kraken shows its shield and a tentacle for one frame, too small to see. Their
+    // shaders are ready then, and the first hit and the first slam don't stutter.
+    const rehearse = plan.boss !== null && this.bossInstance === null;
+
     if (plan.boss === null) {
       if (this.bossInstance !== null) {
         this.bossInstance.root.visible = false;
@@ -3268,14 +3332,16 @@ export class ModernRenderer implements Renderer {
         };
         const shieldModel = createKrakenShieldModel(shieldFactory);
         shieldModel.root.position.y = 1.2;
-        shieldModel.root.scale.setScalar(1.06);
         shieldModel.root.visible = false;
+        neverCull(shieldModel.root);
         inst.root.add(shieldModel.root);
         this.bossShieldModel = shieldModel;
         this.scene.add(inst.root);
         this.bossInstance = inst;
 
-        const volcanicSet = new Set<MeshStandardMaterial>();
+        const volcanicSet = new Set<
+          MeshStandardMaterial | MeshStandardNodeMaterial
+        >();
         const bronzeSet = new Set<MeshStandardMaterial>();
         const plateCrackSet = new Set<MeshStandardMaterial>();
         const krakenMantleClone =
@@ -3283,6 +3349,8 @@ export class ModernRenderer implements Renderer {
             ? this.materials.krakenVolcanicMantle.clone()
             : null;
         const detachedBossMats = new Set<Material>();
+        const worn = new Set<Material>();
+        this.wearKrakenHide(inst.root);
         inst.root.traverse((obj) => {
           if (!(obj instanceof Mesh)) {
             return;
@@ -3297,7 +3365,14 @@ export class ModernRenderer implements Renderer {
               }
             }
             obj.material = krakenMantleClone;
+            worn.add(krakenMantleClone);
             return;
+          }
+          if (
+            obj.material instanceof MeshStandardNodeMaterial &&
+            obj.userData.volcanicMap === true
+          ) {
+            volcanicSet.add(obj.material);
           }
           if (obj.material instanceof MeshStandardMaterial) {
             if (obj.userData.volcanicMap === true) {
@@ -3314,17 +3389,15 @@ export class ModernRenderer implements Renderer {
         for (const m of detachedBossMats) {
           m.dispose();
         }
-        if (krakenMantleClone !== null && detachedBossMats.size === 0) {
-          krakenMantleClone.dispose();
+        if (worn.size === 0) {
+          krakenMantleClone?.dispose();
         }
         const gemObj = inst.root.getObjectByName("kraken_crown_gem");
         this.bossRefs = {
           volcanicMaterials: [...volcanicSet],
           bronzeMaterials: [...bronzeSet],
           plateCrackMaterials: [...plateCrackSet],
-          armorPlates: [1, 2, 3].map((i) =>
-            inst.root.getObjectByName(`armor_plate_${String(i)}`),
-          ),
+          armorPlates: rigArmorPlates(inst.root),
           crownGem: gemObj instanceof Mesh ? gemObj : null,
           appliedBronze: null,
           appliedVolcanic: null,
@@ -3339,8 +3412,11 @@ export class ModernRenderer implements Renderer {
         const { root, subGroups, castModel } = this.bossInstance;
         const refs = this.bossRefs;
         root.visible = true;
-        root.position.set(b.x, b.y, b.z);
+        const fall = planKrakenFall(b.fallSec ?? 0);
+        root.position.set(b.x + fall.x, b.y + fall.y, b.z);
         root.rotation.y = Math.sin(b.animPhase * 1.4) * 0.08;
+        root.rotation.z = fall.tilt;
+        this.materials?.setKrakenHeat(b.heat);
 
         if (castModel !== undefined) {
           castModel.pose(
@@ -3374,10 +3450,24 @@ export class ModernRenderer implements Renderer {
         }
 
         if (refs !== null) {
-          for (let i = 0; i < 3; i += 1) {
-            const plate = refs.armorPlates[i];
-            if (plate !== undefined) {
-              plate.visible = i + 1 <= b.hp;
+          for (const plate of refs.armorPlates) {
+            const { object, index } = plate;
+            const loose =
+              b.loosePlate?.index === index
+                ? planLoosePlate(b.loosePlate.ageSec)
+                : null;
+            object.visible = index < b.hp || loose !== null;
+            object.position
+              .copy(plate.home)
+              .addScaledVector(plate.outward, loose?.out ?? 0);
+            object.position.y += loose?.up ?? 0;
+            object.rotation.copy(plate.homeRotation);
+            object.rotation.z += loose?.turn ?? 0;
+            object.scale
+              .copy(plate.homeScale)
+              .multiplyScalar(loose?.scale ?? 1);
+            if (loose !== null) {
+              this.freeFromFall(object, root, fall);
             }
           }
           for (const mat of refs.volcanicMaterials) {
@@ -3415,12 +3505,15 @@ export class ModernRenderer implements Renderer {
             b.hurtFlash || plan.tentacles.length > 0;
         }
         if (this.bossShieldModel !== null) {
-          this.bossShieldModel.root.visible = b.shielded;
+          this.bossShieldModel.root.visible = b.shielded || rehearse;
+          this.bossShieldModel.root.scale.setScalar(
+            b.shielded ? BOSS_SHIELD_SIZE : REHEARSAL_SIZE,
+          );
           if (b.shielded) {
             this.bossShieldModel.pose({
               heading: 0,
               phase: plan.suppressMotion ? 0 : (plan.elapsedSec * 0.45) % 1,
-              scale: 0.96 + b.shieldPulse * 0.08,
+              scale: b.shieldScale,
             });
           }
         }
@@ -3428,10 +3521,16 @@ export class ModernRenderer implements Renderer {
     }
 
     while (
-      this.tentaclePool.length < plan.tentacles.length &&
+      this.tentaclePool.length <
+        Math.max(plan.tentacles.length, rehearse ? 1 : 0) &&
       this.scene !== null
     ) {
       const inst = this.modelRegistry.createInstance("kraken_tentacle");
+      // The same skin as the arms, and so the same shader: no stutter at the first slam.
+      this.wearKrakenHide(inst.root);
+      if (rehearse) {
+        neverCull(inst.root);
+      }
       this.scene.add(inst.root);
       this.tentaclePool.push(inst);
     }
@@ -3440,7 +3539,11 @@ export class ModernRenderer implements Renderer {
       const spec = plan.tentacles[i];
       if (inst === undefined) continue;
       if (spec === undefined) {
-        inst.root.visible = false;
+        inst.root.visible = rehearse;
+        if (rehearse) {
+          inst.root.position.set(0, 1, 0);
+          inst.root.scale.setScalar(REHEARSAL_SIZE);
+        }
         continue;
       }
       inst.root.visible = true;
@@ -3462,6 +3565,58 @@ export class ModernRenderer implements Renderer {
         inst.subGroups.telegraph.visible = spec.status === "telegraphing";
       }
     }
+  }
+
+  /** Give the dark parts of the Kraken an outline that stands clear of the dark stone. */
+  private wearKrakenHide(root: Object3D): void {
+    const { materials } = this;
+    if (materials === null) {
+      return;
+    }
+    const hides = new Map<Material, MeshStandardNodeMaterial>();
+    root.traverse((obj) => {
+      const plain: unknown = obj instanceof Mesh ? obj.material : null;
+      if (
+        obj instanceof Mesh &&
+        obj.userData.krakenMantle !== true &&
+        plain instanceof MeshStandardMaterial &&
+        plain.userData.krakenHide === true
+      ) {
+        const hide = hides.get(plain) ?? materials.createKrakenHide(plain);
+        hides.set(plain, hide);
+        obj.material = hide;
+      }
+    });
+    for (const plain of hides.keys()) {
+      plain.dispose();
+    }
+  }
+
+  /** A plate that has broken off no longer shakes, leans and sinks with the Kraken. */
+  private freeFromFall(
+    plate: Object3D,
+    root: Object3D,
+    fall: KrakenFallPose,
+  ): void {
+    const { parent } = plate;
+    if (parent === null) {
+      return;
+    }
+    parent.updateWorldMatrix(true, false);
+    const freed = this.dummyMatrix.copy(parent.matrixWorld).invert();
+    const { x, y } = root.position;
+    root.position.x = x - fall.x;
+    root.position.y = y - fall.y;
+    root.rotation.z = 0;
+    parent.updateWorldMatrix(true, false);
+    plate.updateMatrix();
+    freed
+      .multiply(parent.matrixWorld)
+      .multiply(plate.matrix)
+      .decompose(plate.position, plate.quaternion, plate.scale);
+    root.position.x = x;
+    root.position.y = y;
+    root.rotation.z = fall.tilt;
   }
 
   private getScorePopupTexture(

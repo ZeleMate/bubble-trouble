@@ -52,7 +52,11 @@ const BASE_BOSS: PlannedBoss3d = {
   maxHp: 3,
   phase: 1,
   shielded: false,
-  shieldPulse: 0.8,
+  shieldScale: 1,
+  heat: 1,
+  fallSec: null,
+  presence: 1,
+  loosePlate: null,
   hurtFlash: false,
   animPhase: 1.5,
 };

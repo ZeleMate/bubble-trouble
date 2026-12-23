@@ -247,7 +247,13 @@ describe("planGlowSources", () => {
   });
 
   it("flares up when the Kraken is hurt, and lights blasts", () => {
-    const boss = { x: 0, z: 0, phase: 1, hurtFlash: false } as PlannedBoss3d;
+    const boss = {
+      x: 0,
+      z: 0,
+      phase: 1,
+      hurtFlash: false,
+      presence: 1,
+    } as PlannedBoss3d;
     const strength = (hurtFlash: boolean): number =>
       planGlowSources(planOf({ boss: { ...boss, hurtFlash } }))[0]?.strength ??
       NaN;

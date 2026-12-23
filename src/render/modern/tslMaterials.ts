@@ -4,6 +4,7 @@ import {
   DataTexture,
   DoubleSide,
   FrontSide,
+  type MeshStandardMaterial,
   LinearFilter,
   RGBAFormat,
   Vector2,
@@ -21,6 +22,7 @@ import {
   dFdy,
   diffuseColor,
   materialColor,
+  materialEmissive,
   dot,
   exp,
   float,
@@ -153,6 +155,10 @@ export interface SharedTslMaterials {
   setPearlGlow(texels: Uint8Array): void;
   /** Show new bodies in the polished floor, as `ArenaMirror` paints them. */
   setFloorMirror(texels: Uint8Array): void;
+  /** Dark skin, horn or rock of the Kraken in the look of `source`, with a lit outline. */
+  createKrakenHide(source: MeshStandardMaterial): MeshStandardNodeMaterial;
+  /** Brightness of the lava in the veins of the Kraken. */
+  setKrakenHeat(heat: number): void;
   /** `direction` points from the scene to the sun. */
   setSunlight(color: Color, intensity: number, direction: Vector3): void;
   update(
@@ -1232,12 +1238,21 @@ export function createSharedTslMaterials(
   });
   krakenVolcanicMantle.name = "KrakenVolcanicMantleMaterial";
   const vCol = attribute("color", "vec3");
-  const magmaPulse = sin(uTime.mul(3.1).mul(uMotionEnabled)).mul(0.14).add(1.0);
+  const uKrakenHeat = uniform(1);
+  // Light from the surface catches the outline, most of all from above. Without it the dark
+  // body melts into the dark stone.
+  const krakenOutline = smoothstep(0.22, 0.85, facing.oneMinus())
+    .mul(normalWorld.y.mul(0.35).add(0.65))
+    .mul(vec3(0.8, 0.44, 0.98));
+  // One node for every hide, so that they all share a shader.
+  const krakenHideLight = materialEmissive.add(krakenOutline);
   krakenVolcanicMantle.colorNode = clamp(vCol, vec3(0.0), vec3(1.0));
   krakenVolcanicMantle.emissiveNode = max(
     vCol.sub(vec3(0.75, 0.6, 0.55)),
     vec3(0.0),
-  ).mul(magmaPulse.mul(1.25));
+  )
+    .mul(uKrakenHeat.mul(1.25))
+    .add(krakenOutline);
 
   // 13. Animated Voronoi Molten Magma Caldera Rift (showcase-03 3x3 central fissure pit)
   const magmaCaldera = new MeshBasicNodeMaterial({
@@ -1356,6 +1371,22 @@ export function createSharedTslMaterials(
     setPearlGlow(texels) {
       pearlGlowMap.image.data.set(texels);
       pearlGlowMap.needsUpdate = true;
+    },
+    createKrakenHide(source) {
+      const hide = new MeshStandardNodeMaterial({
+        color: source.color,
+        vertexColors: source.vertexColors,
+        roughness: source.roughness,
+        metalness: source.metalness,
+        emissive: source.emissive,
+        emissiveIntensity: source.emissiveIntensity,
+      });
+      hide.name = "KrakenHideMaterial";
+      hide.emissiveNode = krakenHideLight;
+      return hide;
+    },
+    setKrakenHeat(heat) {
+      uKrakenHeat.value = heat;
     },
     setSunlight(color, intensity, direction) {
       uSunRadiance.value.copy(color).multiplyScalar(intensity);

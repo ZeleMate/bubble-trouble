@@ -103,9 +103,9 @@ export function planGlowSources(
     sources.push({ x, z, color, strength: 0.65, reach: 1.9 });
   }
   if (plan.boss !== null) {
-    const { x, z, phase, hurtFlash } = plan.boss;
+    const { x, z, phase, hurtFlash, presence } = plan.boss;
     const color = MODERN_ENTITY_COLORS.krakenGlow;
-    const strength = hurtFlash ? 1.6 : 0.6 + phase * 0.15;
+    const strength = (hurtFlash ? 1.6 : 0.6 + phase * 0.15) * presence;
     sources.push({ x, z, color, strength, reach: 4 });
   }
   for (const { x, z, scale } of plan.explosions) {

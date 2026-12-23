@@ -5,6 +5,12 @@ export type ParticleShape = "bead" | "ember" | "star" | "shard";
 
 export interface BurstSeed {
   readonly shape: ParticleShape;
+  /** Where it starts, from the middle of the burst. Left out: in the middle. */
+  readonly from?: {
+    readonly x: number;
+    readonly y: number;
+    readonly z: number;
+  };
   readonly vx: number;
   readonly vy: number;
   readonly vz: number;
@@ -85,9 +91,12 @@ export function burstParticleAt(
   const swell = Math.min(1, 0.45 + age * 7);
   const fade = Math.min(1, (1 - age) * 2.8);
   return {
-    dx: seed.vx * travel + sway,
-    dy: seed.vy * travel + LIFT[seed.shape] * ageSec * Math.min(1, age * 1.6),
-    dz: seed.vz * travel,
+    dx: (seed.from?.x ?? 0) + seed.vx * travel + sway,
+    dy:
+      (seed.from?.y ?? 0) +
+      seed.vy * travel +
+      LIFT[seed.shape] * ageSec * Math.min(1, age * 1.6),
+    dz: (seed.from?.z ?? 0) + seed.vz * travel,
     scale: seed.scale * swell * fade,
     turn: seed.spin * ageSec * Math.PI * 2,
   };

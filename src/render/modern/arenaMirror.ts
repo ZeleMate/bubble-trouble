@@ -93,9 +93,9 @@ export function planMirroredBodies(
     bodies.push({ x, z, color: DRIFTER_COLORS[modelId], radius: 0.32 });
   }
   if (plan.boss !== null) {
-    const { x, z } = plan.boss;
+    const { x, z, presence } = plan.boss;
     const color = MODERN_ENTITY_COLORS.krakenArmor;
-    bodies.push({ x, z, color, radius: 1.2 });
+    bodies.push({ x, z, color, radius: 1.2, strength: presence });
   }
   for (const { x, z } of plan.inkTraps) {
     bodies.push({ x, z, color: MODERN_ENTITY_COLORS.inkTrap, radius: 0.3 });

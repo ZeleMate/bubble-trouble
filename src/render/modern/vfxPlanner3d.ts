@@ -48,6 +48,16 @@ import {
   planKnockout,
   type ActiveKnockout,
 } from "./knockouts.js";
+import {
+  BOSS_FALL_SEC,
+  BOSS_REEL_SEC,
+  LOOSE_PLATE_SEC,
+  planKrakenFall,
+  planKrakenHeat,
+  planShieldScale,
+  shieldSplinters,
+  type ActiveLoosePlate,
+} from "./bossDrama.js";
 import type { ModelId } from "./modelManifest.js";
 import {
   MODERN_ENTITY_COLORS,
@@ -159,6 +169,11 @@ export interface ModernVfxState {
   readonly captureFlashes: readonly ActiveCaptureFlash3d[];
   readonly scorePopups: readonly ActiveScorePopup3d[];
   readonly bossHurtFlashSec: number;
+  /** Since the last hit on the Kraken, while it goes down. Null at any other time. */
+  readonly bossFallSec: number | null;
+  readonly loosePlate: ActiveLoosePlate | null;
+  /** Whether the shield was up in the last picture. */
+  readonly bossShielded: boolean;
   readonly brazierCelebrationSec: number;
   readonly wildlifeScareSec: number;
   readonly reefPulses: readonly ActiveReefPulse[];
@@ -179,6 +194,9 @@ export const INITIAL_MODERN_VFX_STATE: ModernVfxState = Object.freeze({
   captureFlashes: [],
   scorePopups: [],
   bossHurtFlashSec: 0,
+  bossFallSec: null,
+  loosePlate: null,
+  bossShielded: false,
   brazierCelebrationSec: 0,
   wildlifeScareSec: 0,
   reefPulses: [],
@@ -316,8 +334,16 @@ export interface PlannedBoss3d {
   readonly maxHp: number;
   readonly phase: 1 | 2 | 3;
   readonly shielded: boolean;
-  readonly shieldPulse: number;
+  /** Times the full size. */
+  readonly shieldScale: number;
   readonly hurtFlash: boolean;
+  /** Brightness of the lava in its veins. */
+  readonly heat: number;
+  /** Since the last hit, while it goes down. Null while it lives. */
+  readonly fallSec: number | null;
+  /** 1 is all there, 0 has sunk into the magma. */
+  readonly presence: number;
+  readonly loosePlate: ActiveLoosePlate | null;
   readonly animPhase: number;
 }
 
@@ -578,6 +604,14 @@ export function advanceModernVfxState(
 
   let bossHurtFlashSec =
     reset || fastForward ? 0 : Math.max(0, prev.bossHurtFlashSec - safeDt);
+  let bossFallSec =
+    reset || suppressMotion || prev.bossFallSec === null
+      ? null
+      : prev.bossFallSec + safeDt;
+  let loosePlate =
+    reset || suppressMotion || prev.loosePlate === null
+      ? null
+      : { ...prev.loosePlate, ageSec: prev.loosePlate.ageSec + safeDt };
   let brazierCelebrationSec =
     reset || suppressMotion
       ? 0
@@ -610,6 +644,60 @@ export function advanceModernVfxState(
       : prev.blasts
           .map((b) => ({ ...b, ageSec: b.ageSec + safeDt }))
           .filter((b) => b.ageSec < blastLethalSec(currState) + BLAST_AIR_SEC);
+  const bossCentre = (height: number): { x: number; y: number; z: number } => {
+    const { boss } = currState.arena;
+    return boss === undefined
+      ? { x: 0, y: height, z: 0 }
+      : arenaTileToWorld(
+          boss.anchorX + (boss.width - 1) * 0.5,
+          boss.anchorY + (boss.height - 1) * 0.5,
+          height,
+        );
+  };
+  // Compared with the last picture: a fast screen shows the same Ticks twice, and a slow
+  // one skips some.
+  const bossShielded = (currState.arena.boss?.shieldTicks ?? 0) > 0;
+  const shieldBroke =
+    prev.bossShielded && !bossShielded && (currState.arena.boss?.hp ?? 0) > 0;
+  if (!reset && !suppressMotion && shieldBroke) {
+    const at = bossCentre(0);
+    agedBursts.push({
+      kind: "boss_hit",
+      ...at,
+      ageSec: 0,
+      durationSec: BURST_SEC.boss_hit,
+      seeds: shieldSplinters(34, currState.tick),
+    });
+    agedCaptureFlashes.push({
+      kind: "shockwave",
+      ...at,
+      y: 0.2,
+      ageSec: 0,
+      durationSec: 0.5,
+      color: MODERN_ENTITY_COLORS.krakenShield,
+    });
+  }
+  // It has fought long enough: rock and embers break off, and it starts to sink.
+  if (
+    bossFallSec !== null &&
+    bossFallSec >= BOSS_REEL_SEC &&
+    bossFallSec - safeDt < BOSS_REEL_SEC
+  ) {
+    const at = bossCentre(1);
+    for (const kind of ["boss_hit", "blast"] as const) {
+      agedBursts.push({
+        kind,
+        ...at,
+        ageSec: 0,
+        durationSec: BURST_SEC[kind],
+        seeds: scatter(kind, MODERN_ENTITY_COLORS.krakenGlow, 16, 3.6, [
+          "#5A2A3C",
+          "#FFBE2E",
+          "#3C192C",
+        ]),
+      });
+    }
+  }
   let cheer: ActiveCheer3d | null = null;
   if (!reset && !suppressMotion && prev.cheer !== null) {
     const ageSec = prev.cheer.ageSec + safeDt;
@@ -1071,17 +1159,21 @@ export function advanceModernVfxState(
           durationSec: BURST_SEC.boss_hit,
           seeds: scatter("boss_hit", MODERN_ENTITY_COLORS.krakenGlow, 12, 3.4),
         });
-        agedScorePopups.push({
-          x: pt.x,
-          y: pt.y + 0.75,
-          z: pt.z,
-          points: 0,
-          label: "ARMOR SHATTER!",
-          emphasis: "mega",
-          color: MODERN_ENTITY_COLORS.krakenGlow,
-          ageSec: 0,
-          durationSec: 0.92,
-        });
+        loosePlate = { index: event.hpRemaining, ageSec: 0 };
+        // The last hit has bigger news, in the same place.
+        if (event.hpRemaining > 0) {
+          agedScorePopups.push({
+            x: pt.x,
+            y: pt.y + 0.75,
+            z: pt.z,
+            points: 0,
+            label: "ARMOR SHATTER!",
+            emphasis: "mega",
+            color: MODERN_ENTITY_COLORS.krakenGlow,
+            ageSec: 0,
+            durationSec: 0.92,
+          });
+        }
         break;
       }
       case "bossPhaseChanged": {
@@ -1121,6 +1213,7 @@ export function advanceModernVfxState(
       }
       case "bossDefeated": {
         brazierCelebrationSec = 2.4;
+        bossFallSec = 0;
         const boss = currState.arena.boss;
         if (boss !== undefined) {
           const pt = arenaTileToWorld(
@@ -1233,6 +1326,13 @@ export function advanceModernVfxState(
     captureFlashes: agedCaptureFlashes,
     scorePopups: agedScorePopups,
     bossHurtFlashSec,
+    bossFallSec:
+      bossFallSec !== null && bossFallSec < BOSS_FALL_SEC ? bossFallSec : null,
+    bossShielded,
+    loosePlate:
+      loosePlate !== null && loosePlate.ageSec < LOOSE_PLATE_SEC
+        ? loosePlate
+        : null,
     brazierCelebrationSec,
     wildlifeScareSec,
     reefPulses,
@@ -2222,7 +2322,9 @@ function planBoss3d(
   options: ResolvedRendererOptions,
 ): PlannedBoss3d | null {
   const { boss } = state.arena;
-  if (boss === undefined || boss.hp <= 0) {
+  // A beaten Kraken is only there while it goes down.
+  const fallSec = boss?.hp === 0 ? vfx.bossFallSec : null;
+  if (boss === undefined || (boss.hp <= 0 && fallSec === null)) {
     return null;
   }
   const world = arenaTileToWorld(
@@ -2230,6 +2332,9 @@ function planBoss3d(
     boss.anchorY + (boss.height - 1) * 0.5,
     0,
   );
+  const level = state.levels[state.levelIndex];
+  const hurtFlash = vfx.bossHurtFlashSec > 0;
+  const presence = fallSec === null ? 1 : planKrakenFall(fallSec).presence;
   return {
     x: world.x,
     y: world.y,
@@ -2238,10 +2343,26 @@ function planBoss3d(
     maxHp: boss.maxHp,
     phase: boss.phase,
     shielded: boss.shieldTicks > 0,
-    shieldPulse: options.reducedMotion
-      ? 0.8
-      : 0.65 + 0.35 * Math.sin(vfx.elapsedSec * 8),
-    hurtFlash: vfx.bossHurtFlashSec > 0,
+    // The clock stands still when motion is off.
+    shieldScale:
+      vfx.elapsedSec === 0
+        ? 1
+        : planShieldScale(
+            boss.shieldTicks,
+            level?.mode === "showcase"
+              ? (level.boss?.shieldTicks ?? boss.shieldTicks)
+              : boss.shieldTicks,
+            vfx.elapsedSec,
+          ),
+    hurtFlash,
+    heat: planKrakenHeat(
+      boss.phase,
+      options.reducedMotion ? 0 : vfx.elapsedSec,
+      hurtFlash || fallSec !== null,
+    ),
+    fallSec,
+    presence,
+    loosePlate: vfx.loosePlate,
     animPhase: options.reducedMotion ? 0 : vfx.elapsedSec,
   };
 }
@@ -2699,7 +2820,8 @@ function planDynamicLights3d(
       color: boss.hurtFlash
         ? MODERN_ENTITY_COLORS.telegraphWarn
         : MODERN_ENTITY_COLORS.krakenGlow,
-      intensity: boss.hurtFlash ? 4.0 : 2.2 + boss.phase * 0.4,
+      intensity:
+        (boss.hurtFlash ? 4.0 : 2.2 + boss.phase * 0.4) * boss.presence,
       distance: 9,
       priority: 90,
     });
