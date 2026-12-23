@@ -6,6 +6,10 @@ import {
   type PlannedSfxCue,
   type StingerId,
 } from "./cuePlanner.js";
+import {
+  planMultiplierLayers,
+  planMultiplierNotes,
+} from "./multiplierLayers.js";
 import { NOTE_HZ, getMotifForTrack } from "./retroSoundBank.js";
 
 export const UNDERWATER_REVERB_DURATION_SEC = 1.15;
@@ -410,6 +414,26 @@ export function planModernCueRecipe(cue: PlannedSfxCue): ModernCuePlan {
           tone(0, 0.46, "triangle", 420, 92, 0.2),
           tone(0.04, 0.42, "sine", 210, 52, 0.16),
         ],
+        noises: [],
+      };
+    case "multiplier_up":
+      return {
+        pan,
+        reverbSend: 0.4,
+        tones: planMultiplierNotes(cue.step, false).flatMap((freq, idx) => [
+          // After the chord of the hit itself.
+          tone(0.12 + idx * 0.055, 0.32, "triangle", freq, freq, 0.12),
+          tone(0.12 + idx * 0.055, 0.4, "sine", freq * 2, freq * 2, 0.045),
+        ]),
+        noises: [],
+      };
+    case "multiplier_lost":
+      return {
+        pan,
+        reverbSend: 0.42,
+        tones: planMultiplierNotes(cue.step, true).map((freq, idx) =>
+          tone(0.3 + idx * 0.075, 0.24, "sine", freq, freq * 0.96, 0.13),
+        ),
         noises: [],
       };
     case "pip_respawned":
@@ -1047,6 +1071,59 @@ export function planModernMusicStep(
       pan: 0,
       reverbSend: 0.2,
       attackSec: 0.004,
+    });
+  }
+
+  const extra = planMultiplierLayers(
+    motif,
+    wrapped,
+    state.bonusMultiplier,
+    state.freezeTimbre,
+  );
+  const side = wrapped % 4 === 1 ? -1 : 1;
+  if (extra.shaker !== null) {
+    noises.push({
+      durationSec: 0.05,
+      // Low enough to come through the low-pass on the music.
+      filterType: "bandpass",
+      cutoffHz: 3000,
+      gain: 0.2 * extra.shaker,
+      pan: side * 0.35,
+    });
+  }
+  if (extra.bassHz !== null) {
+    tones.push({
+      durationSec: stepDurationSec * 0.9,
+      wave: "triangle",
+      freqHz: extra.bassHz,
+      gain: 0.07,
+      pan: 0,
+      reverbSend: 0.1,
+      attackSec: 0.008,
+      filterHz: 1400,
+    });
+  }
+  if (extra.echoHz !== null) {
+    tones.push({
+      durationSec: stepDurationSec * 1.4,
+      wave: "triangle",
+      freqHz: extra.echoHz,
+      gain: 0.042,
+      pan: side * 0.45,
+      reverbSend: 0.42,
+      attackSec: 0.01,
+      filterHz: 2600,
+    });
+  }
+  if (extra.sparkleHz !== null) {
+    tones.push({
+      durationSec: stepDurationSec * 2.4,
+      wave: "sine",
+      freqHz: extra.sparkleHz,
+      gain: 0.04,
+      pan: side * -0.3,
+      reverbSend: 0.5,
+      attackSec: 0.006,
     });
   }
 

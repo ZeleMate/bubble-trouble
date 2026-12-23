@@ -1,6 +1,7 @@
 import {
   ARENA_WIDTH,
   initialBouncesForKind,
+  type BonusMultiplier,
   type MusicTrackId,
   type RunState,
   type SimEvent,
@@ -72,6 +73,8 @@ export type AudioCueKind =
   | "drifter_collected"
   | "extra_life"
   | "pip_died"
+  | "multiplier_up"
+  | "multiplier_lost"
   | "pip_respawned"
   | "ammo_respawned"
   | "current_deflect"
@@ -105,6 +108,7 @@ export interface AudioPlannerState {
   readonly bounceChainStep: number;
   readonly lastBounceAtMs: number;
   readonly stingerUntilMs: number;
+  readonly lastMultiplier: BonusMultiplier;
 }
 
 export const INITIAL_AUDIO_PLANNER_STATE: AudioPlannerState = Object.freeze({
@@ -115,6 +119,7 @@ export const INITIAL_AUDIO_PLANNER_STATE: AudioPlannerState = Object.freeze({
   bounceChainStep: 0,
   lastBounceAtMs: -Infinity,
   stingerUntilMs: 0,
+  lastMultiplier: 1,
 });
 
 export interface PlannedMusicState {
@@ -125,6 +130,8 @@ export interface PlannedMusicState {
   readonly lowTimePulse: boolean;
   readonly ducked: boolean;
   readonly bossPhase?: 0 | 1 | 2 | 3;
+  /** Every step adds a layer to the music. */
+  readonly bonusMultiplier: BonusMultiplier;
 }
 
 export type MusicLaneId = "A" | "B";
@@ -785,6 +792,38 @@ function tryAllocateVoice(
 }
 
 /**
+ * The multiplier rises with a crushed Enemy and goes with Pip. Without such an event it only
+ * differs because another Run has begun, and that is nothing to hear.
+ */
+function planMultiplierCue(
+  before: BonusMultiplier,
+  events: readonly SimEvent[],
+): PlannedSfxCue | null {
+  let peak = before;
+  let died = false;
+  for (const event of events) {
+    if (event.type === "enemyCrushed" && event.multiplier > peak) {
+      peak = event.multiplier;
+    }
+    died ||= event.type === "pipDied";
+  }
+  if (died ? peak === 1 : peak === before) {
+    return null;
+  }
+  return {
+    kind: died ? "multiplier_lost" : "multiplier_up",
+    // The hit or the death itself goes first when voices are short.
+    priority: "normal",
+    // Until the last of its `peak + 1` notes has faded.
+    durationMs: died ? 540 + peak * 75 : 520 + peak * 55,
+    cooldownMs: DEFAULT_SFX_COOLDOWN_MS,
+    pan: 0,
+    step: peak,
+    variant: `x${String(peak)}`,
+  };
+}
+
+/**
  * Pure audio cue, stinger, cooldown, <=12 voice-cap, music-tempo, and ducking planner.
  */
 export function planAudioStep(
@@ -837,6 +876,10 @@ export function planAudioStep(
         candidates.push(mapped.cue);
       }
     }
+    const multiplierCue = planMultiplierCue(prevState.lastMultiplier, events);
+    if (multiplierCue !== null) {
+      candidates.push(multiplierCue);
+    }
 
     candidates.sort(
       (a, b) =>
@@ -875,6 +918,7 @@ export function planAudioStep(
     lowTimePulse: context.lowTime,
     ducked: agentWaiting,
     bossPhase: context.bossPhase,
+    bonusMultiplier: context.bonusMultiplier,
   };
 
   return {
@@ -886,6 +930,7 @@ export function planAudioStep(
       bounceChainStep,
       lastBounceAtMs,
       stingerUntilMs,
+      lastMultiplier: context.bonusMultiplier,
     },
     cues: acceptedCues,
     stinger,

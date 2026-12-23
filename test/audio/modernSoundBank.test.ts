@@ -416,6 +416,7 @@ describe("pure Modern audio planners (reverb impulse, cues, stingers, and 5 moti
         lowTimePulse: false,
         ducked: false,
         bossPhase: track === "kraken" ? 1 : 0,
+        bonusMultiplier: 1,
       });
       expect(downbeat.tones.length).toBeGreaterThanOrEqual(4);
     }
@@ -427,6 +428,7 @@ describe("pure Modern audio planners (reverb impulse, cues, stingers, and 5 moti
       freezeTimbre: true,
       lowTimePulse: true,
       ducked: false,
+      bonusMultiplier: 1,
     });
     expect(freezeStep.tones.some((t) => t.wave === "sine")).toBe(true);
 
@@ -437,6 +439,7 @@ describe("pure Modern audio planners (reverb impulse, cues, stingers, and 5 moti
       freezeTimbre: false,
       lowTimePulse: true,
       ducked: false,
+      bonusMultiplier: 1,
     });
     expect(lowPulseOdd.tones.some((t) => t.freqHz === 1046.5)).toBe(true);
 
@@ -449,6 +452,7 @@ describe("pure Modern audio planners (reverb impulse, cues, stingers, and 5 moti
       lowTimePulse: false,
       ducked: false,
       bossPhase: 1,
+      bonusMultiplier: 1,
     });
     const p2 = planModernMusicStep(2, 0.11, {
       active: true,
@@ -458,6 +462,7 @@ describe("pure Modern audio planners (reverb impulse, cues, stingers, and 5 moti
       lowTimePulse: false,
       ducked: false,
       bossPhase: 2,
+      bonusMultiplier: 1,
     });
     const p3 = planModernMusicStep(0, 0.1, {
       active: true,
@@ -467,6 +472,7 @@ describe("pure Modern audio planners (reverb impulse, cues, stingers, and 5 moti
       lowTimePulse: false,
       ducked: false,
       bossPhase: 3,
+      bonusMultiplier: 1,
     });
     expect(p2.tones.length).toBeGreaterThan(p1.tones.length);
     expect(p3.tones.some((t) => t.wave === "sawtooth")).toBe(true);
@@ -559,6 +565,7 @@ describe("ModernSoundBank and WebAudioSink Retro <-> Modern runtime switching", 
       lowTimePulse: true,
       ducked: false,
       bossPhase: 3,
+      bonusMultiplier: 1,
     });
     bank.scheduleMusicStep(2, 4.11, 0.11, {
       active: true,
@@ -568,6 +575,7 @@ describe("ModernSoundBank and WebAudioSink Retro <-> Modern runtime switching", 
       lowTimePulse: false,
       ducked: false,
       bossPhase: 2,
+      bonusMultiplier: 1,
     });
 
     // Anchored reverb fade-out: cancelScheduledValues(now) -> setValueAtTime(0.24, now) -> linearRampToValueAtTime(0, now + 0.3)
@@ -693,6 +701,7 @@ describe("ModernSoundBank and WebAudioSink Retro <-> Modern runtime switching", 
       freezeTimbre: false,
       lowTimePulse: false,
       ducked: false,
+      bonusMultiplier: 1,
     });
     bank.dispose();
   });
@@ -715,6 +724,7 @@ describe("ModernSoundBank and WebAudioSink Retro <-> Modern runtime switching", 
       phase: "playing",
       musicTrack: "act1",
       bossPhase: 0,
+      bonusMultiplier: 1,
       freezeActive: false,
       lowTime: false,
       paused: false,
@@ -827,6 +837,7 @@ describe("ModernSoundBank and WebAudioSink Retro <-> Modern runtime switching", 
       phase: "playing",
       musicTrack: "act1",
       bossPhase: 0,
+      bonusMultiplier: 1,
       freezeActive: false,
       lowTime: false,
       paused: false,
