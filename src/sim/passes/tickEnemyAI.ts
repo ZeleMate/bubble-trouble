@@ -1,359 +1,260 @@
-import {
-  CARDINAL_DIRS,
-  DIR_DELTA,
-  EPS,
-  OPPOSITE_DIR,
-  findSafeRespawnBfs,
-  inBounds,
-  isDynamiteKind,
-  isWalkableCell,
-} from "../grid.js";
+import { CARDINAL_DIRS, DIR_DELTA, EPS, OPPOSITE_DIR } from "../grid.js";
 import { nextFloat, pickOne } from "../prng.js";
-import type { CardinalDir } from "../types.js";
+import type { CardinalDir, EnemyArchetype, GridCoord } from "../types.js";
+import { pushBubble, restingBubbleAt } from "./bubbles.js";
 import {
-  getOccupiedEnemyCoords,
-  getRestingBubble,
-  tryPushBubble,
-  type MutableEnemyState,
+  cellOf,
+  draw,
+  emit,
+  isOpen,
+  openDirectionsFrom,
+  takeEntityId,
   type TickContext,
 } from "./context.js";
+import { clearTelegraph, enemiesInOrder, findSafeCell } from "./enemies.js";
+import type { WorkingEnemy } from "./workingArena.js";
 
-const SQUID_LOS_MAX_TILES = 8;
-const CRAB_PUSH_TELEGRAPH_TICKS = 18;
-const SQUID_PUSH_TELEGRAPH_TICKS = 18;
-const SQUID_SPIT_TELEGRAPH_TICKS = 24;
-const SQUID_SPIT_COOLDOWN_TICKS = 240;
-const CRAB_SQUID_PUSH_COOLDOWN_TICKS = 60;
-const JELLY_PUSH_TELEGRAPH_TICKS = 10;
-const JELLY_PUSH_COOLDOWN_TICKS = 45;
+const SPIT_RANGE_TILES = 8;
+const SPIT_TELEGRAPH_TICKS = 24;
+const SPIT_COOLDOWN_TICKS = 240;
 
-function findSquidSpitDir(
-  ctx: TickContext,
-  ex: number,
-  ey: number,
-): CardinalDir | null {
-  if (!ctx.pip.alive || ctx.pip.invisTicks > 0) {
+interface Temper {
+  /** How likely it is to go for Pip at a crossing. An Urchin never does. */
+  readonly chase: number;
+  /** How it pushes Bubbles, or null if it cannot. */
+  readonly push: {
+    readonly telegraphTicks: number;
+    readonly cooldownTicks: number;
+  } | null;
+}
+
+const TEMPERS: Readonly<Record<EnemyArchetype, Temper>> = {
+  urchin: { chase: 0, push: null },
+  crab: { chase: 0.5, push: { telegraphTicks: 18, cooldownTicks: 60 } },
+  squid: { chase: 0.4, push: { telegraphTicks: 18, cooldownTicks: 60 } },
+  jelly: { chase: 0.65, push: { telegraphTicks: 10, cooldownTicks: 45 } },
+};
+/** How likely an Urchin is to swim straight on. */
+const URCHIN_STRAIGHT_CHANCE = 0.6;
+
+function step({ x, y }: GridCoord, dir: CardinalDir): GridCoord {
+  return { x: x + DIR_DELTA[dir].x, y: y + DIR_DELTA[dir].y };
+}
+
+function distanceBetween(a: GridCoord, b: GridCoord): number {
+  return Math.abs(a.x - b.x) + Math.abs(a.y - b.y);
+}
+
+/** The cell that Enemies see Pip in, or null if they do not. */
+function visiblePipCell({ pip }: TickContext): GridCoord | null {
+  return pip.alive && pip.invisTicks <= 0 ? cellOf(pip) : null;
+}
+
+/** The direction in which an Ink Squid has a clear shot at Pip. */
+function findSpitDir(ctx: TickContext, from: GridCoord): CardinalDir | null {
+  const pip = visiblePipCell(ctx);
+  if (pip === null || (from.x !== pip.x && from.y !== pip.y)) {
     return null;
   }
-
-  const px = Math.round(ctx.pip.x);
-  const py = Math.round(ctx.pip.y);
-  if (ex !== px && ey !== py) {
+  const distance = distanceBetween(from, pip);
+  if (distance === 0 || distance > SPIT_RANGE_TILES) {
     return null;
   }
-
-  const dist = Math.abs(px - ex) + Math.abs(py - ey);
-  if (dist === 0 || dist > SQUID_LOS_MAX_TILES) {
-    return null;
-  }
-
-  const dx = Math.sign(px - ex);
-  const dy = Math.sign(py - ey);
-  let dir: CardinalDir = "up";
-  if (dx > 0) {
-    dir = "right";
-  } else if (dx < 0) {
-    dir = "left";
-  } else if (dy > 0) {
-    dir = "down";
-  }
-
-  let cx = ex + dx;
-  let cy = ey + dy;
-  while (cx !== px || cy !== py) {
-    if (!isWalkableCell(ctx.walls, ctx.resting, cx, cy, ctx.boss)) {
+  const dir =
+    CARDINAL_DIRS.find(
+      (candidate) => distanceBetween(step(from, candidate), pip) < distance,
+    ) ?? "up";
+  let cell = step(from, dir);
+  while (cell.x !== pip.x || cell.y !== pip.y) {
+    if (!isOpen(ctx, cell.x, cell.y)) {
       return null;
     }
-    cx += dx;
-    cy += dy;
+    cell = step(cell, dir);
   }
-
   return dir;
 }
 
-function findPushCandidateDir(
+/** A direction in which a Bubble next to the Enemy would slide. */
+function findPushDir(
   ctx: TickContext,
-  enemy: MutableEnemyState,
-  ex: number,
-  ey: number,
+  enemy: WorkingEnemy,
+  from: GridCoord,
 ): CardinalDir | null {
-  const dirsToCheck: CardinalDir[] = [
-    enemy.dir,
-    ...CARDINAL_DIRS.filter((d) => d !== enemy.dir),
-  ];
-
-  for (const dir of dirsToCheck) {
-    const delta = DIR_DELTA[dir];
-    const bx = ex + delta.x;
-    const by = ey + delta.y;
-    const bubble = getRestingBubble(ctx, bx, by);
-    if (bubble === null) {
-      continue;
-    }
-    const behindX = bx + delta.x;
-    const behindY = by + delta.y;
-    if (isWalkableCell(ctx.walls, ctx.resting, behindX, behindY, ctx.boss)) {
-      return dir;
-    }
-    // Crab strictly avoids blocked Dynamite; only open-backed pushes are eligible.
-    if (enemy.archetype === "crab" && isDynamiteKind(bubble.kind)) {
-      continue;
-    }
-  }
-
-  return null;
+  const dirs = [enemy.dir, ...CARDINAL_DIRS.filter((dir) => dir !== enemy.dir)];
+  return (
+    dirs.find((dir) => {
+      const target = step(from, dir);
+      const behind = step(target, dir);
+      return (
+        restingBubbleAt(ctx, target.x, target.y) !== null &&
+        isOpen(ctx, behind.x, behind.y)
+      );
+    }) ?? null
+  );
 }
 
-function chooseGreedyDir(
+/** The direction that brings an Enemy closer to Pip. A tie is decided by lot. */
+function findChaseDir(
   ctx: TickContext,
   candidates: readonly CardinalDir[],
-  ex: number,
-  ey: number,
+  from: GridCoord,
 ): CardinalDir | null {
-  if (!ctx.pip.alive || ctx.pip.invisTicks > 0 || candidates.length === 0) {
+  const pip = visiblePipCell(ctx);
+  if (pip === null) {
     return null;
   }
-
-  const px = Math.round(ctx.pip.x);
-  const py = Math.round(ctx.pip.y);
-  const currentDist = Math.abs(px - ex) + Math.abs(py - ey);
-
-  let bestDist = currentDist;
-  const bestDirs: CardinalDir[] = [];
-  for (const dir of candidates) {
-    const delta = DIR_DELTA[dir];
-    const nx = ex + delta.x;
-    const ny = ey + delta.y;
-    const dist = Math.abs(px - nx) + Math.abs(py - ny);
-    if (dist < bestDist) {
-      bestDist = dist;
-      bestDirs.length = 0;
-      bestDirs.push(dir);
-    } else if (dist === bestDist && dist < currentDist) {
-      bestDirs.push(dir);
-    }
-  }
-
-  if (bestDirs.length <= 1) {
-    return bestDirs[0] ?? null;
-  }
-  const picked = pickOne(ctx.rngState, bestDirs);
-  ctx.rngState = picked.nextState;
-  return picked.value;
+  const distance = distanceBetween(from, pip);
+  const closer = candidates.filter(
+    (dir) => distanceBetween(step(from, dir), pip) < distance,
+  );
+  return closer.length <= 1
+    ? (closer[0] ?? null)
+    : draw(ctx, pickOne(ctx.rngState, closer));
 }
 
-function chooseEnemyDirection(
+/** Where to go from a cell center. Turning back is the last choice, except for a Jelly. */
+function chooseDirection(
   ctx: TickContext,
-  enemy: MutableEnemyState,
-  ex: number,
-  ey: number,
+  enemy: WorkingEnemy,
+  from: GridCoord,
 ): CardinalDir {
-  const openDirs: CardinalDir[] = [];
-  for (const dir of CARDINAL_DIRS) {
-    const delta = DIR_DELTA[dir];
-    if (
-      isWalkableCell(
-        ctx.walls,
-        ctx.resting,
-        ex + delta.x,
-        ey + delta.y,
-        ctx.boss,
-      )
-    ) {
-      openDirs.push(dir);
-    }
-  }
-
-  if (openDirs.length === 0) {
+  const open = openDirectionsFrom(ctx, from);
+  if (open.length === 0) {
     return enemy.dir;
   }
-
-  const reverseDir = OPPOSITE_DIR[enemy.dir];
-  const nonReverse = openDirs.filter((d) => d !== reverseDir);
-  const candidates = nonReverse.length > 0 ? nonReverse : openDirs;
-
-  const roll = nextFloat(ctx.rngState);
-  ctx.rngState = roll.nextState;
+  const onward = open.filter((dir) => dir !== OPPOSITE_DIR[enemy.dir]);
+  const candidates = onward.length > 0 ? onward : open;
+  const roll = draw(ctx, nextFloat(ctx.rngState));
 
   if (enemy.archetype === "urchin") {
-    if (candidates.includes(enemy.dir) && roll.value < 0.6) {
+    if (candidates.includes(enemy.dir) && roll < URCHIN_STRAIGHT_CHANCE) {
       return enemy.dir;
     }
-    const turnChoices = candidates.filter((d) => d !== enemy.dir);
-    const pool = turnChoices.length > 0 ? turnChoices : candidates;
-    const picked = pickOne(ctx.rngState, pool);
-    ctx.rngState = picked.nextState;
-    return picked.value;
+    const turns = candidates.filter((dir) => dir !== enemy.dir);
+    return draw(
+      ctx,
+      pickOne(ctx.rngState, turns.length > 0 ? turns : candidates),
+    );
   }
-
-  const greedyThreshold =
-    enemy.archetype === "crab" ? 0.5 : enemy.archetype === "squid" ? 0.4 : 0.65;
-
-  if (roll.value < greedyThreshold) {
-    const greedy = chooseGreedyDir(ctx, candidates, ex, ey);
-    if (greedy !== null) {
-      return greedy;
+  if (roll < TEMPERS[enemy.archetype].chase) {
+    const chaseDir = findChaseDir(ctx, candidates, from);
+    if (chaseDir !== null) {
+      return chaseDir;
     }
   }
+  return draw(
+    ctx,
+    pickOne(ctx.rngState, enemy.archetype === "jelly" ? open : candidates),
+  );
+}
 
-  const pool = enemy.archetype === "jelly" ? openDirs : candidates;
-  const picked = pickOne(ctx.rngState, pool);
-  ctx.rngState = picked.nextState;
-  return picked.value;
+function hatch(ctx: TickContext, enemy: WorkingEnemy): void {
+  enemy.state = "active";
+  const cell = cellOf(enemy);
+  if (!isOpen(ctx, cell.x, cell.y)) {
+    const { x, y } = findSafeCell(ctx, cell);
+    enemy.x = x;
+    enemy.y = y;
+  }
+}
+
+function breakFree(ctx: TickContext, enemy: WorkingEnemy): void {
+  const { entityId, archetype, x, y } = enemy;
+  enemy.state = "active";
+  clearTelegraph(enemy);
+  emit(ctx, { type: "enemyFreed", entityId, archetype, x, y });
+}
+
+function spit(ctx: TickContext, enemy: WorkingEnemy): void {
+  const { x, y } = cellOf(enemy);
+  const { dir, entityId: ownerId } = enemy;
+  const entityId = takeEntityId(ctx);
+  ctx.inkTraps.push({ entityId, x, y, dir, hasBounced: false, ownerId });
+  enemy.cooldownTicks = SPIT_COOLDOWN_TICKS;
+  emit(ctx, { type: "inkTrapFired", entityId, ownerId, x, y, dir });
+}
+
+/** Carry out the attack that was telegraphed, if it is still possible. */
+function attack(ctx: TickContext, enemy: WorkingEnemy): void {
+  const { telegraphKind, pushTarget, dir } = enemy;
+  clearTelegraph(enemy);
+  if (telegraphKind === "spit") {
+    spit(ctx, enemy);
+  } else if (pushTarget !== undefined) {
+    const bubble = restingBubbleAt(ctx, pushTarget.x, pushTarget.y);
+    const behind = step(pushTarget, dir);
+    if (bubble !== null && isOpen(ctx, behind.x, behind.y)) {
+      pushBubble(ctx, bubble, dir, 0);
+    }
+    enemy.cooldownTicks = TEMPERS[enemy.archetype].push?.cooldownTicks ?? 0;
+  }
+}
+
+/** Start to spit or to push if there is a chance. False if there is none. */
+function prepareAttack(
+  ctx: TickContext,
+  enemy: WorkingEnemy,
+  cell: GridCoord,
+): boolean {
+  const { push } = TEMPERS[enemy.archetype];
+  if (enemy.cooldownTicks > 0 || push === null) {
+    return false;
+  }
+  const spitDir = enemy.archetype === "squid" ? findSpitDir(ctx, cell) : null;
+  if (spitDir !== null) {
+    enemy.dir = spitDir;
+    enemy.telegraphKind = "spit";
+    enemy.telegraphTicksRemaining = SPIT_TELEGRAPH_TICKS;
+    return true;
+  }
+  const pushDir = findPushDir(ctx, enemy, cell);
+  if (pushDir !== null) {
+    enemy.dir = pushDir;
+    enemy.telegraphKind = "push";
+    enemy.telegraphTicksRemaining = push.telegraphTicks;
+    enemy.pushTarget = step(cell, pushDir);
+    return true;
+  }
+  return false;
+}
+
+function tickActive(ctx: TickContext, enemy: WorkingEnemy): void {
+  if (enemy.cooldownTicks > 0) {
+    enemy.cooldownTicks -= 1;
+  }
+  if (enemy.telegraphTicksRemaining !== undefined) {
+    enemy.telegraphTicksRemaining -= 1;
+    if (enemy.telegraphTicksRemaining <= 0) {
+      attack(ctx, enemy);
+    }
+    return;
+  }
+
+  const cell = cellOf(enemy);
+  if (Math.abs(enemy.x - cell.x) <= EPS && Math.abs(enemy.y - cell.y) <= EPS) {
+    enemy.x = cell.x;
+    enemy.y = cell.y;
+    if (!prepareAttack(ctx, enemy, cell)) {
+      enemy.dir = chooseDirection(ctx, enemy, cell);
+    }
+  }
 }
 
 /** Pass 2: Advance Enemy lifecycle timers, telegraphs, Ink Squid shots, and tile-center AI choices. */
 export function tickEnemyAI(ctx: TickContext): void {
-  const ordered = [...ctx.enemies].sort((a, b) => a.entityId - b.entityId);
-
-  for (const enemy of ordered) {
-    if (enemy.state === "eliminated") {
-      continue;
-    }
-
-    if (enemy.state === "incubating") {
+  for (const enemy of enemiesInOrder(ctx)) {
+    if (enemy.state === "active") {
+      tickActive(ctx, enemy);
+    } else if (enemy.state !== "eliminated") {
       enemy.stateTicks -= 1;
       if (enemy.stateTicks <= 0) {
-        enemy.state = "active";
         enemy.stateTicks = 0;
-        const ex = Math.round(enemy.x);
-        const ey = Math.round(enemy.y);
-        if (!isWalkableCell(ctx.walls, ctx.resting, ex, ey, ctx.boss)) {
-          const safe = findSafeRespawnBfs(
-            ctx.walls,
-            ctx.resting,
-            { x: ex, y: ey },
-            getOccupiedEnemyCoords(ctx),
-            ctx.boss,
-          );
-          enemy.x = safe.x;
-          enemy.y = safe.y;
+        if (enemy.state === "incubating") {
+          hatch(ctx, enemy);
+        } else {
+          breakFree(ctx, enemy);
         }
       }
-      continue;
     }
-
-    if (enemy.state === "trapped") {
-      enemy.stateTicks -= 1;
-      if (enemy.stateTicks <= 0) {
-        enemy.state = "active";
-        enemy.stateTicks = 0;
-        enemy.telegraphKind = undefined;
-        enemy.telegraphTicksRemaining = undefined;
-        enemy.pushTarget = undefined;
-        ctx.events.push({
-          type: "enemyFreed",
-          tick: ctx.tick,
-          entityId: enemy.entityId,
-          archetype: enemy.archetype,
-          x: enemy.x,
-          y: enemy.y,
-        });
-      }
-      continue;
-    }
-
-    if (enemy.cooldownTicks > 0) {
-      enemy.cooldownTicks -= 1;
-    }
-
-    if (
-      enemy.telegraphKind !== undefined &&
-      enemy.telegraphTicksRemaining !== undefined
-    ) {
-      enemy.telegraphTicksRemaining -= 1;
-      if (enemy.telegraphTicksRemaining > 0) {
-        continue;
-      }
-
-      const kind = enemy.telegraphKind;
-      const pushTarget = enemy.pushTarget;
-      enemy.telegraphKind = undefined;
-      enemy.telegraphTicksRemaining = undefined;
-      enemy.pushTarget = undefined;
-
-      if (kind === "push" && pushTarget !== undefined) {
-        const bubble = getRestingBubble(ctx, pushTarget.x, pushTarget.y);
-        const delta = DIR_DELTA[enemy.dir];
-        const behindX = pushTarget.x + delta.x;
-        const behindY = pushTarget.y + delta.y;
-        if (
-          bubble !== null &&
-          isWalkableCell(ctx.walls, ctx.resting, behindX, behindY, ctx.boss)
-        ) {
-          tryPushBubble(ctx, bubble, enemy.dir, false);
-        }
-        enemy.cooldownTicks =
-          enemy.archetype === "jelly"
-            ? JELLY_PUSH_COOLDOWN_TICKS
-            : CRAB_SQUID_PUSH_COOLDOWN_TICKS;
-      } else if (kind === "spit") {
-        const cx = Math.round(enemy.x);
-        const cy = Math.round(enemy.y);
-        if (inBounds(cx, cy)) {
-          const trapId = ctx.nextEntityId;
-          ctx.nextEntityId += 1;
-          ctx.inkTraps.push({
-            entityId: trapId,
-            x: cx,
-            y: cy,
-            dir: enemy.dir,
-            hasBounced: false,
-            ownerId: enemy.entityId,
-          });
-          enemy.cooldownTicks = SQUID_SPIT_COOLDOWN_TICKS;
-          ctx.events.push({
-            type: "inkTrapFired",
-            tick: ctx.tick,
-            entityId: trapId,
-            ownerId: enemy.entityId,
-            x: cx,
-            y: cy,
-            dir: enemy.dir,
-          });
-        }
-      }
-      continue;
-    }
-
-    const rx = Math.round(enemy.x);
-    const ry = Math.round(enemy.y);
-    const atCenter =
-      Math.abs(enemy.x - rx) <= EPS && Math.abs(enemy.y - ry) <= EPS;
-    if (!atCenter) {
-      continue;
-    }
-
-    enemy.x = rx;
-    enemy.y = ry;
-
-    if (enemy.cooldownTicks === 0 && enemy.archetype !== "urchin") {
-      if (enemy.archetype === "squid") {
-        const spitDir = findSquidSpitDir(ctx, rx, ry);
-        if (spitDir !== null) {
-          enemy.dir = spitDir;
-          enemy.telegraphKind = "spit";
-          enemy.telegraphTicksRemaining = SQUID_SPIT_TELEGRAPH_TICKS;
-          continue;
-        }
-      }
-
-      const pushDir = findPushCandidateDir(ctx, enemy, rx, ry);
-      if (pushDir !== null) {
-        const delta = DIR_DELTA[pushDir];
-        enemy.dir = pushDir;
-        enemy.telegraphKind = "push";
-        enemy.telegraphTicksRemaining =
-          enemy.archetype === "jelly"
-            ? JELLY_PUSH_TELEGRAPH_TICKS
-            : enemy.archetype === "squid"
-              ? SQUID_PUSH_TELEGRAPH_TICKS
-              : CRAB_PUSH_TELEGRAPH_TICKS;
-        enemy.pushTarget = { x: rx + delta.x, y: ry + delta.y };
-        continue;
-      }
-    }
-
-    enemy.dir = chooseEnemyDirection(ctx, enemy, rx, ry);
   }
 }

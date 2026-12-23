@@ -1,364 +1,222 @@
+import { computeBlastTiles, coordKey, isDynamiteKind } from "../grid.js";
+import type { ExplosionTile, GridCoord } from "../types.js";
 import {
-  BOSS_SLAM_STRIKE_TICKS,
-  computeBlastTiles,
-  computeBossIdleTicks,
-  coordKey,
-  isDynamiteKind,
-} from "../grid.js";
-import { pickOne } from "../prng.js";
-import { ARENA_HEIGHT, ARENA_WIDTH } from "../rules.js";
-import type { BossSlamLaneId } from "../types.js";
+  lightFuse,
+  placeResting,
+  removeResting,
+  reportPop,
+} from "./bubbles.js";
 import {
-  awardEnemyKill,
-  clearRestingBubble,
-  damageBoss,
-  getActiveSlamTiles,
-  killPip,
-  type MutableBossState,
-  type MutableExplosionTile,
+  cellOf,
+  emit,
   type PendingDetonation,
   type TickContext,
 } from "./context.js";
+import { crushEnemy, enemiesInOrder } from "./enemies.js";
+import { damageKraken, tickSlams } from "./kraken.js";
+import { canPipDie, killPip } from "./pip.js";
 
-const CARDINAL_SLAMS: readonly BossSlamLaneId[] = ["N", "E", "S", "W"];
-const PERPENDICULAR_SLAM_PAIRS: readonly (readonly [
-  BossSlamLaneId,
-  BossSlamLaneId,
-])[] = [
-  ["N", "E"],
-  ["N", "W"],
-  ["S", "E"],
-  ["S", "W"],
-];
+/** Burning tiles by cell, in the order in which they caught fire. */
+type Blasts = Map<string, ExplosionTile>;
 
-function selectBossSlamLanes(
-  ctx: TickContext,
-  boss: MutableBossState,
-): BossSlamLaneId[] {
-  const phaseCfg = ctx.bossConfig?.phases[boss.phase - 1];
-  const pattern = phaseCfg?.slamPattern ?? "single_cardinal";
-
-  if (pattern === "single_cardinal") {
-    const picked = pickOne(ctx.rngState, CARDINAL_SLAMS);
-    ctx.rngState = picked.nextState;
-    return [picked.value];
-  }
-
-  if (pattern === "double_perpendicular") {
-    const picked = pickOne(ctx.rngState, PERPENDICULAR_SLAM_PAIRS);
-    ctx.rngState = picked.nextState;
-    return [...picked.value];
-  }
-
-  const centerX = boss.anchorX + (boss.width - 1) / 2;
-  const centerY = boss.anchorY + (boss.height - 1) / 2;
-  const dx = ctx.pip.x - centerX;
-  const dy = ctx.pip.y - centerY;
-  const oppositeLane: BossSlamLaneId =
-    Math.abs(dy) >= Math.abs(dx) ? (dy >= 0 ? "N" : "S") : dx >= 0 ? "W" : "E";
-
-  return CARDINAL_SLAMS.filter((lane) => lane !== oppositeLane);
+function keyOf(thing: GridCoord): string {
+  const { x, y } = cellOf(thing);
+  return coordKey(x, y);
 }
 
-function tickBossSlams(ctx: TickContext): void {
-  const { boss, bossConfig } = ctx;
-  if (boss === undefined || boss.hp <= 0 || bossConfig === undefined) {
-    return;
-  }
+/** Blasts from earlier Ticks that still burn. */
+function burnDown({ explosions }: TickContext): Blasts {
+  return new Map(
+    explosions
+      .filter((tile) => tile.ticksRemaining > 1)
+      .map((tile) => [
+        coordKey(tile.x, tile.y),
+        { ...tile, ticksRemaining: tile.ticksRemaining - 1 },
+      ]),
+  );
+}
 
-  const slam = boss.slamState;
-  if (slam.status === "idle") {
-    if (boss.shieldTicks > 0) {
-      return;
-    }
-    slam.ticksRemaining -= 1;
-    if (slam.ticksRemaining <= 0) {
-      const lanes = selectBossSlamLanes(ctx, boss);
-      slam.status = "telegraphing";
-      slam.activeLanes = lanes;
-      slam.ticksRemaining = bossConfig.slamTelegraphTicks;
-      ctx.events.push({
-        type: "bossTelegraph",
-        tick: ctx.tick,
-        lanes: [...lanes],
-        ticksRemaining: slam.ticksRemaining,
-      });
-    }
-    return;
-  }
-
-  if (slam.status === "telegraphing") {
-    slam.ticksRemaining -= 1;
-    if (slam.ticksRemaining <= 0) {
-      slam.status = "striking";
-      slam.ticksRemaining = BOSS_SLAM_STRIKE_TICKS;
-      const tiles = getActiveSlamTiles(ctx);
-      ctx.events.push({
-        type: "bossSlam",
-        tick: ctx.tick,
-        lanes: [...slam.activeLanes],
-        tiles,
-      });
-      if (ctx.pip.alive && ctx.pip.invulnTicks === 0) {
-        const px = Math.round(ctx.pip.x);
-        const py = Math.round(ctx.pip.y);
-        if (tiles.some((t) => t.x === px && t.y === py)) {
-          killPip(ctx, "tentacle_slam");
-        }
+/** Burn every fuse down by a Tick, and take out the Dynamite whose time is up. */
+function burnFuses(ctx: TickContext): PendingDetonation[] {
+  const due: PendingDetonation[] = [];
+  for (const row of ctx.resting) {
+    for (const bubble of row) {
+      if (
+        bubble?.fuseTicksRemaining === undefined ||
+        !isDynamiteKind(bubble.kind)
+      ) {
+        continue;
+      }
+      const { entityId, kind, x, y } = bubble;
+      const fuseTicksRemaining = bubble.fuseTicksRemaining - 1;
+      if (fuseTicksRemaining <= 0) {
+        removeResting(ctx, x, y);
+        due.push({ entityId, kind, x, y });
+      } else {
+        placeResting(ctx, { ...bubble, fuseTicksRemaining });
       }
     }
+  }
+  ctx.sliding = ctx.sliding.filter((bubble) => {
+    const { entityId, kind } = bubble;
+    if (bubble.fuseTicksRemaining === undefined || !isDynamiteKind(kind)) {
+      return true;
+    }
+    bubble.fuseTicksRemaining -= 1;
+    const isDue = bubble.fuseTicksRemaining <= 0;
+    if (isDue) {
+      due.push({ entityId, kind, ...cellOf(bubble) });
+    }
+    return !isDue;
+  });
+  return due;
+}
+
+function setAlight(
+  blasts: Blasts,
+  { x, y }: GridCoord,
+  isCore: boolean,
+  ticksRemaining: number,
+): void {
+  const key = coordKey(x, y);
+  const wasCore = blasts.get(key)?.isCore ?? false;
+  blasts.set(key, { x, y, ticksRemaining, isCore: isCore || wasCore });
+}
+
+/** Pop the resting Bubble in a burning cell. Dynamite joins the cascade, Jewels are spared. */
+function blastResting(
+  ctx: TickContext,
+  { x, y }: GridCoord,
+  cascade: PendingDetonation[],
+): void {
+  const bubble = ctx.resting[y]?.[x] ?? null;
+  if (bubble === null || bubble.kind === "jewel") {
     return;
   }
+  const { entityId, kind, fuseTicksRemaining } = bubble;
+  const delay = ctx.rules.dynamiteChainDelayTicks;
+  if (!isDynamiteKind(kind)) {
+    removeResting(ctx, x, y);
+    reportPop(ctx, bubble, 0, "blast");
+  } else if (delay === 0) {
+    removeResting(ctx, x, y);
+    cascade.push({ entityId, kind, x, y });
+  } else if (fuseTicksRemaining === undefined) {
+    lightFuse(ctx, bubble, kind, delay);
+  } else if (fuseTicksRemaining > delay) {
+    placeResting(ctx, { ...bubble, fuseTicksRemaining: delay });
+  }
+}
 
-  slam.ticksRemaining -= 1;
-  if (slam.ticksRemaining <= 0) {
-    const phaseCfg = bossConfig.phases[boss.phase - 1];
-    slam.status = "idle";
-    slam.activeLanes = [];
-    slam.ticksRemaining =
-      phaseCfg !== undefined ? computeBossIdleTicks(bossConfig, phaseCfg) : 120;
+/** The same for the Bubbles that slide through the blast. */
+function blastSliding(
+  ctx: TickContext,
+  burningCells: ReadonlySet<string>,
+  cascade: PendingDetonation[],
+): void {
+  const delay = ctx.rules.dynamiteChainDelayTicks;
+  ctx.sliding = ctx.sliding.filter((bubble) => {
+    const { entityId, kind } = bubble;
+    if (kind === "jewel" || !burningCells.has(keyOf(bubble))) {
+      return true;
+    }
+    const cell = cellOf(bubble);
+    if (!isDynamiteKind(kind)) {
+      reportPop(ctx, { entityId, kind, ...cell }, 0, "blast");
+      return false;
+    }
+    if (delay === 0) {
+      cascade.push({ entityId, kind, ...cell });
+      return false;
+    }
+    bubble.fuseTicksRemaining = Math.min(
+      bubble.fuseTicksRemaining ?? delay,
+      delay,
+    );
+    return true;
+  });
+}
+
+/** Blow up Dynamite, wave after wave, until a blast sets nothing else off. */
+function detonate(
+  ctx: TickContext,
+  due: readonly PendingDetonation[],
+  blasts: Blasts,
+): void {
+  const detonatedIds = new Set<number>();
+  let wave = due;
+  while (wave.length > 0) {
+    const cascade: PendingDetonation[] = [];
+    for (const dynamite of [...wave].sort((a, b) => a.entityId - b.entityId)) {
+      const { entityId, kind, x, y } = dynamite;
+      if (detonatedIds.has(entityId)) {
+        continue;
+      }
+      detonatedIds.add(entityId);
+      const blastTiles = computeBlastTiles(ctx.walls, x, y, kind);
+      emit(ctx, {
+        type: "dynamiteDetonated",
+        entityId,
+        kind,
+        x,
+        y,
+        blastTiles,
+      });
+      for (const tile of blastTiles) {
+        const isCore = tile.x === x && tile.y === y;
+        setAlight(blasts, tile, isCore, ctx.rules.blastLethalTicks);
+        blastResting(ctx, tile, cascade);
+      }
+      blastSliding(ctx, new Set(blastTiles.map(keyOf)), cascade);
+    }
+    wave = cascade;
+  }
+}
+
+function findKrakenHit(
+  { boss }: TickContext,
+  blasts: Blasts,
+): GridCoord | null {
+  if (boss === undefined) {
+    return null;
+  }
+  for (let y = boss.anchorY; y < boss.anchorY + boss.height; y += 1) {
+    for (let x = boss.anchorX; x < boss.anchorX + boss.width; x += 1) {
+      if (blasts.has(coordKey(x, y))) {
+        return { x, y };
+      }
+    }
+  }
+  return null;
+}
+
+/** Hurt everyone who stands in the fire. */
+function burnActors(ctx: TickContext, blasts: Blasts): void {
+  for (const enemy of enemiesInOrder(ctx)) {
+    if (
+      (enemy.state === "active" || enemy.state === "trapped") &&
+      blasts.has(keyOf(enemy))
+    ) {
+      crushEnemy(ctx, enemy);
+    }
+  }
+  if (canPipDie(ctx) && blasts.has(keyOf(ctx.pip))) {
+    killPip(ctx, "blast");
+  }
+  const krakenHit = findKrakenHit(ctx, blasts);
+  if (krakenHit !== null) {
+    damageKraken(ctx, "dynamite_blast", krakenHit);
   }
 }
 
 /** Pass 6: Tick lit Dynamite fuses, resolve staggered cascades (sparing Jewels), and apply blast damage. */
 export function tickFusesAndExplosions(ctx: TickContext): void {
-  const activeExplosions: MutableExplosionTile[] = [];
-  for (const tile of ctx.explosions) {
-    const nextTicks = tile.ticksRemaining - 1;
-    if (nextTicks > 0) {
-      activeExplosions.push({
-        x: tile.x,
-        y: tile.y,
-        ticksRemaining: nextTicks,
-        isCore: tile.isCore,
-      });
-    }
+  const blasts = burnDown(ctx);
+  const due = [...ctx.immediateDetonations, ...burnFuses(ctx)];
+  detonate(ctx, due, blasts);
+  ctx.explosions = [...blasts.values()];
+  if (blasts.size > 0) {
+    burnActors(ctx, blasts);
   }
-
-  const queue: PendingDetonation[] = [...ctx.immediateDetonations];
-
-  for (let y = 0; y < ARENA_HEIGHT; y += 1) {
-    for (let x = 0; x < ARENA_WIDTH; x += 1) {
-      const bubble = ctx.resting[y]?.[x] ?? null;
-      if (
-        bubble !== null &&
-        isDynamiteKind(bubble.kind) &&
-        bubble.fuseTicksRemaining !== undefined
-      ) {
-        bubble.fuseTicksRemaining -= 1;
-        if (bubble.fuseTicksRemaining <= 0) {
-          clearRestingBubble(ctx, x, y);
-          queue.push({
-            entityId: bubble.entityId,
-            kind: bubble.kind,
-            x,
-            y,
-          });
-        }
-      }
-    }
-  }
-
-  const survivingSliding = [];
-  for (const bubble of ctx.sliding) {
-    if (
-      isDynamiteKind(bubble.kind) &&
-      bubble.fuseTicksRemaining !== undefined
-    ) {
-      bubble.fuseTicksRemaining -= 1;
-      if (bubble.fuseTicksRemaining <= 0) {
-        queue.push({
-          entityId: bubble.entityId,
-          kind: bubble.kind,
-          x: Math.round(bubble.x),
-          y: Math.round(bubble.y),
-        });
-        continue;
-      }
-    }
-    survivingSliding.push(bubble);
-  }
-  ctx.sliding = survivingSliding;
-
-  const explosionMap = new Map<string, MutableExplosionTile>();
-  for (const tile of activeExplosions) {
-    explosionMap.set(coordKey(tile.x, tile.y), tile);
-  }
-
-  const detonatedIds = new Set<number>();
-  while (queue.length > 0) {
-    queue.sort((a, b) => a.entityId - b.entityId);
-    const batch = queue.splice(0, queue.length);
-
-    for (const det of batch) {
-      if (detonatedIds.has(det.entityId)) {
-        continue;
-      }
-      detonatedIds.add(det.entityId);
-
-      const blastTiles = computeBlastTiles(ctx.walls, det.x, det.y, det.kind);
-      ctx.events.push({
-        type: "dynamiteDetonated",
-        tick: ctx.tick,
-        entityId: det.entityId,
-        kind: det.kind,
-        x: det.x,
-        y: det.y,
-        blastTiles,
-      });
-
-      const blastSet = new Set<string>();
-      for (const tile of blastTiles) {
-        const key = coordKey(tile.x, tile.y);
-        blastSet.add(key);
-
-        const existingExplosion = explosionMap.get(key);
-        const isCore = tile.x === det.x && tile.y === det.y;
-        if (existingExplosion !== undefined) {
-          existingExplosion.ticksRemaining = ctx.rules.blastLethalTicks;
-          existingExplosion.isCore = existingExplosion.isCore || isCore;
-        } else {
-          explosionMap.set(key, {
-            x: tile.x,
-            y: tile.y,
-            ticksRemaining: ctx.rules.blastLethalTicks,
-            isCore,
-          });
-        }
-
-        const resting = ctx.resting[tile.y]?.[tile.x] ?? null;
-        if (resting !== null) {
-          if (resting.kind === "jewel") {
-            // Jewels are indestructible and always spared by Dynamite blasts.
-          } else if (isDynamiteKind(resting.kind)) {
-            if (ctx.rules.dynamiteChainDelayTicks === 0) {
-              clearRestingBubble(ctx, tile.x, tile.y);
-              queue.push({
-                entityId: resting.entityId,
-                kind: resting.kind,
-                x: tile.x,
-                y: tile.y,
-              });
-            } else if (resting.fuseTicksRemaining === undefined) {
-              resting.fuseTicksRemaining = ctx.rules.dynamiteChainDelayTicks;
-              ctx.events.push({
-                type: "dynamiteFuseLit",
-                tick: ctx.tick,
-                entityId: resting.entityId,
-                kind: resting.kind,
-                x: resting.x,
-                y: resting.y,
-                fuseTicks: ctx.rules.dynamiteChainDelayTicks,
-              });
-            } else {
-              resting.fuseTicksRemaining = Math.min(
-                resting.fuseTicksRemaining,
-                ctx.rules.dynamiteChainDelayTicks,
-              );
-            }
-          } else {
-            clearRestingBubble(ctx, tile.x, tile.y);
-            ctx.events.push({
-              type: "bubblePopped",
-              tick: ctx.tick,
-              entityId: resting.entityId,
-              kind: resting.kind,
-              x: resting.x,
-              y: resting.y,
-              points: 0,
-              reason: "blast",
-            });
-          }
-        }
-      }
-
-      const nextSliding = [];
-      for (const s of ctx.sliding) {
-        const sKey = coordKey(Math.round(s.x), Math.round(s.y));
-        if (!blastSet.has(sKey) || s.kind === "jewel") {
-          nextSliding.push(s);
-          continue;
-        }
-        if (isDynamiteKind(s.kind)) {
-          if (ctx.rules.dynamiteChainDelayTicks === 0) {
-            queue.push({
-              entityId: s.entityId,
-              kind: s.kind,
-              x: Math.round(s.x),
-              y: Math.round(s.y),
-            });
-          } else {
-            s.fuseTicksRemaining = Math.min(
-              s.fuseTicksRemaining ?? ctx.rules.dynamiteChainDelayTicks,
-              ctx.rules.dynamiteChainDelayTicks,
-            );
-            nextSliding.push(s);
-          }
-          continue;
-        }
-        ctx.events.push({
-          type: "bubblePopped",
-          tick: ctx.tick,
-          entityId: s.entityId,
-          kind: s.kind,
-          x: Math.round(s.x),
-          y: Math.round(s.y),
-          points: 0,
-          reason: "blast",
-        });
-      }
-      ctx.sliding = nextSliding;
-    }
-  }
-
-  ctx.explosions = [...explosionMap.values()];
-
-  if (explosionMap.size > 0) {
-    const orderedEnemies = [...ctx.enemies].sort(
-      (a, b) => a.entityId - b.entityId,
-    );
-    for (const enemy of orderedEnemies) {
-      if (enemy.state !== "active" && enemy.state !== "trapped") {
-        continue;
-      }
-      const key = coordKey(Math.round(enemy.x), Math.round(enemy.y));
-      if (explosionMap.has(key)) {
-        awardEnemyKill(ctx, enemy, 1);
-      }
-    }
-
-    if (ctx.pip.alive && ctx.pip.invulnTicks === 0) {
-      const pipKey = coordKey(Math.round(ctx.pip.x), Math.round(ctx.pip.y));
-      if (explosionMap.has(pipKey)) {
-        killPip(ctx, "blast");
-      }
-    }
-
-    if (
-      ctx.boss !== undefined &&
-      ctx.boss.hp > 0 &&
-      ctx.boss.shieldTicks === 0
-    ) {
-      let damaged = false;
-      for (
-        let y = ctx.boss.anchorY;
-        y < ctx.boss.anchorY + ctx.boss.height && !damaged;
-        y += 1
-      ) {
-        for (
-          let x = ctx.boss.anchorX;
-          x < ctx.boss.anchorX + ctx.boss.width;
-          x += 1
-        ) {
-          if (explosionMap.has(coordKey(x, y))) {
-            damageBoss(ctx, "dynamite_blast", x, y);
-            damaged = true;
-            break;
-          }
-        }
-      }
-    }
-  }
-
-  tickBossSlams(ctx);
+  tickSlams(ctx);
 }

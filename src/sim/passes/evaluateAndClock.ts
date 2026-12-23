@@ -2,226 +2,147 @@ import {
   buildArenaFromLevel,
   resolveEffectiveRules,
 } from "../createRunState.js";
-import { findSafeRespawnBfs } from "../grid.js";
-import {
-  addScore,
-  getOccupiedEnemyCoords,
-  type TickContext,
-} from "./context.js";
+import type { LevelDefinition, RunPhase } from "../types.js";
+import { bossConfigOf, emit, type TickContext } from "./context.js";
+import { findSafeCell } from "./enemies.js";
+import { addScore } from "./scoring.js";
+import { thawArena } from "./workingArena.js";
 
-function performRespawnOrGameOver(ctx: TickContext): void {
-  ctx.lives -= 1;
-  if (ctx.lives <= 0) {
-    ctx.lives = 0;
-    ctx.phase = "game_over";
-    ctx.phaseTicksRemaining = 0;
-    ctx.events.push({
-      type: "gameOver",
-      tick: ctx.tick,
-      levelId: ctx.levelId,
-      score: ctx.score,
-    });
-    return;
-  }
-
-  const respawn = findSafeRespawnBfs(
-    ctx.walls,
-    ctx.resting,
-    ctx.pipSpawn,
-    getOccupiedEnemyCoords(ctx),
-    ctx.boss,
-  );
-  ctx.pip.x = respawn.x;
-  ctx.pip.y = respawn.y;
-  ctx.pip.facing = "up";
-  ctx.pip.alive = true;
-  ctx.pip.invulnTicks = ctx.rules.respawnInvulnTicks;
-  ctx.pip.invisTicks = 0;
-  ctx.pip.pushCooldownTicks = 0;
-  ctx.pip.pushBufferTicks = 0;
-  ctx.pip.pushBufferedDir = null;
-  ctx.phase = "playing";
-  ctx.phaseTicksRemaining = 0;
-  ctx.events.push({
-    type: "pipRespawned",
-    tick: ctx.tick,
-    x: respawn.x,
-    y: respawn.y,
-    lives: ctx.lives,
-  });
+function enterPhase(ctx: TickContext, phase: RunPhase, ticks = 0): void {
+  ctx.phase = phase;
+  ctx.phaseTicksRemaining = ticks;
 }
 
-function advanceToNextLevelOrWin(ctx: TickContext): void {
-  const nextIndex = ctx.levelIndex + 1;
-  const nextLevel = ctx.levels[nextIndex];
-  if (nextLevel === undefined) {
-    ctx.phase = "run_won";
-    ctx.phaseTicksRemaining = 0;
-    ctx.events.push({
-      type: "runWon",
-      tick: ctx.tick,
-      levelId: ctx.levelId,
-      score: ctx.score,
-    });
+function respawnOrEndRun(ctx: TickContext): void {
+  const { levelId, score } = ctx;
+  ctx.lives = Math.max(0, ctx.lives - 1);
+  if (ctx.lives === 0) {
+    enterPhase(ctx, "game_over");
+    emit(ctx, { type: "gameOver", levelId, score });
     return;
   }
 
-  const nextRules = resolveEffectiveRules(nextLevel, ctx.runRulesOverrides);
-  const built = buildArenaFromLevel(nextLevel, nextRules, ctx.rngState);
+  const { x, y } = findSafeCell(ctx, ctx.pipSpawn);
+  ctx.pip = {
+    x,
+    y,
+    facing: "up",
+    alive: true,
+    invulnTicks: ctx.rules.respawnInvulnTicks,
+    invisTicks: 0,
+    pushCooldownTicks: 0,
+    pushBufferTicks: 0,
+    pushBufferedDir: null,
+  };
+  enterPhase(ctx, "playing");
+  emit(ctx, { type: "pipRespawned", x, y, lives: ctx.lives });
+}
 
-  ctx.levelIndex = nextIndex;
-  ctx.levelId = nextLevel.id;
-  ctx.rules = nextRules;
-  ctx.act = nextLevel.mode === "classic" ? nextLevel.act : undefined;
-  ctx.rngState = built.rngState;
-  ctx.phase = nextRules.readyTicks > 0 ? "ready" : "playing";
-  ctx.phaseTicksRemaining = nextRules.readyTicks;
-  ctx.theme = built.arena.theme;
-  ctx.musicTrack = built.arena.musicTrack;
-  ctx.walls = built.arena.walls.map((row) => [...row]);
-  ctx.pipSpawn = { ...built.arena.pipSpawn };
-  ctx.pip = { ...built.arena.pip };
-  ctx.resting = built.arena.bubbles.resting.map((row) =>
-    row.map((b) =>
-      b === null
-        ? null
-        : {
-            entityId: b.entityId,
-            kind: b.kind,
-            x: b.x,
-            y: b.y,
-            fuseTicksRemaining: b.fuseTicksRemaining,
-          },
-    ),
-  );
-  ctx.sliding = [];
-  ctx.enemies = built.arena.enemies.map((e) => ({
-    entityId: e.entityId,
-    archetype: e.archetype,
-    state: e.state,
-    x: e.x,
-    y: e.y,
-    dir: e.dir,
-    stateTicks: e.stateTicks,
-    cooldownTicks: e.cooldownTicks,
-    telegraphKind: undefined,
-    telegraphTicksRemaining: undefined,
-    pushTarget: undefined,
-  }));
-  ctx.inkTraps = [];
-  ctx.drifters = [];
-  ctx.explosions = [];
-  ctx.drifterSpawnTimerTicks = built.arena.drifterSpawnTimerTicks;
-  ctx.levelTicksRemaining = built.arena.levelTicksRemaining;
-  ctx.parTicks = built.arena.parTicks;
-  ctx.parTimeBonus = built.arena.parTimeBonus;
-  ctx.nextEntityId = built.arena.nextEntityId;
-  ctx.currentGrid =
-    built.arena.currentGrid !== undefined
-      ? built.arena.currentGrid.map((row) => [...row])
-      : undefined;
-  ctx.boss =
-    built.arena.boss !== undefined
-      ? {
-          ...built.arena.boss,
-          slamState: {
-            status: built.arena.boss.slamState.status,
-            activeLanes: [...built.arena.boss.slamState.activeLanes],
-            ticksRemaining: built.arena.boss.slamState.ticksRemaining,
-          },
-        }
-      : undefined;
-  ctx.bossConfig = nextLevel.mode === "showcase" ? nextLevel.boss : undefined;
+function startLevel(
+  ctx: TickContext,
+  level: LevelDefinition,
+  levelIndex: number,
+): void {
+  const rules = resolveEffectiveRules(level, ctx.runRulesOverrides);
+  const { arena, rngState } = buildArenaFromLevel(level, rules, ctx.rngState);
+  Object.assign(ctx, thawArena(arena));
+  ctx.levelIndex = levelIndex;
+  ctx.levelId = level.id;
+  ctx.rules = rules;
+  ctx.act = level.mode === "classic" ? level.act : undefined;
+  ctx.bossConfig = bossConfigOf(level);
+  ctx.rngState = rngState;
+  enterPhase(ctx, rules.readyTicks > 0 ? "ready" : "playing", rules.readyTicks);
+}
+
+function startNextLevelOrWin(ctx: TickContext): void {
+  const nextIndex = ctx.levelIndex + 1;
+  const nextLevel = ctx.levels[nextIndex];
+  if (nextLevel !== undefined) {
+    startLevel(ctx, nextLevel, nextIndex);
+    return;
+  }
+  const { levelId, score } = ctx;
+  enterPhase(ctx, "run_won");
+  emit(ctx, { type: "runWon", levelId, score });
+}
+
+function endLife(ctx: TickContext): void {
+  const { pip, rules } = ctx;
+  ctx.bonusMultiplier = 1;
+  pip.invisTicks = 0;
+  pip.pushCooldownTicks = 0;
+  pip.pushBufferTicks = 0;
+  pip.pushBufferedDir = null;
+  if (rules.playerDyingTicks > 0) {
+    enterPhase(ctx, "player_dying", rules.playerDyingTicks);
+  } else {
+    respawnOrEndRun(ctx);
+  }
+}
+
+function clearLevel(ctx: TickContext): void {
+  const { levelId, rules } = ctx;
+  const timeLeft =
+    ctx.parTicks > 0 ? Math.max(0, ctx.levelTicksRemaining) / ctx.parTicks : 0;
+  const timeBonus =
+    Math.floor(ctx.parTimeBonus * timeLeft) * ctx.bonusMultiplier;
+  addScore(ctx, timeBonus);
+  emit(ctx, { type: "levelCleared", levelId, timeBonus, score: ctx.score });
+  if (rules.levelClearTicks > 0) {
+    enterPhase(ctx, "level_clear", rules.levelClearTicks);
+  } else {
+    startNextLevelOrWin(ctx);
+  }
 }
 
 /** Pass 8: Evaluate level clear, Pip death, campaign completion, and game over transitions. */
 export function evaluateOutcome(ctx: TickContext): void {
-  ctx.enemies = ctx.enemies.filter((e) => e.state !== "eliminated");
-
+  ctx.enemies = ctx.enemies.filter((enemy) => enemy.state !== "eliminated");
   if (ctx.phase !== "playing") {
     return;
   }
-
-  if (ctx.pipDiedThisTick || !ctx.pip.alive) {
-    ctx.bonusMultiplier = 1;
-    ctx.pip.invisTicks = 0;
-    ctx.pip.pushCooldownTicks = 0;
-    ctx.pip.pushBufferTicks = 0;
-    ctx.pip.pushBufferedDir = null;
-
-    if (ctx.rules.playerDyingTicks > 0) {
-      ctx.phase = "player_dying";
-      ctx.phaseTicksRemaining = ctx.rules.playerDyingTicks;
-      ctx.enteredPhaseThisTick = true;
-    } else {
-      performRespawnOrGameOver(ctx);
-      ctx.enteredPhaseThisTick = true;
-    }
-    return;
+  const isLevelWon =
+    ctx.boss === undefined ? ctx.enemies.length === 0 : ctx.boss.hp <= 0;
+  if (!ctx.pip.alive) {
+    endLife(ctx);
+    ctx.enteredPhaseThisTick = true;
+  } else if (isLevelWon) {
+    clearLevel(ctx);
+    ctx.enteredPhaseThisTick = true;
   }
+}
 
-  const levelWon =
-    ctx.boss !== undefined ? ctx.boss.hp <= 0 : ctx.enemies.length === 0;
-  if (levelWon) {
-    const ratio =
-      ctx.parTicks > 0
-        ? Math.max(0, ctx.levelTicksRemaining) / ctx.parTicks
-        : 0;
-    const timeBonus =
-      Math.floor(ctx.parTimeBonus * ratio) * ctx.bonusMultiplier;
-    addScore(ctx, timeBonus);
-    ctx.events.push({
-      type: "levelCleared",
-      tick: ctx.tick,
-      levelId: ctx.levelId,
-      timeBonus,
-      score: ctx.score,
-    });
-
-    if (ctx.rules.levelClearTicks > 0) {
-      ctx.phase = "level_clear";
-      ctx.phaseTicksRemaining = ctx.rules.levelClearTicks;
-      ctx.enteredPhaseThisTick = true;
-    } else {
-      advanceToNextLevelOrWin(ctx);
-      ctx.enteredPhaseThisTick = true;
-    }
+function endPhase(ctx: TickContext): void {
+  switch (ctx.phase) {
+    case "ready":
+      enterPhase(ctx, "playing");
+      break;
+    case "player_dying":
+      respawnOrEndRun(ctx);
+      break;
+    case "level_clear":
+      startNextLevelOrWin(ctx);
+      break;
+    default:
+      break;
   }
 }
 
 /** Pass 9: Advance global tick counter, par clock, and timed phase countdowns. */
 export function advanceClock(ctx: TickContext): void {
   ctx.tick += 1;
-
-  if (ctx.phase === "playing" && ctx.levelTicksRemaining > 0) {
-    ctx.levelTicksRemaining -= 1;
+  if (ctx.phase === "playing") {
+    ctx.levelTicksRemaining = Math.max(0, ctx.levelTicksRemaining - 1);
   }
-
-  if (ctx.enteredPhaseThisTick) {
-    return;
-  }
-
-  if (ctx.phase === "ready") {
+  const isTimed =
+    ctx.phase === "ready" ||
+    ctx.phase === "player_dying" ||
+    ctx.phase === "level_clear";
+  if (isTimed && !ctx.enteredPhaseThisTick) {
     ctx.phaseTicksRemaining -= 1;
     if (ctx.phaseTicksRemaining <= 0) {
-      ctx.phase = "playing";
-      ctx.phaseTicksRemaining = 0;
-    }
-    return;
-  }
-
-  if (ctx.phase === "player_dying") {
-    ctx.phaseTicksRemaining -= 1;
-    if (ctx.phaseTicksRemaining <= 0) {
-      performRespawnOrGameOver(ctx);
-    }
-    return;
-  }
-
-  if (ctx.phase === "level_clear") {
-    ctx.phaseTicksRemaining -= 1;
-    if (ctx.phaseTicksRemaining <= 0) {
-      advanceToNextLevelOrWin(ctx);
+      endPhase(ctx);
     }
   }
 }

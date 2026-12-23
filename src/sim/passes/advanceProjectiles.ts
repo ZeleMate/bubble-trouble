@@ -1,461 +1,355 @@
 import {
-  coordKey,
   DIR_DELTA,
   EPS,
-  inBounds,
+  OPPOSITE_DIR,
+  coordKey,
   initialBouncesForKind,
   isDynamiteKind,
   isInsideBossFootprint,
-  OPPOSITE_DIR,
-  snapNearZero,
 } from "../grid.js";
-import type { CardinalDir } from "../types.js";
+import type { CardinalDir, GridCoord, RestingBubble } from "../types.js";
+import { placeResting, removeResting, restingBubbleAt } from "./bubbles.js";
 import {
-  clearRestingBubble,
-  getRestingBubble,
-  type MutableSlidingBubble,
+  cellOf,
+  emit,
+  isOpen,
+  type Sweep,
   type TickContext,
 } from "./context.js";
+import { LANES, acrossOf, alongOf, isSameAxis, moveTo } from "./lane.js";
+import type { WorkingSlidingBubble } from "./workingArena.js";
 
-function areOppositeDirs(a: string, b: string): boolean {
+/** Stops a projectile that keeps turning on the spot. */
+const MAX_LEGS_PER_TICK = 16;
+
+/** What a projectile does at a cell center: go on, look again in its new direction, or end. */
+type CenterDecision = "advance" | "turned" | "ended";
+
+/**
+ * Fly a projectile for one Tick, from cell center to cell center, so that it can neither
+ * jump over an obstacle nor turn between two cells. False if it ended on the way.
+ */
+function fly(
+  projectile: { x: number; y: number; readonly dir: CardinalDir },
+  distance: number,
+  onCenter: (cell: GridCoord) => CenterDecision,
+  onSweep: (sweep: Sweep) => void,
+): boolean {
+  let left = distance;
+  for (let leg = 0; left > EPS && leg < MAX_LEGS_PER_TICK; leg += 1) {
+    const lane = LANES[projectile.dir];
+    const along = alongOf(lane, projectile);
+    const center = Math.round(along);
+    let target: number;
+    if (Math.abs(along - center) <= EPS) {
+      const cell = cellOf(projectile);
+      projectile.x = cell.x;
+      projectile.y = cell.y;
+      const decision = onCenter(cell);
+      if (decision === "ended") {
+        return false;
+      }
+      if (decision === "turned") {
+        continue;
+      }
+      target = center + lane.sign;
+    } else {
+      target = lane.sign > 0 ? Math.ceil(along) : Math.floor(along);
+    }
+
+    const { x: x0, y: y0 } = projectile;
+    const step = Math.min(left, Math.abs(target - along));
+    const across = acrossOf(lane, projectile);
+    const end = alongOf(lane, projectile) + lane.sign * step;
+    onSweep(
+      lane.horizontal
+        ? { x0, y0, x1: end, y1: across }
+        : { x0, y0, x1: across, y1: end },
+    );
+    moveTo(projectile, lane, end, across);
+    left -= step;
+  }
+  return true;
+}
+
+/** Turn a Bubble that crosses a Current. It can only turn a limited number of times. */
+function deflect(
+  ctx: TickContext,
+  bubble: WorkingSlidingBubble,
+  { x, y }: GridCoord,
+): boolean {
+  const toDir = ctx.currentGrid?.[y]?.[x] ?? null;
+  const fromDir = bubble.dir;
+  if (
+    toDir === null ||
+    isSameAxis(fromDir, toDir) ||
+    bubble.currentDeflections >= ctx.rules.maxCurrentDeflections
+  ) {
+    return false;
+  }
+  bubble.dir = toDir;
+  bubble.currentDeflections += 1;
+  emit(ctx, {
+    type: "currentDeflect",
+    entityId: bubble.entityId,
+    x,
+    y,
+    fromDir,
+    toDir,
+    deflections: bubble.currentDeflections,
+  });
+  return true;
+}
+
+/** Two Bubbles in one lane, moving towards each other and close enough to meet in this Tick. */
+function willMeet(
+  a: WorkingSlidingBubble,
+  b: WorkingSlidingBubble,
+  distance: number,
+): boolean {
+  if (a.dir !== OPPOSITE_DIR[b.dir]) {
+    return false;
+  }
+  const lane = LANES[a.dir];
+  const gap = (alongOf(lane, b) - alongOf(lane, a)) * lane.sign;
   return (
-    (a === "left" && b === "right") ||
-    (a === "right" && b === "left") ||
-    (a === "up" && b === "down") ||
-    (a === "down" && b === "up")
+    Math.abs(acrossOf(lane, a) - acrossOf(lane, b)) <= EPS &&
+    gap > EPS &&
+    gap <= 1 + 2 * distance + EPS
   );
 }
 
-function arePerpendicularDirs(a: CardinalDir, b: CardinalDir): boolean {
-  return (a === "left" || a === "right") !== (b === "left" || b === "right");
-}
-
 /**
- * Pre-detect head-on sliding Bubble pairs on the same integer lane moving toward
- * each other whose swept paths would cross or meet within this tick.
+ * Which cells sliding Bubbles take from each other. They move one after the other, but
+ * whether two of them collide must not depend on which one goes first, so this looks at
+ * where all of them were at the start.
  */
-function findHeadOnPairs(
-  bubbles: readonly MutableSlidingBubble[],
-  tickDist: number,
-): Map<number, Set<number>> {
-  const headOnMap = new Map<number, Set<number>>();
-  const addPair = (a: number, b: number): void => {
-    let setA = headOnMap.get(a);
-    if (setA === undefined) {
-      setA = new Set();
-      headOnMap.set(a, setA);
-    }
-    setA.add(b);
-  };
+class BubbleTraffic {
+  private readonly bubbles: readonly WorkingSlidingBubble[];
+  private readonly startCells: ReadonlyMap<number, string>;
+  private readonly oncoming: ReadonlyMap<number, ReadonlySet<number>>;
+  private readonly claimedCells = new Set<string>();
+  private readonly endedIds = new Set<number>();
 
-  for (const [i, a] of bubbles.entries()) {
-    for (let j = i + 1; j < bubbles.length; j += 1) {
-      const b = bubbles[j];
-      if (b === undefined || !areOppositeDirs(a.dir, b.dir)) {
-        continue;
-      }
-      const isHoriz = a.dir === "left" || a.dir === "right";
-      const sameLane = isHoriz
-        ? Math.abs(a.y - b.y) <= EPS
-        : Math.abs(a.x - b.x) <= EPS;
-      if (!sameLane) {
-        continue;
-      }
-
-      const deltaA = DIR_DELTA[a.dir];
-      const posA = isHoriz ? a.x : a.y;
-      const posB = isHoriz ? b.x : b.y;
-      const dAxisA = isHoriz ? deltaA.x : deltaA.y;
-      const signedSeparation = (posB - posA) * dAxisA;
-      if (
-        signedSeparation > EPS &&
-        signedSeparation <= 1 + 2 * tickDist + EPS
-      ) {
-        addPair(a.entityId, b.entityId);
-        addPair(b.entityId, a.entityId);
-      }
-    }
+  constructor(bubbles: readonly WorkingSlidingBubble[], distance: number) {
+    this.bubbles = bubbles;
+    this.startCells = new Map(
+      bubbles.map((bubble) => {
+        const { x, y } = cellOf(bubble);
+        return [bubble.entityId, coordKey(x, y)];
+      }),
+    );
+    this.oncoming = new Map(
+      bubbles.map((bubble) => [
+        bubble.entityId,
+        new Set(
+          bubbles
+            .filter((other) => willMeet(bubble, other, distance))
+            .map((other) => other.entityId),
+        ),
+      ]),
+    );
   }
 
-  return headOnMap;
+  claim(cell: GridCoord): void {
+    this.claimedCells.add(coordKey(cell.x, cell.y));
+  }
+
+  end(bubble: WorkingSlidingBubble): void {
+    this.endedIds.add(bubble.entityId);
+  }
+
+  /** Whether another Bubble is in the way. `hasTurned`: a Current deflected this one. */
+  blocks(
+    bubble: WorkingSlidingBubble,
+    { x, y }: GridCoord,
+    hasTurned: boolean,
+  ): boolean {
+    const key = coordKey(x, y);
+    const oncoming = this.oncoming.get(bubble.entityId);
+    return (
+      this.claimedCells.has(key) ||
+      this.bubbles.some(
+        (other) =>
+          this.startCells.get(other.entityId) === key &&
+          (oncoming?.has(other.entityId) === true ||
+            // It was not on course for the others before it turned.
+            (hasTurned &&
+              !this.endedIds.has(other.entityId) &&
+              other.dir === OPPOSITE_DIR[bubble.dir])),
+      )
+    );
+  }
+}
+
+/** A Bubble reached something solid: it blows up, bounces back or comes to rest. */
+function meetObstacle(
+  ctx: TickContext,
+  bubble: WorkingSlidingBubble,
+  { x, y }: GridCoord,
+  obstacle: RestingBubble | null,
+): CenterDecision {
+  const { entityId, kind } = bubble;
+  if (obstacle !== null && isDynamiteKind(obstacle.kind)) {
+    removeResting(ctx, obstacle.x, obstacle.y);
+    ctx.immediateDetonations.push({
+      entityId: obstacle.entityId,
+      kind: obstacle.kind,
+      x: obstacle.x,
+      y: obstacle.y,
+    });
+  }
+  if (isDynamiteKind(kind)) {
+    ctx.immediateDetonations.push({ entityId, kind, x, y });
+    return "ended";
+  }
+  if (bubble.remainingBounces > 0) {
+    bubble.remainingBounces -= 1;
+    bubble.dir = OPPOSITE_DIR[bubble.dir];
+    bubble.launchGraceTicks = 0;
+    const { dir, remainingBounces } = bubble;
+    emit(ctx, {
+      type: "bubbleBounced",
+      entityId,
+      kind,
+      x,
+      y,
+      dir,
+      remainingBounces,
+    });
+    return "turned";
+  }
+  placeResting(ctx, { entityId, kind, x, y });
+  emit(ctx, { type: "bubbleStopped", entityId, kind, x, y });
+  if (kind === "jewel") {
+    ctx.stoppedJewels.push({ x, y });
+  }
+  return "ended";
+}
+
+function advanceBubble(
+  ctx: TickContext,
+  bubble: WorkingSlidingBubble,
+  distance: number,
+  traffic: BubbleTraffic,
+  /** The cell that it was pushed from or deflected in. The Current there has no say. */
+  startCell: GridCoord | undefined,
+  isDeflected: boolean,
+): boolean {
+  let isFirstCenter = true;
+  let hasTurned = false;
+
+  const onCenter = (cell: GridCoord): CenterDecision => {
+    const ignoresCurrent =
+      startCell?.x === cell.x &&
+      startCell.y === cell.y &&
+      (!isDeflected || isFirstCenter);
+    isFirstCenter = false;
+    if (!ignoresCurrent && deflect(ctx, bubble, cell)) {
+      hasTurned = true;
+      return "turned";
+    }
+
+    const delta = DIR_DELTA[bubble.dir];
+    const next = { x: cell.x + delta.x, y: cell.y + delta.y };
+    if (
+      isInsideBossFootprint(ctx.boss, next.x, next.y) &&
+      !isDynamiteKind(bubble.kind) &&
+      bubble.kind !== "jewel"
+    ) {
+      const isRicocheted =
+        bubble.remainingBounces < initialBouncesForKind(bubble.kind) ||
+        bubble.currentDeflections > 0;
+      ctx.bossBubbleHits.push({ bubble, tile: next, isRicocheted });
+      return "ended";
+    }
+    if (
+      !isOpen(ctx, next.x, next.y) ||
+      traffic.blocks(bubble, next, hasTurned)
+    ) {
+      const obstacle = restingBubbleAt(ctx, next.x, next.y);
+      const decision = meetObstacle(ctx, bubble, cell, obstacle);
+      if (decision === "ended" && !isDynamiteKind(bubble.kind)) {
+        traffic.claim(cell);
+      }
+      return decision;
+    }
+    traffic.claim(next);
+    return "advance";
+  };
+
+  return fly(bubble, distance, onCenter, (sweep) => {
+    const launchGraceActive = bubble.launchGraceTicks > 0;
+    ctx.bubbleSweeps.push({ ...sweep, bubble, launchGraceActive });
+  });
 }
 
 function advanceSlidingBubbles(ctx: TickContext): void {
   ctx.sliding.sort((a, b) => a.entityId - b.entityId);
-  const tickDist = ctx.rules.bubbleSpeed / ctx.rules.tickRateHz;
-  const excludedLaunchCells = new Map<number, string>();
-  const preDeflectedIds = new Set<number>();
+  const distance = ctx.rules.bubbleSpeed / ctx.rules.tickRateHz;
 
-  // Resolve tick-start launch-cell exclusions and integer-center Current deflections
-  // before head-on pair detection so oncoming peers see post-deflection directions symmetrically.
+  // Currents act on Bubbles that start on a center before anything else, so that oncoming
+  // Bubbles see each other's new directions.
+  const startCells = new Map<number, GridCoord>();
+  const deflectedIds = new Set<number>();
   for (const bubble of ctx.sliding) {
-    const delta = DIR_DELTA[bubble.dir];
-    const isHoriz = delta.x !== 0;
-    const pos = isHoriz ? bubble.x : bubble.y;
-    if (Math.abs(pos - Math.round(pos)) > EPS) {
+    const along = alongOf(LANES[bubble.dir], bubble);
+    if (Math.abs(along - Math.round(along)) > EPS) {
       continue;
     }
-
-    const cx = Math.round(bubble.x);
-    const cy = Math.round(bubble.y);
-    bubble.x = cx;
-    bubble.y = cy;
-
+    const cell = cellOf(bubble);
+    bubble.x = cell.x;
+    bubble.y = cell.y;
     if (ctx.justLaunchedBubbleIds.delete(bubble.entityId)) {
-      excludedLaunchCells.set(bubble.entityId, coordKey(cx, cy));
-      continue;
-    }
-
-    if (
-      ctx.currentGrid !== undefined &&
-      bubble.currentDeflections < ctx.rules.maxCurrentDeflections
-    ) {
-      const currentDir = ctx.currentGrid[cy]?.[cx] ?? null;
-      if (currentDir !== null && arePerpendicularDirs(bubble.dir, currentDir)) {
-        const fromDir = bubble.dir;
-        bubble.dir = currentDir;
-        bubble.currentDeflections += 1;
-        preDeflectedIds.add(bubble.entityId);
-        ctx.events.push({
-          type: "currentDeflect",
-          tick: ctx.tick,
-          entityId: bubble.entityId,
-          x: cx,
-          y: cy,
-          fromDir,
-          toDir: currentDir,
-          deflections: bubble.currentDeflections,
-        });
-      }
+      startCells.set(bubble.entityId, cell);
+    } else if (deflect(ctx, bubble, cell)) {
+      startCells.set(bubble.entityId, cell);
+      deflectedIds.add(bubble.entityId);
     }
   }
 
-  const initialPos = new Map(
-    ctx.sliding.map((b) => [b.entityId, { x: b.x, y: b.y }]),
-  );
-  const headOnMap = findHeadOnPairs(ctx.sliding, tickDist);
-  const claimedCells = new Set<string>();
-  const terminatedIds = new Set<number>();
-  const remaining: MutableSlidingBubble[] = [];
-
-  for (const bubble of ctx.sliding) {
-    let remDist = tickDist;
-    let active = true;
-    let deflectedThisTick = false;
-    let safety = 0;
-    const headOnPeers = headOnMap.get(bubble.entityId);
-
-    while (remDist > EPS && safety < 16) {
-      safety += 1;
-      const delta = DIR_DELTA[bubble.dir];
-      const isHoriz = delta.x !== 0;
-      const dAxis = isHoriz ? delta.x : delta.y;
-      const pos = isHoriz ? bubble.x : bubble.y;
-      const atCenter = Math.abs(pos - Math.round(pos)) <= EPS;
-
-      let nextCenter: number;
-      if (atCenter) {
-        const cx = Math.round(bubble.x);
-        const cy = Math.round(bubble.y);
-        bubble.x = cx;
-        bubble.y = cy;
-
-        const cellKey = coordKey(cx, cy);
-        const skipCurrentDeflect =
-          excludedLaunchCells.get(bubble.entityId) === cellKey ||
-          (safety === 1 && preDeflectedIds.has(bubble.entityId));
-
-        if (
-          !skipCurrentDeflect &&
-          ctx.currentGrid !== undefined &&
-          bubble.currentDeflections < ctx.rules.maxCurrentDeflections
-        ) {
-          const currentDir = ctx.currentGrid[cy]?.[cx] ?? null;
-          if (
-            currentDir !== null &&
-            arePerpendicularDirs(bubble.dir, currentDir)
-          ) {
-            const fromDir = bubble.dir;
-            bubble.dir = currentDir;
-            bubble.currentDeflections += 1;
-            deflectedThisTick = true;
-            ctx.events.push({
-              type: "currentDeflect",
-              tick: ctx.tick,
-              entityId: bubble.entityId,
-              x: cx,
-              y: cy,
-              fromDir,
-              toDir: currentDir,
-              deflections: bubble.currentDeflections,
-            });
-            continue;
-          }
-        }
-
-        const nx = cx + delta.x;
-        const ny = cy + delta.y;
-        const nextKey = coordKey(nx, ny);
-
-        const outOfBounds = !inBounds(nx, ny);
-        const hitsWall = !outOfBounds && ctx.walls[ny]?.[nx] === true;
-        const hitsBoss =
-          !outOfBounds && isInsideBossFootprint(ctx.boss, nx, ny);
-        const restingObstacle = getRestingBubble(ctx, nx, ny);
-        const hitsClaimed = claimedCells.has(nextKey);
-
-        let hitsHeadOn = false;
-        if (headOnPeers !== undefined) {
-          for (const other of ctx.sliding) {
-            if (!headOnPeers.has(other.entityId)) {
-              continue;
-            }
-            const otherPos = initialPos.get(other.entityId);
-            if (
-              otherPos !== undefined &&
-              Math.round(otherPos.x) === nx &&
-              Math.round(otherPos.y) === ny
-            ) {
-              hitsHeadOn = true;
-              break;
-            }
-          }
-        }
-        if (!hitsHeadOn && deflectedThisTick) {
-          for (const other of ctx.sliding) {
-            if (
-              other.entityId === bubble.entityId ||
-              terminatedIds.has(other.entityId) ||
-              !areOppositeDirs(bubble.dir, other.dir)
-            ) {
-              continue;
-            }
-            const otherPos = initialPos.get(other.entityId);
-            if (
-              otherPos !== undefined &&
-              Math.round(otherPos.x) === nx &&
-              Math.round(otherPos.y) === ny
-            ) {
-              hitsHeadOn = true;
-              break;
-            }
-          }
-        }
-
-        if (hitsBoss) {
-          if (isDynamiteKind(bubble.kind)) {
-            ctx.immediateDetonations.push({
-              entityId: bubble.entityId,
-              kind: bubble.kind,
-              x: cx,
-              y: cy,
-            });
-            active = false;
-            break;
-          }
-
-          if (bubble.kind !== "jewel") {
-            const bouncesTaken =
-              initialBouncesForKind(bubble.kind) - bubble.remainingBounces;
-            const isRicocheted =
-              bouncesTaken >= 1 || bubble.currentDeflections >= 1;
-            ctx.pendingBossBubbleHits.push({
-              bubble,
-              hitX: nx,
-              hitY: ny,
-              isRicocheted,
-            });
-            active = false;
-            break;
-          }
-        }
-
-        if (
-          outOfBounds ||
-          hitsWall ||
-          hitsBoss ||
-          restingObstacle !== null ||
-          hitsClaimed ||
-          hitsHeadOn
-        ) {
-          if (
-            restingObstacle !== null &&
-            isDynamiteKind(restingObstacle.kind)
-          ) {
-            clearRestingBubble(ctx, nx, ny);
-            ctx.immediateDetonations.push({
-              entityId: restingObstacle.entityId,
-              kind: restingObstacle.kind,
-              x: nx,
-              y: ny,
-            });
-          }
-
-          if (isDynamiteKind(bubble.kind)) {
-            ctx.immediateDetonations.push({
-              entityId: bubble.entityId,
-              kind: bubble.kind,
-              x: cx,
-              y: cy,
-            });
-            active = false;
-            break;
-          }
-
-          if (bubble.remainingBounces > 0) {
-            bubble.remainingBounces -= 1;
-            bubble.dir = OPPOSITE_DIR[bubble.dir];
-            bubble.launchGraceTicks = 0;
-            ctx.events.push({
-              type: "bubbleBounced",
-              tick: ctx.tick,
-              entityId: bubble.entityId,
-              kind: bubble.kind,
-              x: cx,
-              y: cy,
-              dir: bubble.dir,
-              remainingBounces: bubble.remainingBounces,
-            });
-            continue;
-          }
-
-          const row = ctx.resting[cy];
-          if (row !== undefined) {
-            row[cx] = {
-              entityId: bubble.entityId,
-              kind: bubble.kind,
-              x: cx,
-              y: cy,
-              fuseTicksRemaining: bubble.fuseTicksRemaining,
-            };
-          }
-          claimedCells.add(coordKey(cx, cy));
-          ctx.events.push({
-            type: "bubbleStopped",
-            tick: ctx.tick,
-            entityId: bubble.entityId,
-            kind: bubble.kind,
-            x: cx,
-            y: cy,
-          });
-          if (bubble.kind === "jewel") {
-            ctx.stoppedJewels.push({ x: cx, y: cy });
-          }
-          active = false;
-          break;
-        }
-
-        nextCenter = Math.round(pos) + dAxis;
-        claimedCells.add(nextKey);
-      } else {
-        nextCenter = dAxis > 0 ? Math.ceil(pos - EPS) : Math.floor(pos + EPS);
-      }
-
-      const distToCenter = Math.abs(nextCenter - pos);
-      const stepDist = Math.min(remDist, distToCenter);
-      const x0 = bubble.x;
-      const y0 = bubble.y;
-      const x1 = isHoriz ? bubble.x + dAxis * stepDist : bubble.x;
-      const y1 = isHoriz ? bubble.y : bubble.y + dAxis * stepDist;
-
-      ctx.bubbleSweeps.push({
-        bubble,
-        x0,
-        y0,
-        x1,
-        y1,
-        launchGraceActive: bubble.launchGraceTicks > 0,
-      });
-
-      bubble.x = snapNearZero(x1, Math.round(x1));
-      bubble.y = snapNearZero(y1, Math.round(y1));
-      remDist -= stepDist;
+  const traffic = new BubbleTraffic(ctx.sliding, distance);
+  ctx.sliding = ctx.sliding.filter((bubble) => {
+    const flies = advanceBubble(
+      ctx,
+      bubble,
+      distance,
+      traffic,
+      startCells.get(bubble.entityId),
+      deflectedIds.has(bubble.entityId),
+    );
+    if (!flies) {
+      traffic.end(bubble);
     }
-
-    if (active) {
-      remaining.push(bubble);
-    } else {
-      terminatedIds.add(bubble.entityId);
-    }
-  }
-
-  ctx.sliding = remaining;
+    return flies;
+  });
 }
 
+/** An Ink Trap turns back at its first obstacle and dissolves at the second. */
 function advanceInkTraps(ctx: TickContext): void {
   ctx.inkTraps.sort((a, b) => a.entityId - b.entityId);
-  const tickDist = ctx.rules.inkTrapSpeed / ctx.rules.tickRateHz;
-  const remaining = [];
-
-  for (const trap of ctx.inkTraps) {
-    let remDist = tickDist;
-    let active = true;
-    let safety = 0;
-
-    while (remDist > EPS && safety < 16) {
-      safety += 1;
-      const delta = DIR_DELTA[trap.dir];
-      const isHoriz = delta.x !== 0;
-      const dAxis = isHoriz ? delta.x : delta.y;
-      const pos = isHoriz ? trap.x : trap.y;
-      const atCenter = Math.abs(pos - Math.round(pos)) <= EPS;
-
-      let nextCenter: number;
-      if (atCenter) {
-        const cx = Math.round(trap.x);
-        const cy = Math.round(trap.y);
-        trap.x = cx;
-        trap.y = cy;
-
-        const nx = cx + delta.x;
-        const ny = cy + delta.y;
-        const blocked =
-          !inBounds(nx, ny) ||
-          ctx.walls[ny]?.[nx] === true ||
-          isInsideBossFootprint(ctx.boss, nx, ny) ||
-          getRestingBubble(ctx, nx, ny) !== null;
-
-        if (blocked) {
-          if (!trap.hasBounced) {
-            trap.hasBounced = true;
-            trap.dir = OPPOSITE_DIR[trap.dir];
-            continue;
-          }
-          active = false;
-          break;
+  const distance = ctx.rules.inkTrapSpeed / ctx.rules.tickRateHz;
+  ctx.inkTraps = ctx.inkTraps.filter((trap) =>
+    fly(
+      trap,
+      distance,
+      ({ x, y }) => {
+        const delta = DIR_DELTA[trap.dir];
+        if (isOpen(ctx, x + delta.x, y + delta.y)) {
+          return "advance";
         }
-        nextCenter = Math.round(pos) + dAxis;
-      } else {
-        nextCenter = dAxis > 0 ? Math.ceil(pos - EPS) : Math.floor(pos + EPS);
-      }
-
-      const distToCenter = Math.abs(nextCenter - pos);
-      const stepDist = Math.min(remDist, distToCenter);
-      const x0 = trap.x;
-      const y0 = trap.y;
-      const x1 = isHoriz ? trap.x + dAxis * stepDist : trap.x;
-      const y1 = isHoriz ? trap.y : trap.y + dAxis * stepDist;
-
-      ctx.inkTrapSweeps.push({
-        trap,
-        x0,
-        y0,
-        x1,
-        y1,
-        hasBounced: trap.hasBounced,
-      });
-
-      trap.x = snapNearZero(x1, Math.round(x1));
-      trap.y = snapNearZero(y1, Math.round(y1));
-      remDist -= stepDist;
-    }
-
-    if (active) {
-      remaining.push(trap);
-    }
-  }
-
-  ctx.inkTraps = remaining;
+        if (trap.hasBounced) {
+          return "ended";
+        }
+        trap.hasBounced = true;
+        trap.dir = OPPOSITE_DIR[trap.dir];
+        return "turned";
+      },
+      (sweep) => {
+        ctx.inkTrapSweeps.push({ ...sweep, trap, hasBounced: trap.hasBounced });
+      },
+    ),
+  );
 }
 
 /** Pass 4: Advance sliding Bubbles and Ink Traps using swept 1D axis checks and ascending entityId tie-breaking. */

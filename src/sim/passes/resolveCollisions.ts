@@ -1,373 +1,253 @@
-import { coordKey, isWalkableCell, segmentOverlapsCircle } from "../grid.js";
+import { segmentOverlapsCircle } from "../grid.js";
 import { findJewelFusion } from "../jewelFusion.js";
 import { ARENA_HEIGHT, ARENA_WIDTH, PEARL_LETTERS } from "../rules.js";
-import type { GridCoord, PearlLetter } from "../types.js";
+import type { DrifterState, GridCoord } from "../types.js";
+import { removeResting, reportPop, restingBubbleAt } from "./bubbles.js";
 import {
-  addScore,
-  awardEnemyKill,
-  clearRestingBubble,
-  damageBoss,
-  getActiveSlamTiles,
-  getOccupiedEnemyCoords,
-  getRestingBubble,
-  killPip,
-  trapActiveEnemies,
-  type MutableDrifterState,
+  cellOf,
+  emit,
+  isOpen,
+  type Sweep,
   type TickContext,
 } from "./context.js";
+import {
+  crushEnemy,
+  enemiesInOrder,
+  isEnemyFreeCell,
+  spawnEnemy,
+  trapActiveEnemies,
+  trapEnemy,
+} from "./enemies.js";
+import { damageKraken, strikePip } from "./kraken.js";
+import { canPipBeCaught, canPipDie, killPip } from "./pip.js";
+import { addScore, gainLife } from "./scoring.js";
+import type { WorkingEnemy } from "./workingArena.js";
 
 const PEARL_COMPLETE_POINTS = 5_000;
 
-function resolveJewelFusionAt(ctx: TickContext, start: GridCoord): void {
-  const startBubble = getRestingBubble(ctx, start.x, start.y);
-  if (startBubble?.kind !== "jewel") {
-    return;
-  }
+function sweepHits(
+  { x0, y0, x1, y1 }: Sweep,
+  actor: GridCoord,
+  reach: number,
+): boolean {
+  return segmentOverlapsCircle(x0, y0, x1, y1, actor.x, actor.y, reach);
+}
 
-  const best = findJewelFusion(
-    (x, y) => getRestingBubble(ctx, x, y)?.kind === "jewel",
-    start,
-  );
-  if (best === null) {
-    return;
-  }
+function isTouching(a: GridCoord, b: GridCoord, reach: number): boolean {
+  return (a.x - b.x) ** 2 + (a.y - b.y) ** 2 <= reach ** 2;
+}
 
-  for (const tile of best.tiles) {
-    clearRestingBubble(ctx, tile.x, tile.y);
-  }
-
-  addScore(ctx, best.points);
-  ctx.events.push({
-    type: "jewelFused",
-    tick: ctx.tick,
-    tiles: best.tiles,
-    points: best.points,
-    pattern: best.pattern,
-  });
-
-  trapActiveEnemies(ctx, "jewel_fusion");
-
-  const remainingEnemies = ctx.enemies.filter(
-    (e) => e.state !== "eliminated",
-  ).length;
-  if (remainingEnemies <= 1) {
-    const occupied = getOccupiedEnemyCoords(ctx);
-    let spawnCoord: GridCoord | null = null;
-    let bestDist = -1;
-
-    for (let y = 0; y < ARENA_HEIGHT; y += 1) {
-      for (let x = 0; x < ARENA_WIDTH; x += 1) {
-        if (!isWalkableCell(ctx.walls, ctx.resting, x, y, ctx.boss)) {
-          continue;
-        }
-        if (occupied.has(coordKey(x, y))) {
-          continue;
-        }
-        const dist =
-          Math.abs(x - Math.round(ctx.pip.x)) +
-          Math.abs(y - Math.round(ctx.pip.y));
-        if (dist > bestDist) {
-          bestDist = dist;
-          spawnCoord = { x, y };
-        }
+function hitWithBubbles(
+  ctx: TickContext,
+  enemies: readonly WorkingEnemy[],
+  reach: number,
+): void {
+  for (const sweep of ctx.bubbleSweeps) {
+    const { bubble, launchGraceActive } = sweep;
+    for (const enemy of enemies) {
+      if (
+        (enemy.state === "active" || enemy.state === "trapped") &&
+        sweepHits(sweep, enemy, reach)
+      ) {
+        bubble.slideKills += 1;
+        crushEnemy(ctx, enemy, bubble.slideKills, bubble.startMultiplier);
       }
     }
-
-    if (spawnCoord !== null) {
-      const entityId = ctx.nextEntityId;
-      ctx.nextEntityId += 1;
-      ctx.enemies.push({
-        entityId,
-        archetype: "jelly",
-        state: "incubating",
-        x: spawnCoord.x,
-        y: spawnCoord.y,
-        dir: "up",
-        stateTicks: ctx.rules.incubationTicks,
-        cooldownTicks: 0,
-        telegraphKind: undefined,
-        telegraphTicksRemaining: undefined,
-        pushTarget: undefined,
-      });
+    if (
+      canPipDie(ctx) &&
+      !launchGraceActive &&
+      sweepHits(sweep, ctx.pip, reach)
+    ) {
+      killPip(ctx, "bubble");
     }
+  }
+  for (const bubble of ctx.sliding) {
+    bubble.launchGraceTicks = Math.max(0, bubble.launchGraceTicks - 1);
   }
 }
 
-function collectDrifter(ctx: TickContext, drifter: MutableDrifterState): void {
-  switch (drifter.kind) {
-    case "invis": {
-      ctx.pip.invisTicks = ctx.rules.invisTicks;
-      ctx.events.push({
-        type: "drifterCollected",
-        tick: ctx.tick,
-        entityId: drifter.entityId,
-        kind: "invis",
-        x: drifter.x,
-        y: drifter.y,
-        points: 0,
-      });
+/** An Ink Trap kills Pip. Once it has bounced off something, it traps Enemies too. */
+function hitWithInkTraps(
+  ctx: TickContext,
+  enemies: readonly WorkingEnemy[],
+  reach: number,
+): void {
+  const usedUpIds = new Set<number>();
+  for (const sweep of ctx.inkTrapSweeps) {
+    const { entityId } = sweep.trap;
+    if (usedUpIds.has(entityId)) {
+      continue;
+    }
+    if (canPipBeCaught(ctx) && sweepHits(sweep, ctx.pip, reach)) {
+      usedUpIds.add(entityId);
+      killPip(ctx, "ink_trap");
+      continue;
+    }
+    const caught = sweep.hasBounced
+      ? enemies.find(
+          (enemy) => enemy.state === "active" && sweepHits(sweep, enemy, reach),
+        )
+      : undefined;
+    if (caught !== undefined) {
+      usedUpIds.add(entityId);
+      trapEnemy(ctx, caught, "ink_trap");
+    }
+  }
+  if (usedUpIds.size > 0) {
+    ctx.inkTraps = ctx.inkTraps.filter((trap) => !usedUpIds.has(trap.entityId));
+  }
+}
+
+/** Add a letter to P-E-A-R-L. A letter that Pip already has counts as the next missing one. */
+function collectPearl(
+  ctx: TickContext,
+  drifter: Extract<DrifterState, { kind: "pearl" }>,
+): void {
+  const { entityId, kind, x, y } = drifter;
+  const missing = PEARL_LETTERS.filter(
+    (letter) => !ctx.pearlProgress.includes(letter),
+  );
+  const letter = missing.includes(drifter.letter)
+    ? drifter.letter
+    : (missing[0] ?? drifter.letter);
+  const pearlCompleted = missing.length <= 1;
+  if (pearlCompleted) {
+    addScore(ctx, PEARL_COMPLETE_POINTS);
+    gainLife(ctx, "pearl_completed");
+    ctx.pearlProgress = [];
+    trapActiveEnemies(ctx, "pearl");
+  } else {
+    ctx.pearlProgress = [...ctx.pearlProgress, letter];
+  }
+  emit(ctx, {
+    type: "drifterCollected",
+    entityId,
+    kind,
+    x,
+    y,
+    points: pearlCompleted ? PEARL_COMPLETE_POINTS : 0,
+    letter,
+    pearlCompleted,
+  });
+}
+
+function collectDrifter(ctx: TickContext, drifter: DrifterState): void {
+  if (drifter.kind === "pearl") {
+    collectPearl(ctx, drifter);
+    return;
+  }
+  const { entityId, kind, x, y } = drifter;
+  if (kind === "invis") {
+    ctx.pip.invisTicks = ctx.rules.invisTicks;
+  } else {
+    trapActiveEnemies(ctx, "freeze");
+  }
+  emit(ctx, { type: "drifterCollected", entityId, kind, x, y, points: 0 });
+}
+
+function collectDrifters(ctx: TickContext, reach: number): void {
+  if (!ctx.pip.alive) {
+    return;
+  }
+  ctx.drifters = ctx.drifters.filter((drifter) => {
+    const isCollected = isTouching(drifter, ctx.pip, reach);
+    if (isCollected) {
+      collectDrifter(ctx, drifter);
+    }
+    return !isCollected;
+  });
+}
+
+/** The open cell without an Enemy that is furthest from Pip. */
+function findFarthestCell(ctx: TickContext): GridCoord | null {
+  const pip = cellOf(ctx.pip);
+  const isFree = isEnemyFreeCell(ctx);
+  let farthest: GridCoord | null = null;
+  let farthestDistance = -1;
+  for (let y = 0; y < ARENA_HEIGHT; y += 1) {
+    for (let x = 0; x < ARENA_WIDTH; x += 1) {
+      const distance = Math.abs(x - pip.x) + Math.abs(y - pip.y);
+      if (
+        distance > farthestDistance &&
+        isOpen(ctx, x, y) &&
+        isFree({ x, y })
+      ) {
+        farthest = { x, y };
+        farthestDistance = distance;
+      }
+    }
+  }
+  return farthest;
+}
+
+/** Fuse the Jewels around one that just stopped, if they line up. */
+function fuseJewels(ctx: TickContext, start: GridCoord): void {
+  const isJewel = (x: number, y: number): boolean =>
+    restingBubbleAt(ctx, x, y)?.kind === "jewel";
+  const fusion = isJewel(start.x, start.y)
+    ? findJewelFusion(isJewel, start)
+    : null;
+  if (fusion === null) {
+    return;
+  }
+  const { tiles, points, pattern } = fusion;
+  for (const { x, y } of tiles) {
+    removeResting(ctx, x, y);
+  }
+  addScore(ctx, points);
+  emit(ctx, { type: "jewelFused", tiles, points, pattern });
+  trapActiveEnemies(ctx, "jewel_fusion");
+
+  // A fusion must not make the rest of the Level too easy.
+  const enemiesLeft = ctx.enemies.filter((e) => e.state !== "eliminated");
+  const at = enemiesLeft.length <= 1 ? findFarthestCell(ctx) : null;
+  if (at !== null) {
+    spawnEnemy(ctx, {
+      archetype: "jelly",
+      at,
+      dir: "up",
+      incubationTicks: ctx.rules.incubationTicks,
+    });
+  }
+}
+
+/** The Kraken's armor stops every Bubble that did not bounce or turn on its way. */
+function hitKrakenWithBubbles(ctx: TickContext): void {
+  for (const { bubble, tile, isRicocheted } of ctx.bossBubbleHits) {
+    const { boss } = ctx;
+    if (boss === undefined || boss.hp <= 0) {
       return;
     }
-    case "freeze": {
-      trapActiveEnemies(ctx, "freeze");
-      ctx.events.push({
-        type: "drifterCollected",
-        tick: ctx.tick,
-        entityId: drifter.entityId,
-        kind: "freeze",
-        x: drifter.x,
-        y: drifter.y,
-        points: 0,
-      });
-      return;
-    }
-    case "pearl": {
-      const nextLetter: PearlLetter = ctx.pearlProgress.includes(drifter.letter)
-        ? (PEARL_LETTERS.find((l) => !ctx.pearlProgress.includes(l)) ??
-          drifter.letter)
-        : drifter.letter;
-
-      if (!ctx.pearlProgress.includes(nextLetter)) {
-        ctx.pearlProgress.push(nextLetter);
-      }
-
-      const completed = ctx.pearlProgress.length >= PEARL_LETTERS.length;
-      if (completed) {
-        addScore(ctx, PEARL_COMPLETE_POINTS);
-        ctx.lives += 1;
-        ctx.events.push({
-          type: "extraLife",
-          tick: ctx.tick,
-          lives: ctx.lives,
-          reason: "pearl_completed",
-        });
-        ctx.pearlProgress = [];
-        trapActiveEnemies(ctx, "pearl");
-        ctx.events.push({
-          type: "drifterCollected",
-          tick: ctx.tick,
-          entityId: drifter.entityId,
-          kind: "pearl",
-          x: drifter.x,
-          y: drifter.y,
-          points: PEARL_COMPLETE_POINTS,
-          letter: nextLetter,
-          pearlCompleted: true,
-        });
-        return;
-      }
-
-      ctx.events.push({
-        type: "drifterCollected",
-        tick: ctx.tick,
-        entityId: drifter.entityId,
-        kind: "pearl",
-        x: drifter.x,
-        y: drifter.y,
-        points: 0,
-        letter: nextLetter,
-        pearlCompleted: false,
-      });
+    if (isRicocheted && boss.shieldTicks === 0) {
+      damageKraken(ctx, "ricochet_bubble", tile);
+    } else {
+      reportPop(ctx, bubble, 0, "boss_armor");
     }
   }
 }
 
 /** Pass 5: Resolve sliding Bubble sweeps, Ink Trap sweeps, actor overlaps, Drifters, and Jewel Fusion. */
 export function resolveCollisions(ctx: TickContext): void {
-  const hitSum = ctx.rules.actorHitRadius + ctx.rules.bubbleHitRadius;
-  const orderedEnemies = [...ctx.enemies].sort(
-    (a, b) => a.entityId - b.entityId,
-  );
+  const { actorHitRadius, bubbleHitRadius } = ctx.rules;
+  const bubbleReach = actorHitRadius + bubbleHitRadius;
+  const actorReach = actorHitRadius * 2;
+  const enemies = enemiesInOrder(ctx);
 
-  for (const sweep of ctx.bubbleSweeps) {
-    for (const enemy of orderedEnemies) {
-      if (enemy.state !== "active" && enemy.state !== "trapped") {
-        continue;
-      }
-      if (
-        segmentOverlapsCircle(
-          sweep.x0,
-          sweep.y0,
-          sweep.x1,
-          sweep.y1,
-          enemy.x,
-          enemy.y,
-          hitSum,
-        )
-      ) {
-        sweep.bubble.slideKills += 1;
-        awardEnemyKill(
-          ctx,
-          enemy,
-          sweep.bubble.slideKills,
-          sweep.bubble.startMultiplier,
-        );
-      }
-    }
-
-    if (
-      ctx.pip.alive &&
-      ctx.pip.invulnTicks === 0 &&
-      !sweep.launchGraceActive &&
-      segmentOverlapsCircle(
-        sweep.x0,
-        sweep.y0,
-        sweep.x1,
-        sweep.y1,
-        ctx.pip.x,
-        ctx.pip.y,
-        hitSum,
-      )
-    ) {
-      killPip(ctx, "bubble");
-    }
-  }
-
-  for (const bubble of ctx.sliding) {
-    if (bubble.launchGraceTicks > 0) {
-      bubble.launchGraceTicks -= 1;
-    }
-  }
-
-  const trapHitSum = ctx.rules.actorHitRadius * 2;
-  const consumedTrapIds = new Set<number>();
-  for (const sweep of ctx.inkTrapSweeps) {
-    if (consumedTrapIds.has(sweep.trap.entityId)) {
-      continue;
-    }
-
-    if (
-      ctx.pip.alive &&
-      ctx.pip.invulnTicks === 0 &&
-      ctx.pip.invisTicks === 0 &&
-      segmentOverlapsCircle(
-        sweep.x0,
-        sweep.y0,
-        sweep.x1,
-        sweep.y1,
-        ctx.pip.x,
-        ctx.pip.y,
-        trapHitSum,
-      )
-    ) {
-      consumedTrapIds.add(sweep.trap.entityId);
-      killPip(ctx, "ink_trap");
-      continue;
-    }
-
-    if (sweep.hasBounced) {
-      for (const enemy of orderedEnemies) {
-        if (enemy.state !== "active") {
-          continue;
-        }
-        if (
-          segmentOverlapsCircle(
-            sweep.x0,
-            sweep.y0,
-            sweep.x1,
-            sweep.y1,
-            enemy.x,
-            enemy.y,
-            trapHitSum,
-          )
-        ) {
-          consumedTrapIds.add(sweep.trap.entityId);
-          enemy.state = "trapped";
-          enemy.stateTicks = ctx.rules.trappedTicks;
-          enemy.telegraphKind = undefined;
-          enemy.telegraphTicksRemaining = undefined;
-          enemy.pushTarget = undefined;
-          ctx.events.push({
-            type: "enemyTrapped",
-            tick: ctx.tick,
-            entityId: enemy.entityId,
-            archetype: enemy.archetype,
-            x: enemy.x,
-            y: enemy.y,
-            source: "ink_trap",
-          });
-          break;
-        }
-      }
-    }
-  }
-
-  if (consumedTrapIds.size > 0) {
-    ctx.inkTraps = ctx.inkTraps.filter((t) => !consumedTrapIds.has(t.entityId));
-  }
-
-  if (ctx.pip.alive && ctx.pip.invulnTicks === 0 && ctx.pip.invisTicks === 0) {
-    const touchDistSq = (ctx.rules.actorHitRadius * 2) ** 2;
-    for (const enemy of orderedEnemies) {
-      if (enemy.state !== "active") {
-        continue;
-      }
-      const dx = enemy.x - ctx.pip.x;
-      const dy = enemy.y - ctx.pip.y;
-      if (dx * dx + dy * dy <= touchDistSq) {
-        killPip(ctx, "enemy");
-        break;
-      }
-    }
-  }
-
-  if (ctx.pip.alive && ctx.drifters.length > 0) {
-    const pickupDistSq = hitSum * hitSum;
-    const remainingDrifters: MutableDrifterState[] = [];
-    for (const drifter of ctx.drifters) {
-      const dx = drifter.x - ctx.pip.x;
-      const dy = drifter.y - ctx.pip.y;
-      if (dx * dx + dy * dy <= pickupDistSq) {
-        collectDrifter(ctx, drifter);
-      } else {
-        remainingDrifters.push(drifter);
-      }
-    }
-    ctx.drifters = remainingDrifters;
-  }
-
-  for (const coord of ctx.stoppedJewels) {
-    resolveJewelFusionAt(ctx, coord);
-  }
-
+  hitWithBubbles(ctx, enemies, bubbleReach);
+  hitWithInkTraps(ctx, enemies, actorReach);
   if (
-    ctx.boss !== undefined &&
-    ctx.boss.hp > 0 &&
-    ctx.boss.slamState.status === "striking" &&
-    ctx.boss.slamState.ticksRemaining > 0 &&
-    ctx.pip.alive &&
-    ctx.pip.invulnTicks === 0
+    canPipBeCaught(ctx) &&
+    enemies.some(
+      (enemy) =>
+        enemy.state === "active" && isTouching(enemy, ctx.pip, actorReach),
+    )
   ) {
-    const px = Math.round(ctx.pip.x);
-    const py = Math.round(ctx.pip.y);
-    const slamTiles = getActiveSlamTiles(ctx);
-    if (slamTiles.some((t) => t.x === px && t.y === py)) {
-      killPip(ctx, "tentacle_slam");
-    }
+    killPip(ctx, "enemy");
   }
-
-  if (ctx.pendingBossBubbleHits.length > 0 && ctx.boss !== undefined) {
-    const orderedHits = [...ctx.pendingBossBubbleHits].sort(
-      (a, b) => a.bubble.entityId - b.bubble.entityId,
-    );
-    for (const hit of orderedHits) {
-      if (ctx.boss.hp <= 0) {
-        break;
-      }
-      if (hit.isRicocheted && ctx.boss.shieldTicks === 0) {
-        damageBoss(ctx, "ricochet_bubble", hit.hitX, hit.hitY);
-      } else {
-        ctx.events.push({
-          type: "bubblePopped",
-          tick: ctx.tick,
-          entityId: hit.bubble.entityId,
-          kind: hit.bubble.kind,
-          x: hit.bubble.x,
-          y: hit.bubble.y,
-          points: 0,
-          reason: "boss_armor",
-        });
-      }
-    }
+  collectDrifters(ctx, bubbleReach);
+  for (const jewel of ctx.stoppedJewels) {
+    fuseJewels(ctx, jewel);
   }
+  strikePip(ctx);
+  hitKrakenWithBubbles(ctx);
 }
