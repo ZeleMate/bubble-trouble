@@ -4,7 +4,6 @@ import {
   MAX_SFX_VOICES,
   planAudioStep,
   type AudioPlannerState,
-  type PlannedMusicState,
 } from "../../src/audio/cuePlanner.js";
 import {
   DEFAULT_AUDIO_SETTINGS,
@@ -18,7 +17,8 @@ import {
   planMultiplierLayers,
   planMultiplierNotes,
 } from "../../src/audio/multiplierLayers.js";
-import { getMotifForTrack } from "../../src/audio/retroSoundBank.js";
+import { getMotifForTrack } from "../../src/audio/motifs.js";
+import type { PlannedMusicState } from "../../src/audio/musicPlanner.js";
 import type { BonusMultiplier, SimEvent } from "../../src/sim/index.js";
 
 const TRACKS = ["act1", "act2", "act3", "act4", "kraken"] as const;

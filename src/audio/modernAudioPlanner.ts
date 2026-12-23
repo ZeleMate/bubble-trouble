@@ -1,25 +1,18 @@
 import type { MusicTrackId } from "../sim/index.js";
+import type { PlannedSfxCue, StingerId } from "./cues.js";
 import {
+  NOTE_HZ,
   PENTATONIC_BOUNCE_FREQS_HZ,
   PENTATONIC_CRUSH_FREQS_HZ,
-  type PlannedMusicState,
-  type PlannedSfxCue,
-  type StingerId,
-} from "./cuePlanner.js";
+  motifStepAt,
+  type MotifStep,
+} from "./motifs.js";
 import {
   planMultiplierLayers,
   planMultiplierNotes,
+  type MultiplierLayers,
 } from "./multiplierLayers.js";
-import { NOTE_HZ, getMotifForTrack } from "./retroSoundBank.js";
-
-export const UNDERWATER_REVERB_DURATION_SEC = 1.15;
-export const UNDERWATER_REVERB_DECAY = 2.8;
-
-export interface UnderwaterImpulseData {
-  readonly sampleRate: number;
-  readonly left: Float32Array;
-  readonly right: Float32Array;
-}
+import type { PlannedMusicState } from "./musicPlanner.js";
 
 export interface ModernToneSpec {
   readonly delaySec: number;
@@ -91,65 +84,6 @@ function clampPan(pan: number): number {
   return Math.max(-0.65, Math.min(0.65, pan));
 }
 
-function fillFilteredImpulseChannel(
-  target: Float32Array,
-  initialSeed: number,
-  sampleRate: number,
-  decay: number,
-): void {
-  const length = target.length;
-  let seed = initialSeed;
-  let prev = 0;
-  const tap1 = Math.floor(sampleRate * 0.014);
-  const tap2 = Math.floor(sampleRate * 0.031);
-  const tap3 = Math.floor(sampleRate * 0.052);
-
-  for (let i = 0; i < length; i += 1) {
-    seed ^= seed << 13;
-    seed ^= seed >>> 17;
-    seed ^= seed << 5;
-    const white = ((seed >>> 0) / 0xffffffff) * 2 - 1;
-    const env = Math.pow(1 - i / length, decay);
-    let sample = white * env * 0.42;
-    if (i === tap1 || i === tap2 || i === tap3) {
-      sample += (seed & 1 ? 0.28 : -0.28) * env;
-    }
-    prev = prev * 0.65 + sample * 0.35;
-    target[i] = prev;
-  }
-}
-
-/**
- * Deterministically synthesize a stereo underwater reverb impulse response (zero Math.random()).
- */
-export function buildUnderwaterReverbImpulse(
-  sampleRate = 44_100,
-  durationSec = UNDERWATER_REVERB_DURATION_SEC,
-  decay = UNDERWATER_REVERB_DECAY,
-): UnderwaterImpulseData {
-  const safeRate =
-    Number.isFinite(sampleRate) && sampleRate > 0
-      ? Math.max(8000, Math.min(192_000, Math.round(sampleRate)))
-      : 44_100;
-  const safeDur =
-    Number.isFinite(durationSec) && durationSec > 0
-      ? Math.max(0.1, Math.min(4, durationSec))
-      : UNDERWATER_REVERB_DURATION_SEC;
-  const safeDecay =
-    Number.isFinite(decay) && decay > 0
-      ? Math.max(0.5, Math.min(8, decay))
-      : UNDERWATER_REVERB_DECAY;
-
-  const length = Math.max(256, Math.floor(safeRate * safeDur));
-  const left = new Float32Array(length);
-  const right = new Float32Array(length);
-
-  fillFilteredImpulseChannel(left, 0x9e3779b9, safeRate, safeDecay);
-  fillFilteredImpulseChannel(right, 0x85ebca6b, safeRate, safeDecay);
-
-  return { sampleRate: safeRate, left, right };
-}
-
 function tone(
   delaySec: number,
   durationSec: number,
@@ -157,25 +91,9 @@ function tone(
   startHz: number,
   endHz: number,
   gain: number,
-  extra?: {
-    readonly panOffset?: number;
-    readonly filterType?: BiquadFilterType;
-    readonly filterHz?: number;
-  },
+  extra?: Pick<ModernToneSpec, "panOffset" | "filterType" | "filterHz">,
 ): ModernToneSpec {
-  return {
-    delaySec,
-    durationSec,
-    wave,
-    startHz,
-    endHz,
-    gain,
-    ...(extra?.panOffset !== undefined ? { panOffset: extra.panOffset } : {}),
-    ...(extra?.filterType !== undefined
-      ? { filterType: extra.filterType }
-      : {}),
-    ...(extra?.filterHz !== undefined ? { filterHz: extra.filterHz } : {}),
-  };
+  return { delaySec, durationSec, wave, startHz, endHz, gain, ...extra };
 }
 
 /** Plan rich Modern spatialized SFX synthesis layers with pentatonic escalation and reverb sends. */
@@ -602,312 +520,66 @@ export function planModernCueRecipe(cue: PlannedSfxCue): ModernCuePlan {
   }
 }
 
-/** Plan orchestrated lush Modern stinger notes for phase transitions. */
+function note(
+  offsetSec: number,
+  durationSec: number,
+  wave: OscillatorType,
+  freqHz: number,
+  gain: number,
+  pan: number,
+  reverbSend: number,
+): ModernStingerNote {
+  return { offsetSec, durationSec, wave, freqHz, gain, pan, reverbSend };
+}
+
+/** Orchestrated lush notes for each phase transition. */
+const STINGERS: Readonly<Record<StingerId, readonly ModernStingerNote[]>> = {
+  ready: [
+    note(0.0, 0.2, "triangle", NOTE_HZ.C4, 0.14, -0.2, 0.3),
+    note(0.14, 0.2, "triangle", NOTE_HZ.E4, 0.14, 0.15, 0.3),
+    note(0.28, 0.22, "triangle", NOTE_HZ.G4, 0.16, -0.1, 0.32),
+    note(0.42, 0.28, "sine", NOTE_HZ.C5, 0.18, 0.2, 0.36),
+    note(0.66, 0.52, "sine", NOTE_HZ.E5, 0.2, 0, 0.42),
+    note(0.66, 0.52, "triangle", NOTE_HZ.C4, 0.14, 0, 0.36),
+  ],
+  level_clear: [
+    note(0.0, 0.18, "triangle", NOTE_HZ.C5, 0.15, -0.25, 0.34),
+    note(0.14, 0.18, "triangle", NOTE_HZ.D5, 0.15, -0.1, 0.34),
+    note(0.28, 0.18, "triangle", NOTE_HZ.E5, 0.16, 0.1, 0.36),
+    note(0.44, 0.24, "sine", NOTE_HZ.G5, 0.18, 0.25, 0.38),
+    note(0.66, 0.22, "sine", NOTE_HZ.A5, 0.18, -0.15, 0.4),
+    note(0.86, 0.22, "sine", NOTE_HZ.G5, 0.16, 0.15, 0.4),
+    note(1.06, 0.54, "sine", NOTE_HZ.C6, 0.22, 0, 0.46),
+    note(1.06, 0.54, "triangle", NOTE_HZ.C4, 0.16, 0, 0.4),
+  ],
+  run_won: [
+    note(0.0, 0.22, "triangle", NOTE_HZ.G4, 0.15, -0.25, 0.35),
+    note(0.16, 0.22, "triangle", NOTE_HZ.C5, 0.16, -0.1, 0.36),
+    note(0.32, 0.22, "triangle", NOTE_HZ.E5, 0.17, 0.1, 0.38),
+    note(0.48, 0.36, "sine", NOTE_HZ.G5, 0.18, 0.25, 0.4),
+    note(0.82, 0.24, "triangle", NOTE_HZ.F5, 0.17, -0.2, 0.38),
+    note(1.02, 0.24, "sine", NOTE_HZ.A5, 0.18, 0.2, 0.4),
+    note(1.22, 0.38, "sine", NOTE_HZ.C6, 0.2, 0, 0.42),
+    note(1.6, 0.24, "triangle", NOTE_HZ.G5, 0.18, -0.2, 0.4),
+    note(1.8, 0.24, "sine", NOTE_HZ.B5, 0.18, 0.2, 0.42),
+    note(2.0, 0.96, "sine", NOTE_HZ.C6, 0.22, 0, 0.48),
+    note(2.0, 0.96, "triangle", NOTE_HZ.E5, 0.16, -0.22, 0.46),
+    note(2.0, 0.96, "triangle", NOTE_HZ.C4, 0.15, 0.22, 0.44),
+  ],
+  game_over: [
+    note(0.0, 0.3, "triangle", NOTE_HZ.G4, 0.18, -0.15, 0.38),
+    note(0.28, 0.3, "triangle", NOTE_HZ.F4, 0.18, 0.15, 0.38),
+    note(0.56, 0.34, "triangle", NOTE_HZ.E4, 0.17, -0.1, 0.4),
+    note(0.88, 0.34, "triangle", NOTE_HZ.D4, 0.16, 0.1, 0.4),
+    note(1.2, 0.76, "sine", NOTE_HZ.C4, 0.16, 0, 0.46),
+    note(1.2, 0.76, "triangle", NOTE_HZ.G2, 0.16, 0, 0.42),
+  ],
+};
+
 export function planModernStingerNotes(
   stinger: StingerId,
 ): readonly ModernStingerNote[] {
-  switch (stinger) {
-    case "ready":
-      return [
-        {
-          offsetSec: 0.0,
-          durationSec: 0.2,
-          wave: "triangle",
-          freqHz: NOTE_HZ.C4,
-          gain: 0.14,
-          pan: -0.2,
-          reverbSend: 0.3,
-        },
-        {
-          offsetSec: 0.14,
-          durationSec: 0.2,
-          wave: "triangle",
-          freqHz: NOTE_HZ.E4,
-          gain: 0.14,
-          pan: 0.15,
-          reverbSend: 0.3,
-        },
-        {
-          offsetSec: 0.28,
-          durationSec: 0.22,
-          wave: "triangle",
-          freqHz: NOTE_HZ.G4,
-          gain: 0.16,
-          pan: -0.1,
-          reverbSend: 0.32,
-        },
-        {
-          offsetSec: 0.42,
-          durationSec: 0.28,
-          wave: "sine",
-          freqHz: NOTE_HZ.C5,
-          gain: 0.18,
-          pan: 0.2,
-          reverbSend: 0.36,
-        },
-        {
-          offsetSec: 0.66,
-          durationSec: 0.52,
-          wave: "sine",
-          freqHz: NOTE_HZ.E5,
-          gain: 0.2,
-          pan: 0,
-          reverbSend: 0.42,
-        },
-        {
-          offsetSec: 0.66,
-          durationSec: 0.52,
-          wave: "triangle",
-          freqHz: NOTE_HZ.C4,
-          gain: 0.14,
-          pan: 0,
-          reverbSend: 0.36,
-        },
-      ];
-    case "level_clear":
-      return [
-        {
-          offsetSec: 0.0,
-          durationSec: 0.18,
-          wave: "triangle",
-          freqHz: NOTE_HZ.C5,
-          gain: 0.15,
-          pan: -0.25,
-          reverbSend: 0.34,
-        },
-        {
-          offsetSec: 0.14,
-          durationSec: 0.18,
-          wave: "triangle",
-          freqHz: NOTE_HZ.D5,
-          gain: 0.15,
-          pan: -0.1,
-          reverbSend: 0.34,
-        },
-        {
-          offsetSec: 0.28,
-          durationSec: 0.18,
-          wave: "triangle",
-          freqHz: NOTE_HZ.E5,
-          gain: 0.16,
-          pan: 0.1,
-          reverbSend: 0.36,
-        },
-        {
-          offsetSec: 0.44,
-          durationSec: 0.24,
-          wave: "sine",
-          freqHz: NOTE_HZ.G5,
-          gain: 0.18,
-          pan: 0.25,
-          reverbSend: 0.38,
-        },
-        {
-          offsetSec: 0.66,
-          durationSec: 0.22,
-          wave: "sine",
-          freqHz: NOTE_HZ.A5,
-          gain: 0.18,
-          pan: -0.15,
-          reverbSend: 0.4,
-        },
-        {
-          offsetSec: 0.86,
-          durationSec: 0.22,
-          wave: "sine",
-          freqHz: NOTE_HZ.G5,
-          gain: 0.16,
-          pan: 0.15,
-          reverbSend: 0.4,
-        },
-        {
-          offsetSec: 1.06,
-          durationSec: 0.54,
-          wave: "sine",
-          freqHz: NOTE_HZ.C6,
-          gain: 0.22,
-          pan: 0,
-          reverbSend: 0.46,
-        },
-        {
-          offsetSec: 1.06,
-          durationSec: 0.54,
-          wave: "triangle",
-          freqHz: NOTE_HZ.C4,
-          gain: 0.16,
-          pan: 0,
-          reverbSend: 0.4,
-        },
-      ];
-    case "run_won":
-      return [
-        {
-          offsetSec: 0.0,
-          durationSec: 0.22,
-          wave: "triangle",
-          freqHz: NOTE_HZ.G4,
-          gain: 0.15,
-          pan: -0.25,
-          reverbSend: 0.35,
-        },
-        {
-          offsetSec: 0.16,
-          durationSec: 0.22,
-          wave: "triangle",
-          freqHz: NOTE_HZ.C5,
-          gain: 0.16,
-          pan: -0.1,
-          reverbSend: 0.36,
-        },
-        {
-          offsetSec: 0.32,
-          durationSec: 0.22,
-          wave: "triangle",
-          freqHz: NOTE_HZ.E5,
-          gain: 0.17,
-          pan: 0.1,
-          reverbSend: 0.38,
-        },
-        {
-          offsetSec: 0.48,
-          durationSec: 0.36,
-          wave: "sine",
-          freqHz: NOTE_HZ.G5,
-          gain: 0.18,
-          pan: 0.25,
-          reverbSend: 0.4,
-        },
-        {
-          offsetSec: 0.82,
-          durationSec: 0.24,
-          wave: "triangle",
-          freqHz: NOTE_HZ.F5,
-          gain: 0.17,
-          pan: -0.2,
-          reverbSend: 0.38,
-        },
-        {
-          offsetSec: 1.02,
-          durationSec: 0.24,
-          wave: "sine",
-          freqHz: NOTE_HZ.A5,
-          gain: 0.18,
-          pan: 0.2,
-          reverbSend: 0.4,
-        },
-        {
-          offsetSec: 1.22,
-          durationSec: 0.38,
-          wave: "sine",
-          freqHz: NOTE_HZ.C6,
-          gain: 0.2,
-          pan: 0,
-          reverbSend: 0.42,
-        },
-        {
-          offsetSec: 1.6,
-          durationSec: 0.24,
-          wave: "triangle",
-          freqHz: NOTE_HZ.G5,
-          gain: 0.18,
-          pan: -0.2,
-          reverbSend: 0.4,
-        },
-        {
-          offsetSec: 1.8,
-          durationSec: 0.24,
-          wave: "sine",
-          freqHz: NOTE_HZ.B5,
-          gain: 0.18,
-          pan: 0.2,
-          reverbSend: 0.42,
-        },
-        {
-          offsetSec: 2.0,
-          durationSec: 0.96,
-          wave: "sine",
-          freqHz: NOTE_HZ.C6,
-          gain: 0.22,
-          pan: 0,
-          reverbSend: 0.48,
-        },
-        {
-          offsetSec: 2.0,
-          durationSec: 0.96,
-          wave: "triangle",
-          freqHz: NOTE_HZ.E5,
-          gain: 0.16,
-          pan: -0.22,
-          reverbSend: 0.46,
-        },
-        {
-          offsetSec: 2.0,
-          durationSec: 0.96,
-          wave: "triangle",
-          freqHz: NOTE_HZ.C4,
-          gain: 0.15,
-          pan: 0.22,
-          reverbSend: 0.44,
-        },
-      ];
-    case "game_over":
-      return [
-        {
-          offsetSec: 0.0,
-          durationSec: 0.3,
-          wave: "triangle",
-          freqHz: NOTE_HZ.G4,
-          gain: 0.18,
-          pan: -0.15,
-          reverbSend: 0.38,
-        },
-        {
-          offsetSec: 0.28,
-          durationSec: 0.3,
-          wave: "triangle",
-          freqHz: NOTE_HZ.F4,
-          gain: 0.18,
-          pan: 0.15,
-          reverbSend: 0.38,
-        },
-        {
-          offsetSec: 0.56,
-          durationSec: 0.34,
-          wave: "triangle",
-          freqHz: NOTE_HZ.E4,
-          gain: 0.17,
-          pan: -0.1,
-          reverbSend: 0.4,
-        },
-        {
-          offsetSec: 0.88,
-          durationSec: 0.34,
-          wave: "triangle",
-          freqHz: NOTE_HZ.D4,
-          gain: 0.16,
-          pan: 0.1,
-          reverbSend: 0.4,
-        },
-        {
-          offsetSec: 1.2,
-          durationSec: 0.76,
-          wave: "sine",
-          freqHz: NOTE_HZ.C4,
-          gain: 0.16,
-          pan: 0,
-          reverbSend: 0.46,
-        },
-        {
-          offsetSec: 1.2,
-          durationSec: 0.76,
-          wave: "triangle",
-          freqHz: NOTE_HZ.G2,
-          gain: 0.16,
-          pan: 0,
-          reverbSend: 0.42,
-        },
-      ];
-  }
+  return STINGERS[stinger];
 }
 
 const PAD_CHORDS_BY_TRACK: Readonly<
@@ -945,137 +617,157 @@ const PAD_CHORDS_BY_TRACK: Readonly<
   ],
 });
 
-/**
- * Plan one 16th-note step of lush Modern underwater music across all 5 motifs,
- * including chord pads, freeze celesta shift, low-time sonar pulse, and 3-phase Kraken escalation.
- */
-export function planModernMusicStep(
-  stepIndex: number,
-  stepDurationSec: number,
-  state: PlannedMusicState,
-): ModernMusicStepPlan {
-  const motif = getMotifForTrack(state.track);
-  const wrapped = ((stepIndex % motif.length) + motif.length) % motif.length;
-  const step = motif[wrapped];
-  if (step === undefined) {
-    return { tones: [], noises: [] };
+/** What every part of the arrangement has to know about the current step. */
+interface MusicMoment {
+  readonly state: PlannedMusicState;
+  readonly step: MotifStep;
+  readonly index: number;
+  readonly stepSec: number;
+  /** 0 unless the Kraken is fought. */
+  readonly bossPhase: 0 | 1 | 2 | 3;
+}
+
+/** Lush sustained underwater pad chord on bar downbeats (steps 0, 16, 32, 48). */
+function planPad({
+  state,
+  index,
+  stepSec,
+}: MusicMoment): ModernMusicToneSpec[] {
+  const chord =
+    index % 16 === 0
+      ? PAD_CHORDS_BY_TRACK[state.track][Math.floor(index / 16) % 4]
+      : undefined;
+  const durationSec = stepSec * 14.5;
+  return (chord ?? []).map((hz, i) => ({
+    durationSec,
+    wave: "sine",
+    freqHz: state.freezeTimbre ? hz * 2 : hz,
+    gain: state.freezeTimbre ? 0.032 : 0.042,
+    pan: (i - 1) * 0.28,
+    reverbSend: 0.36,
+    attackSec: Math.min(0.14, durationSec * 0.25),
+    filterHz: state.freezeTimbre ? 3400 : 1800,
+  }));
+}
+
+/** Lead melody: warm dual-layer or crystalline celesta under Freeze. */
+function planLead({
+  state,
+  step,
+  index,
+  stepSec,
+  bossPhase,
+}: MusicMoment): ModernMusicToneSpec[] {
+  if (step.leadHz === null) {
+    return [];
   }
-
-  const tones: ModernMusicToneSpec[] = [];
-  const noises: ModernMusicNoiseSpec[] = [];
-  const bossPhase = state.track === "kraken" ? (state.bossPhase ?? 1) : 0;
-
-  // Lush sustained underwater pad chord on bar downbeats (steps 0, 16, 32, 48).
-  if (wrapped % 16 === 0) {
-    const barIdx = Math.floor(wrapped / 16) % 4;
-    const chord = PAD_CHORDS_BY_TRACK[state.track][barIdx];
-    if (chord !== undefined) {
-      const padDur = stepDurationSec * 14.5;
-      for (let i = 0; i < chord.length; i += 1) {
-        const chordHz = chord[i];
-        if (chordHz !== undefined) {
-          tones.push({
-            durationSec: padDur,
-            wave: "sine",
-            freqHz: state.freezeTimbre ? chordHz * 2 : chordHz,
-            gain: state.freezeTimbre ? 0.032 : 0.042,
-            pan: (i - 1) * 0.28,
-            reverbSend: 0.36,
-            attackSec: Math.min(0.14, padDur * 0.25),
-            filterHz: state.freezeTimbre ? 3400 : 1800,
-          });
-        }
-      }
-    }
-  }
-
-  // Lead melody: warm dual-layer or crystalline celesta under Freeze.
-  if (step.leadHz !== null) {
-    const dur = stepDurationSec * step.leadSteps * 1.1;
-    const leadPan = Math.sin((wrapped / 16) * Math.PI) * 0.18;
-    if (state.freezeTimbre) {
-      tones.push({
-        durationSec: dur,
+  const durationSec = stepSec * step.leadSteps * 1.1;
+  const pan = Math.sin((index / 16) * Math.PI) * 0.18;
+  if (state.freezeTimbre) {
+    return [
+      {
+        durationSec,
         wave: "sine",
         freqHz: step.leadHz * 2,
         gain: 0.08,
-        pan: leadPan,
+        pan,
         reverbSend: 0.38,
         attackSec: 0.01,
-      });
-      tones.push({
-        durationSec: dur * 0.9,
+      },
+      {
+        durationSec: durationSec * 0.9,
         wave: "triangle",
         freqHz: step.leadHz,
         gain: 0.065,
-        pan: -leadPan,
+        pan: -pan,
         reverbSend: 0.3,
         attackSec: 0.012,
-      });
-    } else {
-      tones.push({
-        durationSec: dur,
-        wave: bossPhase >= 3 ? "sawtooth" : "triangle",
-        freqHz: step.leadHz,
-        gain: bossPhase >= 3 ? 0.07 : 0.082,
-        pan: leadPan,
-        reverbSend: 0.28,
-        attackSec: 0.016,
-        filterHz: bossPhase >= 3 ? 2800 : 2200,
-      });
-      tones.push({
-        durationSec: dur * 0.95,
-        wave: "sine",
-        freqHz: step.leadHz * 1.003,
-        gain: 0.048,
-        pan: -leadPan,
-        reverbSend: 0.24,
-        attackSec: 0.02,
-      });
-    }
+      },
+    ];
   }
+  const isClimax = bossPhase === 3;
+  return [
+    {
+      durationSec,
+      wave: isClimax ? "sawtooth" : "triangle",
+      freqHz: step.leadHz,
+      gain: isClimax ? 0.07 : 0.082,
+      pan,
+      reverbSend: 0.28,
+      attackSec: 0.016,
+      filterHz: isClimax ? 2800 : 2200,
+    },
+    {
+      durationSec: durationSec * 0.95,
+      wave: "sine",
+      freqHz: step.leadHz * 1.003,
+      gain: 0.048,
+      pan: -pan,
+      reverbSend: 0.24,
+      attackSec: 0.02,
+    },
+  ];
+}
 
-  // Warm bass + sub-bass foundation.
-  if (step.bassHz !== null) {
-    const dur = stepDurationSec * step.bassSteps * 0.95;
-    tones.push({
-      durationSec: dur,
-      wave: "triangle",
-      freqHz: step.bassHz,
-      gain: 0.115,
+/** Warm bass, with a sub-bass from the Kraken's second phase on. */
+function planBass({
+  step,
+  index,
+  stepSec,
+  bossPhase,
+}: MusicMoment): ModernMusicToneSpec[] {
+  if (step.bassHz === null) {
+    return [];
+  }
+  const durationSec = stepSec * step.bassSteps * 0.95;
+  const bass: ModernMusicToneSpec = {
+    durationSec,
+    wave: "triangle",
+    freqHz: step.bassHz,
+    gain: 0.115,
+    pan: 0,
+    reverbSend: 0.1,
+    attackSec: 0.012,
+    filterHz: 1100,
+  };
+  if (bossPhase < 2 || index % 4 !== 0) {
+    return [bass];
+  }
+  return [
+    bass,
+    {
+      durationSec: durationSec * 1.15,
+      wave: "sine",
+      freqHz: Math.max(40, step.bassHz * 0.5),
+      gain: bossPhase === 3 ? 0.11 : 0.075,
       pan: 0,
-      reverbSend: 0.1,
-      attackSec: 0.012,
-      filterHz: 1100,
-    });
-    if (bossPhase >= 2 && wrapped % 4 === 0) {
-      tones.push({
-        durationSec: dur * 1.15,
-        wave: "sine",
-        freqHz: Math.max(40, step.bassHz * 0.5),
-        gain: bossPhase === 3 ? 0.11 : 0.075,
-        pan: 0,
-        reverbSend: 0.06,
-        attackSec: 0.01,
-      });
-    }
-  }
+      reverbSend: 0.06,
+      attackSec: 0.01,
+    },
+  ];
+}
 
-  // Kraken adaptive phase 2 & 3 driving off-beat pulse and climax accent.
-  if (bossPhase >= 2 && wrapped % 4 === 2) {
+/** The Kraken's off-beat pulse from phase 2 on, and its accents at the climax. */
+function planKrakenPulse({
+  index,
+  stepSec,
+  bossPhase,
+}: MusicMoment): ModernMusicToneSpec[] {
+  const tones: ModernMusicToneSpec[] = [];
+  if (bossPhase >= 2 && index % 4 === 2) {
     tones.push({
-      durationSec: stepDurationSec * 1.2,
+      durationSec: stepSec * 1.2,
       wave: "triangle",
       freqHz: NOTE_HZ.D4,
       gain: bossPhase === 3 ? 0.075 : 0.055,
-      pan: wrapped % 8 === 2 ? -0.32 : 0.32,
+      pan: index % 8 === 2 ? -0.32 : 0.32,
       reverbSend: 0.25,
       attackSec: 0.008,
     });
   }
-  if (bossPhase === 3 && wrapped % 8 === 0) {
+  if (bossPhase === 3 && index % 8 === 0) {
     tones.push({
-      durationSec: stepDurationSec * 2.5,
+      durationSec: stepSec * 2.5,
       wave: "sine",
       freqHz: NOTE_HZ.G2,
       endHz: NOTE_HZ.D2,
@@ -1085,20 +777,36 @@ export function planModernMusicStep(
       attackSec: 0.01,
     });
   }
+  return tones;
+}
 
-  // Soft ocean-brush hi-hat & low-time urgent sonar ping.
-  if (step.hat || (bossPhase >= 2 && wrapped % 4 === 3)) {
-    noises.push({
+/** Soft ocean-brush hi-hat. */
+function planHat({
+  step,
+  index,
+  bossPhase,
+}: MusicMoment): ModernMusicNoiseSpec[] {
+  if (!step.hat && (bossPhase < 2 || index % 4 !== 3)) {
+    return [];
+  }
+  return [
+    {
       durationSec: 0.03,
       filterType: "highpass",
       cutoffHz: bossPhase >= 2 ? 4600 : 5400,
       gain: bossPhase === 3 ? 0.042 : 0.026,
-      pan: wrapped % 4 === 2 ? -0.2 : 0.2,
-    });
-  }
+      pan: index % 4 === 2 ? -0.2 : 0.2,
+    },
+  ];
+}
 
-  if (state.lowTimePulse && wrapped % 2 === 1) {
-    tones.push({
+/** An urgent sonar ping when the time runs out. */
+function planSonar({ state, index }: MusicMoment): ModernMusicToneSpec[] {
+  if (!state.lowTimePulse || index % 2 !== 1) {
+    return [];
+  }
+  return [
+    {
       durationSec: 0.045,
       wave: "sine",
       freqHz: NOTE_HZ.C6,
@@ -1106,31 +814,22 @@ export function planModernMusicStep(
       pan: 0,
       reverbSend: 0.2,
       attackSec: 0.004,
-    });
-  }
+    },
+  ];
+}
 
-  const extra = planMultiplierLayers(
-    motif,
-    wrapped,
-    state.bonusMultiplier,
-    state.freezeTimbre,
-  );
-  const side = wrapped % 4 === 1 ? -1 : 1;
-  if (extra.shaker !== null) {
-    noises.push({
-      durationSec: 0.05,
-      // Low enough to come through the low-pass on the music.
-      filterType: "bandpass",
-      cutoffHz: 3000,
-      gain: 0.2 * extra.shaker,
-      pan: side * 0.35,
-    });
-  }
-  if (extra.bassHz !== null) {
+/** What the bonus multiplier adds. */
+function planMultiplier(
+  { index, stepSec }: MusicMoment,
+  { shaker, bassHz, echoHz, sparkleHz }: MultiplierLayers,
+): ModernMusicStepPlan {
+  const side = index % 4 === 1 ? -1 : 1;
+  const tones: ModernMusicToneSpec[] = [];
+  if (bassHz !== null) {
     tones.push({
-      durationSec: stepDurationSec * 0.9,
+      durationSec: stepSec * 0.9,
       wave: "triangle",
-      freqHz: extra.bassHz,
+      freqHz: bassHz,
       gain: 0.07,
       pan: 0,
       reverbSend: 0.1,
@@ -1138,11 +837,11 @@ export function planModernMusicStep(
       filterHz: 1400,
     });
   }
-  if (extra.echoHz !== null) {
+  if (echoHz !== null) {
     tones.push({
-      durationSec: stepDurationSec * 1.4,
+      durationSec: stepSec * 1.4,
       wave: "triangle",
-      freqHz: extra.echoHz,
+      freqHz: echoHz,
       gain: 0.042,
       pan: side * 0.45,
       reverbSend: 0.42,
@@ -1150,17 +849,68 @@ export function planModernMusicStep(
       filterHz: 2600,
     });
   }
-  if (extra.sparkleHz !== null) {
+  if (sparkleHz !== null) {
     tones.push({
-      durationSec: stepDurationSec * 2.4,
+      durationSec: stepSec * 2.4,
       wave: "sine",
-      freqHz: extra.sparkleHz,
+      freqHz: sparkleHz,
       gain: 0.04,
       pan: side * -0.3,
       reverbSend: 0.5,
       attackSec: 0.006,
     });
   }
-
+  const noises: ModernMusicNoiseSpec[] =
+    shaker === null
+      ? []
+      : [
+          {
+            durationSec: 0.05,
+            // Low enough to come through the low-pass on the music.
+            filterType: "bandpass",
+            cutoffHz: 3000,
+            gain: 0.2 * shaker,
+            pan: side * 0.35,
+          },
+        ];
   return { tones, noises };
+}
+
+/**
+ * Plan one 16th-note step of lush Modern underwater music across all 5 motifs,
+ * including chord pads, freeze celesta shift, low-time sonar pulse, and 3-phase Kraken escalation.
+ */
+export function planModernMusicStep(
+  stepIndex: number,
+  stepDurationSec: number,
+  state: PlannedMusicState,
+): ModernMusicStepPlan {
+  const { motif, index, step } = motifStepAt(state.track, stepIndex);
+  const moment: MusicMoment = {
+    state,
+    step,
+    index,
+    stepSec: stepDurationSec,
+    bossPhase: state.track === "kraken" ? (state.bossPhase ?? 1) : 0,
+  };
+  const multiplier = planMultiplier(
+    moment,
+    planMultiplierLayers(
+      motif,
+      index,
+      state.bonusMultiplier,
+      state.freezeTimbre,
+    ),
+  );
+  return {
+    tones: [
+      ...planPad(moment),
+      ...planLead(moment),
+      ...planBass(moment),
+      ...planKrakenPulse(moment),
+      ...planSonar(moment),
+      ...multiplier.tones,
+    ],
+    noises: [...planHat(moment), ...multiplier.noises],
+  };
 }

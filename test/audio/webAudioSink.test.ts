@@ -387,6 +387,74 @@ describe("WebAudioSink and RetroSoundBank", () => {
     expect(fake.getStats().bufferSourceCount).toBeGreaterThanOrEqual(4);
   });
 
+  it("releases the nodes of every Retro effect and music note once it has ended", () => {
+    const fake = createFakeAudioContext("running");
+    const bank = new RetroSoundBank(
+      fake.ctx,
+      fake.ctx.createGain(),
+      fake.ctx.createGain(),
+    );
+    const made = (
+      create:
+        | "createOscillator"
+        | "createBufferSource"
+        | "createGain"
+        | "createBiquadFilter",
+    ) =>
+      (fake.ctx as unknown as Record<typeof create, ReturnType<typeof vi.fn>>)[
+        create
+      ].mock.results.map(
+        (result) =>
+          result.value as {
+            onended?: (() => void) | null;
+            disconnect: ReturnType<typeof vi.fn>;
+          },
+      );
+    const buses = 2;
+
+    bank.playCue(
+      {
+        kind: "dynamite_blast",
+        priority: "normal",
+        durationMs: 100,
+        cooldownMs: 40,
+        pan: 0,
+        step: 0,
+        variant: "super",
+      },
+      1,
+    );
+    bank.scheduleMusicStep(0, 1, 0.13, {
+      active: true,
+      track: "act1",
+      tempoBpm: 116,
+      freezeTimbre: false,
+      lowTimePulse: false,
+      ducked: false,
+      bossPhase: 0,
+      bonusMultiplier: 1,
+    });
+
+    const sources = [
+      ...made("createOscillator"),
+      ...made("createBufferSource"),
+    ];
+    const chain = [
+      ...made("createGain").slice(buses),
+      ...made("createBiquadFilter"),
+    ];
+    expect(made("createOscillator").length).toBeGreaterThan(1);
+    expect(made("createBufferSource").length).toBeGreaterThan(0);
+    for (const node of [...sources, ...chain]) {
+      expect(node.disconnect).not.toHaveBeenCalled();
+    }
+
+    for (const source of sources) source.onended?.();
+    for (const node of [...sources, ...chain]) {
+      expect(node.disconnect).toHaveBeenCalled();
+    }
+  });
+
   it("adds Retro voices with the multiplier, and plays its rise and fall", () => {
     const fake = createFakeAudioContext("running");
     const bus = fake.ctx.createGain();
