@@ -3173,7 +3173,7 @@ describe("Modern 3D VFX planner and ModernRenderer", () => {
     }
   });
 
-  it("keeps in-budget dynamic lights visible, stabilizes Pip transparency, keeps clear bubbles instanced, reuses parked entries, and warms up pipelines", async () => {
+  it("shows only the dynamic lights that are lit, stabilizes Pip transparency, keeps clear bubbles instanced, reuses parked entries, and warms up pipelines", async () => {
     const win = new Window();
     const doc = win.document as unknown as Document;
     const container = doc.createElement("div");
@@ -3245,7 +3245,7 @@ describe("Modern 3D VFX planner and ModernRenderer", () => {
         return lights;
       };
 
-      // Dynamic light count changes (0 -> 3 -> 1) keep all 8 High lights visible.
+      // A light that is off would still cost time on every pixel of the Arena.
       const countAt = (drifters: ReturnType<typeof makeDrifter>[]) => {
         const state: RunState = {
           ...base,
@@ -3264,7 +3264,7 @@ describe("Modern 3D VFX planner and ModernRenderer", () => {
           lit: lights.filter((l) => l.intensity > 0).length,
         };
       };
-      expect(countAt([])).toEqual({ visible: 8, lit: 4 });
+      expect(countAt([])).toEqual({ visible: 4, lit: 4 });
       for (const meshName of [
         "instanced_floor_tiles",
         "instanced_outer_walls",
@@ -3286,8 +3286,8 @@ describe("Modern 3D VFX planner and ModernRenderer", () => {
           makeDrifter(702, 4),
           makeDrifter(703, 6),
         ]),
-      ).toEqual({ visible: 8, lit: 7 });
-      expect(countAt([makeDrifter(701, 2)])).toEqual({ visible: 8, lit: 5 });
+      ).toEqual({ visible: 7, lit: 7 });
+      expect(countAt([makeDrifter(701, 2)])).toEqual({ visible: 5, lit: 5 });
 
       // Balanced quality keeps exactly 4 dynamic lights visible.
       renderer.setOptions({
