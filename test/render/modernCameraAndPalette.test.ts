@@ -309,6 +309,7 @@ describe("Modern 3D palette, quality matrix, and camera planner", () => {
         y: 5,
         points: 100,
         comboCount: 1,
+        bounces: 0,
         multiplier: 1,
       },
       {
@@ -320,6 +321,7 @@ describe("Modern 3D palette, quality matrix, and camera planner", () => {
         y: 5,
         points: 200,
         comboCount: 3,
+        bounces: 0,
         multiplier: 2,
       },
       {
@@ -459,6 +461,7 @@ describe("Modern 3D palette, quality matrix, and camera planner", () => {
           y: 5,
           points: 400,
           comboCount: 4,
+          bounces: 0,
           multiplier: 2 as const,
         },
       ],

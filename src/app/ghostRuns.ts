@@ -66,12 +66,17 @@ const bestRunSchema = z
   .nullable()
   // One broken Level spoils no other.
   .catch(null);
+/**
+ * Rules with the same Levels and the same movement as now, so their best times still count.
+ * 0.3.0 only changed the points. Empty the list when a Level or a speed changes.
+ */
+export const EQUALLY_FAST_RULES = ["0.2.4"];
 const storedGhostsSchema = z.object({
-  rulesVersion: z.literal(SIM_RULES_VERSION),
+  rulesVersion: z.enum([SIM_RULES_VERSION, ...EQUALLY_FAST_RULES]),
   levels: z.record(z.string(), bestRunSchema),
 });
 
-/** The rules version changes with every Level, so an old ghost never swims through walls. */
+/** An old ghost could swim through walls that are new, so not every rules version will do. */
 function readBestRuns(storage: StorageLike | null, key: string): BestRuns {
   const best = new Map<string, BestRun>();
   try {

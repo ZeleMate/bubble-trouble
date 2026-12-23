@@ -175,6 +175,7 @@ All **Enemies** share lifecycle `incubating → active ↔ trapped → eliminate
   - `3` kills → **Bonus Multiplier** becomes `max(startMultiplier + 1 step, ×2)`.
   - `4` kills → **Bonus Multiplier** becomes `max(startMultiplier + 2 steps, ×3)`.
   - `5+` kills → immediate `×5` cap.
+- **Bank Shots**: every rebound of a **Bubble** before it hits adds the **Enemy**'s base points once more: `points = base × (pair × multiplier + bounces)`, where `pair` is `2` for the second kill of a slide and `1` for every other. The combo and the **Bonus Multiplier** don't multiply that part. **Currents** don't count. `enemyCrushed.bounces` tells how many there were. See [ADR 0015](../decisions/0015-bank-shots-score.md).
 - **Time Bonus & Death**: Linearly decaying `parTimeBonus` (`2,000`–`7,500`) over `parSeconds` multiplied by **Bonus Multiplier** on clear. On **Pip** death: reset **Bonus Multiplier** to `×1`, preserve remaining **Bubbles** and eliminated **Enemies**, and respawn on `P` (or nearest open cell via N/E/S/W BFS) with `120`-**Tick** invulnerability.
 
 ---

@@ -4,6 +4,8 @@ status: accepted
 
 # Living Reef and Playful Reactions: Scenery and Fun in Presentation Only
 
+[ADR 0015](0015-bank-shots-score.md) makes one exception to "fun is a reaction, never a rule": a **Bank Shot** scores more.
+
 ## Context and problem statement
 
 The owner found both Renderers far from the quality they wanted: Retro should be almost an exact copy of the look of the 1996 game, Modern should look as good as it can, and the game has to be really fun. After [ADR 0011](0011-readable-modern-look.md), Modern was readable, but its reef was sparse and plain, and big moments looked much like small ones. Retro **Bubbles** were small 3D renders, darker and busier than the pale discs of 1996.

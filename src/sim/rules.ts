@@ -1,5 +1,5 @@
 export const SIM_TICK_RATE_HZ = 60;
-export const SIM_RULES_VERSION = "0.2.4";
+export const SIM_RULES_VERSION = "0.3.0";
 
 export const ARENA_WIDTH = 16;
 export const ARENA_HEIGHT = 11;

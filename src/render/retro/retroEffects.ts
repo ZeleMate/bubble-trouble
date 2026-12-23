@@ -384,8 +384,10 @@ function showEvent(
     case "enemyCrushed": {
       const center = tileCenter(event);
       stage.sprite("vfx_pop", tileCorner(event), POP_VFX_FRAMES);
-      stage.starburst(center, event.comboCount >= 2 ? "combo" : "crush", 14);
-      stage.scatterStars(center, Math.min(8, 4 + event.comboCount));
+      const { comboCount, bounces } = event;
+      const isSpecial = comboCount >= 2 || bounces > 0;
+      stage.starburst(center, isSpecial ? "combo" : "crush", 14);
+      stage.scatterStars(center, Math.min(8, 4 + comboCount + bounces));
       stage.knockout(event);
       stage.score(center, event.points, 42);
       break;

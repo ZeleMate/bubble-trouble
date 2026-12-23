@@ -63,6 +63,7 @@ const crushed = (comboCount: number): SimEvent => ({
   y: 0,
   points: 100,
   comboCount,
+  bounces: 0,
   multiplier: 1,
 });
 

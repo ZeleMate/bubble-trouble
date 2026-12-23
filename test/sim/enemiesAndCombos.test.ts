@@ -193,6 +193,122 @@ describe("Enemy AI state machines, Ink Traps, and multi-kill Bonus Multiplier co
     expect(slide.state.score).toBe(5200);
   });
 
+  describe("Bank Shots", () => {
+    /** Push a Gold Bubble at (4,3) to the right and stop right after its nth rebound. */
+    const afterBounces = (bounces: number, bubbleSpeed = 12): RunState => {
+      const level = makeLevel(arenaGrid(["", "", "", "...P3...#"]), [
+        { archetype: "urchin", ...FAR_CORNER },
+      ]);
+      const start = createInitialRunState([level], {
+        mode: "classic",
+        seed: 1,
+        rulesOverrides: {
+          readyTicks: 0,
+          enemySpeedScale: 0.0001,
+          respawnInvulnTicks: 9999,
+          bubbleSpeed,
+        },
+      });
+      let { state } = stepSimulation(start, { move: "right", push: true });
+      // Pip gets out of the way.
+      for (let left = bounces, i = 0; left > 0 && i < 400; i += 1) {
+        const step = stepSimulation(state, { move: "down", push: false });
+        state = step.state;
+        left -= step.events.filter((e) => e.type === "bubbleBounced").length;
+      }
+      expect(state.arena.bubbles.sliding[0]?.remainingBounces).toBe(
+        3 - bounces,
+      );
+      return state;
+    };
+    /** Put Enemies in the way of the Bubble, and see what they are worth. */
+    const hit = (
+      state: RunState,
+      places: readonly { readonly x: number; readonly y: number }[],
+      bonusMultiplier: RunState["bonusMultiplier"] = 1,
+      currentDeflections = 0,
+    ) => {
+      const [enemy] = state.arena.enemies;
+      const [bubble] = state.arena.bubbles.sliding;
+      if (enemy === undefined || bubble === undefined) {
+        throw new Error("The Level has an Enemy, and the Bubble slides.");
+      }
+      const ready: RunState = {
+        ...state,
+        bonusMultiplier,
+        arena: {
+          ...state.arena,
+          enemies: [
+            enemy,
+            ...places.map((at, i) => ({ ...enemy, entityId: 900 + i, ...at })),
+          ],
+          bubbles: {
+            ...state.arena.bubbles,
+            sliding: [
+              {
+                ...bubble,
+                startMultiplier: bonusMultiplier,
+                currentDeflections,
+              },
+            ],
+          },
+        },
+      };
+      const { events, state: end } = runTicks(ready, 25);
+      expect(end.score - state.score).toBe(
+        events.reduce(
+          (sum, e) => sum + (e.type === "enemyCrushed" ? e.points : 0),
+          0,
+        ),
+      );
+      return events.flatMap((e) =>
+        e.type === "enemyCrushed" ? [[e.bounces, e.comboCount, e.points]] : [],
+      );
+    };
+
+    it("adds the base points once more for every rebound before the hit", () => {
+      const at = [{ x: 6, y: 3 }];
+      expect(hit(afterBounces(0), at)).toEqual([[0, 1, 100]]);
+      expect(hit(afterBounces(1), at)).toEqual([[1, 1, 200]]);
+      expect(hit(afterBounces(2), [{ x: 3, y: 3 }])).toEqual([[2, 1, 300]]);
+      expect(hit(afterBounces(3), at)).toEqual([[3, 1, 400]]);
+    });
+
+    it("adds them after the combo and the multiplier, not times those", () => {
+      const pair = [
+        { x: 6, y: 3 },
+        { x: 5, y: 3 },
+      ];
+      expect(hit(afterBounces(1), pair)).toEqual([
+        [1, 1, 200],
+        [1, 2, 300],
+      ]);
+      expect(hit(afterBounces(3), [{ x: 6, y: 3 }], 5)).toEqual([[3, 1, 800]]);
+      // The third one raises the multiplier to 2, and the fourth to 3.
+      const four = [...pair, { x: 4, y: 3 }, { x: 2, y: 3 }];
+      expect(hit(afterBounces(1), four)).toEqual([
+        [1, 1, 200],
+        [1, 2, 300],
+        [1, 3, 300],
+        [1, 4, 400],
+      ]);
+    });
+
+    it("does not count the turns that a Current makes", () => {
+      expect(hit(afterBounces(0), [{ x: 6, y: 3 }], 1, 3)).toEqual([
+        [0, 1, 100],
+      ]);
+    });
+
+    it("does not count a rebound that comes after the hit in the same Tick", () => {
+      // At this speed the Bubble reaches the wall in the middle of a Tick. The Enemy stands
+      // so far to the side that only the last bit of the way touches it.
+      expect(hit(afterBounces(0, 13), [{ x: 7, y: 3.75 }])).toEqual([
+        [0, 1, 100],
+      ]);
+    });
+  });
+
   it("pops incubating Enemies for 50 points and awards extra lives at 10,000, 40,000, and every further 40,000", () => {
     const level = makeLevel(arenaGrid(["", "", "", "", "", "", "......P"]), [
       { archetype: "jelly", x: 7, y: 6, spawnDelayTicks: 100 },

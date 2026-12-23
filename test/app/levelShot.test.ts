@@ -144,6 +144,7 @@ describe("LevelShotRecorder", () => {
       y: 1,
       points: 100,
       comboCount: 1,
+      bounces: 0,
       multiplier: 1,
     };
     const next = stepSimulation(first, IDLE);
@@ -295,6 +296,7 @@ describe("LevelShotRecorder", () => {
       y: 5,
       points: 800,
       comboCount: 3,
+      bounces: 0,
       multiplier: 1,
     });
     const recorder = new LevelShotRecorder();
@@ -357,6 +359,7 @@ describe("LevelShotRecorder", () => {
             y: 5,
             points: 100,
             comboCount: 1,
+            bounces: 0,
             multiplier: 1,
           },
         ],

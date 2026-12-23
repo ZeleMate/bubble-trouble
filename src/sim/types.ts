@@ -396,6 +396,8 @@ export type ClassicSimEvent =
       readonly y: number;
       readonly points: number;
       readonly comboCount: number;
+      /** How often the Bubble rebounded before it hit. More than 0 is a Bank Shot. */
+      readonly bounces: number;
       readonly multiplier: BonusMultiplier;
     }
   | {

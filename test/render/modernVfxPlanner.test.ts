@@ -496,6 +496,7 @@ describe("Modern 3D VFX planner and ModernRenderer", () => {
         y: 2,
         points: 100,
         comboCount: 1,
+        bounces: 0,
         multiplier: 1,
       },
       {
@@ -2463,6 +2464,7 @@ describe("Modern 3D VFX planner and ModernRenderer", () => {
           y: 5,
           points: 400,
           comboCount: 3,
+          bounces: 0,
           multiplier: 2,
         },
         {
@@ -2562,6 +2564,7 @@ describe("Modern 3D VFX planner and ModernRenderer", () => {
             y: 5,
             points: 400,
             comboCount: 2,
+            bounces: 0,
             multiplier: 2,
           },
           {
@@ -3576,6 +3579,7 @@ describe("Modern 3D VFX planner and ModernRenderer", () => {
         y: 4,
         points: 1000,
         comboCount: 5,
+        bounces: 0,
         multiplier: 4,
       },
       {

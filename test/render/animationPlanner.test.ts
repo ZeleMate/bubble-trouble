@@ -1081,6 +1081,7 @@ describe("retro animation, bounce pip, telegraph, and VFX planner", () => {
         y: 4,
         points: 400,
         comboCount: 2,
+        bounces: 0,
         multiplier: 2,
       },
       {

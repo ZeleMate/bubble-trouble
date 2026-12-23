@@ -1121,7 +1121,7 @@ describe("createGameHost", () => {
           ).ok,
         ).toBe(false);
         expect(statusEl.textContent).toContain(
-          `Rules mismatch: ${oldVersion} != 0.2.4`,
+          `Rules mismatch: ${oldVersion} != 0.3.0`,
         );
       }
 

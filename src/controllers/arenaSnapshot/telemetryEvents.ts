@@ -131,6 +131,7 @@ const TELEMETRY = {
     y: coord,
     points: count,
     comboCount: count,
+    bounces: count,
     multiplier: oneOf(BonusMultiplierSchema),
   },
   enemyTrapped: {

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   AGENT_GHOSTS_STORAGE_KEY,
+  EQUALLY_FAST_RULES,
   GHOSTS_STORAGE_KEY,
   GhostRuns,
 } from "../../src/app/ghostRuns.js";
@@ -256,6 +257,14 @@ describe("Ghost Runs", () => {
     });
     expect(best(stored({ "classic-01": good, "classic-02": 7 }))).toBe(90);
     expect(best(stored({ "classic-01": good }, "0.0.1"))).toBeNull();
+    // After a change to a Level or a speed, empty this list: old ghosts could swim through
+    // walls. If the change leaves both alone, add the version before it.
+    expect({ now: SIM_RULES_VERSION, alsoFine: EQUALLY_FAST_RULES }).toEqual({
+      now: "0.3.0",
+      alsoFine: ["0.2.4"],
+    });
+    // Bank Shots only changed the points, so best times from before still count.
+    expect(best(stored({ "classic-01": good }, "0.2.4"))).toBe(90);
     expect(best(stored({ "classic-01": { ...good, path: "<b>" } }))).toBeNull();
     expect(best(stored({ "classic-01": { ...good, ticks: -4 } }))).toBeNull();
     expect(

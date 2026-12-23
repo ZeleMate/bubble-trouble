@@ -94,6 +94,10 @@ _Avoid_: Block, Ice Block, Tile
 The color- and geometry-coded number of obstacle rebounds a **Bubble** performs before stopping (Clear 0, Blue 1, Purple 2, Gold 3).
 _Avoid_: Rebound Level, Bubble Color
 
+**Bank Shot**:
+A hit on an **Enemy** after the **Bubble** has rebounded at least once since its push. Every rebound adds the **Enemy**'s base points once more.
+_Avoid_: Ricochet kill, trick shot
+
 **Dynamite**:
 An explosive **Bubble** (Standard or Super) that detonates on sliding impact or lights a timed fuse when pushed while blocked.
 _Avoid_: Bomb, Mine
