@@ -200,8 +200,7 @@ export class AgentRunAdapter implements InputController {
   /** Play one Decision, or what is left of the current one, and then pause. */
   stepDecision(): void {
     if (this.stopped || !this.liftBudgetHalt()) return;
-    this.plans.advance();
-    if (this.plans.isPlaying) {
+    if (this.plans.prepareDecision()) {
       this.cancelInFlight();
       this.singleStep = "playing";
     } else {
@@ -296,7 +295,6 @@ export class AgentRunAdapter implements InputController {
     }
 
     if (this.singleStep === "playing" && !this.plans.isPlaying) {
-      this.plans.clear();
       this.pause();
       return WAITING;
     }

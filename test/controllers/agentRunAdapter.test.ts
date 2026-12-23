@@ -1298,39 +1298,88 @@ describe("AgentRunAdapter", () => {
     expect(adapter.getTelemetry().status).toBe("halted");
   });
 
-  it("plays only the waiting Plan when Step is pressed between two Plans", async () => {
+  describe("Step in Arcade Live", () => {
     const state = createInitialRunState(ACT1_CLASSIC_LEVELS, {
       mode: "classic",
       seed: 1,
       rulesOverrides: { readyTicks: 0 },
     });
-    const transport = new MockAgentTransport({
-      responses: ["first", "second", "third"].map((thought) => ({
-        thought,
-        actions: [{ action: "wait", dir: "none", amount: 3 }],
-      })),
+    const waitPlan = (thought: string): AgentPlan => ({
+      thought,
+      actions: [{ action: "wait", dir: "none", amount: 3 }],
     });
-    const adapter = new AgentRunAdapter({ transport, pacing: "arcade_live" });
-    adapter.start(state);
-    adapter.pollIntent(state, 0);
-    await adapter.waitForPendingDecision();
-    // The first poll of the first Plan asks for the second one.
-    adapter.pollIntent(state, 1);
-    await adapter.waitForPendingDecision();
-    adapter.pollIntent(state, 2);
-    adapter.pollIntent(state, 3);
-    expect(adapter.getTelemetry().thought).toBe("first");
-    adapter.pause();
 
-    adapter.stepDecision();
-    for (let tick = 4; tick < 7; tick += 1) {
-      expect(adapter.pollIntent(state, tick).kind).toBe("intent");
-      await adapter.waitForPendingDecision();
+    /** Play the first Plan up to this Tick, with the second answer already in, and pause. */
+    async function pauseInFirstPlan(
+      second: AgentPlan | AgentPlanResult,
+      ticksPlayed: number,
+    ) {
+      const transport = new MockAgentTransport({
+        responses: [waitPlan("first"), second, waitPlan("third")],
+      });
+      const adapter = new AgentRunAdapter({ transport, pacing: "arcade_live" });
+      let tick = 0;
+      const poll = async (): Promise<string> => {
+        const { kind } = adapter.pollIntent(state, tick);
+        tick += 1;
+        await adapter.waitForPendingDecision();
+        return kind;
+      };
+      adapter.start(state);
+      await poll();
+      for (let i = 0; i < ticksPlayed; i += 1) await poll();
+      expect(adapter.getTelemetry().thought).toBe("first");
+      expect(transport.requests).toHaveLength(2);
+      adapter.pause();
+      return { adapter, transport, poll };
     }
-    expect(adapter.getTelemetry().thought).toBe("second");
-    expect(adapter.pollIntent(state, 7).kind).toBe("waiting");
-    expect(adapter.getTelemetry().status).toBe("paused");
-    expect(transport.requests).toHaveLength(2);
+
+    it("plays only the waiting Plan when the first one is over", async () => {
+      const { adapter, transport, poll } = await pauseInFirstPlan(
+        waitPlan("second"),
+        3,
+      );
+      adapter.stepDecision();
+      for (let i = 0; i < 3; i += 1) expect(await poll()).toBe("intent");
+      expect(adapter.getTelemetry().thought).toBe("second");
+      expect(await poll()).toBe("waiting");
+      expect(adapter.getTelemetry().status).toBe("paused");
+      expect(transport.requests).toHaveLength(2);
+    });
+
+    it("keeps the waiting Plan while it finishes the first one", async () => {
+      const { adapter, transport, poll } = await pauseInFirstPlan(
+        waitPlan("second"),
+        2,
+      );
+      adapter.stepDecision();
+      expect(await poll()).toBe("intent");
+      expect(await poll()).toBe("waiting");
+      expect(adapter.getTelemetry()).toMatchObject({
+        status: "paused",
+        thought: "first",
+        queuedIntentsRemaining: 3,
+      });
+
+      adapter.stepDecision();
+      expect(await poll()).toBe("intent");
+      expect(adapter.getTelemetry().thought).toBe("second");
+      expect(transport.requests).toHaveLength(2);
+    });
+
+    it("asks for a Decision instead of playing the wait after a failed request", async () => {
+      const { adapter, transport, poll } = await pauseInFirstPlan(
+        { ok: false, retryable: true, reason: "Busy." },
+        3,
+      );
+      adapter.stepDecision();
+      await poll();
+      expect(transport.requests).toHaveLength(3);
+      for (let i = 0; i < 3; i += 1) expect(await poll()).toBe("intent");
+      expect(adapter.getTelemetry().thought).toBe("third");
+      expect(await poll()).toBe("waiting");
+      expect(transport.requests).toHaveLength(3);
+    });
   });
 
   it("keeps a fatal halt when a cancelled request later goes over the budget", async () => {
@@ -1339,6 +1388,7 @@ describe("AgentRunAdapter", () => {
       seed: 1,
       rulesOverrides: { readyTicks: 0 },
     });
+    const telemetry: AgentTelemetrySnapshot[] = [];
     const answers: ((result: AgentPlanResult) => void)[] = [];
     const adapter = new AgentRunAdapter({
       transport: {
@@ -1348,6 +1398,7 @@ describe("AgentRunAdapter", () => {
           }),
       },
       maxRunUsd: 0.1,
+      onTelemetry: (snapshot) => telemetry.push(snapshot),
     });
     adapter.start(state);
     adapter.pollIntent(state, 0);
@@ -1365,6 +1416,10 @@ describe("AgentRunAdapter", () => {
       costUsd: 0.2,
     });
     await cancelled;
+    expect(telemetry.at(-1)).toMatchObject({
+      haltReason: "Key rejected.",
+      spentUsd: 0.2,
+    });
 
     adapter.setMaxRunUsd(0.5);
     adapter.resume();
