@@ -1,14 +1,21 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { ProceduralSpriteAtlas } from "../../src/render/retro/proceduralAtlas.js";
 import {
   SheetSpriteAtlas,
   loadSeabedTile,
   loadSheetSpriteAtlas,
 } from "../../src/render/retro/sheetAtlas.js";
-import type {
-  PixelBuffer,
-  SpriteSource,
+import {
+  PROCEDURAL_STAND_INS,
+  RETRO_TILE_SIZE,
+  SPRITE_DEFINITIONS,
+  SPRITE_IDS,
+  normalizeFrameIndex,
+  type PixelBuffer,
+  type SpriteAtlas,
+  type SpriteFrame,
+  type SpriteId,
+  type SpriteSource,
 } from "../../src/render/retro/spriteManifest.js";
 
 function makeFakeSheet(label: string): SpriteSource {
@@ -20,106 +27,127 @@ function makeFakeSheet(label: string): SpriteSource {
   } satisfies PixelBuffer;
 }
 
-describe("SheetSpriteAtlas and loadSheetSpriteAtlas", () => {
-  it(
-    "overrides valid sprites and falls back per-SpriteId to ProceduralSpriteAtlas",
-    { timeout: 15_000 },
-    () => {
-      const fallback = new ProceduralSpriteAtlas();
-      const sheetSource = makeFakeSheet("A");
+const SPRITE_INDEX = new Map<SpriteId, number>(
+  SPRITE_IDS.map((id, index) => [id, index]),
+);
 
-      const { atlas, overriddenCount, warnings } =
-        SheetSpriteAtlas.fromManifest(
-          {
-            schemaVersion: 1,
-            tileSize: 40,
-            sheets: {
-              actors: {
-                src: "/assets/sprites/actors.png",
-                width: 160,
-                height: 80,
-              },
-              missing_img: {
-                src: "/assets/sprites/missing.png",
-                width: 160,
-                height: 80,
-              },
-            },
-            seabeds: {
-              act1_shallows: "actors",
-              act2_coral: "missing_img",
-            },
-            sprites: {
-              pip_idle: {
-                sheet: "actors",
-                frames: [
-                  { sx: 0, sy: 0, sw: 40, sh: 40 },
-                  { sx: 40, sy: 0, sw: 40, sh: 40 },
-                ],
-              },
-              bubble_clear: {
-                sheet: "missing_img",
-                frames: [{ sx: 0, sy: 0, sw: 40, sh: 40 }],
-              },
-              jewel: {
-                sheet: "actors",
-                frames: Array.from({ length: 33 }, () => ({
-                  sx: 0,
-                  sy: 0,
-                  sw: 40,
-                  sh: 40,
-                })),
-              },
-              urchin_trapped: {
-                sheet: "actors",
-                frames: [0, 40, 80].map((sx) => ({
-                  sx,
-                  sy: 0,
-                  sw: 40,
-                  sh: 40,
-                })),
-              },
-            },
-          },
-          { actors: sheetSource },
-          fallback,
-        );
-
-      expect(overriddenCount).toBe(3);
-      expect(warnings.length).toBe(3);
-
-      expect(atlas).toBeInstanceOf(SheetSpriteAtlas);
-      expect(atlas.hasOverride("pip_idle")).toBe(true);
-      expect(atlas.hasOverride("bubble_clear")).toBe(false);
-      expect(atlas.getSeabedTile("act1_shallows")).toBe(sheetSource);
-      expect(atlas.getSeabedTile("act2_coral")).toBeNull();
-      expect(atlas.getFrameCount("pip_idle")).toBe(2);
-      // A sheet may hold more frames than the procedural sprite it replaces.
-      expect(atlas.getFrameCount("urchin_trapped")).toBe(3);
-      expect(fallback.getFrameCount("urchin_trapped")).toBe(2);
-      // Views without a sheet borrow the nearest procedural sprite.
-      expect(atlas.getFrame("pip_idle_up", 0)).toEqual(
-        fallback.getFrame("pip_swim_up", 0),
-      );
-
-      expect(atlas.getFrame("pip_idle", 1)).toEqual({
-        source: sheetSource,
-        sx: 40,
-        sy: 0,
-        sw: 40,
-        sh: 40,
-      });
-      expect(atlas.getFrame("bubble_clear", 0)).toEqual(
-        fallback.getFrame("bubble_clear", 0),
-      );
-      expect(atlas.getFrame("urchin_move", 2)).toEqual(
-        fallback.getFrame("urchin_move", 2),
-      );
+function makeStubAtlas(): SpriteAtlas {
+  const source = makeFakeSheet("P");
+  return {
+    tileSize: RETRO_TILE_SIZE,
+    getFrameCount(spriteId: SpriteId): number {
+      return SPRITE_DEFINITIONS[spriteId].frameCount;
     },
-  );
+    getFrame(spriteId: SpriteId, frameIndex: number): SpriteFrame {
+      const target = PROCEDURAL_STAND_INS[spriteId] ?? spriteId;
+      const def = SPRITE_DEFINITIONS[spriteId];
+      const normalized = normalizeFrameIndex(frameIndex, def.frameCount);
+      return {
+        source,
+        sx: (SPRITE_INDEX.get(target) ?? 0) * RETRO_TILE_SIZE,
+        sy: normalized * RETRO_TILE_SIZE,
+        sw: def.width,
+        sh: def.height,
+      };
+    },
+  };
+}
+
+describe("SheetSpriteAtlas and loadSheetSpriteAtlas", () => {
+  it("overrides valid sprites and falls back per-SpriteId to ProceduralSpriteAtlas", () => {
+    const fallback = makeStubAtlas();
+    const sheetSource = makeFakeSheet("A");
+
+    const { atlas, overriddenCount, warnings } = SheetSpriteAtlas.fromManifest(
+      {
+        schemaVersion: 1,
+        tileSize: 40,
+        sheets: {
+          actors: {
+            src: "/assets/sprites/actors.png",
+            width: 160,
+            height: 80,
+          },
+          missing_img: {
+            src: "/assets/sprites/missing.png",
+            width: 160,
+            height: 80,
+          },
+        },
+        seabeds: {
+          act1_shallows: "actors",
+          act2_coral: "missing_img",
+        },
+        sprites: {
+          pip_idle: {
+            sheet: "actors",
+            frames: [
+              { sx: 0, sy: 0, sw: 40, sh: 40 },
+              { sx: 40, sy: 0, sw: 40, sh: 40 },
+            ],
+          },
+          bubble_clear: {
+            sheet: "missing_img",
+            frames: [{ sx: 0, sy: 0, sw: 40, sh: 40 }],
+          },
+          jewel: {
+            sheet: "actors",
+            frames: Array.from({ length: 33 }, () => ({
+              sx: 0,
+              sy: 0,
+              sw: 40,
+              sh: 40,
+            })),
+          },
+          urchin_trapped: {
+            sheet: "actors",
+            frames: [0, 40, 80].map((sx) => ({
+              sx,
+              sy: 0,
+              sw: 40,
+              sh: 40,
+            })),
+          },
+        },
+      },
+      { actors: sheetSource },
+      fallback,
+    );
+
+    expect(overriddenCount).toBe(3);
+    expect(warnings.length).toBe(3);
+
+    expect(atlas).toBeInstanceOf(SheetSpriteAtlas);
+    expect(atlas.hasOverride("pip_idle")).toBe(true);
+    expect(atlas.hasOverride("bubble_clear")).toBe(false);
+    expect(atlas.getSeabedTile("act1_shallows")).toBe(sheetSource);
+    expect(atlas.getSeabedTile("act2_coral")).toBeNull();
+    expect(atlas.getFrameCount("pip_idle")).toBe(2);
+    // A sheet may hold more frames than the procedural sprite it replaces.
+    expect(atlas.getFrameCount("urchin_trapped")).toBe(3);
+    expect(fallback.getFrameCount("urchin_trapped")).toBe(2);
+    // Views without a sheet borrow the nearest procedural sprite.
+    expect(atlas.getFrame("pip_idle_up", 0)).toEqual(
+      fallback.getFrame("pip_swim_up", 0),
+    );
+
+    expect(atlas.getFrame("pip_idle", 1)).toEqual({
+      source: sheetSource,
+      sx: 40,
+      sy: 0,
+      sw: 40,
+      sh: 40,
+    });
+    expect(atlas.getFrame("bubble_clear", 0)).toEqual(
+      fallback.getFrame("bubble_clear", 0),
+    );
+    expect(atlas.getFrame("urchin_move", 2)).toEqual(
+      fallback.getFrame("urchin_move", 2),
+    );
+  });
 
   it("loads overrides via fetchFn and loadImageFn and degrades gracefully on failures", async () => {
-    const fallback = new ProceduralSpriteAtlas();
+    const fallback = makeStubAtlas();
     const sheetA = makeFakeSheet("A");
     const warnings: string[] = [];
 
@@ -169,7 +197,7 @@ describe("SheetSpriteAtlas and loadSheetSpriteAtlas", () => {
   });
 
   it("starts without sheets whose request never finishes", async () => {
-    const fallback = new ProceduralSpriteAtlas();
+    const fallback = makeStubAtlas();
     const stalled = new Promise<never>(() => undefined);
     const noManifest = await loadSheetSpriteAtlas({
       fallback,
@@ -206,7 +234,7 @@ describe("SheetSpriteAtlas and loadSheetSpriteAtlas", () => {
   });
 
   it("falls back cleanly on 404 manifest, fetch error, or missing global fetch", async () => {
-    const fallback = new ProceduralSpriteAtlas();
+    const fallback = makeStubAtlas();
 
     const notFound = await loadSheetSpriteAtlas({
       fallback,
