@@ -26,6 +26,8 @@ export type BubbleKind =
   | "dynamite_super"
   | "jewel";
 
+export type DynamiteKind = "dynamite_std" | "dynamite_super";
+
 export type BossAmmoKind =
   "bounce1" | "bounce2" | "bounce3" | "dynamite_std" | "dynamite_super";
 
@@ -369,7 +371,7 @@ export type ClassicSimEvent =
       readonly type: "dynamiteFuseLit";
       readonly tick: number;
       readonly entityId: number;
-      readonly kind: "dynamite_std" | "dynamite_super";
+      readonly kind: DynamiteKind;
       readonly x: number;
       readonly y: number;
       readonly fuseTicks: number;
@@ -378,7 +380,7 @@ export type ClassicSimEvent =
       readonly type: "dynamiteDetonated";
       readonly tick: number;
       readonly entityId: number;
-      readonly kind: "dynamite_std" | "dynamite_super";
+      readonly kind: DynamiteKind;
       readonly x: number;
       readonly y: number;
       readonly blastTiles: readonly GridCoord[];

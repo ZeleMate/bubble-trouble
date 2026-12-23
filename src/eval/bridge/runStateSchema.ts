@@ -2,13 +2,25 @@ import { z } from "zod";
 import {
   ARENA_HEIGHT,
   ARENA_WIDTH,
+  BonusMultiplierSchema,
   BossAmmoKindSchema,
+  BossPhaseSchema,
+  BossSlamLaneIdSchema,
+  BubbleKindSchema,
+  CardinalDirSchema,
+  ClassicActSchema,
+  DrifterKindSchema,
+  DynamiteKindSchema,
   EnemyArchetypeSchema,
+  EnemyLifecycleSchema,
+  EnemyTelegraphKindSchema,
   GridCoordSchema,
   LevelThemeSchema,
   MusicTrackIdSchema,
+  PearlLetterSchema,
   RULES_SHAPE,
   RulesOverridesSchema,
+  RunPhaseSchema,
   parseLevelDefinition,
   withoutUndefined,
   type LevelDefinition,
@@ -19,49 +31,6 @@ import {
 const NonNegIntSchema = z.number().int().nonnegative();
 const PosIntSchema = z.number().int().positive();
 const FiniteNumSchema = z.number();
-
-const CardinalDirSchema = z.enum(["up", "down", "left", "right"]);
-const RunPhaseSchema = z.enum([
-  "ready",
-  "playing",
-  "player_dying",
-  "level_clear",
-  "run_won",
-  "game_over",
-]);
-const BonusMultiplierSchema = z.union([
-  z.literal(1),
-  z.literal(2),
-  z.literal(3),
-  z.literal(4),
-  z.literal(5),
-]);
-const ClassicActSchema = z.union([
-  z.literal(1),
-  z.literal(2),
-  z.literal(3),
-  z.literal(4),
-]);
-const BossPhaseSchema = z.union([z.literal(1), z.literal(2), z.literal(3)]);
-const PearlLetterSchema = z.enum(["P", "E", "A", "R", "L"]);
-const BubbleKindSchema = z.enum([
-  "clear",
-  "bounce1",
-  "bounce2",
-  "bounce3",
-  "dynamite_std",
-  "dynamite_super",
-  "jewel",
-]);
-const EnemyLifecycleSchema = z.enum([
-  "incubating",
-  "active",
-  "trapped",
-  "eliminated",
-]);
-const EnemyTelegraphKindSchema = z.enum(["push", "spit"]);
-const DrifterKindSchema = z.enum(["pearl", "freeze", "invis"]);
-const BossSlamLaneIdSchema = z.enum(["N", "S", "W", "E"]);
 
 const LevelIdSchema = z.string().min(1).max(128);
 const PositionShape = { x: FiniteNumSchema, y: FiniteNumSchema };
@@ -305,13 +274,13 @@ export const SimEventSchema = z.discriminatedUnion("type", [
   }),
   event("dynamiteFuseLit", {
     entityId: NonNegIntSchema,
-    kind: z.enum(["dynamite_std", "dynamite_super"]),
+    kind: DynamiteKindSchema,
     ...PositionShape,
     fuseTicks: NonNegIntSchema,
   }),
   event("dynamiteDetonated", {
     entityId: NonNegIntSchema,
-    kind: z.enum(["dynamite_std", "dynamite_super"]),
+    kind: DynamiteKindSchema,
     ...PositionShape,
     blastTiles: z.array(GridCoordSchema).max(ARENA_WIDTH * ARENA_HEIGHT),
   }),
