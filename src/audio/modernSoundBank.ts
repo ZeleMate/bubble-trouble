@@ -1,14 +1,16 @@
 import type { MusicTrackId } from "../sim/index.js";
 import type { PlannedSfxCue, StingerId } from "./cues.js";
+import { planDiveRecipe } from "./diveSound.js";
 import {
   planModernCueRecipe,
   planModernMusicStep,
   planModernStingerNotes,
+  type ModernCuePlan,
 } from "./modernAudioPlanner.js";
 import { getMotifForTrack } from "./motifs.js";
 import type { PlannedMusicState } from "./musicPlanner.js";
 import type { SoundBank } from "./soundBank.js";
-import { Synth, VoiceGroup, type VoiceOutput } from "./synth.js";
+import { Synth, VoiceGroup, type Voice, type VoiceOutput } from "./synth.js";
 import { UnderwaterReverb, createReverbImpulse } from "./underwaterReverb.js";
 
 const NOISE_SEED = 0x517cc1b7;
@@ -28,6 +30,7 @@ export class ModernSoundBank implements SoundBank {
   private readonly sfxReverb: UnderwaterReverb | null;
   private readonly musicReverb: UnderwaterReverb | null;
   private readonly stinger = new VoiceGroup();
+  private readonly dive = new VoiceGroup();
   private disposed = false;
 
   constructor(context: AudioContext, sfxBus: AudioNode, musicBus: AudioNode) {
@@ -61,13 +64,31 @@ export class ModernSoundBank implements SoundBank {
     if (this.disposed) {
       return;
     }
-    const { pan, reverbSend, tones, noises } = planModernCueRecipe(cue);
+    this.playRecipe(planModernCueRecipe(cue), startTime);
+  }
+
+  playDive(swellSec: number, startTime: number): void {
+    if (!this.disposed) {
+      this.dive.replace(() =>
+        this.playRecipe(planDiveRecipe(swellSec), startTime),
+      );
+    }
+  }
+
+  stopDive(): void {
+    this.dive.stop();
+  }
+
+  private playRecipe(
+    { pan, reverbSend, tones, noises }: ModernCuePlan,
+    startTime: number,
+  ): readonly Voice[] {
     const outputAt = (panOffset = 0): VoiceOutput =>
       this.route(this.sfxBus, this.sfxReverb, pan + panOffset, reverbSend);
 
-    for (const tone of tones) {
+    const toneVoices = tones.map((tone) => {
       const { filterType, filterHz } = tone;
-      this.synth.playTone({
+      return this.synth.playTone({
         ...tone,
         startTime: startTime + tone.delaySec,
         attackSec: Math.min(0.012, tone.durationSec * 0.25),
@@ -76,14 +97,15 @@ export class ModernSoundBank implements SoundBank {
           ? { filter: { type: filterType, hz: filterHz } }
           : {}),
       });
-    }
-    for (const noise of noises) {
+    });
+    const noiseVoices = noises.map((noise) =>
       this.synth.playNoise({
         ...noise,
         startTime: startTime + noise.delaySec,
         output: outputAt(),
-      });
-    }
+      }),
+    );
+    return [...toneVoices, ...noiseVoices];
   }
 
   playStinger(stinger: StingerId, startTime: number): void {
@@ -154,6 +176,7 @@ export class ModernSoundBank implements SoundBank {
     }
     this.disposed = true;
     this.stinger.stop();
+    this.dive.stop();
     this.sfxReverb?.dispose();
     this.musicReverb?.dispose();
   }

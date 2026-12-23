@@ -9,13 +9,12 @@ import { describe, expect, it } from "vitest";
 import { createDiveCurtainPass } from "../../src/render/modern/diveCurtain.js";
 import {
   advanceDive,
-  DIVE_CLOSE_SEC,
   type DiveState,
   isDiveInto,
   NO_DIVE,
 } from "../../src/render/modern/divePlanner.js";
 import { getModernThemePalette } from "../../src/render/modern/palette3d.js";
-import type { RenderFrame } from "../../src/render/renderer.js";
+import { DIVE_CLOSE_SEC, type RenderFrame } from "../../src/render/renderer.js";
 import {
   CLASSIC_CAMPAIGN_LEVELS,
   createInitialRunState,

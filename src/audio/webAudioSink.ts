@@ -155,6 +155,7 @@ export class WebAudioSink implements AudioSink {
       const { profile } = this.settings;
       if (profile !== lastProfile) {
         mixer.bank.stopStinger();
+        mixer.bank.stopDive();
         mixer.selectMusic(this.music.track, profile, this.music.active);
       }
       mixer.applySettings(this.settings);
@@ -188,13 +189,14 @@ export class WebAudioSink implements AudioSink {
 
     // The context is still locked before the first gesture, and resumes asynchronously
     // after a pause. Keep the last phase the player could hear, so the stinger of the
-    // current phase plays as soon as audio runs. Muting drops it on purpose.
+    // current phase plays as soon as audio runs. So does a dive. Muting drops it on purpose.
     const isMissed =
       !this.settings.muted && (context.paused || !this.isAudible());
     this.plannerState = isMissed
       ? {
           ...plan.nextState,
           lastPhase: before.lastPhase,
+          dive: before.dive,
           ...(plan.stinger === null
             ? {}
             : { stingerUntilMs: before.stingerUntilMs }),
@@ -236,11 +238,14 @@ export class WebAudioSink implements AudioSink {
     context: AudioSyncState,
     plan: AudioStepPlan,
   ): void {
-    const { music, ducking, stinger, cues } = plan;
+    const { music, ducking, stinger, dive, cues } = plan;
     const isNewLevel =
       context.phase === "ready" && this.plannerState.lastPhase !== "ready";
     if (isNewLevel || (music.active && !this.music.active)) {
       mixer.bank.stopStinger();
+    }
+    if (dive?.type === "stop") {
+      mixer.bank.stopDive();
     }
     mixer.selectMusic(
       music.track,
@@ -258,6 +263,9 @@ export class WebAudioSink implements AudioSink {
     if (stinger !== null) {
       mixer.bank.playStinger(stinger, now + 0.01);
       mixer.restartMusic(0.05);
+    }
+    if (dive?.type === "start") {
+      mixer.bank.playDive(dive.swellSec, now + 0.005);
     }
     for (const cue of cues) {
       mixer.bank.playCue(cue, now + 0.005);

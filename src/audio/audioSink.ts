@@ -37,6 +37,8 @@ export interface AudioSyncState {
   readonly agentWaiting?: boolean;
   readonly listener?: AudioListenerPose;
   readonly callouts?: readonly AudioCallout[];
+  /** While the camera dives to the next Level: seconds until bubbles fill the picture. */
+  readonly diveInSec?: number;
 }
 
 /** User-configurable audio output settings shared across AudioSink adapters. */
@@ -104,6 +106,7 @@ export interface DeriveAudioSyncOptions {
   readonly frozenEnemyIds?: ReadonlySet<number>;
   readonly listener?: AudioListenerPose;
   readonly callouts?: readonly AudioCallout[];
+  readonly diveInSec?: number;
 }
 
 const LOW_TIME_THRESHOLD_SECONDS = 15;
@@ -162,5 +165,8 @@ export function deriveAudioSyncState(
       : {}),
     ...(options?.listener !== undefined ? { listener: options.listener } : {}),
     ...(options?.callouts !== undefined ? { callouts: options.callouts } : {}),
+    ...(options?.diveInSec !== undefined
+      ? { diveInSec: options.diveInSec }
+      : {}),
   };
 }

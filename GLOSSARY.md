@@ -78,6 +78,10 @@ _Avoid_: Level select, world map
 A **Run** through three new **Levels** that change every day and are the same for everyone. Its best score counts for that day only.
 _Avoid_: Daily challenge, seed of the day
 
+**Trick Shot**:
+A small puzzle in which all **Enemies** hold still and a fixed number of pushes has to clear the **Level**. A miss starts it again. It gives no **Medals** and no high score.
+_Avoid_: Trial, puzzle Level, challenge
+
 **Ghost**:
 A see-through **Pip** that swims the fastest clear of a **Level** again, to race against: the player's own, or the **Agent**'s in green. It touches nothing, and a **Replay** never leaves one.
 _Avoid_: Shadow, Replay

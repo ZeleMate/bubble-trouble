@@ -1,11 +1,9 @@
 import { Color } from "three";
 import { SIM_TICK_RATE_HZ, type LevelTheme } from "../../sim/index.js";
-import type { RenderFrame } from "../renderer.js";
+import { DIVE_CLOSE_SEC, type RenderFrame } from "../renderer.js";
 import { clamp01, smoothstep } from "../scalar.js";
 import { getModernThemePalette } from "./palette3d.js";
 
-/** How long the bubbles take to fill the picture before the next Level. */
-export const DIVE_CLOSE_SEC = 0.45;
 /** The next Level waits behind them this long, since its first pictures take longer to draw. */
 const DIVE_HOLD_SEC = 0.1;
 /** How long they take to stream away again. */

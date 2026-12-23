@@ -9,6 +9,7 @@ const PLAYING: HotkeyContext = {
   titleScreenVisible: false,
   shotSkippable: false,
   cameraOrbits: false,
+  canRetry: false,
 };
 
 describe("hostCommandForKey", () => {
@@ -46,6 +47,16 @@ describe("hostCommandForKey", () => {
     );
     expect(
       hostCommandForKey({ code: "Space", key: " ", target: button }, shot),
+    ).toBeNull();
+  });
+
+  it("starts a Trick Shot again, but never throws a Run away", () => {
+    const event = { code: "KeyR", key: "r" };
+    const trick = { ...PLAYING, canRetry: true };
+    expect(hostCommandForKey(event, trick)).toBe("retry");
+    expect(hostCommandForKey(event, PLAYING)).toBeNull();
+    expect(
+      hostCommandForKey(event, { ...trick, titleScreenVisible: true }),
     ).toBeNull();
   });
 

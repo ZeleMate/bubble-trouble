@@ -43,6 +43,8 @@ export class HudView {
   readonly levelName: HTMLElement;
   readonly timePanel: HTMLElement;
   readonly bossPanel: HTMLElement;
+  /** The pushes that are left in a Trick Shot. */
+  readonly pushPanel: HTMLElement;
   readonly banner: HTMLElement;
   readonly modeSelect: HTMLSelectElement;
   readonly pauseButton: HTMLButtonElement;
@@ -57,6 +59,7 @@ export class HudView {
   private readonly bannerTitle: HTMLElement;
   private readonly bannerSubtitle: HTMLElement;
   private readonly bannerMedals: HTMLElement;
+  private readonly pushPips: HTMLElement;
   private readonly medalChips: readonly MedalChip[];
   private readonly bannerAction: HTMLButtonElement;
   private readonly bannerLevels: HTMLButtonElement;
@@ -108,6 +111,15 @@ export class HudView {
     );
     this.bossPanel = this.buildBossPanel();
 
+    this.pushPips = kit.el("span", "push-pips");
+    this.pushPanel = kit.tagged("div", "hud-pushes", "push-panel");
+    this.pushPanel.setAttribute("role", "img");
+    this.pushPanel.hidden = true;
+    this.pushPanel.append(
+      kit.el("span", "push-label", "PUSHES"),
+      this.pushPips,
+    );
+
     this.bannerTitle = kit.el("div", `${p}-banner-title`);
     this.bannerSubtitle = kit.el("div", `${p}-banner-subtitle`);
     this.bannerMedals = kit.tagged("div", "banner-medals", "medal-row");
@@ -157,10 +169,13 @@ export class HudView {
         { value: "classic", label: "Classic" },
         { value: "showcase", label: "Showcase" },
         { value: "daily", label: "Daily" },
+        { value: "tricks", label: "Tricks" },
       ],
       (mode) => {
         if (mode === "daily") {
           callbacks.onStartDaily?.();
+        } else if (mode === "tricks") {
+          callbacks.onStartTrickShots?.();
         } else {
           callbacks.onSelectMode?.(
             mode === "showcase" ? "showcase" : "classic",
@@ -200,7 +215,7 @@ export class HudView {
 
   update(snapshot: HudSnapshot): void {
     const p = this.kit.prefix;
-    setValue(this.modeSelect, snapshot.isDaily ? "daily" : snapshot.mode);
+    setValue(this.modeSelect, snapshot.course);
     setText(this.score, snapshot.scoreText);
     setText(this.highScore, snapshot.highScoreText);
     setText(this.lives, snapshot.livesText);
@@ -220,16 +235,38 @@ export class HudView {
         .get(letter)
         ?.classList.toggle(`${p}-pearl-chip--collected`, collected);
     }
+    setHidden(this.timePanel, !snapshot.hasClock);
     setText(this.time, snapshot.timeText);
     setBarPercent(this.timeFill, snapshot.timePercent);
     this.timePanel.classList.toggle(`${p}-hud-panel--urgent`, snapshot.lowTime);
     this.updateBoss(snapshot.boss);
+    this.updatePushes(snapshot.pushes);
 
     setText(this.pauseButton, snapshot.paused ? "Resume" : "Pause");
     setFlag(this.pauseButton, "aria-pressed", snapshot.paused);
     setText(this.muteButton, snapshot.muted ? "Unmute" : "Mute");
     setFlag(this.muteButton, "aria-pressed", snapshot.muted);
     this.updateBanner(snapshot.banner);
+  }
+
+  private updatePushes(pushes: HudSnapshot["pushes"]): void {
+    setHidden(this.pushPanel, pushes === null);
+    if (pushes === null) {
+      return;
+    }
+    const { pushes: total, pushesLeft } = pushes;
+    setAttr(
+      this.pushPanel,
+      "aria-label",
+      `${String(pushesLeft)} of ${String(total)} pushes left`,
+    );
+    while (this.pushPips.childElementCount < total) {
+      this.pushPips.append(this.kit.el("span", "push-pip"));
+    }
+    for (const [i, pip] of [...this.pushPips.children].entries()) {
+      pip.classList.toggle("push-pip--left", i < pushesLeft);
+      pip.classList.toggle("push-pip--unused", i >= total);
+    }
   }
 
   private updateBoss(boss: HudSnapshot["boss"]): void {

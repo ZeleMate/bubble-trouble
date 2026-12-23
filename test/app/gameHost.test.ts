@@ -7,6 +7,7 @@ import type { HostWindowTarget } from "../../src/app/host/browserEnvironment.js"
 import { FIXED_TICK_MS } from "../../src/app/host/tickClock.js";
 import type { StorageLike } from "../../src/app/hudState.js";
 import { MEDALS_STORAGE_KEY } from "../../src/app/medals.js";
+import { TrickShots } from "../../src/app/trickShots.js";
 import {
   DEFAULT_AUDIO_SETTINGS,
   INITIAL_AUDIO_PLANNER_STATE,
@@ -26,19 +27,26 @@ import {
   type KeyInputEvent,
   type ReplayArtifact,
 } from "../../src/controllers/index.js";
-import type { RenderFrame, Renderer } from "../../src/render/index.js";
+import {
+  DIVE_CLOSE_SEC,
+  type RenderFrame,
+  type Renderer,
+} from "../../src/render/index.js";
 import {
   ACT1_CLASSIC_LEVELS,
   CLASSIC_01,
   CLASSIC_CAMPAIGN_LEVELS,
   SHOWCASE_LEVELS,
   createInitialRunState,
+  type CardinalDir,
   type ClassicLevelDefinition,
   type PollIntentResult,
   type RunState,
   type SimEvent,
 } from "../../src/sim/index.js";
 import { arenaGrid, wallRowWithGap } from "../support/arena.js";
+import { SOLUTIONS, TrickPlayer } from "../support/trickPlayer.js";
+import { pathTo, type Shot } from "../support/trickSolver.js";
 
 function mustEl(root: ParentNode, selector: string): HTMLElement {
   const el = root.querySelector(selector);
@@ -2748,6 +2756,168 @@ describe("createGameHost", () => {
       t.host.dispose();
     });
 
+    it("plays Trick Shots until they are solved", async () => {
+      const store = new Map<string, string>();
+      const t = await setUp("retro", LEVELS, {
+        getItem: (key) => store.get(key) ?? null,
+        setItem: (key, value) => {
+          store.set(key, value);
+        },
+      });
+      const hold = (code: string, ticks: number): void => {
+        t.fakeWin.emitKey("keydown", { code });
+        t.step(ticks);
+        t.fakeWin.emitKey("keyup", { code });
+      };
+      const swim = (dir: CardinalDir, ticks: number): void => {
+        hold(`Arrow${dir.charAt(0).toUpperCase()}${dir.slice(1)}`, ticks);
+      };
+      const stepUntil = (isDone: () => boolean): void => {
+        for (let i = 0; i < 200 && !isDone(); i += 1) {
+          t.step();
+        }
+        expect(isDone()).toBe(true);
+      };
+      const shoot = ([x, y, dir]: Shot): void => {
+        stepUntil(() => t.host.getState().phase === "playing");
+        for (const move of pathTo(t.host.getState(), [x, y, dir]) ?? []) {
+          swim(move, 12);
+        }
+        swim(dir, 2);
+        hold("Space", 2);
+      };
+      const pushes = (): string | null =>
+        mustEl(t.container, '[data-testid="hud-pushes"]').getAttribute(
+          "aria-label",
+        );
+      const banner = (): string =>
+        mustEl(t.container, ".mac-banner-title").textContent;
+      const mode = mustSelect(t.container, '[data-testid="setting-mode"]');
+      mode.value = "tricks";
+      mode.dispatchEvent(new Event("change"));
+      const first = t.host.getState();
+      expect(first).toMatchObject({ levelId: "trick-01", tick: 0 });
+      expect(mode.value).toBe("tricks");
+      expect(banner()).toBe("TRICK SHOT 1 · ALL IN A ROW");
+      expect(pushes()).toBe("1 of 1 pushes left");
+
+      // A miss: it starts again by itself.
+      shoot([9, 8, "right"]);
+      expect(pushes()).toBe("0 of 1 pushes left");
+      stepUntil(() => banner() === "OUT OF PUSHES!");
+      t.step(70);
+      expect(t.host.getState()).toMatchObject({
+        levelId: "trick-01",
+        phase: "ready",
+      });
+
+      // R and New Run start it again too.
+      for (const again of [
+        () => {
+          t.fakeWin.emitKey("keydown", { code: "KeyR" });
+        },
+        () => {
+          mustButton(t.container, '[data-testid="btn-restart"]').click();
+        },
+      ]) {
+        t.step(5);
+        again();
+        expect(t.host.getState()).toEqual(first);
+      }
+
+      shoot([3, 4, "right"]);
+      stepUntil(() => banner() === "WHAT A SHOT!");
+      expect(
+        JSON.parse(store.get("tide_poppers_trick_shots_v1") ?? ""),
+      ).toEqual(["trick-01"]);
+      const recording = t.host.exportReplay().json;
+      stepUntil(() => t.host.getState().levelId === "trick-02");
+      // Now this is where a new try starts.
+      t.fakeWin.emitKey("keydown", { code: "KeyR" });
+      expect(t.host.getState()).toMatchObject({ levelId: "trick-02", tick: 0 });
+      // Trick Shots leave no other traces.
+      expect([...store.keys()]).toEqual(["tide_poppers_trick_shots_v1"]);
+
+      expect(t.host.loadReplayJson(recording).ok).toBe(true);
+      expect(t.host.getState().levelId).toBe("trick-01");
+      t.host.stopReplay();
+      expect(t.host.getState().levelId).toBe("trick-01");
+
+      // The Level Board opens any of them.
+      mustButton(t.container, '[data-testid="trick-tile-10"]').click();
+      expect(t.host.getState().levelId).toBe("trick-10");
+      t.host.setMode("classic");
+      expect(t.host.getState().levelId).toBe(LEVELS[0]?.id);
+      expect(mustEl(t.container, '[data-testid="hud-pushes"]').hidden).toBe(
+        true,
+      );
+      t.host.dispose();
+    });
+
+    it("gives a fresh Trick Shot to whoever takes over from the Agent", async () => {
+      const t = await setUp("retro");
+      mustButton(t.container, '[data-testid="trick-tile-3"]').click();
+      const fresh = t.host.getState();
+      const pushes = mustEl(t.container, '[data-testid="hud-pushes"]');
+      mustButton(t.container, '[data-testid="agent-start"]').click();
+      for (let i = 0; i < 200; i += 1) {
+        t.step();
+        await Promise.resolve();
+      }
+      expect(t.host.getState().tick).toBeGreaterThan(0);
+      expect(t.host.getState().levelId).toBe("trick-03");
+      expect(pushes.hidden).toBe(true);
+      mustButton(t.container, '[data-testid="agent-takeover"]').click();
+      expect(t.host.getControlMode()).toBe("human");
+      expect(t.host.getState()).toEqual(fresh);
+      expect(pushes.getAttribute("aria-label")).toBe("2 of 2 pushes left");
+      t.host.dispose();
+    });
+
+    it("goes on with the first unsolved Trick Shot after the last one", async () => {
+      const player = new TrickPlayer(new TrickShots(null), 9);
+      for (const shot of SOLUTIONS[9] ?? []) {
+        player.shoot(shot);
+      }
+      player.popTrapped();
+      expect(player.state.phase).toBe("level_clear");
+
+      const t = await setUp("retro", LEVELS, {
+        getItem: (key) =>
+          key === "tide_poppers_trick_shots_v1" ? '["trick-01"]' : null,
+        setItem: () => undefined,
+      });
+      mustButton(t.container, '[data-testid="trick-tile-10"]').click();
+      let held: string | null = null;
+      for (const { move, push } of player.intents) {
+        const code =
+          move === null
+            ? null
+            : `Arrow${move.charAt(0).toUpperCase()}${move.slice(1)}`;
+        if (held !== null && held !== code) {
+          t.fakeWin.emitKey("keyup", { code: held });
+        }
+        if (code !== null && held !== code) {
+          t.fakeWin.emitKey("keydown", { code });
+        }
+        held = code;
+        t.fakeWin.emitKey(push ? "keydown" : "keyup", { code: "Space" });
+        // A hit-stop holds the simulation for some Frames.
+        const { tick } = t.host.getState();
+        for (let i = 0; i < 30 && t.host.getState().tick === tick; i += 1) {
+          t.step();
+        }
+      }
+      expect(t.host.getState().phase).toBe("level_clear");
+      t.step(130);
+      expect(mustEl(t.container, ".mac-banner-title").textContent).toBe(
+        "LAST TRICK SHOT DONE!",
+      );
+      mustButton(t.container, '[data-testid="banner-action"]').click();
+      expect(t.host.getState()).toMatchObject({ levelId: "trick-02", tick: 0 });
+      t.host.dispose();
+    });
+
     it("plays the reef of the day, the same one each time", async () => {
       const store = new Map<string, string>();
       let day = 23;
@@ -2980,6 +3150,41 @@ describe("createGameHost", () => {
       t.host.dispose();
     });
 
+    it("tells the sound about the dive, also when the shot is skipped", async () => {
+      for (const skip of ["never", "early", "during the dive"] as const) {
+        const t = await setUp();
+        const dives = (): number[] =>
+          t.audioSync.mock.calls.flatMap(([{ diveInSec }]) =>
+            diveInSec === undefined ? [] : [diveInSec],
+          );
+        t.audioSync.mockClear();
+        t.playToShot();
+        t.step(5);
+        expect(dives()).toEqual([]);
+        while (skip === "during the dive" && dives().length < 2) {
+          t.step();
+        }
+        if (skip !== "never") {
+          t.fakeWin.emitKey("keydown", { code: "Space" });
+        }
+        while (t.host.getState().levelId === "classic-01") {
+          t.step();
+        }
+        t.step(5);
+        const [first = NaN] = dives();
+        if (skip === "early") {
+          expect(first).toBeLessThan(0.05);
+        } else {
+          expect(first).toBeGreaterThan(0.4);
+          expect(first).toBeLessThan(DIVE_CLOSE_SEC);
+        }
+        expect(dives().at(-1)).toBe(0);
+        // It is over once the next Level is there.
+        expect(t.audioSync.mock.lastCall?.[0].diveInSec).toBeUndefined();
+        t.host.dispose();
+      }
+    });
+
     it("announces nothing after the last Level", async () => {
       const t = await setUp("modern", LEVELS.slice(0, 1));
       t.push();
@@ -3030,6 +3235,7 @@ describe("createGameHost", () => {
     it("never plays in Retro, under reduced motion or in a fast Replay", async () => {
       for (const variant of ["retro", "reduced", "fast"] as const) {
         const t = await setUp(variant === "retro" ? "retro" : "modern");
+        t.audioSync.mockClear();
         if (variant === "reduced") {
           const motion = mustSelect(
             t.container,
@@ -3050,6 +3256,12 @@ describe("createGameHost", () => {
         expect(t.fake.frames.some((f) => f.actionShot !== undefined)).toBe(
           false,
         );
+        // Nor is there a dive to hear.
+        expect(
+          t.audioSync.mock.calls.every(
+            ([{ diveInSec }]) => diveInSec === undefined,
+          ),
+        ).toBe(true);
         t.host.dispose();
       }
     });
