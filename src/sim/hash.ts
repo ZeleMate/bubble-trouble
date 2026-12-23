@@ -63,8 +63,8 @@ class Fnv1a64Hasher {
       this.writeByte(value ? 1 : 0);
     } else if (typeof value === "number") {
       this.writeByte(TAG_NUMBER);
-      // Adding 0 turns -0 into +0.
-      this.float.setFloat64(0, value + 0);
+      // One zero and one NaN: adding 0 turns -0 into +0.
+      this.float.setFloat64(0, Number.isNaN(value) ? Number.NaN : value + 0);
       this.writeUint32(this.float.getUint32(0));
       this.writeUint32(this.float.getUint32(4));
     } else {
@@ -311,9 +311,9 @@ function hashArena(hasher: Fnv1a64Hasher, arena: ArenaState): void {
 }
 
 /**
- * Hash everything in a RunState that decides how the Run goes on. Synchronous and the same on
- * every platform. Replays store these hashes: any change in what is written, or in which
- * order, breaks all of them.
+ * Hash a RunState, the same way on every platform. Levels count by id only, so a change to a
+ * shipped Level needs new Replays. Replays store these hashes: any change in what is written,
+ * or in which order, breaks all of them.
  */
 export function hashRunState(state: Readonly<RunState>): string {
   const hasher = new Fnv1a64Hasher();

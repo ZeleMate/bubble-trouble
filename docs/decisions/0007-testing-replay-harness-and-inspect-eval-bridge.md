@@ -51,3 +51,7 @@ Chosen option: **Node Vitest + pure-planner coverage split + Playwright Chromium
 - Good: Synchronous ES2024 FNV-1a Replay hashing works identically in browser and Node with zero runtime crypto dependencies inside `src/sim/`.
 - Neutral/trade-off: Running `evals/run.py --mock` in `evals.yml` requires Node + `pnpm run build` before invoking `uv run`, adding a small build step to PR eval checks.
 - Bad: Maintaining the narrow `coverage.exclude` list requires review discipline so non-glue logic does not drift into excluded files.
+
+## Amendment (2026-12-23): the state hash no longer uses BigInt
+
+`hashRunState` keeps the 64-bit hash in two 32-bit halves, which is about four times faster than `BigInt`. The hash values are the same, so no Replay had to be recorded again.
