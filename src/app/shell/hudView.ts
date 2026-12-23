@@ -156,7 +156,7 @@ export class HudView {
       [
         { value: "classic", label: "Classic" },
         { value: "showcase", label: "Showcase" },
-        { value: "daily", label: "Daily Reef" },
+        { value: "daily", label: "Daily" },
       ],
       (mode) => {
         if (mode === "daily") {
