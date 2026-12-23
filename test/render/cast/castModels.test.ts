@@ -1,5 +1,7 @@
 import {
   Box3,
+  BoxGeometry,
+  BufferGeometry,
   Mesh,
   MeshStandardMaterial,
   Vector3,
@@ -8,6 +10,12 @@ import {
   type Object3D,
 } from "three";
 import { describe, expect, it, vi } from "vitest";
+import {
+  computeVertexNormalsFast,
+  createSoftBody,
+  createTentacle,
+  createWeldedSphere,
+} from "../../../src/render/cast/castParts.js";
 import {
   BUBBLE_SHELL_RADIUS,
   createAmmoSpawnerModel,
@@ -374,5 +382,98 @@ describe("cast shading helpers", () => {
       gloss: 1,
     });
     expect(glint.type).toBe("MeshBasicMaterial");
+  });
+
+  it("matches Three.js computeVertexNormals on indexed meshes and falls back on non-indexed ones", () => {
+    const sphere = createWeldedSphere(16, 12);
+    const refSphere = sphere.clone();
+    refSphere.computeVertexNormals();
+    computeVertexNormalsFast(sphere);
+
+    const fastNorm = sphere.getAttribute("normal") as BufferAttribute;
+    const refNorm = refSphere.getAttribute("normal") as BufferAttribute;
+    expect(fastNorm.count).toBe(refNorm.count);
+    for (let i = 0; i < fastNorm.array.length; i += 1) {
+      expect(fastNorm.array[i]).toBeCloseTo(refNorm.array[i] ?? 0, 5);
+    }
+
+    const tentacle = createTentacle(
+      {
+        rootRadius: 0.2,
+        tipRadius: 0.05,
+        rootColor: "#ff0000",
+        tipColor: "#00ff00",
+        segments: 8,
+        sides: 6,
+      },
+      createPhongCastMaterial,
+    );
+    tentacle.bend((t, out) => {
+      out.set(t, Math.sin(t * Math.PI) * 0.4, Math.cos(t * Math.PI) * 0.2);
+    });
+    const refTentacle = tentacle.mesh.geometry.clone();
+    refTentacle.computeVertexNormals();
+    const tFast = tentacle.mesh.geometry.getAttribute(
+      "normal",
+    ) as BufferAttribute;
+    const tRef = refTentacle.getAttribute("normal") as BufferAttribute;
+    for (let i = 0; i < tFast.array.length; i += 1) {
+      expect(tFast.array[i]).toBeCloseTo(tRef.array[i] ?? 0, 5);
+    }
+
+    const nonIndexed = new BoxGeometry(1, 1, 1).toNonIndexed();
+    nonIndexed.deleteAttribute("normal");
+    computeVertexNormalsFast(nonIndexed);
+    expect(nonIndexed.getAttribute("normal")).toBeDefined();
+
+    sphere.dispose();
+    refSphere.dispose();
+    tentacle.mesh.geometry.dispose();
+    refTentacle.dispose();
+    nonIndexed.dispose();
+  });
+
+  it("updates soft-body boundingSphere in place across large deformations", () => {
+    const body = createSoftBody(16, 12);
+    body.reshape((x, y, z, out) => {
+      out.set(x, y, z);
+    });
+    const firstSphere = body.geometry.boundingSphere;
+    expect(firstSphere).not.toBeNull();
+    expect(firstSphere?.center.x).toBeCloseTo(0, 5);
+    expect(firstSphere?.center.y).toBeCloseTo(0, 5);
+    expect(firstSphere?.center.z).toBeCloseTo(0, 5);
+    expect(firstSphere?.radius).toBeCloseTo(1, 5);
+
+    body.reshape((x, y, z, out) => {
+      out.set(x * 3 + 5, y * 2 - 2, z * 4 + 4);
+    });
+    const updatedSphere = body.geometry.boundingSphere;
+    expect(updatedSphere).toBe(firstSphere);
+
+    const refGeo = new BufferGeometry();
+    refGeo.setAttribute("position", body.geometry.getAttribute("position"));
+    refGeo.computeBoundingSphere();
+    const refSphere = refGeo.boundingSphere;
+    expect(refSphere).not.toBeNull();
+    expect(updatedSphere?.center.x).toBeCloseTo(
+      refSphere?.center.x ?? Number.NaN,
+      5,
+    );
+    expect(updatedSphere?.center.y).toBeCloseTo(
+      refSphere?.center.y ?? Number.NaN,
+      5,
+    );
+    expect(updatedSphere?.center.z).toBeCloseTo(
+      refSphere?.center.z ?? Number.NaN,
+      5,
+    );
+    expect(updatedSphere?.radius).toBeCloseTo(
+      refSphere?.radius ?? Number.NaN,
+      5,
+    );
+
+    body.geometry.dispose();
+    refGeo.dispose();
   });
 });

@@ -15,6 +15,7 @@ import {
   type CastModel,
 } from "./castModel.js";
 import {
+  computeVertexNormalsFast,
   createEyeRig,
   createFinGeometry,
   createWeldedSphere,
@@ -193,10 +194,12 @@ export function createPipModel(
         lastHullPhase = pose.phase;
         lastHullAmp = amplitude;
         lastHullPuff = puff;
+        const posArr = position.array as Float32Array;
         for (let i = 0; i < position.count; i += 1) {
-          const x = unit[i * 3] ?? 0;
-          const y = unit[i * 3 + 1] ?? 0;
-          const z = unit[i * 3 + 2] ?? 0;
+          const i3 = i * 3;
+          const x = unit[i3] ?? 0;
+          const y = unit[i3 + 1] ?? 0;
+          const z = unit[i3 + 2] ?? 0;
           const cheek =
             puff *
             0.24 *
@@ -206,15 +209,12 @@ export function createPipModel(
             );
           const radius = 1 + cheek + puff * 0.06;
           const taper = radius * (1 - 0.36 * smoothstep(0, -1, x));
-          position.setXYZ(
-            i,
-            x * 1.06 * radius,
-            y * 0.96 * taper,
-            z * 0.98 * taper + bend(x),
-          );
+          posArr[i3] = x * 1.06 * radius;
+          posArr[i3 + 1] = y * 0.96 * taper;
+          posArr[i3 + 2] = z * 0.98 * taper + bend(x);
         }
         position.needsUpdate = true;
-        hull.computeVertexNormals();
+        computeVertexNormalsFast(hull);
       }
 
       rightEye.set(pose, 1);

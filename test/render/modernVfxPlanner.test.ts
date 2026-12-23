@@ -3172,4 +3172,249 @@ describe("Modern 3D VFX planner and ModernRenderer", () => {
       win.close();
     }
   });
+
+  it("keeps in-budget dynamic lights visible, stabilizes Pip transparency, keeps clear bubbles instanced, reuses parked entries, and warms up pipelines", async () => {
+    const win = new Window();
+    const doc = win.document as unknown as Document;
+    const container = doc.createElement("div");
+    const captured: { scene: Scene | null } = { scene: null };
+    const { backend, calls } = createFakeBackend(doc, false);
+    const warmUp = vi.fn();
+    backend.warmUp = warmUp;
+
+    const baseReg = new GlbModelRegistry();
+    const createInstanceSpy = vi.spyOn(baseReg, "createInstance");
+
+    const base = createInitialRunState(SHOWCASE_LEVELS, {
+      mode: "showcase",
+      seed: 1,
+      startLevelIndex: 1,
+    });
+    const makeDrifter = (entityId: number, x: number) => ({
+      entityId,
+      kind: "freeze" as const,
+      x,
+      y: 2,
+      spawnTick: 0,
+    });
+
+    vi.stubGlobal("document", doc);
+    try {
+      const renderer = new ModernRenderer({
+        loadManifestOnMount: false,
+        modelRegistry: baseReg,
+        options: { ...DEFAULT_RENDERER_OPTIONS, quality: "high" },
+        createBackend: (_el, scene) => {
+          captured.scene = scene;
+          return Promise.resolve(backend);
+        },
+        createMaterials: () => createFakeMaterials().materials,
+        observeResize: () => () => undefined,
+      });
+
+      await renderer.mount(container);
+      const scene = captured.scene;
+      expect(scene).not.toBeNull();
+      if (scene === null) {
+        throw new Error("Expected mounted Three.js Scene");
+      }
+
+      // Mount-time warm-up ran once and restored dynamic VFX pools cleanly.
+      expect(warmUp).toHaveBeenCalledTimes(1);
+      expect(calls.render).toBe(0);
+      const clearInst = scene.getObjectByName(
+        "instanced_clear_bubbles",
+      ) as InstancedMesh;
+      const fireInst = scene.getObjectByName(
+        "instanced_explosions",
+      ) as InstancedMesh;
+      expect(clearInst.count).toBe(0);
+      expect(fireInst.count).toBe(0);
+      expect(scene.getObjectByName("vfx_capture_ring")?.visible).toBe(false);
+      expect(scene.getObjectByName("vfx_blast_scorch")?.visible).toBe(false);
+      expect(scene.getObjectByName("vfx_white_burst")?.visible).toBe(false);
+      expect(scene.getObjectByName("vfx_score_popup")?.visible).toBe(false);
+
+      const getDynamicLights = (): PointLight[] => {
+        const lights: PointLight[] = [];
+        for (const child of scene.children) {
+          if (child instanceof PointLight && child.name === "") {
+            lights.push(child);
+          }
+        }
+        return lights;
+      };
+
+      // Dynamic light count changes (0 -> 3 -> 1) keep all 8 High lights visible.
+      const countAt = (drifters: ReturnType<typeof makeDrifter>[]) => {
+        const state: RunState = {
+          ...base,
+          phase: "playing",
+          arena: { ...base.arena, drifters },
+        };
+        renderer.render({
+          prevState: state,
+          currState: state,
+          alpha: 0,
+          events: [],
+        });
+        const lights = getDynamicLights();
+        return {
+          visible: lights.filter((l) => l.visible).length,
+          lit: lights.filter((l) => l.intensity > 0).length,
+        };
+      };
+      expect(countAt([])).toEqual({ visible: 8, lit: 4 });
+      for (const meshName of [
+        "instanced_floor_tiles",
+        "instanced_outer_walls",
+        "instanced_inner_walls",
+        "instanced_clear_bubbles",
+        "instanced_bubble_caustic_puddles",
+        "instanced_actor_contact_shadows",
+        "instanced_manta_rays",
+        "instanced_reef_fish",
+        "instanced_plankton_motes",
+      ]) {
+        const inst = scene.getObjectByName(meshName) as InstancedMesh;
+        expect(inst.visible, meshName).toBe(true);
+        expect(inst.count, meshName).toBeGreaterThan(0);
+      }
+      expect(
+        countAt([
+          makeDrifter(701, 2),
+          makeDrifter(702, 4),
+          makeDrifter(703, 6),
+        ]),
+      ).toEqual({ visible: 8, lit: 7 });
+      expect(countAt([makeDrifter(701, 2)])).toEqual({ visible: 8, lit: 5 });
+
+      // Balanced quality keeps exactly 4 dynamic lights visible.
+      renderer.setOptions({
+        ...DEFAULT_RENDERER_OPTIONS,
+        quality: "balanced",
+      });
+      const balLights = getDynamicLights();
+      expect(balLights.filter((l) => l.visible)).toHaveLength(4);
+      expect(balLights.filter((l) => !l.visible)).toHaveLength(4);
+
+      // Pip materials stay transparent across normal, invuln blink, and invisibility.
+      const pipHull = scene.getObjectByName("pip_hull") as Mesh;
+      const pipHullMat = pipHull.material as MeshStandardMaterial;
+      const renderPip = (
+        tick: number,
+        invulnTicks: number,
+        invisTicks: number,
+      ): void => {
+        const s: RunState = {
+          ...base,
+          tick,
+          phase: "playing",
+          arena: {
+            ...base.arena,
+            pip: { ...base.arena.pip, invulnTicks, invisTicks },
+          },
+        };
+        renderer.render({ prevState: s, currState: s, alpha: 0, events: [] });
+      };
+      renderPip(10, 0, 0);
+      expect(pipHullMat.transparent).toBe(true);
+      expect(pipHullMat.opacity).toBe(1);
+      renderPip(12, 30, 0);
+      expect(pipHullMat.transparent).toBe(true);
+      expect(pipHullMat.opacity).toBe(1);
+      renderPip(16, 30, 0);
+      expect(pipHullMat.transparent).toBe(true);
+      expect(pipHullMat.opacity).toBeCloseTo(0.55, 2);
+      renderPip(18, 0, 200);
+      expect(pipHullMat.transparent).toBe(true);
+      expect(pipHullMat.opacity).toBeCloseTo(0.45, 2);
+
+      // Sliding clear bubble stays inside instanced_clear_bubbles.
+      const slidingState: RunState = {
+        ...base,
+        tick: 20,
+        phase: "playing",
+        arena: {
+          ...base.arena,
+          bubbles: {
+            resting: base.arena.bubbles.resting.map((row) =>
+              row.map(() => null),
+            ),
+            sliding: [
+              {
+                entityId: 888,
+                kind: "clear",
+                x: 3,
+                y: 3,
+                dir: "right",
+                remainingBounces: 0,
+                launchGraceTicks: 0,
+                startMultiplier: 1,
+                slideKills: 0,
+                currentDeflections: 0,
+              },
+            ],
+          },
+        },
+      };
+      renderer.render({
+        prevState: slidingState,
+        currState: slidingState,
+        alpha: 0,
+        events: [],
+      });
+      expect(clearInst.count).toBe(1);
+
+      // Despawning and respawning an ink_trap reuses the parked entry instead of calling createInstance again.
+      const trapBase: RunState = { ...base, tick: 30, phase: "playing" };
+      const withTrap = (entityId: number): RunState => ({
+        ...trapBase,
+        tick: 30 + entityId,
+        arena: {
+          ...trapBase.arena,
+          inkTraps: [
+            {
+              entityId,
+              ownerId: 1,
+              x: 4,
+              y: 4,
+              dir: "right",
+              hasBounced: false,
+            },
+          ],
+        },
+      });
+      const countTrapCreates = (): number =>
+        createInstanceSpy.mock.calls.filter(([id]) => id === "ink_trap").length;
+      const beforeTrap = countTrapCreates();
+      renderer.render({
+        prevState: withTrap(1),
+        currState: withTrap(1),
+        alpha: 0,
+        events: [],
+      });
+      renderer.render({
+        prevState: trapBase,
+        currState: trapBase,
+        alpha: 0,
+        events: [],
+      });
+      renderer.render({
+        prevState: withTrap(2),
+        currState: withTrap(2),
+        alpha: 0,
+        events: [],
+      });
+      // Already warmed once on mount, so neither spawn calls createInstance again.
+      expect(countTrapCreates()).toBe(beforeTrap);
+
+      renderer.dispose();
+      baseReg.dispose();
+    } finally {
+      createInstanceSpy.mockRestore();
+      vi.unstubAllGlobals();
+      win.close();
+    }
+  });
 });

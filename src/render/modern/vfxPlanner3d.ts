@@ -1320,12 +1320,21 @@ function collectPrevBubbles(
   return map;
 }
 
-function planArenaTilesAndWalls(state: Readonly<RunState>): {
-  readonly floorTiles: PlannedTile3d[];
-  readonly outerWalls: PlannedTile3d[];
-  readonly innerWalls: PlannedTile3d[];
+interface ArenaTilesAndWalls {
+  readonly floorTiles: readonly PlannedTile3d[];
+  readonly outerWalls: readonly PlannedTile3d[];
+  readonly innerWalls: readonly PlannedTile3d[];
   readonly calderaCenter: { readonly x: number; readonly z: number } | null;
-} {
+}
+
+const arenaTilesCache = new WeakMap<
+  readonly (readonly boolean[])[],
+  Map<string, ArenaTilesAndWalls>
+>();
+
+function computeArenaTilesAndWalls(
+  state: Readonly<RunState>,
+): ArenaTilesAndWalls {
   const floorTiles: PlannedTile3d[] = [];
   const outerWalls: PlannedTile3d[] = [];
   const innerWalls: PlannedTile3d[] = [];
@@ -1372,6 +1381,26 @@ function planArenaTilesAndWalls(state: Readonly<RunState>): {
   }
 
   return { floorTiles, outerWalls, innerWalls, calderaCenter };
+}
+
+function planArenaTilesAndWalls(state: Readonly<RunState>): ArenaTilesAndWalls {
+  const { walls, boss } = state.arena;
+  const bossKey =
+    boss === undefined
+      ? "none"
+      : `${String(boss.anchorX)},${String(boss.anchorY)},${String(boss.width)},${String(boss.height)}`;
+  let byBoss = arenaTilesCache.get(walls);
+  if (byBoss === undefined) {
+    byBoss = new Map<string, ArenaTilesAndWalls>();
+    arenaTilesCache.set(walls, byBoss);
+  }
+  const cached = byBoss.get(bossKey);
+  if (cached !== undefined) {
+    return cached;
+  }
+  const computed = computeArenaTilesAndWalls(state);
+  byBoss.set(bossKey, computed);
+  return computed;
 }
 
 function planCurrents3d(state: Readonly<RunState>): PlannedCurrent3d[] {

@@ -4,6 +4,7 @@ import {
   Float32BufferAttribute,
   Group,
   Mesh,
+  Sphere,
   SphereGeometry,
   Vector3,
   type BufferAttribute,
@@ -11,6 +12,101 @@ import {
 } from "three";
 import { mergeVertices } from "three/addons/utils/BufferGeometryUtils.js";
 import type { CastMaterialFactory, CastPose } from "./castModel.js";
+
+/**
+ * Compute smooth vertex normals in place without per-triangle Vector3 allocations.
+ * Uses the exact same `(pC - pB) × (pA - pB)` winding as Three.js's
+ * `BufferGeometry.computeVertexNormals()` and falls back for non-indexed buffers.
+ */
+export function computeVertexNormalsFast(geometry: BufferGeometry): void {
+  const index = geometry.getIndex();
+  const posAttr = geometry.getAttribute("position") as
+    BufferAttribute | undefined;
+  if (
+    index === null ||
+    posAttr === undefined ||
+    !(posAttr.array instanceof Float32Array) ||
+    !(index.array instanceof Uint16Array || index.array instanceof Uint32Array)
+  ) {
+    geometry.computeVertexNormals();
+    return;
+  }
+
+  let normalAttr = geometry.getAttribute("normal") as
+    BufferAttribute | undefined;
+  if (
+    normalAttr?.count !== posAttr.count ||
+    !(normalAttr.array instanceof Float32Array)
+  ) {
+    normalAttr = new Float32BufferAttribute(
+      new Float32Array(posAttr.count * 3),
+      3,
+    );
+    geometry.setAttribute("normal", normalAttr);
+  }
+
+  const pos = posAttr.array;
+  const idx = index.array;
+  const norm = normalAttr.array;
+  norm.fill(0);
+
+  for (let i = 0, il = idx.length; i < il; i += 3) {
+    const a = idx[i] ?? 0;
+    const b = idx[i + 1] ?? 0;
+    const c = idx[i + 2] ?? 0;
+    const a3 = a * 3;
+    const b3 = b * 3;
+    const c3 = c * 3;
+
+    const pAx = pos[a3] ?? 0;
+    const pAy = pos[a3 + 1] ?? 0;
+    const pAz = pos[a3 + 2] ?? 0;
+    const pBx = pos[b3] ?? 0;
+    const pBy = pos[b3 + 1] ?? 0;
+    const pBz = pos[b3 + 2] ?? 0;
+    const pCx = pos[c3] ?? 0;
+    const pCy = pos[c3 + 1] ?? 0;
+    const pCz = pos[c3 + 2] ?? 0;
+
+    const cbx = pCx - pBx;
+    const cby = pCy - pBy;
+    const cbz = pCz - pBz;
+    const abx = pAx - pBx;
+    const aby = pAy - pBy;
+    const abz = pAz - pBz;
+
+    const nx = cby * abz - cbz * aby;
+    const ny = cbz * abx - cbx * abz;
+    const nz = cbx * aby - cby * abx;
+
+    norm[a3] = (norm[a3] ?? 0) + nx;
+    norm[a3 + 1] = (norm[a3 + 1] ?? 0) + ny;
+    norm[a3 + 2] = (norm[a3 + 2] ?? 0) + nz;
+
+    norm[b3] = (norm[b3] ?? 0) + nx;
+    norm[b3 + 1] = (norm[b3 + 1] ?? 0) + ny;
+    norm[b3 + 2] = (norm[b3 + 2] ?? 0) + nz;
+
+    norm[c3] = (norm[c3] ?? 0) + nx;
+    norm[c3 + 1] = (norm[c3 + 1] ?? 0) + ny;
+    norm[c3 + 2] = (norm[c3 + 2] ?? 0) + nz;
+  }
+
+  for (let i = 0, il = norm.length; i < il; i += 3) {
+    const nx = norm[i] ?? 0;
+    const ny = norm[i + 1] ?? 0;
+    const nz = norm[i + 2] ?? 0;
+    const len = Math.hypot(nx, ny, nz);
+    if (len > 0) {
+      const inv = 1 / len;
+      norm[i] = nx * inv;
+      norm[i + 1] = ny * inv;
+      norm[i + 2] = nz * inv;
+    }
+  }
+
+  normalAttr.needsUpdate = true;
+}
 
 /** Unit sphere with shared seam and pole vertices, so deformed bodies shade without a seam. */
 export function createWeldedSphere(
@@ -250,8 +346,7 @@ export function createTentacle(
         }
       });
       position.needsUpdate = true;
-      geometry.computeVertexNormals();
-      geometry.computeBoundingSphere();
+      computeVertexNormalsFast(geometry);
     },
   };
 }
@@ -297,13 +392,45 @@ export function createSoftBody(
   return {
     geometry,
     reshape(place) {
-      each((i, x, y, z) => {
-        place(x, y, z, point);
-        position.setXYZ(i, point.x, point.y, point.z);
-      });
+      const posArr = position.array as Float32Array;
+      let minX = Infinity;
+      let minY = Infinity;
+      let minZ = Infinity;
+      let maxX = -Infinity;
+      let maxY = -Infinity;
+      let maxZ = -Infinity;
+      for (let i = 0; i < position.count; i += 1) {
+        const o = i * 3;
+        place(unit[o] ?? 0, unit[o + 1] ?? 0, unit[o + 2] ?? 0, point);
+        const px = point.x;
+        const py = point.y;
+        const pz = point.z;
+        posArr[o] = px;
+        posArr[o + 1] = py;
+        posArr[o + 2] = pz;
+        if (px < minX) minX = px;
+        if (px > maxX) maxX = px;
+        if (py < minY) minY = py;
+        if (py > maxY) maxY = py;
+        if (pz < minZ) minZ = pz;
+        if (pz > maxZ) maxZ = pz;
+      }
       position.needsUpdate = true;
-      geometry.computeVertexNormals();
-      geometry.computeBoundingSphere();
+      computeVertexNormalsFast(geometry);
+      const cx = (minX + maxX) * 0.5;
+      const cy = (minY + maxY) * 0.5;
+      const cz = (minZ + maxZ) * 0.5;
+      let maxRadiusSq = 0;
+      for (let i = 0; i < posArr.length; i += 3) {
+        const dx = (posArr[i] ?? 0) - cx;
+        const dy = (posArr[i + 1] ?? 0) - cy;
+        const dz = (posArr[i + 2] ?? 0) - cz;
+        const rSq = dx * dx + dy * dy + dz * dz;
+        if (rSq > maxRadiusSq) maxRadiusSq = rSq;
+      }
+      geometry.boundingSphere ??= new Sphere();
+      geometry.boundingSphere.center.set(cx, cy, cz);
+      geometry.boundingSphere.radius = Math.sqrt(maxRadiusSq);
     },
     paint(paint) {
       each((i, x, y, z) => {

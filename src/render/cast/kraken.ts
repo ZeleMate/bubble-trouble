@@ -548,12 +548,15 @@ export function createKrakenModel(
         };
         arm.limb.bend(curve);
         const girth = (t: number): number => 0.2 - 0.15 * t;
-        arm.seam.bend((t, out) => {
-          const s = 0.12 + t * 0.62;
-          curve(s, out);
-          out.y += girth(s) * 0.92;
-        });
-        arm.seam.mesh.visible = pose.glow > (isModern ? 0.2 : 0.45);
+        const showSeam = pose.glow > (isModern ? 0.2 : 0.45);
+        arm.seam.mesh.visible = showSeam;
+        if (showSeam) {
+          arm.seam.bend((t, out) => {
+            const s = 0.12 + t * 0.62;
+            curve(s, out);
+            out.y += girth(s) * 0.92;
+          });
+        }
         for (const { mesh, instIndex, t } of arm.suckers) {
           curve(t, at);
           const width = girth(t);

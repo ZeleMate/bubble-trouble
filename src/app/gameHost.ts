@@ -481,19 +481,36 @@ export function createClassicMacGameHost(
     keyboardController.setCameraYawSteps(getEffectiveYawSteps());
   };
 
+  let lastRadarState: Readonly<RunState> | null = null;
+  let lastRadarYawSteps = -1;
+  let lastRadarVisible: boolean | null = null;
+  let lastRadarReducedMotion: boolean | null = null;
+
   const syncRadarUi = (): void => {
     if (currentRendererKind !== "modern") {
       return;
     }
     const showRadar = uiSettings.showRadar ?? true;
+    const effYawSteps = getEffectiveYawSteps();
+    const reduced = isReducedMotion();
+    if (
+      lastRadarState === currState &&
+      lastRadarYawSteps === effYawSteps &&
+      lastRadarVisible === showRadar &&
+      lastRadarReducedMotion === reduced
+    ) {
+      return;
+    }
+    lastRadarState = currState;
+    lastRadarYawSteps = effYawSteps;
+    lastRadarVisible = showRadar;
+    lastRadarReducedMotion = reduced;
     mountedShell.updateRadar?.(
-      deriveReefRadarSnapshot(
-        currState,
-        getEffectiveYawSteps() * (Math.PI * 0.5),
-        { includeMap: showRadar },
-      ),
+      deriveReefRadarSnapshot(currState, effYawSteps * (Math.PI * 0.5), {
+        includeMap: showRadar,
+      }),
       showRadar,
-      isReducedMotion(),
+      reduced,
     );
   };
 
@@ -1098,6 +1115,10 @@ export function createClassicMacGameHost(
     mountedShell.dispose();
     mountedShellKind = kind;
     mountedShell = mountGameShell(kind, config.container, shellCallbacks);
+    lastRadarState = null;
+    lastRadarYawSteps = -1;
+    lastRadarVisible = null;
+    lastRadarReducedMotion = null;
     mountedShell.setTitleScreenVisible(titleScreenVisible);
     mountedShell.setSettingsOpen(prevSettingsOpen);
     mountedShell.setAgentDrawerOpen(prevAgentOpen);

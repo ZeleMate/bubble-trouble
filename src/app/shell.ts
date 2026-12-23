@@ -1559,89 +1559,167 @@ function bindShellController(
     callbacks.onAgentChangeMaxRunUsd?.(val);
   });
 
+  const setText = (el: HTMLElement, text: string): void => {
+    if (el.textContent !== text) {
+      el.textContent = text;
+    }
+  };
+
+  const setAttr = (el: Element, name: string, value: string): void => {
+    if (el.getAttribute(name) !== value) {
+      el.setAttribute(name, value);
+    }
+  };
+
+  const setStyleWidth = (el: HTMLElement, value: string): void => {
+    if (el.style.width !== value) {
+      el.style.width = value;
+    }
+  };
+
+  const setClassName = (el: HTMLElement, className: string): void => {
+    if (el.className !== className) {
+      el.className = className;
+    }
+  };
+
+  const setValue = (
+    el: HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement,
+    value: string,
+  ): void => {
+    if (el.value !== value) {
+      el.value = value;
+    }
+  };
+
+  const setHidden = (el: HTMLElement, hidden: boolean): void => {
+    if (el.hidden !== hidden) {
+      el.hidden = hidden;
+    }
+  };
+
+  const setDisabled = (el: HTMLButtonElement, disabled: boolean): void => {
+    if (el.disabled !== disabled) {
+      el.disabled = disabled;
+    }
+  };
+
+  let lastPlanSteps: AgentHudSnapshot["planSteps"] | null = null;
+  const lastEdgeFlareState = new Map<
+    EdgeFlareSide,
+    { opacity: string; color: string | null }
+  >();
+
+  const samePlanSteps = (
+    prev: AgentHudSnapshot["planSteps"] | null,
+    next: AgentHudSnapshot["planSteps"],
+  ): boolean => {
+    if (prev?.length !== next.length) {
+      return false;
+    }
+    for (let i = 0; i < prev.length; i += 1) {
+      const a = prev[i];
+      const b = next[i];
+      if (a?.label !== b?.label || a?.active !== b?.active) {
+        return false;
+      }
+    }
+    return true;
+  };
+
   const updateAgentHud = (snapshot: AgentHudSnapshot): void => {
-    refs.agentStatusEl.textContent = snapshot.statusLabel;
-    refs.agentStatusEl.setAttribute("data-agent-status", snapshot.status);
-    refs.agentHealthEl.textContent = snapshot.healthText;
+    setText(refs.agentStatusEl, snapshot.statusLabel);
+    setAttr(refs.agentStatusEl, "data-agent-status", snapshot.status);
+    setText(refs.agentHealthEl, snapshot.healthText);
     refs.agentHealthEl.classList.toggle(
       classes.healthWarnClass,
       snapshot.healthConfigured === false,
     );
 
-    refs.modelSelect.value = snapshot.model;
+    setValue(refs.modelSelect, snapshot.model);
     for (const opt of refs.reasoningSelect.options) {
-      opt.disabled =
+      const disabled =
         isReasoningEffort(opt.value) &&
         !isReasoningEffortSupported(snapshot.model, opt.value);
+      if (opt.disabled !== disabled) {
+        opt.disabled = disabled;
+      }
     }
-    refs.reasoningSelect.value = snapshot.reasoningEffort;
+    setValue(refs.reasoningSelect, snapshot.reasoningEffort);
 
-    refs.tacticalBtn.setAttribute(
+    setAttr(
+      refs.tacticalBtn,
       "aria-pressed",
       snapshot.pacing === "tactical" ? "true" : "false",
     );
-    refs.arcadeBtn.setAttribute(
+    setAttr(
+      refs.arcadeBtn,
       "aria-pressed",
       snapshot.pacing === "arcade_live" ? "true" : "false",
     );
 
-    refs.capInput.value = snapshot.maxRunUsd.toFixed(2);
-    refs.capValueEl.textContent = snapshot.maxRunUsdText;
+    setValue(refs.capInput, snapshot.maxRunUsd.toFixed(2));
+    setText(refs.capValueEl, snapshot.maxRunUsdText);
 
-    if (
-      doc.activeElement !== refs.strategyTextarea &&
-      refs.strategyTextarea.value !== snapshot.strategyPrompt
-    ) {
-      refs.strategyTextarea.value = snapshot.strategyPrompt;
+    if (doc.activeElement !== refs.strategyTextarea) {
+      setValue(refs.strategyTextarea, snapshot.strategyPrompt);
     }
-    refs.presetSelect.value = findPresetIdForPrompt(
-      refs.strategyTextarea.value,
+    setValue(
+      refs.presetSelect,
+      findPresetIdForPrompt(refs.strategyTextarea.value),
     );
 
-    refs.startAgentBtn.disabled = !snapshot.canStart;
-    refs.pauseAgentBtn.disabled = !snapshot.canPauseResume;
-    refs.pauseAgentBtn.textContent = snapshot.pauseResumeLabel;
-    refs.pauseAgentBtn.setAttribute(
+    setDisabled(refs.startAgentBtn, !snapshot.canStart);
+    setDisabled(refs.pauseAgentBtn, !snapshot.canPauseResume);
+    setText(refs.pauseAgentBtn, snapshot.pauseResumeLabel);
+    setAttr(
+      refs.pauseAgentBtn,
       "aria-pressed",
       snapshot.agentPaused ? "true" : "false",
     );
-    refs.stepAgentBtn.disabled = !snapshot.canStep;
-    refs.stopAgentBtn.disabled = !snapshot.canStop;
-    refs.takeOverBtn.disabled = !snapshot.canTakeOver;
+    setDisabled(refs.stepAgentBtn, !snapshot.canStep);
+    setDisabled(refs.stopAgentBtn, !snapshot.canStop);
+    setDisabled(refs.takeOverBtn, !snapshot.canTakeOver);
     refs.takeOverBtn.classList.toggle(
       classes.takeoverAlertClass,
       snapshot.requiresHumanTakeover,
     );
 
-    refs.spendEl.textContent = snapshot.spendText;
-    refs.latencyEl.textContent = snapshot.latencyText;
-    refs.decisionsEl.textContent = snapshot.decisionsText;
+    setText(refs.spendEl, snapshot.spendText);
+    setText(refs.latencyEl, snapshot.latencyText);
+    setText(refs.decisionsEl, snapshot.decisionsText);
 
-    refs.haltReasonEl.hidden = snapshot.haltReason === null;
-    refs.haltReasonEl.textContent = snapshot.haltReason ?? "";
+    setHidden(refs.haltReasonEl, snapshot.haltReason === null);
+    setText(refs.haltReasonEl, snapshot.haltReason ?? "");
 
-    refs.thoughtEl.textContent = snapshot.thoughtText;
+    setText(refs.thoughtEl, snapshot.thoughtText);
 
-    if (snapshot.planSteps.length === 0) {
-      const emptyLi = createEl(
-        doc,
-        "li",
-        classes.planEmptyClass,
-        "No planned actions",
-      );
-      refs.planListEl.replaceChildren(emptyLi);
-    } else {
-      const items = snapshot.planSteps.map((step) =>
-        createEl(
+    if (!samePlanSteps(lastPlanSteps, snapshot.planSteps)) {
+      lastPlanSteps = snapshot.planSteps.map((step) => ({
+        label: step.label,
+        active: step.active,
+      }));
+      if (snapshot.planSteps.length === 0) {
+        const emptyLi = createEl(
           doc,
           "li",
-          step.active
-            ? `${classes.planStepClass} ${classes.planStepActiveClass}`
-            : classes.planStepClass,
-          step.label,
-        ),
-      );
-      refs.planListEl.replaceChildren(...items);
+          classes.planEmptyClass,
+          "No planned actions",
+        );
+        refs.planListEl.replaceChildren(emptyLi);
+      } else {
+        const items = snapshot.planSteps.map((step) =>
+          createEl(
+            doc,
+            "li",
+            step.active
+              ? `${classes.planStepClass} ${classes.planStepActiveClass}`
+              : classes.planStepClass,
+            step.label,
+          ),
+        );
+        refs.planListEl.replaceChildren(...items);
+      }
     }
   };
 
@@ -1651,10 +1729,10 @@ function bindShellController(
     root: refs.root,
     arenaMount: refs.arenaStage,
     updateHud(snapshot: HudSnapshot): void {
-      refs.modeSelect.value = snapshot.mode;
-      refs.scoreEl.textContent = snapshot.scoreText;
-      refs.highScoreEl.textContent = snapshot.highScoreText;
-      refs.livesEl.textContent = snapshot.livesText;
+      setValue(refs.modeSelect, snapshot.mode);
+      setText(refs.scoreEl, snapshot.scoreText);
+      setText(refs.highScoreEl, snapshot.highScoreText);
+      setText(refs.livesEl, snapshot.livesText);
       for (let i = 0; i < refs.lifeDiamonds.length; i += 1) {
         const pipEl = refs.lifeDiamonds[i];
         pipEl?.classList.toggle(
@@ -1662,18 +1740,18 @@ function bindShellController(
           i < snapshot.lives,
         );
       }
-      refs.bonusEl.textContent = snapshot.bonusMultiplierText;
+      setText(refs.bonusEl, snapshot.bonusMultiplierText);
       refs.bonusEl.classList.toggle(
         "modern-multiplier--boosted",
         snapshot.bonusMultiplier > 1,
       );
-      refs.actEl.textContent = snapshot.actLabel;
-      refs.levelEl.textContent = snapshot.levelLabel;
-      refs.levelNameEl.textContent = snapshot.levelName;
+      setText(refs.actEl, snapshot.actLabel);
+      setText(refs.levelEl, snapshot.levelLabel);
+      setText(refs.levelNameEl, snapshot.levelName);
       if (snapshot.boss === null) {
-        refs.bossPanel.hidden = true;
+        setHidden(refs.bossPanel, true);
       } else {
-        refs.bossPanel.hidden = false;
+        setHidden(refs.bossPanel, false);
         const pct = Math.max(
           0,
           Math.min(
@@ -1681,7 +1759,7 @@ function bindShellController(
             (snapshot.boss.hp / Math.max(1, snapshot.boss.maxHp)) * 100,
           ),
         );
-        refs.bossFillEl.style.width = `${String(pct)}%`;
+        setStyleWidth(refs.bossFillEl, `${String(pct)}%`);
         for (let i = 0; i < refs.bossArmorPips.length; i += 1) {
           const armorPip = refs.bossArmorPips[i];
           if (armorPip !== undefined) {
@@ -1695,12 +1773,15 @@ function bindShellController(
             );
           }
         }
-        refs.bossValueEl.textContent = snapshot.boss.shielded
-          ? `${String(snapshot.boss.hp)}/${String(snapshot.boss.maxHp)} SHIELD`
-          : `${String(snapshot.boss.hp)}/${String(snapshot.boss.maxHp)}`;
+        setText(
+          refs.bossValueEl,
+          snapshot.boss.shielded
+            ? `${String(snapshot.boss.hp)}/${String(snapshot.boss.maxHp)} SHIELD`
+            : `${String(snapshot.boss.hp)}/${String(snapshot.boss.maxHp)}`,
+        );
       }
-      refs.timeValueEl.textContent = snapshot.timeText;
-      refs.timeFill.style.width = `${String(snapshot.timePercent)}%`;
+      setText(refs.timeValueEl, snapshot.timeText);
+      setStyleWidth(refs.timeFill, `${String(snapshot.timePercent)}%`);
       refs.timePanel.classList.toggle(
         classes.timeUrgentClass,
         snapshot.lowTime,
@@ -1713,27 +1794,27 @@ function bindShellController(
         }
       }
 
-      refs.pauseBtn.textContent = snapshot.paused ? "Resume" : "Pause";
-      refs.pauseBtn.setAttribute(
+      setText(refs.pauseBtn, snapshot.paused ? "Resume" : "Pause");
+      setAttr(
+        refs.pauseBtn,
         "aria-pressed",
         snapshot.paused ? "true" : "false",
       );
 
-      refs.muteBtn.textContent = snapshot.muted ? "Unmute" : "Mute";
-      refs.muteBtn.setAttribute(
-        "aria-pressed",
-        snapshot.muted ? "true" : "false",
-      );
+      setText(refs.muteBtn, snapshot.muted ? "Unmute" : "Mute");
+      setAttr(refs.muteBtn, "aria-pressed", snapshot.muted ? "true" : "false");
 
-      refs.banner.className =
+      setClassName(
+        refs.banner,
         snapshot.banner.position === "none"
           ? `${classes.bannerBaseClass} ${classes.bannerBaseClass}--hidden`
-          : `${classes.bannerBaseClass} ${classes.bannerBaseClass}--${snapshot.banner.position}`;
-      refs.banner.setAttribute("data-banner-kind", snapshot.banner.kind);
-      refs.bannerTitle.textContent = snapshot.banner.title;
-      refs.bannerSubtitle.textContent = snapshot.banner.subtitle;
-      refs.bannerAction.hidden = !snapshot.banner.showAction;
-      refs.bannerAction.textContent = snapshot.banner.actionLabel;
+          : `${classes.bannerBaseClass} ${classes.bannerBaseClass}--${snapshot.banner.position}`,
+      );
+      setAttr(refs.banner, "data-banner-kind", snapshot.banner.kind);
+      setText(refs.bannerTitle, snapshot.banner.title);
+      setText(refs.bannerSubtitle, snapshot.banner.subtitle);
+      setHidden(refs.bannerAction, !snapshot.banner.showAction);
+      setText(refs.bannerAction, snapshot.banner.actionLabel);
     },
     updateRadar(
       snapshot: ReefRadarSnapshot,
@@ -1741,7 +1822,7 @@ function bindShellController(
       reducedMotion: boolean,
     ): void {
       if (refs.radarCanvas !== null) {
-        refs.radarCanvas.hidden = !visible;
+        setHidden(refs.radarCanvas, !visible);
         if (visible) {
           drawAstrolabeRadar(refs.radarCanvas, snapshot, reducedMotion);
         }
@@ -1755,12 +1836,22 @@ function bindShellController(
       }
       for (const [side, strip] of refs.edgeFlareEls.entries()) {
         const active = flareBySide.get(side);
-        if (active === undefined) {
-          strip.style.opacity = "0";
+        const nextOpacity =
+          active === undefined ? "0" : String(active.intensity);
+        const nextColor = active === undefined ? null : active.color;
+        const prev = lastEdgeFlareState.get(side);
+        if (prev?.opacity === nextOpacity && prev.color === nextColor) {
+          continue;
+        }
+        lastEdgeFlareState.set(side, {
+          opacity: nextOpacity,
+          color: nextColor,
+        });
+        strip.style.opacity = nextOpacity;
+        if (nextColor === null) {
           strip.removeAttribute("data-color");
         } else {
-          strip.style.opacity = String(active.intensity);
-          strip.setAttribute("data-color", active.color);
+          strip.setAttribute("data-color", nextColor);
         }
       }
     },
@@ -1805,13 +1896,10 @@ function bindShellController(
       titleScreen.setReducedMotion(reduced);
     },
     updateReplay(replay: ReplayUiState): void {
-      refs.stopReplayBtn.hidden = !replay.active;
-      refs.replayStatusEl.textContent = replay.statusText;
+      setHidden(refs.stopReplayBtn, !replay.active);
+      setText(refs.replayStatusEl, replay.statusText);
       for (const [speed, btn] of refs.replaySpeedButtons.entries()) {
-        btn.setAttribute(
-          "aria-pressed",
-          speed === replay.speed ? "true" : "false",
-        );
+        setAttr(btn, "aria-pressed", speed === replay.speed ? "true" : "false");
       }
     },
     setSettingsOpen,

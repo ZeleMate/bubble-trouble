@@ -68,6 +68,8 @@ export interface ModernRenderBackend {
   applyOptions(options: ResolvedRendererOptions): void;
   /** Bake/bind per-biome studio PMREM reflection dome and exposure. */
   setEnvironmentTheme(palette: ModernThemePalette): void;
+  /** Execute one off-loop pipeline pass to compile shaders during mount. */
+  warmUp?(): void;
   /** `shotFocus` is the distance of the action in a shot, for depth of field. */
   render(shotFocus?: number): void;
   setSize(width: number, height: number, dpr: number): void;
@@ -380,6 +382,18 @@ export async function createWebGpuRenderBackend(
       scene.environment = envTarget.texture;
       scene.environmentIntensity = palette.environmentIntensity;
       renderer.toneMappingExposure = palette.toneMappingExposure;
+    },
+    warmUp() {
+      if (disposed) {
+        return;
+      }
+      if (shotPipelineReady && !shotPipelineWarm) {
+        // Build its shaders together with the others, or the first shot would stutter. This
+        // picture is never seen: the first one that the blur makes is empty.
+        shotPipelineWarm = true;
+        shotPipeline.render();
+      }
+      renderPipeline.render();
     },
     render(shotFocus) {
       if (disposed) {
