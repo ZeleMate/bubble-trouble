@@ -525,6 +525,10 @@ describe("createSharedTslMaterials stone, reef and effects", () => {
     expect(seen("reefCausticsFloor", -2, 1)).toBeCloseTo(MIRROR_ABOVE, 2);
     expect(seen("reefCausticsFloor", -1.2, 1)).toBe(0);
     expect(seen("reefCausticsFloor", -1.2, 0.45)).toBeGreaterThan(MIRROR_ABOVE);
+    // A wall one tile deep hides what stands behind it, however low the camera.
+    for (const facing of [0.05, 0.2, 0.45, 0.6]) {
+      expect(seen("reefCausticsFloor", -0.5, facing)).toBe(0);
+    }
     // Walls and what is above the floor don't mirror.
     expect(seen("reefCausticsWall", -2, 1)).toBe(0);
     expect(seen("reefCausticsFloor", -2, 1, 0.2)).toBe(0);

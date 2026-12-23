@@ -20,7 +20,7 @@ export const MIRROR_HEIGHT = 0.42;
 
 /** How clearly the floor mirrors, seen from above and at a glancing angle. */
 export const MIRROR_ABOVE = 0.09;
-export const MIRROR_GLANCING = 0.14;
+export const MIRROR_GLANCING = 0.13;
 
 /** Something that shows in the polished floor. */
 export interface MirroredBody {
@@ -28,6 +28,8 @@ export interface MirroredBody {
   readonly z: number;
   readonly color: string;
   readonly radius: number;
+  /** 0 to 1: less than 1 for a body that is see-through. */
+  readonly strength?: number;
 }
 
 function bubbleColor(bubble: PlannedBubble3d): string {
@@ -61,7 +63,13 @@ const DRIFTER_COLORS = {
 export function planMirroredBodies(
   plan: Pick<
     ModernScenePlan,
-    "bubbles" | "enemies" | "drifters" | "boss" | "pip"
+    | "bubbles"
+    | "enemies"
+    | "inkTraps"
+    | "drifters"
+    | "boss"
+    | "tentacles"
+    | "pip"
   >,
 ): readonly MirroredBody[] {
   const bodies: MirroredBody[] = plan.bubbles.map((bubble) => ({
@@ -89,11 +97,21 @@ export function planMirroredBodies(
     const color = MODERN_ENTITY_COLORS.krakenArmor;
     bodies.push({ x, z, color, radius: 1.2 });
   }
-  if (!plan.pip.isInvisible) {
-    const { x, z, alpha } = plan.pip;
-    const color = MODERN_ENTITY_COLORS.crabBody;
-    bodies.push({ x, z, color, radius: 0.36 * alpha });
+  for (const { x, z } of plan.inkTraps) {
+    bodies.push({ x, z, color: MODERN_ENTITY_COLORS.inkTrap, radius: 0.3 });
   }
+  for (const { x, z } of plan.tentacles) {
+    const color = MODERN_ENTITY_COLORS.tentacleBody;
+    bodies.push({ x, z, color, radius: 0.3 });
+  }
+  const { x, z, alpha, scale } = plan.pip;
+  bodies.push({
+    x,
+    z,
+    color: MODERN_ENTITY_COLORS.crabBody,
+    radius: 0.36 * scale,
+    strength: alpha,
+  });
   return bodies;
 }
 
@@ -124,18 +142,19 @@ export class ArenaMirror {
     this.painted = null;
   }
 
-  private dab({ x, z, color, radius }: MirroredBody): void {
+  private dab({ x, z, color, radius, strength = 1 }: MirroredBody): void {
     const { texels } = this;
     const { r, g, b } = linearColor(color);
     const col = (x + ARENA_WIDTH / 2) * CELLS_PER_TILE - 0.5;
     const row = (z + ARENA_HEIGHT / 2) * CELLS_PER_TILE - 0.5;
     const cells = (radius + BLUR / 2) * CELLS_PER_TILE;
-    const lastCol = Math.min(MIRROR_COLS - 1, Math.floor(col + cells));
-    const lastRow = Math.min(MIRROR_ROWS - 1, Math.floor(row + cells));
-    for (let v = Math.max(0, Math.ceil(row - cells)); v <= lastRow; v += 1) {
-      for (let u = Math.max(0, Math.ceil(col - cells)); u <= lastCol; u += 1) {
+    // The rim of the picture stays black: past it, the floor sees the last texel again.
+    const lastCol = Math.min(MIRROR_COLS - 2, Math.floor(col + cells));
+    const lastRow = Math.min(MIRROR_ROWS - 2, Math.floor(row + cells));
+    for (let v = Math.max(1, Math.ceil(row - cells)); v <= lastRow; v += 1) {
+      for (let u = Math.max(1, Math.ceil(col - cells)); u <= lastCol; u += 1) {
         const gap = (cells - Math.hypot(u - col, v - row)) / CELLS_PER_TILE;
-        const share = 255 * Math.max(0, Math.min(1, gap / BLUR));
+        const share = 255 * strength * Math.max(0, Math.min(1, gap / BLUR));
         const i = (v * MIRROR_COLS + u) * 4;
         texels[i] = Math.max(texels[i] ?? 0, Math.round(r * share));
         texels[i + 1] = Math.max(texels[i + 1] ?? 0, Math.round(g * share));
@@ -157,7 +176,8 @@ function sameBodies(
         a.x === b?.x &&
         a.z === b.z &&
         a.color === b.color &&
-        a.radius === b.radius
+        a.radius === b.radius &&
+        a.strength === b.strength
       );
     })
   );

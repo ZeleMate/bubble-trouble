@@ -648,7 +648,8 @@ export function createSharedTslMaterials(
     0,
   );
   const mirrorStep = reflectVector.xz
-    .div(reflectVector.y.max(0.3))
+    // Never as far as a whole tile, or it would see what stands behind an inner wall.
+    .div(reflectVector.y.max(0.45))
     .mul(MIRROR_HEIGHT)
     .add(ripple.xy.mul(0.5));
   const mirrored = texture(
@@ -661,6 +662,14 @@ export function createSharedTslMaterials(
     .rgb.mul(mix(MIRROR_GLANCING, MIRROR_ABOVE, smoothstep(0.2, 0.7, facing)))
     .mul(insideArena)
     .mul(onFloor);
+
+  /** Both hues, but no brighter than the brighter one, so that Bubbles still stand out. */
+  const brighterOf = (a: Node<"vec3">, b: Node<"vec3">): Node<"vec3"> => {
+    const both = max(a, b);
+    return both.mul(
+      max(brightness(a), brightness(b)).div(brightness(both).max(1e-5)),
+    );
+  };
 
   const buildArenaStone = (
     roughness: number,
@@ -682,8 +691,7 @@ export function createSharedTslMaterials(
       .mul(vec3(0.02, 0.17, 0.2))
       .add(pulseGlow.mul(0.05))
       .add(rippleGlint)
-      // The brighter one, not both, so that Bubbles still stand out from the floor.
-      .add(isFloor ? max(bounced, mirrored) : bounced);
+      .add(isFloor ? brighterOf(bounced, mirrored) : bounced);
     return mat;
   };
 

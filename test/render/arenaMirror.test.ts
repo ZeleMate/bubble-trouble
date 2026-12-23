@@ -20,7 +20,9 @@ import type {
   PlannedBubble3d,
   PlannedDrifter3d,
   PlannedEnemy3d,
+  PlannedInkTrap3d,
   PlannedPip3d,
+  PlannedTentacle3d,
 } from "../../src/render/modern/vfxPlanner3d.js";
 import { ARENA_HEIGHT, ARENA_WIDTH } from "../../src/sim/index.js";
 
@@ -35,8 +37,17 @@ function redAt(mirror: ArenaMirror, x: number, z: number): number {
 type MirrorPlan = Parameters<typeof planMirroredBodies>[0];
 
 function planOf(parts: Partial<MirrorPlan>): MirrorPlan {
-  const pip = { x: 5, z: 5, alpha: 1, isInvisible: true } as PlannedPip3d;
-  return { bubbles: [], enemies: [], drifters: [], boss: null, pip, ...parts };
+  const pip = { x: 5, z: 5, alpha: 1, scale: 1 } as PlannedPip3d;
+  return {
+    bubbles: [],
+    enemies: [],
+    inkTraps: [],
+    drifters: [],
+    boss: null,
+    tentacles: [],
+    pip,
+    ...parts,
+  };
 }
 
 describe("ArenaMirror", () => {
@@ -56,10 +67,14 @@ describe("ArenaMirror", () => {
     expect(redAt(mirror, 0.05, 0.05)).toBe(255);
     mirror.paint([{ ...BODY, x: ARENA_WIDTH / 2, z: ARENA_HEIGHT / 2 }]);
     expect(redAt(mirror, 0.05, 0.05)).toBe(0);
-    expect(redAt(mirror, ARENA_WIDTH / 2 - 0.05, ARENA_HEIGHT / 2 - 0.05)).toBe(
+    expect(redAt(mirror, ARENA_WIDTH / 2 - 0.2, ARENA_HEIGHT / 2 - 0.2)).toBe(
       255,
     );
-    expect(redAt(mirror, 0.05 - ARENA_WIDTH / 2, ARENA_HEIGHT / 2 - 0.05)).toBe(
+    // Black at the rim, which is what the floor sees past it.
+    expect(redAt(mirror, ARENA_WIDTH / 2 - 0.05, ARENA_HEIGHT / 2 - 0.2)).toBe(
+      0,
+    );
+    expect(redAt(mirror, 0.2 - ARENA_WIDTH / 2, ARENA_HEIGHT / 2 - 0.2)).toBe(
       0,
     );
   });
@@ -98,6 +113,8 @@ describe("planMirroredBodies", () => {
         DYNAMITE_HULLS.dynamite_std,
         DYNAMITE_HULLS.dynamite_super,
         MODERN_ENTITY_COLORS.jewel,
+        // Pip.
+        MODERN_ENTITY_COLORS.crabBody,
       ],
     );
   });
@@ -114,22 +131,39 @@ describe("planMirroredBodies", () => {
         ],
       }),
     );
-    expect(bodies).toHaveLength(2);
+    // And Pip.
+    expect(bodies).toHaveLength(3);
     expect(bodies[1]?.radius).toBeLessThan((bodies[0]?.radius ?? 0) / 2);
   });
 
-  it("shows Drifters, the Kraken and Pip, unless Pip is invisible", () => {
+  it("shows everything else that stands in the Arena", () => {
+    const at = { x: 0, z: 0 };
     const parts = {
-      drifters: [{ modelId: "drifter_pearl", x: 0, z: 0 } as PlannedDrifter3d],
-      boss: { x: 0, z: 0 } as PlannedBoss3d,
+      drifters: [{ modelId: "drifter_pearl", ...at } as PlannedDrifter3d],
+      boss: at as PlannedBoss3d,
+      inkTraps: [at as PlannedInkTrap3d],
+      tentacles: [at as PlannedTentacle3d],
     };
-    expect(planMirroredBodies(planOf(parts))).toHaveLength(2);
-    const pip = { x: 1, z: 2, alpha: 0.5, isInvisible: false } as PlannedPip3d;
-    expect(planMirroredBodies(planOf({ pip }))).toMatchObject([{ x: 1, z: 2 }]);
+    expect(planMirroredBodies(planOf(parts))).toHaveLength(5);
+  });
+
+  it("fades and shrinks with Pip", () => {
+    const peak = (alpha: number, scale: number): readonly number[] => {
+      const pip = { x: 0, z: 0, alpha, scale } as PlannedPip3d;
+      const bodies = planMirroredBodies(planOf({ pip }));
+      const mirror = new ArenaMirror();
+      mirror.paint(bodies);
+      return [redAt(mirror, 0.05, 0.05), bodies[0]?.radius ?? NaN];
+    };
+    const [solid = NaN, full = NaN] = peak(1, 1);
+    const [faint = NaN, same] = peak(0.5, 1);
+    expect(faint).toBeCloseTo(solid / 2, -1);
+    expect(same).toBe(full);
+    expect(peak(1, 0.25)[1]).toBeCloseTo(full / 4);
   });
 
   it.each(Object.values(MODERN_THEME_PALETTES))(
-    "keeps clear Bubbles 3:1 brighter than their reflection in $theme",
+    "keeps clear Bubbles 3:1 brighter than any reflection in $theme",
     ({ floorPrimary, floorAlt }) => {
       const brightness = (hex: string): number => {
         const { r, g, b } = new Color(hex);
@@ -137,9 +171,18 @@ describe("planMirroredBodies", () => {
       };
       const pearl = brightness(BUBBLE_PEARLS[0].core);
       const floor = Math.max(brightness(floorPrimary), brightness(floorAlt));
-      expect(
-        (pearl + 0.05) / (floor + pearl * MIRROR_GLANCING + 0.05),
-      ).toBeGreaterThanOrEqual(3);
+      for (const color of [
+        ...Object.values(BUBBLE_PEARLS).map(({ core }) => core),
+        ...Object.values(DYNAMITE_HULLS),
+        MODERN_ENTITY_COLORS.jewel,
+        MODERN_ENTITY_COLORS.pearlGold,
+        MODERN_ENTITY_COLORS.freezeCyan,
+        MODERN_ENTITY_COLORS.invisViolet,
+        MODERN_ENTITY_COLORS.jellyBody,
+      ]) {
+        const lit = floor + brightness(color) * MIRROR_GLANCING;
+        expect((pearl + 0.05) / (lit + 0.05), color).toBeGreaterThanOrEqual(3);
+      }
     },
   );
 });
