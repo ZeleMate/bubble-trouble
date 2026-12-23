@@ -1,0 +1,109 @@
+/* The pushes left in a Trick Shot, and the row of Trick Shots on the Level Board. */
+.push-panel {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.push-panel[hidden],
+.modern-time-editorial[hidden] {
+  display: none;
+}
+
+.push-label {
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  color: #ffe9a8;
+}
+
+.retro-shell .push-panel {
+  gap: 4px;
+}
+
+.retro-shell .push-label {
+  font-size: 9px;
+  font-weight: 400;
+  letter-spacing: 0.04em;
+}
+
+.push-pips {
+  display: inline-flex;
+  gap: 5px;
+}
+
+/* A small Bubble for each push. */
+.push-pip {
+  box-sizing: border-box;
+  width: 18px;
+  height: 18px;
+  border: 1.5px solid rgba(255, 255, 255, 0.4);
+  border-radius: 50%;
+}
+
+.push-pip--left {
+  border-color: #ffffff;
+  background: radial-gradient(circle at 34% 28%, #ffffff, #b9c4ff 45%, #6d7be0);
+  box-shadow: 0 0 8px rgba(170, 190, 255, 0.8);
+}
+
+.push-pip--unused {
+  display: none;
+}
+
+.retro-shell .push-pip {
+  width: 12px;
+  height: 12px;
+}
+
+.trick-board {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+.trick-board-name {
+  margin: 0 6px 0 0;
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  color: #ffd977;
+}
+
+.trick-tile {
+  flex: 1;
+  min-width: 40px;
+  min-height: 26px;
+  padding: 6px 4px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.05);
+  color: inherit;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.retro-shell .trick-tile {
+  min-height: 20px;
+  font-size: 10px;
+}
+
+.trick-tile--solved {
+  color: #ffd977;
+}
+
+.trick-tile--current {
+  border-color: #38f2d6;
+}
+
+.trick-tile:hover,
+.trick-tile:focus-visible {
+  border-color: #ffd23f;
+  background: rgba(255, 210, 63, 0.14);
+  outline: none;
+  box-shadow: 0 0 0 1px #ffd23f;
+}

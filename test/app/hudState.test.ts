@@ -8,6 +8,7 @@ import {
   writeHighScore,
   type StorageLike,
 } from "../../src/app/hudState.js";
+import { TRICK_LEVELS } from "../../src/app/trickLevels.js";
 import {
   ACT1_CLASSIC_LEVELS,
   CLASSIC_CAMPAIGN_LEVELS,
@@ -297,5 +298,81 @@ describe("HUD state helpers and high-score persistence", () => {
       { paused: false, muted: false },
     );
     expect(showcaseWinHud.banner.title).toBe("SHOWCASE COMPLETE!");
+  });
+});
+
+describe("the HUD of a Trick Shot", () => {
+  const trick = {
+    pushes: 2,
+    pushesLeft: 1,
+    missed: false,
+    solved: 3,
+    total: 10,
+  };
+  const start = createInitialRunState(TRICK_LEVELS, {
+    mode: "classic",
+    seed: 1,
+    startLevelIndex: 2,
+  });
+  const snapshot = (
+    phase: RunState["phase"],
+    patch: Partial<typeof trick> = {},
+    paused = false,
+  ) =>
+    deriveHudSnapshot({ ...start, phase }, 0, {
+      paused,
+      muted: false,
+      trick: { ...trick, ...patch },
+    });
+
+  it("belongs to a course of its own and counts the pushes", () => {
+    const { course, pushes, actLabel, levelLabel } = snapshot("playing");
+    expect([course, actLabel, levelLabel]).toEqual([
+      "tricks",
+      "TRICK SHOTS",
+      "LV 3/10",
+    ]);
+    expect(pushes).toMatchObject({ pushes: 2, pushesLeft: 1 });
+  });
+
+  it.each([
+    [
+      "ready",
+      {},
+      "TRICK SHOT 3 · ROUND THE CORNER",
+      "CLEAR IT WITH 2 PUSHES · R: TRY AGAIN",
+    ],
+    [
+      "ready",
+      { pushes: 1 },
+      "TRICK SHOT 3 · ROUND THE CORNER",
+      "CLEAR IT WITH 1 PUSH · R: TRY AGAIN",
+    ],
+    ["playing", {}, "", ""],
+    ["playing", { missed: true }, "OUT OF PUSHES!", "ONCE MORE…"],
+    ["player_dying", { missed: true }, "OUCH!", "ONCE MORE…"],
+    ["level_clear", {}, "WHAT A SHOT!", "3 OF 10 SOLVED"],
+    ["run_won", {}, "LAST TRICK SHOT DONE!", "3 OF 10 SOLVED"],
+    ["run_won", { solved: 10 }, "ALL TRICK SHOTS SOLVED!", "10 OF 10 SOLVED"],
+  ] as const)("says in %s with %o: %s", (phase, patch, title, subtitle) => {
+    const { banner } = snapshot(phase, patch);
+    expect([banner.title, banner.subtitle]).toEqual([title, subtitle]);
+    expect(banner.showAction).toBe(phase === "run_won");
+  });
+
+  it("has no clock and no high score, whoever plays", () => {
+    const agentRun = deriveHudSnapshot(
+      { ...start, phase: "run_won", score: 900 },
+      50,
+      { paused: false, muted: false },
+    );
+    expect(agentRun.banner.title).toBe("LAST TRICK SHOT DONE!");
+    expect(agentRun.highScore).toBe(50);
+    expect(agentRun.hasClock).toBe(false);
+    expect(agentRun.lowTime).toBe(false);
+  });
+
+  it("can be paused", () => {
+    expect(snapshot("playing", {}, true).banner.kind).toBe("paused");
   });
 });

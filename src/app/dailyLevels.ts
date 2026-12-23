@@ -236,6 +236,7 @@ function dealDays(): readonly (readonly Layout[])[] {
 let days: readonly (readonly Layout[])[] | null = null;
 
 export interface DailyReef {
+  readonly kind: "daily";
   readonly date: ReefDate;
   readonly seed: number;
   readonly levels: readonly ClassicLevelDefinition[];
@@ -268,5 +269,5 @@ export function createDailyReef(date: ReefDate): DailyReef {
       `${word} ${places[stage] ?? ""}`,
     );
   });
-  return { date, seed, levels };
+  return { kind: "daily", date, seed, levels };
 }

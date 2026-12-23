@@ -69,6 +69,7 @@ export function layOutRetro(
     kit.el("h1", "retro-utility-title", title),
     toolbarField("Mode", hud.modeSelect),
     toolbarField("Render", settings.rendererSelect),
+    hud.pushPanel,
   );
   const right = kit.el("div", "retro-utility-group");
   right.append(
@@ -170,7 +171,7 @@ export function layOutModern(
   left.append(brand, stats);
 
   const center = kit.el("div", "modern-hud-center");
-  center.append(hud.bossPanel);
+  center.append(hud.bossPanel, hud.pushPanel);
 
   const toolbarField = (text: string, control: HTMLElement): HTMLElement => {
     const field = kit.el("label", "modern-inline-field");

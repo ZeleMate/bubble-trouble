@@ -70,6 +70,16 @@ The best score counts for that day only, and the banner compares with it when a 
 
 ---
 
+### Trick Shots (`src/app/trickLevels.ts`, `src/app/trickShots.ts`)
+
+Ten small puzzles: the **Enemies** hold still (`urchinSpeed` near `0`), and one to four pushes have to clear the **Level**. A push counts when it moves or pops a **Bubble** or lights **Dynamite**. Popping an **Enemy** trapped by a **Jewel Fusion** is free. The HUD shows a small Bubble for each push that is left.
+
+The host does the counting, so the rules know nothing of it (ADR 0012). When all pushes are spent and nothing slides, burns or is trapped any more, or when **Pip** is hit, the banner says so for a second and the same **Trick Shot** starts again. `R` starts it again at once. After a solved one the next follows in the same **Run**.
+
+They are found in the Mode menu (Tricks), which starts the first unsolved one, and in a row on the **Level Board**, where all of them are open. Solved ones are kept in `localStorage` (`tide_poppers_trick_shots_v1`). They win no **Medals**, best times, **Ghosts** or high score. The pushes of an **Agent Run** are not counted, and whoever takes over from the **Agent** starts the **Trick Shot** again. There is no time bonus, so no clock is shown.
+
+`test/app/trickShots.test.ts` plays each solution with real **Intents**, and searches all ways with fewer pushes (each push waits until the one before has come to rest) to show that none is enough. A new **Trick Shot** needs an entry in both files.
+
 ## 2. 1996 Classic Mac Retro Stack (`src/render/retro/`)
 
 - **Logical Canvas & Scaling**: `40 × 40` px tiles over the borderless `16 × 11` grid (`OUTER_WALL_THICKNESS_TILES = 0`) → `640 × 440` px playfield + `40` px bottom HUD slot below a `1–2` px glowing emerald-cyan horizontal rule at `y = 440` → **`640 × 480` px** logical canvas. Uses `imageSmoothingEnabled = false`, `image-rendering: pixelated`, `fit` scaling by default so the frame fills the window, optional integer CSS zoom (`1×` / `2×` / `3×`), and optional scanline overlay (off by default).
