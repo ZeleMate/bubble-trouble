@@ -64,6 +64,14 @@ export class LevelBoardView {
     );
     this.root.append(panel);
     kit.listen(this.root, "keydown", (event) => {
+      if (event instanceof KeyboardEvent && event.key === "Escape") {
+        // The host listens for keys only once the renderer is loaded, and would take
+        // this one for a pause after the board is closed.
+        event.preventDefault();
+        event.stopPropagation();
+        this.setOpen(false);
+        return;
+      }
       if (
         event instanceof KeyboardEvent &&
         (event.key === "Tab"

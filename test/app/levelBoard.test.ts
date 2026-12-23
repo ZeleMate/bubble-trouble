@@ -251,6 +251,16 @@ describe("LevelBoardView", () => {
     press("ArrowDown");
     expect(focused()).toMatch(/^level-tile-classic-/);
 
+    // Escape closes the board and goes no further, where it would pause the Run.
+    const onKey = vi.fn();
+    document.body.addEventListener("keydown", onKey);
+    expect(press("Escape")).toBe(true);
+    document.body.removeEventListener("keydown", onKey);
+    expect(view.open).toBe(false);
+    expect(document.activeElement).toBe(opener);
+    expect(onKey).not.toHaveBeenCalled();
+
+    view.setOpen(true);
     view.root.querySelector<HTMLElement>("button")?.focus();
     (document.activeElement as HTMLElement).click();
     expect(view.open).toBe(false);

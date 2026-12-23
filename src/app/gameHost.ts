@@ -852,7 +852,7 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
   const onHostKeyDown = (event: KeyInputEvent): void => {
     void audioSink.unlock();
     if (shell.isLevelBoardOpen()) {
-      // The board has the keyboard to itself.
+      // The board has the keyboard to itself. It handles Escape while it has the focus.
       if (event.code === "Escape") {
         event.preventDefault?.();
         shell.setLevelBoardOpen(false);
