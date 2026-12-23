@@ -132,7 +132,7 @@ export class ReplaySession {
   /** Validate a Replay and start to play it. On failure the current Run goes on. */
   load(
     json: string,
-    levelsOf: (mode: GameMode) => readonly LevelDefinition[],
+    levelsOf: (replay: ReplayArtifact) => readonly LevelDefinition[],
   ): ReplayStartResult {
     if (!isReplayJsonWithinByteLimit(json)) {
       return this.fail(
@@ -154,7 +154,7 @@ export class ReplaySession {
         `Rules mismatch: ${replay.rulesVersion} != ${SIM_RULES_VERSION}`,
       );
     }
-    const levels = levelsOf(replay.mode);
+    const levels = levelsOf(replay);
     const startLevelIndex = levels.findIndex(
       (level) => level.id === replay.levelId && level.mode === replay.mode,
     );

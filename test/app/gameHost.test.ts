@@ -2412,6 +2412,7 @@ describe("createGameHost", () => {
       renderer: "retro" | "modern" = "modern",
       levels = LEVELS,
       storage: StorageLike | null = null,
+      now = (): number => new Date(2026, 11, 23, 12).getTime(),
     ) {
       const container = document.createElement("div");
       const fake = createFakeRenderer();
@@ -2423,6 +2424,7 @@ describe("createGameHost", () => {
         seed: 1,
         audioSink: new NullAudioSink(),
         storage,
+        now,
         agentTransport: new MockAgentTransport({
           responses: [
             {
@@ -2665,6 +2667,89 @@ describe("createGameHost", () => {
       t.host.setMode("classic");
       expect(t.host.getState().levelIndex).toBe(0);
       t.container.remove();
+      t.host.dispose();
+    });
+
+    it("plays the reef of the day, the same one each time", async () => {
+      const store = new Map<string, string>();
+      let day = 23;
+      const t = await setUp(
+        "retro",
+        LEVELS,
+        {
+          getItem: (key) => store.get(key) ?? null,
+          setItem: (key, value) => {
+            store.set(key, value);
+          },
+        },
+        () => new Date(2026, 11, day, 12).getTime(),
+      );
+      const press = (id: string): void => {
+        mustButton(t.container, `[data-testid="${id}"]`).click();
+      };
+      const banner = (): string =>
+        mustEl(t.container, ".mac-banner-subtitle").textContent;
+      /** Nobody moves Pip, until the last life is lost. */
+      const lose = (): void => {
+        for (
+          let i = 0;
+          i < 40_000 && t.host.getState().phase !== "game_over";
+          i += 1
+        ) {
+          t.step();
+        }
+        t.step();
+        expect(t.host.getState().phase).toBe("game_over");
+      };
+      const note = (): string =>
+        mustEl(t.container, '[data-testid="title-btn-daily"] .title-menu-note')
+          .textContent;
+
+      t.host.showTitleScreen();
+      expect(note()).toBe("NEW!");
+      press("title-btn-daily");
+      const first = t.host.getState();
+      expect(first).toMatchObject({
+        levelId: "daily-2026-12-23-1",
+        mode: "classic",
+        tick: 0,
+      });
+      expect(first.levels).toHaveLength(3);
+      expect(mustEl(t.container, '[data-testid="hud-act"]').textContent).toBe(
+        "DAILY REEF",
+      );
+      t.host.restartRun();
+      expect(t.host.getState()).toEqual(first);
+
+      t.step(30);
+      const exported = t.host.exportReplay();
+      lose();
+      expect(
+        JSON.parse(store.get("tide_poppers_daily_v1") ?? ""),
+      ).toMatchObject({ date: "2026-12-23", clearedOn: null, streak: 0 });
+      expect(store.has("tide_poppers_levels_v1")).toBe(false);
+      expect(banner()).toMatch(/^SCORE [\d,]+$/);
+      press("banner-action");
+      lose();
+      expect(banner()).toContain("TODAY'S BEST");
+
+      // The board leads there too, and a new day brings a new reef.
+      day = 24;
+      press("banner-levels");
+      press("level-board-daily");
+      expect(t.host.getState().levelId).toBe("daily-2026-12-24-1");
+
+      // A Replay of an older reef still plays, but does not count.
+      const saved = store.get("tide_poppers_daily_v1");
+      t.host.setMode("classic");
+      expect(t.host.getState().levelId).toBe("classic-01");
+      expect(t.host.loadReplayJson(exported.json).ok).toBe(true);
+      expect(t.host.getState().levelId).toBe("daily-2026-12-23-1");
+      t.step(40);
+      expect(
+        mustEl(t.container, '[data-testid="replay-status"]').textContent,
+      ).toContain("done");
+      expect(store.get("tide_poppers_daily_v1")).toBe(saved);
       t.host.dispose();
     });
 

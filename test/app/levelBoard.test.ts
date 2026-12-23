@@ -29,6 +29,8 @@ function sharedStorage(initial?: string): StorageLike & { raw: string | null } {
   };
 }
 
+const NOT_PLAYED = { bestScore: null, streak: 0 };
+
 const records = (over: Partial<LevelRecords> = {}): LevelRecords => ({
   hasReached: () => false,
   medalsOf: () => [],
@@ -80,6 +82,7 @@ describe("deriveLevelBoard", () => {
       LEVELS,
       records(),
       null,
+      NOT_PLAYED,
     );
     expect(entries).toHaveLength(15);
     expect(
@@ -100,6 +103,7 @@ describe("deriveLevelBoard", () => {
         bestTicksOf: (id) => (id === "classic-04" ? 1266 : null),
       }),
       "classic-02",
+      NOT_PLAYED,
     );
     expect(entries.slice(0, 5).map(({ open }) => open)).toEqual([
       true,
@@ -159,8 +163,9 @@ describe("level map", () => {
 describe("LevelBoardView", () => {
   function setUp() {
     const onStartLevel = vi.fn();
+    const onStartDaily = vi.fn();
     const kit = new ControlKit(document, "modern");
-    const view = new LevelBoardView(kit, { onStartLevel });
+    const view = new LevelBoardView(kit, { onStartLevel, onStartDaily });
     const opener = document.createElement("button");
     document.body.replaceChildren(opener, view.root);
     view.update(
@@ -172,6 +177,7 @@ describe("LevelBoardView", () => {
           bestTicksOf: (id) => (id === "classic-02" ? 600 : null),
         }),
         "classic-02",
+        { bestScore: 12340, streak: 3 },
       ),
     );
     const focused = (): string | undefined =>
@@ -194,7 +200,7 @@ describe("LevelBoardView", () => {
       }
       return found;
     };
-    return { view, opener, onStartLevel, focused, press, tile };
+    return { view, opener, onStartLevel, onStartDaily, focused, press, tile };
   }
 
   it("describes each Level and starts the one that is clicked", () => {
@@ -211,6 +217,18 @@ describe("LevelBoardView", () => {
     expect(onStartLevel).not.toHaveBeenCalled();
     tile("showcase-1").click();
     expect(onStartLevel).toHaveBeenCalledWith("showcase", 0);
+  });
+
+  it("starts the Daily Reef and shows how it went", () => {
+    const { view, onStartDaily } = setUp();
+    const daily = view.root.querySelector<HTMLElement>(
+      '[data-testid="level-board-daily"]',
+    );
+    expect(daily?.textContent).toBe("DAILY REEF ★ 12,340 · 3 DAYS IN A ROW");
+    daily?.click();
+    expect(onStartDaily).toHaveBeenCalledOnce();
+    view.update(deriveLevelBoard(LEVELS, records(), null, NOT_PLAYED));
+    expect(daily?.textContent).toBe("DAILY REEF NEW!");
   });
 
   it("moves between open Levels with the keyboard and gives the focus back", () => {
@@ -238,7 +256,7 @@ describe("LevelBoardView", () => {
     press("ArrowRight");
     press("ArrowRight");
     expect(press("Tab")).toBe(true);
-    expect(focused()).toBe("level-board-close");
+    expect(focused()).toBe("level-board-daily");
     expect(press("Tab", true)).toBe(true);
     expect(focused()).toBe("level-tile-showcase-1");
 
@@ -261,7 +279,9 @@ describe("LevelBoardView", () => {
     expect(onKey).not.toHaveBeenCalled();
 
     view.setOpen(true);
-    view.root.querySelector<HTMLElement>("button")?.focus();
+    view.root
+      .querySelector<HTMLElement>('[data-testid="level-board-close"]')
+      ?.focus();
     (document.activeElement as HTMLElement).click();
     expect(view.open).toBe(false);
     expect(document.activeElement).toBe(opener);

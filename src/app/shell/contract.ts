@@ -60,6 +60,7 @@ export interface GameShellCallbacks {
   readonly onChangeReplaySpeed?: (speed: ReplaySpeed) => void;
   readonly onStopReplay?: () => void;
   readonly onOpenLevelBoard?: () => void;
+  readonly onStartDaily?: () => void;
   readonly onStartLevel?: (mode: GameMode, levelIndex: number) => void;
   readonly onTitleStartClassic?: () => void;
   readonly onTitleStartShowcase?: () => void;

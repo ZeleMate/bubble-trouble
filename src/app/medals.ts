@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import type { RunState, StepResult } from "../sim/index.js";
+import { withoutOldReefs } from "./dailyReef.js";
 import type { StorageLike } from "./hudState.js";
 import { LevelNotes } from "./levelNotes.js";
 
@@ -45,7 +46,7 @@ function writeMedals(medals: MedalsByLevel, storage: StorageLike | null): void {
   try {
     storage?.setItem(
       MEDALS_STORAGE_KEY,
-      JSON.stringify(Object.fromEntries(medals)),
+      JSON.stringify(Object.fromEntries(withoutOldReefs(medals))),
     );
   } catch {
     // The Medals still count until the page is closed.

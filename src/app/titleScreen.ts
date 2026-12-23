@@ -26,6 +26,7 @@ export interface TitleScreenCallbacks {
   readonly onOpenAgent?: () => void;
   readonly onOpenSettings?: () => void;
   readonly onOpenLevels?: () => void;
+  readonly onStartDaily?: () => void;
 }
 
 export interface MountTitleScreenOptions {
@@ -38,7 +39,8 @@ export interface TitleScreenHandle {
   setVisible(visible: boolean): void;
   isVisible(): boolean;
   setReducedMotion(reduced: boolean): void;
-  setMedalCount(won: number, total: number): void;
+  /** A few characters beside an item of the menu, or none. */
+  setMenuNote(id: TitleMenuActionId, text: string): void;
   /** Call once per Frame. It does nothing while the title screen is hidden. */
   stepAnimation(): void;
   dispose(): void;
@@ -110,6 +112,9 @@ export function mountTitleScreen(
         break;
       case "settings":
         callbacks.onOpenSettings?.();
+        break;
+      case "daily":
+        callbacks.onStartDaily?.();
         break;
       case "levels":
         callbacks.onOpenLevels?.();
@@ -244,8 +249,8 @@ export function mountTitleScreen(
       }
       redraw();
     },
-    setMedalCount: (won, total) => {
-      menu.setMedalCount(won, total);
+    setMenuNote: (id, text) => {
+      menu.setNote(id, text);
     },
     stepAnimation() {
       if (!visible) {

@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { test as base, expect, type Page } from "@playwright/test";
 
+import { createDailyReef, reefDateOf } from "../../src/app/dailyLevels.js";
 import {
   CLASSIC_CAMPAIGN_LEVELS,
   DEFAULT_AGENT_MODEL,
@@ -150,11 +151,8 @@ interface ExportedRun {
   readonly events: readonly SimEvent[];
 }
 
-/**
- * Pause and export the Run through the UI, then replay it in Node. Verification fails
- * unless Node reproduces every state hash the browser recorded.
- */
-async function exportAndVerifyRun(page: Page): Promise<ExportedRun> {
+/** Pause and export the Run through the UI. */
+async function exportReplay(page: Page): Promise<ReplayArtifact> {
   await page.getByTestId("btn-pause").click();
   await page.getByTestId("btn-replay").click();
   const downloading = page.waitForEvent("download");
@@ -167,7 +165,15 @@ async function exportAndVerifyRun(page: Page): Promise<ExportedRun> {
   if (!parsed.ok) {
     throw new Error(`Invalid Replay export: ${JSON.stringify(parsed.issues)}`);
   }
-  const { replay } = parsed;
+  return parsed.replay;
+}
+
+/**
+ * Export the Run, then replay it in Node. Verification fails unless Node reproduces every
+ * state hash the browser recorded.
+ */
+async function exportAndVerifyRun(page: Page): Promise<ExportedRun> {
+  const replay = await exportReplay(page);
   expect(replay).toMatchObject({
     levelId: "classic-01",
     mode: "classic",
@@ -504,16 +510,22 @@ test("starts a Run at a Level picked on the Level Board", async ({ page }) => {
   await expect(page.getByTestId("hud-level")).toHaveText("LV 5/12");
   await expect(page.locator('[data-banner-kind="none"]')).toBeAttached();
 
-  await page.getByTestId("btn-pause").click();
-  await page.getByTestId("btn-replay").click();
-  const downloading = page.waitForEvent("download");
-  await page.getByTestId("btn-export-replay").click();
-  const parsed = deserializeReplay(
-    await readFile(await (await downloading).path(), "utf8"),
-  );
-  if (!parsed.ok) {
-    throw new Error(`Invalid Replay export: ${JSON.stringify(parsed.issues)}`);
-  }
-  expect(parsed.replay.levelId).toBe("classic-05");
-  expect(verifyReplay(parsed.replay, CLASSIC_CAMPAIGN_LEVELS).ok).toBe(true);
+  const replay = await exportReplay(page);
+  expect(replay.levelId).toBe("classic-05");
+  expect(verifyReplay(replay, CLASSIC_CAMPAIGN_LEVELS).ok).toBe(true);
+});
+
+test("plays the Daily Reef and exports a Replay of it", async ({ page }) => {
+  await page.goto("/");
+  await page.getByTestId("title-btn-daily").click();
+  await expect(page.getByTestId("title-screen")).toBeHidden();
+  await expect(page.getByTestId("hud-act")).toHaveText("DAILY REEF");
+  await expect(page.getByTestId("hud-level")).toHaveText("LV 1/3");
+  await expect(page.locator('[data-banner-kind="none"]')).toBeAttached();
+
+  const replay = await exportReplay(page);
+  // The browser and Node build the same reef from the date alone.
+  const { levels, seed } = createDailyReef(reefDateOf(replay.levelId) ?? "");
+  expect(replay.seed).toBe(seed);
+  expect(verifyReplay(replay, levels).ok).toBe(true);
 });

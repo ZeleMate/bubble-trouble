@@ -10,6 +10,7 @@ import {
   type RunState,
   type StepResult,
 } from "../sim/index.js";
+import { withoutOldReefs } from "./dailyReef.js";
 import type { StorageLike } from "./hudState.js";
 import { LevelNotes } from "./levelNotes.js";
 
@@ -93,7 +94,7 @@ function writeBestRuns(best: BestRuns, storage: StorageLike | null): void {
       GHOSTS_STORAGE_KEY,
       JSON.stringify({
         rulesVersion: SIM_RULES_VERSION,
-        levels: Object.fromEntries(best),
+        levels: Object.fromEntries(withoutOldReefs(best)),
       }),
     );
   } catch {

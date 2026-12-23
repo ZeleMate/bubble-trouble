@@ -16,6 +16,8 @@ import {
   type PearlLetter,
   type RunState,
 } from "../sim/index.js";
+import { reefDateOf } from "./dailyLevels.js";
+import type { DailyStanding } from "./dailyReef.js";
 import type { LevelTime } from "./ghostRuns.js";
 import { formatLevelTime } from "./levelBoard.js";
 import type { MedalView } from "./medals.js";
@@ -135,6 +137,8 @@ export interface DeriveHudOptions {
   readonly medals?: readonly MedalView[];
   /** How fast the player is in this Level, or null if somebody else plays. */
   readonly levelTime?: LevelTime | null;
+  /** How the player stood in the Daily Reef when this Run of it ended. */
+  readonly daily?: DailyStanding | null;
 }
 
 export interface AgentHudStepView {
@@ -239,6 +243,26 @@ function describeClear(
   return `${score} · ${formatLevelTime(ticks)}${compared}`;
 }
 
+/** The score of a finished Daily Reef, next to the best earlier one of that day. */
+function describeDaily(
+  { score, phase }: Readonly<RunState>,
+  { bestScore, streak }: DailyStanding,
+): string {
+  return [
+    `SCORE ${formatScore(score)}`,
+    ...(bestScore === null
+      ? []
+      : [
+          score > bestScore
+            ? "NEW BEST!"
+            : `TODAY'S BEST ${formatScore(bestScore)}`,
+        ]),
+    ...(phase === "run_won" && streak > 1
+      ? [`${String(streak)} DAYS IN A ROW`]
+      : []),
+  ].join(" · ");
+}
+
 function deriveBanner(
   state: Readonly<RunState>,
   levelName: string,
@@ -246,9 +270,12 @@ function deriveBanner(
 ): HudBannerView {
   const medals = options.medals ?? [];
   const levelTime = options.levelTime ?? null;
+  const daily = options.daily ?? null;
+  const isDaily = reefDateOf(state.levelId) !== null;
   if (state.phase === "run_won") {
-    const title =
-      state.mode === "showcase"
+    const title = isDaily
+      ? "DAILY REEF CLEAR!"
+      : state.mode === "showcase"
         ? "SHOWCASE COMPLETE!"
         : state.levels.length <= 3 && state.act === 1
           ? "ACT 1 COMPLETE!"
@@ -257,7 +284,10 @@ function deriveBanner(
       kind: "run_won",
       position: "center_modal",
       title,
-      subtitle: `FINAL SCORE ${formatScore(state.score)}`,
+      subtitle:
+        daily === null
+          ? `FINAL SCORE ${formatScore(state.score)}`
+          : describeDaily(state, daily),
       showAction: true,
       actionLabel: "PLAY AGAIN",
       medals: [],
@@ -269,7 +299,10 @@ function deriveBanner(
       kind: "game_over",
       position: "center_modal",
       title: "GAME OVER",
-      subtitle: `SCORE ${formatScore(state.score)}`,
+      subtitle:
+        daily === null
+          ? `SCORE ${formatScore(state.score)}`
+          : describeDaily(state, daily),
       showAction: true,
       actionLabel: "PLAY AGAIN",
       medals: [],
@@ -371,7 +404,11 @@ export function deriveHudSnapshot(
 
   // Showcase Levels belong to no Act.
   const actLabel =
-    state.mode === "classic" ? `ACT ${String(state.act)}` : "SHOWCASE";
+    reefDateOf(state.levelId) !== null
+      ? "DAILY REEF"
+      : state.mode === "classic"
+        ? `ACT ${String(state.act)}`
+        : "SHOWCASE";
   const boss = state.arena.boss;
 
   return {
