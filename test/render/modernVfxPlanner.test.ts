@@ -172,7 +172,7 @@ function createFakeMaterials(): {
       uCamPos.value.set(camPos.x, camPos.y, camPos.z);
       uPipPos.value.set(pipPos.x, pipPos.y, pipPos.z);
     },
-    setAimThreadBounceAccent: () => undefined,
+    setAimTint: () => undefined,
     setReefPulses: () => undefined,
     setRipples: () => {
       ripples.count += 1;
@@ -2606,9 +2606,9 @@ describe("Modern 3D VFX planner and ModernRenderer", () => {
     const plan = planModernScene(frame, vfx, DEFAULT_RENDERER_OPTIONS, false);
 
     // Push-lane aim-thread points from (4, 5) to (7, 5)
-    expect(plan.pushAimLane).not.toBeNull();
-    expect(plan.pushAimLane?.length).toBeCloseTo(3, 5);
-    expect(plan.pushAimLane?.isBounceRelic).toBe(false);
+    expect(plan.pushPath?.out[0]).toEqual({ x: 4, y: 5 });
+    expect(plan.pushPath?.out.at(-1)).toEqual({ x: 7, y: 5 });
+    expect(plan.pushPath?.back).toEqual([]);
 
     const clearPlanned = plan.bubbles.find((b) => b.entityId === 901);
     const slidingBouncePlanned = plan.bubbles.find((b) => b.entityId === 906);
@@ -2641,8 +2641,7 @@ describe("Modern 3D VFX planner and ModernRenderer", () => {
       DEFAULT_RENDERER_OPTIONS,
       false,
     );
-    expect(bounceAimPlan.pushAimLane).not.toBeNull();
-    expect(bounceAimPlan.pushAimLane?.isBounceRelic).toBe(true);
+    expect(bounceAimPlan.pushPath?.back.length).toBeGreaterThan(1);
 
     const blockedAimState: RunState = {
       ...currState,
@@ -2662,7 +2661,7 @@ describe("Modern 3D VFX planner and ModernRenderer", () => {
       DEFAULT_RENDERER_OPTIONS,
       false,
     );
-    expect(blockedPlan.pushAimLane).toBeNull();
+    expect(blockedPlan.pushPath).toBeNull();
 
     // bubblePushBlocked creates springy blocked deform, pushes nudged clear bubble out of InstancedMesh,
     // and reducedMotion / fast-forward suppresses deformations, sliding stretch & prop particles
@@ -2971,7 +2970,7 @@ describe("Modern 3D VFX planner and ModernRenderer", () => {
         "instanced_bubble_caustic_puddles",
       );
       const aimThread = scene?.getObjectByName("vfx_push_aim_thread");
-      const aimRipple = scene?.getObjectByName("vfx_push_aim_ripple");
+      const aimRipple = scene?.getObjectByName("vfx_push_aim_ripples");
       const filigree = scene?.getObjectByName("jewel_filigree");
 
       expect(clearInst).toBeInstanceOf(InstancedMesh);
@@ -2989,7 +2988,7 @@ describe("Modern 3D VFX planner and ModernRenderer", () => {
       expect(puddleInst.count).toBeGreaterThanOrEqual(6);
 
       expect(aimThread?.visible).toBe(true);
-      expect(aimRipple?.visible).toBe(true);
+      expect(aimRipple instanceof InstancedMesh ? aimRipple.count : 0).toBe(1);
 
       expect(filigree).toBeInstanceOf(Mesh);
       if (

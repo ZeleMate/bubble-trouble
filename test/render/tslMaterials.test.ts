@@ -439,8 +439,8 @@ describe("createSharedTslMaterials Bubble opacity & camera-ray proximity fade", 
     expect(materials.aimThread.depthWrite).toBe(false);
     expect(materials.aimTargetRipple.transparent).toBe(true);
     expect(materials.telegraphFissure.transparent).toBe(true);
-    materials.setAimThreadBounceAccent(true);
-    materials.setAimThreadBounceAccent(false);
+    materials.setAimTint("bounce");
+    materials.setAimTint("plain");
     materials.dispose();
   });
 });

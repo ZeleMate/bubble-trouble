@@ -1,10 +1,5 @@
-import {
-  CARDINAL_DIRS,
-  coordKey,
-  DIR_DELTA,
-  isWalkableCell,
-  segmentOverlapsCircle,
-} from "../grid.js";
+import { coordKey, isWalkableCell, segmentOverlapsCircle } from "../grid.js";
+import { findJewelFusion } from "../jewelFusion.js";
 import { ARENA_HEIGHT, ARENA_WIDTH, PEARL_LETTERS } from "../rules.js";
 import type { GridCoord, PearlLetter } from "../types.js";
 import {
@@ -23,99 +18,16 @@ import {
 
 const PEARL_COMPLETE_POINTS = 5_000;
 
-interface FusionCandidate {
-  readonly tiles: readonly GridCoord[];
-  readonly pattern: "edge" | "interior_l" | "interior_line";
-  readonly points: number;
-  readonly priority: number;
-}
-
-function classifyFusionTriplet(
-  tiles: readonly [GridCoord, GridCoord, GridCoord],
-): FusionCandidate {
-  const touchesEdge = tiles.some(
-    (t) =>
-      t.x === 0 ||
-      t.x === ARENA_WIDTH - 1 ||
-      t.y === 0 ||
-      t.y === ARENA_HEIGHT - 1,
-  );
-  if (touchesEdge) {
-    return { tiles, pattern: "edge", points: 1_000, priority: 1 };
-  }
-  const sameX = tiles[0].x === tiles[1].x && tiles[1].x === tiles[2].x;
-  const sameY = tiles[0].y === tiles[1].y && tiles[1].y === tiles[2].y;
-  if (sameX || sameY) {
-    return { tiles, pattern: "interior_line", points: 10_000, priority: 3 };
-  }
-  return { tiles, pattern: "interior_l", points: 5_000, priority: 2 };
-}
-
-function areOrthogonallyConnected(
-  a: GridCoord,
-  b: GridCoord,
-  c: GridCoord,
-): boolean {
-  const isAdj = (u: GridCoord, v: GridCoord): boolean =>
-    Math.abs(u.x - v.x) + Math.abs(u.y - v.y) === 1;
-  const ab = isAdj(a, b);
-  const bc = isAdj(b, c);
-  const ac = isAdj(a, c);
-  return (ab && bc) || (ab && ac) || (ac && bc);
-}
-
 function resolveJewelFusionAt(ctx: TickContext, start: GridCoord): void {
   const startBubble = getRestingBubble(ctx, start.x, start.y);
   if (startBubble?.kind !== "jewel") {
     return;
   }
 
-  const visited = new Set<string>([coordKey(start.x, start.y)]);
-  const component: GridCoord[] = [start];
-
-  for (const current of component) {
-    for (const dir of CARDINAL_DIRS) {
-      const delta = DIR_DELTA[dir];
-      const nx = current.x + delta.x;
-      const ny = current.y + delta.y;
-      const key = coordKey(nx, ny);
-      if (visited.has(key)) {
-        continue;
-      }
-      const neighbor = getRestingBubble(ctx, nx, ny);
-      if (neighbor?.kind === "jewel") {
-        visited.add(key);
-        component.push({ x: nx, y: ny });
-      }
-    }
-  }
-
-  if (component.length < 3) {
-    return;
-  }
-
-  let best: FusionCandidate | null = null;
-  const a = component[0];
-  if (a === undefined) {
-    return;
-  }
-  for (let i = 1; i < component.length; i += 1) {
-    const b = component[i];
-    if (b === undefined) {
-      continue;
-    }
-    for (let j = i + 1; j < component.length; j += 1) {
-      const c = component[j];
-      if (c === undefined || !areOrthogonallyConnected(a, b, c)) {
-        continue;
-      }
-      const candidate = classifyFusionTriplet([a, b, c]);
-      if (best === null || candidate.priority > best.priority) {
-        best = candidate;
-      }
-    }
-  }
-
+  const best = findJewelFusion(
+    (x, y) => getRestingBubble(ctx, x, y)?.kind === "jewel",
+    start,
+  );
   if (best === null) {
     return;
   }
