@@ -10,13 +10,13 @@ import {
 } from "../../src/app/hudState.js";
 import { TRICK_LEVELS } from "../../src/app/trickLevels.js";
 import {
-  ACT1_CLASSIC_LEVELS,
   CLASSIC_CAMPAIGN_LEVELS,
   SHOWCASE_LEVELS,
   createInitialRunState,
   type RunState,
-  type ShowcaseRunState,
 } from "../../src/sim/index.js";
+import { ACT1_CLASSIC_LEVELS } from "../../src/sim/levels/act1.js";
+import type { ShowcaseRunState } from "../../src/sim/types.js";
 
 describe("HUD state helpers and high-score persistence", () => {
   it("reads and writes high score safely across valid, corrupt, and failing storage", () => {

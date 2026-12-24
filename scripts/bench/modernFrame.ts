@@ -19,12 +19,12 @@ import {
   CLASSIC_CAMPAIGN_LEVELS,
   SHOWCASE_LEVELS,
   createInitialRunState,
-  decodeIntentRuns,
   deserializeReplay,
   stepSimulation,
   type Intent,
   type RunState,
 } from "../../src/index.js";
+import { decodeIntentRuns } from "../../src/controllers/replay/artifact.js";
 import type { CameraMode, RenderFrame } from "../../src/render/index.js";
 import { ModernRenderer } from "../../src/render/modern/modernRenderer.js";
 import { createWebGpuRenderBackend } from "../../src/render/modern/webgpuPipeline.js";

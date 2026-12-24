@@ -4,12 +4,10 @@ import { planPushPath } from "../../src/render/modern/pushPath.js";
 import {
   ARENA_HEIGHT,
   ARENA_WIDTH,
-  CARDINAL_DIRS,
   CLASSIC_CAMPAIGN_LEVELS,
   createInitialRunState,
   DIR_DELTA,
   isWalkableCell,
-  parseCurrentGrid,
   SHOWCASE_LEVELS,
   stepSimulation,
   type BubbleKind,
@@ -18,6 +16,7 @@ import {
   type RunState,
   type SimEvent,
 } from "../../src/sim/index.js";
+import { CARDINAL_DIRS, parseCurrentGrid } from "../../src/sim/grid.js";
 
 const PUSH = { move: null, push: true } as const;
 const IDLE = { move: null, push: false } as const;

@@ -16,7 +16,7 @@ import {
 import { Mixer } from "./mixer.js";
 import type { PlannedMusicState } from "./musicPlanner.js";
 
-export const MUSIC_POLL_INTERVAL_MS = 25;
+const MUSIC_POLL_INTERVAL_MS = 25;
 
 export interface VisibilityTarget {
   readonly visibilityState?: string;

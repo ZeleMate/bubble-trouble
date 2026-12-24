@@ -25,11 +25,8 @@ import {
   DEFAULT_RENDERER_OPTIONS,
   type RenderFrame,
 } from "../../src/render/renderer.js";
-import {
-  ACT1_CLASSIC_LEVELS,
-  SHOWCASE_LEVELS,
-  createInitialRunState,
-} from "../../src/sim/index.js";
+import { SHOWCASE_LEVELS, createInitialRunState } from "../../src/sim/index.js";
+import { ACT1_CLASSIC_LEVELS } from "../../src/sim/levels/act1.js";
 
 const ASPECT = 16 / 9;
 const FRAME_SEC = 1 / 60;

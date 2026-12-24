@@ -2,25 +2,27 @@ import { z } from "zod";
 import {
   AgentPlanSchema,
   AgentPlanStepSchema,
-  CardinalDirSchema,
   MAX_AGENT_PLAN_JSON_BYTES,
   MAX_STRATEGY_PROMPT_LENGTH,
   type AgentChatMessage,
   type AgentPlan,
   type ArenaSnapshot,
+} from "../../controllers/index.js";
+import {
+  CardinalDirSchema,
   type BonusMultiplier,
   type GameMode,
   type RunPhase,
   type SimEvent,
-} from "../../index.js";
+} from "../../sim/index.js";
 import { RunStateSchema, SimEventSchema } from "./runStateSchema.js";
 
 export const MAX_BRIDGE_LINE_BYTES = 512 * 1024;
 export const MAX_RAW_PLAN_BYTES = MAX_AGENT_PLAN_JSON_BYTES;
 export const MAX_STEP_TICKS = 6_000;
-export const MAX_RECENT_EVENTS_INPUT = 64;
+const MAX_RECENT_EVENTS_INPUT = 64;
 export const MAX_RETURNED_EVENTS = 256;
-export const MAX_STRATEGY_INPUT_LENGTH = MAX_STRATEGY_PROMPT_LENGTH * 4;
+const MAX_STRATEGY_INPUT_LENGTH = MAX_STRATEGY_PROMPT_LENGTH * 4;
 
 const IntentSchema = z
   .object({

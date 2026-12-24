@@ -1,13 +1,9 @@
-export * from "./audioSink.js";
-export * from "./nullAudioSink.js";
-export * from "./cues.js";
-export * from "./cuePlanner.js";
-export * from "./diveSound.js";
-export * from "./musicPlanner.js";
-export * from "./motifs.js";
-export * from "./soundBank.js";
-export * from "./retroSoundBank.js";
-export * from "./underwaterReverb.js";
-export * from "./modernAudioPlanner.js";
-export * from "./modernSoundBank.js";
-export * from "./webAudioSink.js";
+export {
+  DEFAULT_AUDIO_SETTINGS,
+  deriveAudioSyncState,
+  resolveAudioSettings,
+  trackFrozenEnemies,
+  type AudioSettings,
+  type AudioSink,
+} from "./audioSink.js";
+export { WebAudioSink } from "./webAudioSink.js";

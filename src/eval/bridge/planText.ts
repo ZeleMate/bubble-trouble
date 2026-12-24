@@ -1,4 +1,4 @@
-import { AgentPlanSchema, type AgentPlan } from "../../index.js";
+import { AgentPlanSchema, type AgentPlan } from "../../controllers/index.js";
 import { MAX_RAW_PLAN_BYTES } from "./protocol.js";
 
 export interface PlanTextResult {

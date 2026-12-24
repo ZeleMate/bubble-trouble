@@ -13,12 +13,12 @@ import {
 } from "../../src/render/modern/vfxPlanner3d.js";
 import { DEFAULT_RENDERER_OPTIONS } from "../../src/render/renderer.js";
 import {
-  ACT1_CLASSIC_LEVELS,
   ARENA_HEIGHT,
   ARENA_WIDTH,
   createInitialRunState,
   type SimEvent,
 } from "../../src/sim/index.js";
+import { ACT1_CLASSIC_LEVELS } from "../../src/sim/levels/act1.js";
 
 const FRAME_SEC = 1 / 60;
 

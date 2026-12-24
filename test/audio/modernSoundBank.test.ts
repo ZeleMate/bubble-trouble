@@ -1,20 +1,20 @@
 import { describe, expect, it, vi } from "vitest";
 
+import { DEFAULT_AUDIO_SETTINGS, WebAudioSink } from "../../src/audio/index.js";
+import type { AudioSyncState } from "../../src/audio/audioSink.js";
+import { panFromArenaX, type PlannedSfxCue } from "../../src/audio/cues.js";
 import {
-  DEFAULT_AUDIO_SETTINGS,
-  MUSIC_CROSSFADE_DURATION_SEC,
-  ModernSoundBank,
-  PENTATONIC_BOUNCE_FREQS_HZ,
-  PENTATONIC_CRUSH_FREQS_HZ,
-  WebAudioSink,
-  buildUnderwaterReverbImpulse,
-  panFromArenaX,
   planModernCueRecipe,
   planModernMusicStep,
   planModernStingerNotes,
-  type AudioSyncState,
-  type PlannedSfxCue,
-} from "../../src/audio/index.js";
+} from "../../src/audio/modernAudioPlanner.js";
+import { ModernSoundBank } from "../../src/audio/modernSoundBank.js";
+import {
+  PENTATONIC_BOUNCE_FREQS_HZ,
+  PENTATONIC_CRUSH_FREQS_HZ,
+} from "../../src/audio/motifs.js";
+import { MUSIC_CROSSFADE_DURATION_SEC } from "../../src/audio/musicPlanner.js";
+import { buildUnderwaterReverbImpulse } from "../../src/audio/underwaterReverb.js";
 import { ARENA_WIDTH } from "../../src/index.js";
 
 function createFullFakeAudioContext(

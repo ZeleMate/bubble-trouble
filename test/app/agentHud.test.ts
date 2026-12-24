@@ -13,23 +13,22 @@ import {
   deriveHudSnapshot,
 } from "../../src/app/hudState.js";
 import { mountGameShell } from "../../src/app/shell.js";
-import { NullAudioSink } from "../../src/audio/index.js";
+import { NullAudioSink } from "../../src/audio/nullAudioSink.js";
 import {
   DEFAULT_AGENT_MODEL,
   DEFAULT_STRATEGY_PROMPT,
-  MockAgentTransport,
   PINNED_AGENT_MODELS,
   type AgentPlan,
   type AgentTelemetrySnapshot,
   type KeyInputEvent,
 } from "../../src/controllers/index.js";
+import { MockAgentTransport } from "../../src/controllers/agentTransport/mock.js";
 import type { Renderer } from "../../src/render/index.js";
 import {
-  ACT1_CLASSIC_LEVELS,
-  CLASSIC_01,
   createInitialRunState,
   type ClassicLevelDefinition,
 } from "../../src/sim/index.js";
+import { ACT1_CLASSIC_LEVELS, CLASSIC_01 } from "../../src/sim/levels/act1.js";
 import { arenaGrid } from "../support/arena.js";
 
 function mustEl(root: ParentNode, selector: string): HTMLElement {

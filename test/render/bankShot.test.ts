@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
   DEFAULT_AUDIO_SETTINGS,
-  INITIAL_AUDIO_PLANNER_STATE,
   deriveAudioSyncState,
-  planAudioStep,
 } from "../../src/audio/index.js";
+import {
+  INITIAL_AUDIO_PLANNER_STATE,
+  planAudioStep,
+} from "../../src/audio/cuePlanner.js";
 import {
   INITIAL_MODERN_VFX_STATE,
   advanceModernVfxState,
@@ -15,11 +17,11 @@ import {
   advanceVfxState,
 } from "../../src/render/retro/retroEffects.js";
 import {
-  ACT1_CLASSIC_LEVELS,
   createInitialRunState,
   type RunState,
   type SimEvent,
 } from "../../src/sim/index.js";
+import { ACT1_CLASSIC_LEVELS } from "../../src/sim/levels/act1.js";
 
 const state: RunState = {
   ...createInitialRunState(ACT1_CLASSIC_LEVELS, { mode: "classic", seed: 1 }),

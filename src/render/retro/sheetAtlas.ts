@@ -12,9 +12,9 @@ import {
   type SpriteSource,
 } from "./spriteManifest.js";
 
-export const DEFAULT_SPRITE_MANIFEST_URL = "/assets/sprites/manifest.json";
+const DEFAULT_SPRITE_MANIFEST_URL = "/assets/sprites/manifest.json";
 /** Longest the game waits for its sheets before it starts without the missing ones. */
-export const SHEET_LOAD_TIMEOUT_MS = 8_000;
+const SHEET_LOAD_TIMEOUT_MS = 8_000;
 
 /** Loader hooks allowing deterministic testing without network or DOM globals. */
 export interface LoadSheetAtlasOptions {

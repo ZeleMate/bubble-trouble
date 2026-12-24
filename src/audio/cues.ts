@@ -11,9 +11,9 @@ import type {
   SoundBankProfile,
 } from "./audioSink.js";
 
-export const DEFAULT_SFX_COOLDOWN_MS = 40;
-export const LOW_PRIORITY_SFX_COOLDOWN_MS = 80;
-export const MAX_STEREO_PAN = 0.65;
+const DEFAULT_SFX_COOLDOWN_MS = 40;
+const LOW_PRIORITY_SFX_COOLDOWN_MS = 80;
+const MAX_STEREO_PAN = 0.65;
 const CALLOUT_DURATIONS_MS: Readonly<Record<AudioCallout["kind"], number>> = {
   close_call: 380,
   friendly_fire: 620,

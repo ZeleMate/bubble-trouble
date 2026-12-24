@@ -8,12 +8,12 @@ import {
   type BossConfig,
   type ClassicLevelDefinition,
   type LevelDefinition,
-  LevelDefinitionSchema,
   SHOWCASE_LEVELS,
-  type ShowcaseLevelDefinition,
-  parseAndValidateLevel,
   validateLevel,
 } from "../../src/sim/index.js";
+import { LevelDefinitionSchema } from "../../src/sim/levels/schema.js";
+import { parseAndValidateLevel } from "../../src/sim/levels/validateLevel.js";
+import type { ShowcaseLevelDefinition } from "../../src/sim/types.js";
 import { arenaGrid } from "../support/arena.js";
 
 // Pip starts at (4, 5). Rows 1, 3 and 7 hold 15 pushable Bubbles, one of them a Bounce Bubble.

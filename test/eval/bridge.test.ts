@@ -4,7 +4,6 @@ import { PassThrough } from "node:stream";
 import { describe, expect, it, vi } from "vitest";
 import {
   SIM_RULES_VERSION,
-  ACT1_CLASSIC_LEVELS,
   AGENT_PLAN_JSON_SCHEMA,
   ARENA_HEIGHT,
   ARENA_WIDTH,
@@ -16,6 +15,7 @@ import {
   type RunState,
   type SimEvent,
 } from "../../src/index.js";
+import { ACT1_CLASSIC_LEVELS } from "../../src/sim/levels/act1.js";
 import {
   EvalBridgeSession,
   isDirectCliExecution,

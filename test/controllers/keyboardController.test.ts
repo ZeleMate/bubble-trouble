@@ -6,11 +6,8 @@ import {
   type KeyInputEvent,
   type KeyboardListenerHost,
 } from "../../src/controllers/keyboardController.js";
-import {
-  ACT1_CLASSIC_LEVELS,
-  createInitialRunState,
-  type RunState,
-} from "../../src/sim/index.js";
+import { createInitialRunState, type RunState } from "../../src/sim/index.js";
+import { ACT1_CLASSIC_LEVELS } from "../../src/sim/levels/act1.js";
 
 function makeState(phase: RunState["phase"] = "playing"): RunState {
   const base = createInitialRunState(ACT1_CLASSIC_LEVELS, {

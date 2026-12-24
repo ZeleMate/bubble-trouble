@@ -70,7 +70,7 @@ const ReplayCheckpointSchema = z
   })
   .strict();
 
-export const ReplayArtifactSchema = z
+const ReplayArtifactSchema = z
   .object({
     schemaVersion: z.literal(REPLAY_SCHEMA_VERSION),
     rulesVersion: z.string().min(1).max(64),

@@ -5,7 +5,7 @@ import type { StorageLike } from "./hudState.js";
 import { LevelNotes } from "./levelNotes.js";
 import { TRICK_LEVELS, trickPushesOf } from "./trickLevels.js";
 
-export const TRICK_SHOTS_STORAGE_KEY = "tide_poppers_trick_shots_v1";
+const TRICK_SHOTS_STORAGE_KEY = "tide_poppers_trick_shots_v1";
 
 /** After a miss there is a moment to see what went wrong. Pip is hit for longer than this. */
 const MISS_TICKS = 60;

@@ -23,13 +23,13 @@ import {
   type SpriteAtlas,
 } from "../../src/render/retro/spriteManifest.js";
 import {
-  ACT1_CLASSIC_LEVELS,
   SHOWCASE_LEVELS,
   createInitialRunState,
   type EnemyState,
   type RunState,
   type SimEvent,
 } from "../../src/sim/index.js";
+import { ACT1_CLASSIC_LEVELS } from "../../src/sim/levels/act1.js";
 
 function playingState(): RunState {
   const base = createInitialRunState(ACT1_CLASSIC_LEVELS, {

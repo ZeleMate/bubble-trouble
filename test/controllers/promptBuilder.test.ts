@@ -1,8 +1,6 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  ACT1_CLASSIC_LEVELS,
-  AGENT_BASE_SYSTEM_PROMPT,
   DEFAULT_STRATEGY_PROMPT,
   MAX_STRATEGY_PROMPT_LENGTH,
   buildAgentMessages,
@@ -12,6 +10,8 @@ import {
   serializeArenaSnapshot,
   type ArenaSnapshot,
 } from "../../src/index.js";
+import { AGENT_BASE_SYSTEM_PROMPT } from "../../src/controllers/promptBuilder.js";
+import { ACT1_CLASSIC_LEVELS } from "../../src/sim/levels/act1.js";
 
 describe("promptBuilder and LLM01 prompt isolation", () => {
   it("sanitizes control characters, empty strings, and oversized Strategy Prompts", () => {

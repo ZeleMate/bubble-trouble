@@ -3,15 +3,17 @@ import { describe, expect, it } from "vitest";
 import {
   ARENA_HEIGHT,
   ARENA_WIDTH,
-  clampBonusMultiplier,
   createInitialRunState,
-  findSafeRespawnBfs,
   stepSimulation,
   type ClassicLevelDefinition,
   type Intent,
   type RunState,
   type SimEvent,
 } from "../../src/index.js";
+import {
+  clampBonusMultiplier,
+  findSafeRespawnBfs,
+} from "../../src/sim/grid.js";
 import { FAR_CORNER, arenaGrid, wallRowWithGap } from "../support/arena.js";
 
 const IDLE: Intent = { move: null, push: false };

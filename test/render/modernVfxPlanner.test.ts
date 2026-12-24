@@ -61,12 +61,12 @@ import {
   type RestingBubble,
   ARENA_HEIGHT,
   ARENA_WIDTH,
-  ACT1_CLASSIC_LEVELS,
   SHOWCASE_LEVELS,
   createInitialRunState,
   type RunState,
   type SimEvent,
 } from "../../src/sim/index.js";
+import { ACT1_CLASSIC_LEVELS } from "../../src/sim/levels/act1.js";
 
 function createFakeMaterials(): {
   /** How often the water has moved. */

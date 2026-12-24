@@ -12,7 +12,7 @@ import { RetroSoundBank } from "./retroSoundBank.js";
 import { SmoothedParam } from "./smoothedParam.js";
 import type { SoundBank } from "./soundBank.js";
 
-export const MUSIC_LOOKAHEAD_SEC = 0.1;
+const MUSIC_LOOKAHEAD_SEC = 0.1;
 const OPEN_FILTER_HZ = 20_000;
 const MUSIC_LOW_PASS_HZ = 3600;
 const FREEZE_HIGH_PASS_HZ = 680;

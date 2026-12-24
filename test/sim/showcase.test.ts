@@ -1,32 +1,36 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  ACT1_CLASSIC_LEVELS,
   ARENA_HEIGHT,
   ARENA_WIDTH,
   DEFAULT_RULES_CONFIG,
-  SHOWCASE_01,
-  SHOWCASE_02,
-  SHOWCASE_03,
   SHOWCASE_LEVELS,
   createInitialRunState,
   deserializeReplay,
   hashRunState,
-  parseAndValidateLevel,
-  parseCurrentGrid,
   recordReplay,
   serializeReplay,
   stepSimulation,
   validateLevel,
-  verifyReplay,
   type BossConfig,
-  type BossPhaseConfig,
   type CardinalDir,
   type Intent,
   type RunState,
-  type ShowcaseLevelDefinition,
   type SimEvent,
 } from "../../src/index.js";
+import { verifyReplay } from "../../src/controllers/replay/verify.js";
+import { parseCurrentGrid } from "../../src/sim/grid.js";
+import { ACT1_CLASSIC_LEVELS } from "../../src/sim/levels/act1.js";
+import {
+  SHOWCASE_01,
+  SHOWCASE_02,
+  SHOWCASE_03,
+} from "../../src/sim/levels/showcase.js";
+import { parseAndValidateLevel } from "../../src/sim/levels/validateLevel.js";
+import type {
+  BossPhaseConfig,
+  ShowcaseLevelDefinition,
+} from "../../src/sim/types.js";
 import { FAR_CORNER, arenaGrid } from "../support/arena.js";
 
 const IDLE: Intent = { move: null, push: false };

@@ -10,7 +10,6 @@ import {
   type LevelShot,
 } from "../../src/app/levelShot.js";
 import {
-  CLASSIC_01,
   createInitialRunState,
   hashRunState,
   stepSimulation,
@@ -20,6 +19,7 @@ import {
   type RunState,
   type SimEvent,
 } from "../../src/sim/index.js";
+import { CLASSIC_01 } from "../../src/sim/levels/act1.js";
 import { arenaGrid } from "../support/arena.js";
 
 const IDLE: Intent = { move: null, push: false };

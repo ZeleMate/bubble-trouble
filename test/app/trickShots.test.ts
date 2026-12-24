@@ -4,12 +4,12 @@ import type { StorageLike } from "../../src/app/hudState.js";
 import { TRICK_LEVELS, trickPushesOf } from "../../src/app/trickLevels.js";
 import { TrickShots } from "../../src/app/trickShots.js";
 import {
-  CLASSIC_01,
   createInitialRunState,
   parseLevelDefinition,
   stepSimulation,
   type Intent,
 } from "../../src/sim/index.js";
+import { CLASSIC_01 } from "../../src/sim/levels/act1.js";
 import { SOLUTIONS, TrickPlayer } from "../support/trickPlayer.js";
 import { fewestPushes, pathTo, type Shot } from "../support/trickSolver.js";
 

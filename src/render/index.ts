@@ -1,14 +1,22 @@
 import type { ModernRendererConfig } from "./modern/modernRenderer.js";
 import type { Renderer, RendererKind } from "./renderer.js";
 import type { RetroRendererConfig } from "./retro/retroRenderer.js";
+import { loadSheetSpriteAtlas } from "./retro/sheetAtlas.js";
 
-export * from "./renderer.js";
-export * from "./callouts.js";
-export * from "./ghost.js";
-export * from "./hitStop.js";
-export * from "./retro/index.js";
-
-export type { ModernRendererConfig };
+export {
+  DEFAULT_RENDERER_OPTIONS,
+  DIVE_CLOSE_SEC,
+  nextCameraMode,
+  type ActionShotCue,
+  type CameraMode,
+  type RenderFrame,
+  type Renderer,
+  type RendererKind,
+  type RendererOptions,
+} from "./renderer.js";
+export { CalloutWatcher, type Callout } from "./callouts.js";
+export type { GhostPip } from "./ghost.js";
+export { advanceHitStop, planHitStopFrames } from "./hitStop.js";
 
 /** Instantiate a Renderer adapter behind the symmetric Renderer seam (lazy-loading Modern 3D). */
 export async function createRenderer(
@@ -28,23 +36,17 @@ export async function createRenderer(
   config?: RetroRendererConfig | ModernRendererConfig,
 ): Promise<Renderer> {
   if (kind === "retro") {
+    const { RetroRenderer } = await import("./retro/retroRenderer.js");
     const retroConfig = config as RetroRendererConfig | undefined;
-    const [{ RetroRenderer }, sheetModule] = await Promise.all([
-      import("./retro/retroRenderer.js"),
-      retroConfig?.atlas === undefined && typeof Image !== "undefined"
-        ? import("./retro/sheetAtlas.js")
-        : Promise.resolve(null),
-    ]);
-    let resolvedConfig = retroConfig;
-    if (sheetModule !== null) {
-      const loaded = await sheetModule.loadSheetSpriteAtlas({
-        onWarning: (message) => {
-          console.warn(message);
-        },
-      });
-      resolvedConfig = { ...retroConfig, atlas: loaded.atlas };
+    if (retroConfig?.atlas !== undefined || typeof Image === "undefined") {
+      return new RetroRenderer(retroConfig);
     }
-    return new RetroRenderer(resolvedConfig);
+    const { atlas } = await loadSheetSpriteAtlas({
+      onWarning: (message) => {
+        console.warn(message);
+      },
+    });
+    return new RetroRenderer({ ...retroConfig, atlas });
   }
   const { ModernRenderer } = await import("./modern/modernRenderer.js");
   return new ModernRenderer(config);

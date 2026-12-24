@@ -9,10 +9,8 @@ import {
   deriveAudioSyncState,
 } from "../../src/audio/audioSink.js";
 import { planModernCueRecipe } from "../../src/audio/modernAudioPlanner.js";
-import {
-  decodeIntentRuns,
-  deserializeReplay,
-} from "../../src/controllers/index.js";
+import { deserializeReplay } from "../../src/controllers/index.js";
+import { decodeIntentRuns } from "../../src/controllers/replay/artifact.js";
 import { CalloutWatcher, type Callout } from "../../src/render/callouts.js";
 import { planPipCastPose } from "../../src/render/modern/castPosePlanner.js";
 import {
@@ -33,10 +31,10 @@ import {
   createInitialRunState,
   stepSimulation,
   type EnemyState,
-  type InkTrapState,
   type RunState,
   type SlidingBubble,
 } from "../../src/sim/index.js";
+import type { InkTrapState } from "../../src/sim/types.js";
 
 const DT = 1 / 60;
 

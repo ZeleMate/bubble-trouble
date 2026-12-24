@@ -84,6 +84,19 @@ export default defineConfig(
     },
   },
   {
+    // What a layer offers to the others is a decision, so its entry names every export.
+    files: ["src/*/index.ts"],
+    rules: {
+      "no-restricted-syntax": [
+        "error",
+        {
+          selector: "ExportAllDeclaration",
+          message: "Name what this layer exports (ADR 0014).",
+        },
+      ],
+    },
+  },
+  {
     files: ["src/sim/**/*.ts"],
     ignores: ["src/sim/**/*.test.ts"],
     rules: {

@@ -1,26 +1,26 @@
 import { z } from "zod";
 
 export const MAX_GLB_BYTES = 2 * 1024 * 1024; // 2 MB
-export const MAX_MODEL_TEXTURE_DIM = 1024;
+const MAX_MODEL_TEXTURE_DIM = 1024;
 
-export const MAX_ACTOR_TRIANGLES = 2500;
+const MAX_ACTOR_TRIANGLES = 2500;
 /** Shared posable cast creatures (`pip`, enemies, and `kraken_tentacle`). */
-export const MAX_CAST_TRIANGLES = 15_000;
-export const MAX_KRAKEN_TRIANGLES = 40_000;
-export const MAX_PROP_TRIANGLES = 500;
+const MAX_CAST_TRIANGLES = 15_000;
+const MAX_KRAKEN_TRIANGLES = 40_000;
+const MAX_PROP_TRIANGLES = 500;
 /** Bubbles are the walls of the maze, so their outline has to look round, also close by. */
-export const MAX_BUBBLE_TRIANGLES = 2400;
+const MAX_BUBBLE_TRIANGLES = 2400;
 
-export const STANDARD_BOUNDING_ENVELOPE = Object.freeze({
+const STANDARD_BOUNDING_ENVELOPE = Object.freeze({
   x: 0.9,
   y: 1.1,
   z: 0.9,
 });
 
 /** Stone tiles meet their neighbours. */
-export const TILE_BOUNDING_ENVELOPE = Object.freeze({ x: 1, y: 1.1, z: 1 });
+const TILE_BOUNDING_ENVELOPE = Object.freeze({ x: 1, y: 1.1, z: 1 });
 
-export const KRAKEN_BOUNDING_ENVELOPE = Object.freeze({
+const KRAKEN_BOUNDING_ENVELOPE = Object.freeze({
   x: 2.8,
   y: 2.8,
   z: 2.8,
@@ -181,7 +181,7 @@ export function isSafeRelativeModelPath(src: string): boolean {
   return src.toLowerCase().endsWith(".glb");
 }
 
-export const ModelOverrideEntrySchema = z
+const ModelOverrideEntrySchema = z
   .object({
     src: z.string().min(1).refine(isSafeRelativeModelPath, {
       error:
@@ -192,7 +192,7 @@ export const ModelOverrideEntrySchema = z
   })
   .strict();
 
-export const ModelManifestHeaderSchema = z
+const ModelManifestHeaderSchema = z
   .object({
     schemaVersion: z.literal(1),
     models: z.record(z.string(), z.unknown()),

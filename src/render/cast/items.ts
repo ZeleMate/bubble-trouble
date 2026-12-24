@@ -267,7 +267,7 @@ export function createDynamiteModel(
 }
 
 /** Flat five-pointed star facing +Z. */
-export function createStarGeometry(radius: number): BufferGeometry {
+function createStarGeometry(radius: number): BufferGeometry {
   const positions: number[] = [];
   const corner = (i: number): readonly [number, number, number] => {
     const reach = i % 2 === 0 ? radius : radius * 0.46;

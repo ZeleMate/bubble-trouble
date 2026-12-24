@@ -7,9 +7,9 @@ import {
   ARENA_HEIGHT,
   ARENA_WIDTH,
   deserializeReplay,
-  verifyReplay,
   type ClassicLevelDefinition,
 } from "../../src/index.js";
+import { verifyReplay } from "../../src/controllers/replay/verify.js";
 import {
   countGoal,
   eventGoal,

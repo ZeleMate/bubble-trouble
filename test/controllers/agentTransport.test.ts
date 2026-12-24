@@ -1,20 +1,20 @@
 import { describe, expect, it, vi } from "vitest";
 
 import {
-  ACT1_CLASSIC_LEVELS,
   AgentPlanRequestSchema,
   DEFAULT_AGENT_MODEL,
   DEFAULT_MAX_RUN_USD,
   DEFAULT_REASONING_EFFORT,
   HttpAgentTransport,
-  MockAgentTransport,
   NEUTRAL_WAIT_PLAN,
   createInitialRunState,
   serializeArenaSnapshot,
   type AgentPlan,
   type AgentPlanRequest,
-  type AgentTransportFetch,
 } from "../../src/index.js";
+import type { AgentTransportFetch } from "../../src/controllers/agentTransport.js";
+import { MockAgentTransport } from "../../src/controllers/agentTransport/mock.js";
+import { ACT1_CLASSIC_LEVELS } from "../../src/sim/levels/act1.js";
 
 function makeRequest(): AgentPlanRequest {
   const state = createInitialRunState(ACT1_CLASSIC_LEVELS, {

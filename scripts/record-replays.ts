@@ -14,21 +14,21 @@ import {
   AgentRunAdapter,
   CLASSIC_CAMPAIGN_LEVELS,
   MAX_REPLAY_TICKS,
-  MockAgentTransport,
   SHOWCASE_LEVELS,
   createInitialRunState,
-  decodeIntentRuns,
   deserializeReplay,
   recordReplay,
   serializeReplay,
   stepSimulation,
-  verifyReplay,
   type AgentPlan,
   type Intent,
   type LevelDefinition,
   type RunState,
   type SimEvent,
 } from "../src/index.js";
+import { MockAgentTransport } from "../src/controllers/agentTransport/mock.js";
+import { decodeIntentRuns } from "../src/controllers/replay/artifact.js";
+import { verifyReplay } from "../src/controllers/replay/verify.js";
 import { CLASSIC_01_AGENT_PLANS } from "../test/fixtures/classic01AgentPlans.js";
 import { playForGoals, type ReplayGoal, type TickView } from "./replayBot.js";
 

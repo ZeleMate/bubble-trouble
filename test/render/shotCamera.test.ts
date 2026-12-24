@@ -16,11 +16,11 @@ import {
   type RenderFrame,
 } from "../../src/render/renderer.js";
 import {
-  ACT1_CLASSIC_LEVELS,
   ARENA_HEIGHT,
   ARENA_WIDTH,
   createInitialRunState,
 } from "../../src/sim/index.js";
+import { ACT1_CLASSIC_LEVELS } from "../../src/sim/levels/act1.js";
 
 const ASPECT = 16 / 9;
 /** The black bars cover 9% of the picture at the top and at the bottom. */

@@ -15,9 +15,7 @@ import { RETRO_FOREGROUND_PALETTE } from "../../src/render/retro/palette.js";
 import {
   ARENA_HEIGHT,
   ARENA_WIDTH,
-  ACT1_CLASSIC_LEVELS,
   CLASSIC_CAMPAIGN_LEVELS,
-  SHOWCASE_03,
   SHOWCASE_LEVELS,
   createInitialRunState,
   type BubbleKind,
@@ -27,6 +25,8 @@ import {
   type SimEvent,
   type SlidingBubble,
 } from "../../src/sim/index.js";
+import { ACT1_CLASSIC_LEVELS } from "../../src/sim/levels/act1.js";
+import { SHOWCASE_03 } from "../../src/sim/levels/showcase.js";
 
 function withModifiedArena(
   base: RunState,

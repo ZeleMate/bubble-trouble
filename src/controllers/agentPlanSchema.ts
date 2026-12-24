@@ -21,7 +21,7 @@ export const DEFAULT_AGENT_MODEL = "deepseek/deepseek-v4.1-flash-1017" as const;
  * Wafer returned `"actions": []` and wait amounts above 30, which AgentPlanSchema rejects.
  * These three served 78 eval samples from 2026-12-08 to 2026-12-15 with no schema error.
  */
-export const DEFAULT_MODEL_PROVIDER_ORDER = [
+const DEFAULT_MODEL_PROVIDER_ORDER = [
   "particle-ai",
   "inference-net",
   "fireworks",
@@ -58,8 +58,8 @@ export const AGENT_REASONING_EFFORTS = [
 export const DEFAULT_REASONING_EFFORT = "none" as const;
 
 /** Models that reject effort "none". They get MANDATORY_REASONING_FALLBACK instead. */
-export const MANDATORY_REASONING_MODELS = ["z-ai/glm-5.3-flash"] as const;
-export const MANDATORY_REASONING_FALLBACK = "low" as const;
+const MANDATORY_REASONING_MODELS = ["z-ai/glm-5.3-flash"] as const;
+const MANDATORY_REASONING_FALLBACK = "low" as const;
 
 export const ReasoningEffortSchema = z.enum(AGENT_REASONING_EFFORTS);
 export type ReasoningEffort = z.infer<typeof ReasoningEffortSchema>;
@@ -95,14 +95,8 @@ export const MAX_AGENT_THOUGHT_LENGTH = 4_000;
 
 const UTF8_ENCODER = new TextEncoder();
 
-export const AgentActionKindSchema = z.enum(["move", "push", "wait"]);
-export const AgentActionDirSchema = z.enum([
-  "up",
-  "down",
-  "left",
-  "right",
-  "none",
-]);
+const AgentActionKindSchema = z.enum(["move", "push", "wait"]);
+const AgentActionDirSchema = z.enum(["up", "down", "left", "right", "none"]);
 
 export const AgentPlanStepSchema = z
   .object({

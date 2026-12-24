@@ -16,9 +16,9 @@ import { clearedLevel, isDiveInto } from "./divePlanner.js";
 
 export const THIRD_PERSON_PITCH_DEG = 18;
 export const THIRD_PERSON_FOV_DEG = 57;
-export const THIRD_PERSON_DISTANCE = 6.2;
-export const THIRD_PERSON_LOOK_AHEAD = 1.0;
-export const ORBIT_EASE_DURATION_SEC = 0.28;
+const THIRD_PERSON_DISTANCE = 6.2;
+const THIRD_PERSON_LOOK_AHEAD = 1.0;
+const ORBIT_EASE_DURATION_SEC = 0.28;
 export const MAX_FOV_PUNCH_DEG = 2.8;
 /** The default view: high enough to read the maze, low enough to keep its depth. */
 export const DIORAMA_PITCH_DEG = 40;
@@ -27,7 +27,7 @@ export const CAMERA_FOV_DEG = 32;
 export const CAMERA_NEAR = 0.2;
 export const CAMERA_FAR = 160;
 export const FLY_IN_DURATION_SEC = 1.5;
-export const CAMERA_TRANSITION_DURATION_SEC = 0.35;
+const CAMERA_TRANSITION_DURATION_SEC = 0.35;
 /** How long the camera takes from the opening shot down to the Arena. Fits in the ready phase. */
 export const OPENING_SWOOP_SEC = 1.4;
 /** How far the camera sinks at the end of a dive, and how far its gaze sinks with it. */

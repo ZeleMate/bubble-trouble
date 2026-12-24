@@ -10,12 +10,12 @@ import { ProceduralSpriteAtlas } from "../../src/render/retro/proceduralAtlas.js
 import { RetroRenderer } from "../../src/render/retro/retroRenderer.js";
 import { SheetSpriteAtlas } from "../../src/render/retro/sheetAtlas.js";
 import {
-  ACT1_CLASSIC_LEVELS,
   SHOWCASE_LEVELS,
   createInitialRunState,
   type RunState,
   type SimEvent,
 } from "../../src/sim/index.js";
+import { ACT1_CLASSIC_LEVELS } from "../../src/sim/levels/act1.js";
 
 function createSpy2dContext(withImageData = true) {
   const calls = {

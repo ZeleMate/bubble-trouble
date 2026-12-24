@@ -2,20 +2,20 @@ import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 
 import {
-  ACT1_CLASSIC_LEVELS,
   ARENA_HEIGHT,
   ARENA_WIDTH,
-  ArenaSnapshotSchema,
   MAX_RECENT_SNAPSHOT_EVENTS,
-  SNAPSHOT_ASCII_ROW_REGEX,
   createInitialRunState,
   serializeArenaSnapshot,
   stepSimulation,
   type ClassicLevelDefinition,
   type RunState,
-  type ShowcaseLevelDefinition,
   type SimEvent,
 } from "../../src/index.js";
+import { ArenaSnapshotSchema } from "../../src/controllers/arenaSnapshot.js";
+import { SNAPSHOT_ASCII_ROW_REGEX } from "../../src/controllers/arenaSnapshot/asciiGrid.js";
+import { ACT1_CLASSIC_LEVELS } from "../../src/sim/levels/act1.js";
+import type { ShowcaseLevelDefinition } from "../../src/sim/types.js";
 import { arenaGrid } from "../support/arena.js";
 
 describe("serializeArenaSnapshot and ArenaSnapshotSchema", () => {
