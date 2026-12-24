@@ -1,5 +1,4 @@
 import {
-  Color,
   DynamicDrawUsage,
   Euler,
   InstancedMesh,
@@ -10,6 +9,7 @@ import {
   type Material,
   type Scene,
 } from "three";
+import { linearColor } from "../linearColor.js";
 
 export interface InstanceBatchOptions {
   readonly name: string;
@@ -42,7 +42,6 @@ const position = new Vector3();
 const rotation = new Quaternion();
 const euler = new Euler();
 const size = new Vector3();
-const tint = new Color();
 
 /** Many copies of one model, drawn at once. Laid out anew whenever one of them changes. */
 export class InstanceBatch {
@@ -107,7 +106,7 @@ export class InstanceBatch {
     if (this.used >= this.max) return;
     this.mesh.setMatrixAt(this.used, transform);
     if (color !== undefined) {
-      this.mesh.setColorAt(this.used, tint.set(color));
+      this.mesh.setColorAt(this.used, linearColor(color));
     }
     this.used += 1;
   }

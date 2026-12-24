@@ -1,5 +1,5 @@
-import { Color } from "three";
 import { ARENA_HEIGHT, ARENA_WIDTH } from "../../sim/index.js";
+import { linearColor } from "./linearColor.js";
 import { BUBBLE_PEARLS, MODERN_ENTITY_COLORS } from "./palette3d.js";
 import type { ModernScenePlan, PlannedBubble3d } from "./vfxPlanner3d.js";
 
@@ -115,18 +115,6 @@ export function planGlowSources(
     sources.push({ x, z, color, strength, reach: 2.6 });
   }
   return sources;
-}
-
-const linearColors = new Map<string, Color>();
-
-/** Light adds up in linear colours, not in the ones that a palette is written in. */
-export function linearColor(hex: string): Color {
-  let color = linearColors.get(hex);
-  if (color === undefined) {
-    color = new Color(hex);
-    linearColors.set(hex, color);
-  }
-  return color;
 }
 
 function sameLight(
