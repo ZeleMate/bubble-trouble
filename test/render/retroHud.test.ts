@@ -4,20 +4,24 @@ import { describe, expect, it } from "vitest";
 
 import { decodePng } from "../../scripts/sprites/png.js";
 import {
-  HUD_EDGE_COLOR,
-  HUD_LOW_TIME_ALT,
-  HUD_LOW_TIME_PRIMARY,
-  HUD_PEARL_COLLECTED_COLORS,
-  HUD_PEARL_UNCOLLECTED_COLOR,
-  HUD_RAINBOW_COLORS,
-  HUD_SCRIM_COLOR,
-  getHudGlyphBuffer,
   getHudKrakenHpOrb,
   getHudKrakenIcon,
   getHudPipIcon,
   getKrakenHealthBar,
-  planRetroHud,
+} from "../../src/render/retro/hud/hudIcons.js";
+import {
+  HUD_EDGE_COLOR,
+  HUD_RAINBOW_COLORS,
+  getHudGlyphBuffer,
   type HudGlyphChar,
+} from "../../src/render/retro/hud/markerGlyphs.js";
+import {
+  HUD_LOW_TIME_ALT,
+  HUD_LOW_TIME_PRIMARY,
+  HUD_PEARL_COLLECTED_COLORS,
+  HUD_PEARL_UNCOLLECTED_COLOR,
+  HUD_SCRIM_COLOR,
+  planRetroHud,
 } from "../../src/render/retro/retroHud.js";
 import {
   HUD_DIVIDER_Y,
