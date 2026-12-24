@@ -119,6 +119,8 @@ The codebase separates pure deterministic simulation from input controllers, ren
 | `scripts/` | Golden replay recorder/rehasher, Retro sprite and seabed bakes, and repo tooling |
 | `docs/` | Game design & architecture spec, MADR decision records, threat model, agent policy, SLOs, and runbooks |
 
+Imports only point towards `src/sim/`, and each layer names what it offers in its `index.ts`. ESLint checks both. [ADR 0014](docs/decisions/0014-deep-modules-inside-layers.md) explains how the modules inside a layer are cut: a small interface in front, and the files behind it in a folder of the same subject.
+
 ## Development
 
 Toolchains: **Node.js 26 LTS** (`pnpm`), plus [uv](https://docs.astral.sh/uv/) for git hooks and Python evals.
