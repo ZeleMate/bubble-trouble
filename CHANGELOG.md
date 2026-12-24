@@ -24,11 +24,18 @@ All notable changes to this project are documented here. The format follows [Kee
 - **Replays exported from 1.1.0 no longer play.** Bank Shots raise the rules version to `0.3.0`, so an older Replay is refused with "Rules mismatch". High scores from before are not quite comparable.
 - **Modern runs smoother**: no more periodic stutters (#147), unlit blast lights cost no GPU time (#149), a frame takes about a fifth less CPU time (#195), and switching to Modern no longer waits for the title logo (#143).
 - **The code is split into deep modules** with one small entry per layer, and ESLint checks which layer may import which (ADR 0014, #157 to #194).
+- **Upkeep**: live evals run on demand instead of every night (#198), and only GitHub Actions updates from Dependabot still merge by themselves (#201).
 
 ### Fixed
 
 - **Agent Run**: Step plays exactly one Decision and no longer throws away a Plan that was already paid for, and a fatal error is no longer replaced by the budget message (#179).
 - **Custom `.glb` models**: all texture slots and every mesh that shares a geometry now count towards the size limits (#190).
+
+### Security
+
+- **The local servers can't be framed by other pages**, so nobody can trick you into clicking Start Agent. The game therefore no longer opens in previews that use an `<iframe>` (#200).
+- **The built page has a Content Security Policy** that allows only its own scripts, styles and fonts (#200).
+- **The OpenRouter proxy refuses redirects**, so a prompt can't be sent to another address (#200).
 
 ## [1.1.0] - 2026-12-22
 
