@@ -12,16 +12,6 @@ import {
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import type { ModelAssetMetrics } from "./modelManifest.js";
 
-const TEXTURE_PROPS = [
-  "map",
-  "normalMap",
-  "roughnessMap",
-  "metalnessMap",
-  "emissiveMap",
-  "aoMap",
-  "alphaMap",
-] as const;
-
 function meshesIn(root: Object3D): readonly Mesh[] {
   const meshes: Mesh[] = [];
   root.traverse((part) => {
@@ -36,13 +26,9 @@ function materialsOf({ material }: Mesh): readonly Material[] {
   return Array.isArray(material) ? material : [material];
 }
 
+/** A .glb file can fill any texture slot of a material, so all of them count. */
 function texturesOf(material: Material): readonly Texture[] {
-  const props = material as Partial<
-    Record<(typeof TEXTURE_PROPS)[number], unknown>
-  >;
-  return TEXTURE_PROPS.map((prop) => props[prop]).filter(
-    (value) => value instanceof Texture,
-  );
+  return Object.values(material).filter((value) => value instanceof Texture);
 }
 
 /** Free all that the meshes under `root` hold on the GPU. */
@@ -60,22 +46,16 @@ export function disposeObject3DResources(root: Object3D): void {
   }
 }
 
-/** What counts towards the budget of a model: triangles, size in the world and texture size. */
+/** What counts towards the budget of a model: triangles drawn, size in the world and texture size. */
 export function measureObject3DMetrics(root: Object3D): ModelAssetMetrics {
   const meshes = meshesIn(root);
-  const shared = new Set<BufferGeometry>();
-  let triangles = 0;
-  for (const mesh of meshes) {
+  // A geometry that several meshes share is drawn once for each of them.
+  const triangles = meshes.reduce((sum, mesh) => {
     const { geometry } = mesh;
     const corners = geometry.getIndex() ?? geometry.attributes.position;
-    const count = Math.floor((corners?.count ?? 0) / 3);
-    if (mesh instanceof InstancedMesh) {
-      triangles += count * mesh.count;
-    } else if (!shared.has(geometry)) {
-      shared.add(geometry);
-      triangles += count;
-    }
-  }
+    const copies = mesh instanceof InstancedMesh ? mesh.count : 1;
+    return sum + Math.floor((corners?.count ?? 0) / 3) * copies;
+  }, 0);
 
   const sides = meshes
     .flatMap(materialsOf)
