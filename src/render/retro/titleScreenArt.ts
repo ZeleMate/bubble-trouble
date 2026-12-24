@@ -52,14 +52,8 @@ const emblemCache = new Map<1 | 2, PixelBuffer>();
 /** Pre-shadow emblems shared so switching Retro ↔ Modern skips re-rasterizing. */
 let cachedLoResRaw: PixelBuffer | null = null;
 let cachedHiResRaw: PixelBuffer | null = null;
-let studioRenderCount = 0;
 let cachedFoamSpec: readonly TitleFoamBubbleSpec[] | null = null;
 let cachedLetters: readonly TitleLetter[] | null = null;
-
-/** Number of times the shared emblem studio has been rasterized in this module instance. */
-export function getTitleEmblemStudioRenderCount(): number {
-  return studioRenderCount;
-}
 
 function deterministicHash(seed: number): number {
   let h = Math.imul(seed | 0, 1597334677) ^ 0x9e3779b9;
@@ -277,8 +271,6 @@ export function getTitleFoamClusterSpec(): readonly TitleFoamBubbleSpec[] {
   cachedFoamSpec = Object.freeze(bubbles);
   return cachedFoamSpec;
 }
-
-export const TITLE_FOAM_BUBBLE_COUNT = getTitleFoamClusterSpec().length;
 
 /**
  * Render and cache the full-bleed Act 1 limestone and seashell repeating seabed backdrop
@@ -680,7 +672,6 @@ function addSeabedShadow(emblem: PixelBuffer, scale: number): void {
 
 /** Rasterize the shared 2× emblem studio once (1160×430) with smooth analytic edges. */
 function renderEmblemStudio(): StudioCanvas {
-  studioRenderCount += 1;
   const ss = 2;
   const studio = createStudioCanvas(
     TITLE_EMBLEM_WIDTH * ss,

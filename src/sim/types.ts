@@ -61,11 +61,6 @@ export interface GridCoord {
   readonly y: number;
 }
 
-export interface Vec2 {
-  readonly x: number;
-  readonly y: number;
-}
-
 export interface EnemySpawn {
   readonly archetype: EnemyArchetype;
   readonly x: number;

@@ -185,11 +185,6 @@ export const THEME_PALETTES: Readonly<Record<LevelTheme, ThemePalette>> =
     }),
   });
 
-/** Return the curated retro palette for a reconciled LevelTheme. */
-export function getThemePalette(theme: LevelTheme): ThemePalette {
-  return THEME_PALETTES[theme];
-}
-
 /** Return the colorblind-safe Bounce Tier hex color for remaining bounces. */
 export function getBounceTierColor(remainingBounces: number): string {
   if (remainingBounces >= 3) {

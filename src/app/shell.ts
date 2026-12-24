@@ -1,5 +1,4 @@
 import type { RendererKind } from "../render/index.js";
-import { getSimBootstrapInfo } from "../sim/index.js";
 import { AgentDrawer } from "./shell/agentDrawer.js";
 import type {
   GameShellCallbacks,
@@ -23,6 +22,8 @@ import { ThreatView } from "./shell/threatView.js";
 import { mountTitleScreen } from "./titleScreen.js";
 
 export type * from "./shell/contract.js";
+
+const GAME_TITLE = "Tide Poppers";
 
 function buildShotFrame(
   kit: ControlKit,
@@ -71,7 +72,7 @@ export function mountGameShell(
   const doc = container.ownerDocument;
   const kit = new ControlKit(doc, kind === "modern" ? "modern" : "mac");
   const parts: ShellParts = {
-    title: getSimBootstrapInfo().title,
+    title: GAME_TITLE,
     arena: kit.tagged("div", "arena-stage", `${kit.prefix}-arena-stage`),
     hud: new HudView(kit, callbacks),
     settings: new SettingsDrawer(kit, callbacks),

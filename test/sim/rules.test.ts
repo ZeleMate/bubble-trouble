@@ -3,7 +3,6 @@ import { describe, expect, it } from "vitest";
 import {
   ARENA_HEIGHT,
   ARENA_WIDTH,
-  BONUS_MULTIPLIER_STEPS,
   DEFAULT_RULES_CONFIG,
   EXTRA_LIFE_FIRST_SCORE,
   EXTRA_LIFE_SECOND_SCORE,
@@ -25,7 +24,6 @@ describe("rules configuration", () => {
     expect(EXTRA_LIFE_FIRST_SCORE).toBe(10_000);
     expect(EXTRA_LIFE_SECOND_SCORE).toBe(40_000);
     expect(EXTRA_LIFE_STEP_SCORE).toBe(40_000);
-    expect(BONUS_MULTIPLIER_STEPS).toEqual([1, 2, 3, 4, 5]);
     expect(PEARL_LETTERS).toEqual(["P", "E", "A", "R", "L"]);
 
     expect(Object.isFrozen(DEFAULT_RULES_CONFIG)).toBe(true);

@@ -1,4 +1,3 @@
-import type { RgbaColor } from "./palette.js";
 import { blitBuffer, createPixelBuffer } from "./pixelSurface.js";
 import {
   PROCEDURAL_STAND_INS,
@@ -149,5 +148,3 @@ export class ProceduralSpriteAtlas implements SpriteAtlas {
     };
   }
 }
-
-export type RgbaColorTuple = RgbaColor;

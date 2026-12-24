@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { getPixel } from "../../src/render/retro/pixelSurface.js";
+import { getPixel } from "../support/pixels.js";
 import {
   createStudioCanvas,
   downsampleStudioCanvas,
