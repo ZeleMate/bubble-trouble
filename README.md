@@ -25,10 +25,37 @@ Open the local `http://127.0.0.1` URL printed by Vite.
 | `Space`, `Z`, `J`, or `Enter` | Push an adjacent bubble or trapped enemy |
 | `V` | Cycle Modern camera angle (`Raised` → `Overhead` → `3rd-Person`) |
 | `Q` / `E` | Orbit the Modern 3rd-person camera `90°` left or right |
+| `R` | Start the current Trick Shot again |
 | `P` or `Esc` | Pause or resume |
 | `M` | Mute or unmute audio |
 
-Use the top bar to switch between **Classic** and **Showcase** modes, flip between **Retro** and **Modern** rendering on the fly, open **Settings** (quality, Reef Radar, scanlines, scaling), export or play back a **Replay** at `1×` / `2×` / `4×` speed, or start an **Agent Run**.
+Use the top bar to switch between the **Classic**, **Showcase**, **Daily** and **Tricks** modes, flip between **Retro** and **Modern** rendering on the fly, open **Settings** (quality, Reef Radar, scanlines, scaling, which ghost to race), export or play back a **Replay** at `1×` / `2×` / `4×` speed, or start an **Agent Run**.
+
+## Ways to Play
+
+- **Classic and Showcase:** the 12-level campaign, and three modern levels that end with the Abyssal Kraken.
+- **Daily Reef:** three new levels every day, the same for everyone, with a best score for the day and a count of days in a row. It works without a server.
+- **Trick Shots:** ten small puzzles where the enemies hold still and one to four pushes have to clear the level.
+- **Level Board:** start at any level you have reached, and see your medals and best times.
+- **Medals:** three per level, for clearing it with half of the time left, for losing no life, and for crushing two enemies at once.
+- **Ghosts:** race a see-through Pip that swims your fastest clear, or the fastest one of the LLM agent.
+
+| Level Board (Modern and Retro) | Trick Shots (Modern and Retro) |
+| --- | --- |
+| ![Level Board with a small map, medals and best time for each level](docs/screenshots/level-board.jpg) | ![Two Trick Shots with the pushes that are left in the HUD](docs/screenshots/trick-shots.jpg) |
+
+<details>
+<summary>More screenshots: Daily Reef, medals, ghosts &amp; bank shots</summary>
+
+| Daily Reef | Medals |
+| --- | --- |
+| ![Title screen with the Daily Reef, and one of its levels](docs/screenshots/daily-reef.jpg) | ![Medals at the end and at the start of a level](docs/screenshots/medals.jpg) |
+
+| Your ghost | The agent's ghost | Bank shot |
+| --- | --- | --- |
+| ![Pip racing a blue ghost](docs/screenshots/ghost-pip.jpg) | ![Pip racing the green ghost of the agent](docs/screenshots/agent-ghost.jpg) | ![A hit after a rebound with its bonus](docs/screenshots/bank-shot.jpg) |
+
+</details>
 
 ## Retro & Modern Side by Side
 
@@ -62,10 +89,10 @@ Both renderers drive the same 60 Hz simulation, so toggling between Retro (`640 
 
 ## What's Included
 
-- **12-level Classic campaign (4 acts):** Tight `16 × 11` bubble mazes spanning four themed acts, four enemy archetypes (Drift Urchin, Pinch Crab, Ink Squid, and Volt Jelly), four bounce tiers (Clear, Blue, Purple, Gold), standard and super dynamite cascades, jewel fusion, rising drifters (Freeze, Invisibility, and `P-E-A-R-L` 1-Up letters), and multi-kill bonus multipliers up to `×5`.
+- **12-level Classic campaign (4 acts):** Tight `16 × 11` bubble mazes spanning four themed acts, four enemy archetypes (Drift Urchin, Pinch Crab, Ink Squid, and Volt Jelly), four bounce tiers (Clear, Blue, Purple, Gold), standard and super dynamite cascades, jewel fusion, rising drifters (Freeze, Invisibility, and `P-E-A-R-L` 1-Up letters), multi-kill bonus multipliers up to `×5`, and bank shots that score more for every rebound before the hit.
 - **3 Showcase levels:** Opt-in modernized arenas introducing directional underwater currents (which drift swimmers and deflect sliding bubbles) and a three-phase Abyssal Kraken encounter, playable in either renderer.
 - **Dual renderers and procedural audio:** Retro pairs supersampled `40 × 40` sprites and seamless `256 × 256` seabed tiles with chiptune audio and classic starburst VFX. Modern renders sunlit caustics, swaying coral reefs, pearl bubbles, sculpted 3D creatures, kinetic shockwaves, a frameless HUD with Reef Radar, and stereo-panned procedural audio with smooth crossfades.
-- **Lively reactions, deterministic core:** Crushed enemies flatten and tumble away, doomed ones panic, Pip hops and grins after a big hit, dynamite rolls out fireballs, and cleared levels end in a quick celebration. All of it lives in the presentation layer so replays never drift.
+- **Lively reactions, deterministic core:** Crushed enemies flatten and tumble away, doomed ones panic, Pip hops and grins after a big hit, dynamite rolls out fireballs, close calls get a cheer, and the music builds up with the multiplier. Modern shows where a pushed bubble will go, and replays the best hit of a cleared level in slow motion. All of it lives in the presentation layer so replays never drift.
 - **Pure simulation and deterministic replays:** The 60 Hz simulation in `src/sim/` has zero DOM or Node imports, hashes every state with 64-bit FNV-1a, and records compact RLE replays you can export, import, and play back at `1×`, `2×`, or `4×` speed.
 - **Agent Run (OpenRouter):** Hand the controls to an LLM through a localhost-only Vite proxy, choose **Tactical** (pause while thinking) or **Arcade Live** pacing, edit the strategy prompt or reasoning effort, and click **Take Over (Human)** at any time without resetting the arena.
 
@@ -189,6 +216,6 @@ See [SECURITY.md](SECURITY.md) to report vulnerabilities and [docs/THREAT_MODEL.
 
 ## Clean-Room Notice & License
 
-All code, art, procedural audio, character names (*Tide Poppers*, Pip, Drift Urchin, Pinch Crab, Ink Squid, Volt Jelly, Abyssal Kraken, PEARL), and all 15 level layouts are original clean-room work—no original 1996 assets, binaries, or layouts are used.
+All code, art, procedural audio, character names (*Tide Poppers*, Pip, Drift Urchin, Pinch Crab, Ink Squid, Volt Jelly, Abyssal Kraken, PEARL), and all level layouts are original clean-room work—no original 1996 assets, binaries, or layouts are used.
 
 Licensed under the [MIT License](LICENSE). Bundled fonts (Pixelify Sans and Silkscreen in `public/fonts/`) are licensed under the SIL Open Font License 1.1.
