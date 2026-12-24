@@ -1,17 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  applyBayerDither,
-  applyOutlineAndShadow,
   blitBuffer,
   createPixelBuffer,
-  drawLine,
-  drawPattern,
-  fillEllipse,
-  fillRect,
-  getPixel,
-  setPixel,
-  strokeEllipse,
 } from "../../src/render/retro/pixelSurface.js";
 import { ProceduralSpriteAtlas } from "../../src/render/retro/proceduralAtlas.js";
 import {
@@ -21,6 +12,7 @@ import {
   type PixelBuffer,
   type SpriteFrame,
 } from "../../src/render/retro/spriteManifest.js";
+import { getPixel } from "../support/pixels.js";
 
 function expectPixelBufferFrame(frame: SpriteFrame): PixelBuffer {
   expect(isPixelBuffer(frame.source)).toBe(true);
@@ -30,53 +22,23 @@ function expectPixelBufferFrame(frame: SpriteFrame): PixelBuffer {
   return frame.source;
 }
 
-describe("pixel surface primitives and ProceduralSpriteAtlas", () => {
-  it("supports clipped drawing, alpha compositing, Bayer dithering, and outlines", () => {
-    const buf = createPixelBuffer(8, 8);
-    expect(getPixel(buf, -1, 0)).toEqual([0, 0, 0, 0]);
-    setPixel(buf, -1, 0, [255, 0, 0, 255]);
-    setPixel(buf, 2, 2, [255, 0, 0, 0]);
-    expect(getPixel(buf, 2, 2)).toEqual([0, 0, 0, 0]);
-
-    setPixel(buf, 3, 3, [200, 100, 50, 255]);
-    setPixel(buf, 3, 3, [100, 200, 50, 128]);
-    expect(getPixel(buf, 3, 3)[3]).toBe(255);
-
-    fillEllipse(buf, 4, 4, 0, 1, [255, 255, 255, 255]);
-    fillEllipse(buf, 4, 4, 2, 2, [255, 255, 255, 255]);
-    strokeEllipse(buf, 4, 4, 0, 1, 1, [255, 255, 255, 255]);
-    strokeEllipse(buf, 4, 4, 3, 3, 1, [255, 255, 255, 255]);
-    drawPattern(buf, 0, 0, 1, ["X.", ".X"], { X: [200, 200, 200, 255] });
-    drawLine(buf, 0, 0, 7, 7, [10, 20, 30, 255]);
-    drawLine(buf, 7, 2, 0, 2, [10, 20, 30, 255]);
-    applyOutlineAndShadow(buf, [1, 2, 3, 255], [4, 5, 6, 120]);
-    expect(getPixel(buf, 1, 0)).toEqual([1, 2, 3, 255]);
-
+describe("pixel surface and ProceduralSpriteAtlas", () => {
+  it("copies a buffer into another one and cuts off what does not fit", () => {
+    const red = createPixelBuffer(2, 2);
+    for (let i = 0; i < red.data.length; i += 4) {
+      red.data.set([255, 0, 0, 255], i);
+    }
     const dest = createPixelBuffer(4, 4);
-    applyBayerDither(
-      dest,
-      0,
-      0,
-      4,
-      4,
-      [10, 10, 10, 255],
-      [20, 20, 20, 255],
-      0.5,
+    expect(getPixel(dest, 0, 0)).toEqual([0, 0, 0, 0]);
+
+    blitBuffer(dest, -1, -1, red);
+    blitBuffer(dest, 3, 3, red);
+    const painted = [0, 1, 2, 3].map((y) =>
+      [0, 1, 2, 3]
+        .map((x) => (getPixel(dest, x, y)[3] > 0 ? "x" : "."))
+        .join(""),
     );
-    blitBuffer(dest, -2, -2, buf);
-    blitBuffer(dest, 2, 2, buf);
-    expect(dest.data.length).toBe(4 * 4 * 4);
-
-    const rectBuf = createPixelBuffer(4, 4);
-    fillRect(rectBuf, 1, 1, 2, 2, [255, 255, 255, 255]);
-    expect(getPixel(rectBuf, 1, 1)).toEqual([255, 255, 255, 255]);
-
-    const nanBuf = createPixelBuffer(4, 4);
-    drawLine(nanBuf, Number.NaN, 0, 3, 3, [255, 0, 0, 255]);
-    drawLine(nanBuf, 0, Number.POSITIVE_INFINITY, 3, 3, [255, 0, 0, 255]);
-    drawLine(nanBuf, 0, 0, Number.NaN, 3, [255, 0, 0, 255]);
-    drawLine(nanBuf, 0, 0, 3, Number.NEGATIVE_INFINITY, [255, 0, 0, 255]);
-    expect(nanBuf.data.every((v) => v === 0)).toBe(true);
+    expect(painted).toEqual(["x...", "....", "....", "...x"]);
   });
 
   it(

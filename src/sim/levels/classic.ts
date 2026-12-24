@@ -1,6 +1,6 @@
 import { ARENA_HEIGHT, ARENA_WIDTH } from "../rules.js";
 import type { ClassicLevelDefinition } from "../types.js";
-import { CLASSIC_01, CLASSIC_02, CLASSIC_03 } from "./act1.js";
+import { ACT1_CLASSIC_LEVELS } from "./act1.js";
 
 export const CLASSIC_04: ClassicLevelDefinition = {
   schemaVersion: 1,
@@ -335,16 +335,8 @@ export const ACT4_CLASSIC_LEVELS: readonly ClassicLevelDefinition[] =
 
 export const CLASSIC_CAMPAIGN_LEVELS: readonly ClassicLevelDefinition[] =
   Object.freeze([
-    CLASSIC_01,
-    CLASSIC_02,
-    CLASSIC_03,
-    CLASSIC_04,
-    CLASSIC_05,
-    CLASSIC_06,
-    CLASSIC_07,
-    CLASSIC_08,
-    CLASSIC_09,
-    CLASSIC_10,
-    CLASSIC_11,
-    CLASSIC_12,
+    ...ACT1_CLASSIC_LEVELS,
+    ...ACT2_CLASSIC_LEVELS,
+    ...ACT3_CLASSIC_LEVELS,
+    ...ACT4_CLASSIC_LEVELS,
   ]);

@@ -413,7 +413,6 @@ export const SpriteManifestHeaderSchema = z
   .strict();
 
 export type SheetSourceMetadata = z.infer<typeof SheetSourceSchema>;
-export type SpriteFrameRect = z.infer<typeof SpriteFrameRectSchema>;
 export type SpriteOverrideEntry = z.infer<typeof SpriteOverrideEntrySchema>;
 
 const VALID_LEVEL_THEMES = new Set<string>([

@@ -4,7 +4,6 @@ import {
   RETRO_FOREGROUND_PALETTE,
   THEME_PALETTES,
   getBounceTierColor,
-  getThemePalette,
   hexToRgba,
 } from "../../src/render/retro/palette.js";
 import type { LevelTheme } from "../../src/sim/index.js";
@@ -21,8 +20,7 @@ describe("retro palette planner", () => {
     ];
 
     for (const theme of themes) {
-      const palette = getThemePalette(theme);
-      expect(palette).toEqual(THEME_PALETTES[theme]);
+      const palette = THEME_PALETTES[theme];
       expect(palette.floorPrimary).toMatch(/^#[0-9A-F]{6}$/);
       expect(palette.floorAlt).toMatch(/^#[0-9A-F]{6}$/);
       expect(palette.seabed.crevice).toMatch(/^#[0-9A-F]{6}$/);
@@ -33,8 +31,8 @@ describe("retro palette planner", () => {
       expect(palette.seabed.accentSecondary).toMatch(/^#[0-9A-F]{6}$/);
     }
 
-    const abyss = getThemePalette("act4_abyss");
-    const biolum = getThemePalette("showcase_biolum");
+    const abyss = THEME_PALETTES.act4_abyss;
+    const biolum = THEME_PALETTES.showcase_biolum;
     expect(biolum.floorPrimary).toBe(abyss.floorPrimary);
     expect(biolum.floorAlt).toBe(abyss.floorAlt);
     expect(biolum.wallBase).toBe(abyss.wallBase);

@@ -1,21 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 
-import {
-  SIM_RULES_VERSION,
-  SIM_TICK_RATE_HZ,
-  getSimBootstrapInfo,
-} from "../src/index.js";
+import { SIM_RULES_VERSION, SIM_TICK_RATE_HZ } from "../src/index.js";
 
 describe("headless simulation bootstrap exports", () => {
   it("exports 60 Hz simulation metadata", () => {
     expect(SIM_TICK_RATE_HZ).toBe(60);
     expect(SIM_RULES_VERSION).toBe("0.3.0");
-    expect(getSimBootstrapInfo()).toEqual({
-      title: "Tide Poppers",
-      tickRateHz: 60,
-      rulesVersion: "0.3.0",
-    });
   });
 
   it("supports Zod v4 JSON Schema generation", () => {

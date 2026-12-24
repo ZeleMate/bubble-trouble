@@ -1,21 +1,3 @@
-import { SIM_RULES_VERSION, SIM_TICK_RATE_HZ } from "./rules.js";
-
-/** Metadata describing the pure fixed-timestep simulation core. */
-export interface SimBootstrapInfo {
-  readonly title: string;
-  readonly tickRateHz: number;
-  readonly rulesVersion: string;
-}
-
-/** Return static metadata for the pure simulation core bootstrap. */
-export function getSimBootstrapInfo(): SimBootstrapInfo {
-  return {
-    title: "Tide Poppers",
-    tickRateHz: SIM_TICK_RATE_HZ,
-    rulesVersion: SIM_RULES_VERSION,
-  };
-}
-
 export * from "./rules.js";
 export * from "./types.js";
 export * from "./closedSets.js";

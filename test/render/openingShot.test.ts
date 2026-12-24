@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import {
   CAMERA_FOV_DEG,
   FLY_IN_DURATION_SEC,
@@ -170,14 +170,29 @@ describe("opening shot behind the Modern Title Screen", () => {
     "has an emblem with twice the pixels and the same outline, reusing one studio across era switches",
     { timeout: 20_000 },
     async () => {
+      const studiosMade = vi.fn();
+      vi.doMock("../../src/render/retro/ray3d.js", async (importOriginal) => {
+        const ray3d =
+          await importOriginal<
+            typeof import("../../src/render/retro/ray3d.js")
+          >();
+        const createStudioCanvas: typeof ray3d.createStudioCanvas = (w, h) => {
+          studiosMade();
+          return ray3d.createStudioCanvas(w, h);
+        };
+        return { ...ray3d, createStudioCanvas };
+      });
+      onTestFinished(() => {
+        vi.doUnmock("../../src/render/retro/ray3d.js");
+      });
       vi.resetModules();
       const firstSwitch =
         await import("../../src/render/retro/titleScreenArt.js");
-      expect(firstSwitch.getTitleEmblemStudioRenderCount()).toBe(0);
+      expect(studiosMade).toHaveBeenCalledTimes(0);
       const grainy = firstSwitch.renderTitleEmblemBuffer(1);
-      expect(firstSwitch.getTitleEmblemStudioRenderCount()).toBe(1);
+      expect(studiosMade).toHaveBeenCalledTimes(1);
       const fine = firstSwitch.renderTitleEmblemBuffer(2);
-      expect(firstSwitch.getTitleEmblemStudioRenderCount()).toBe(1);
+      expect(studiosMade).toHaveBeenCalledTimes(1);
       expect(fine.width).toBe(TITLE_EMBLEM_WIDTH * 2);
       expect(fine.height).toBe(TITLE_EMBLEM_HEIGHT * 2);
       expect(firstSwitch.renderTitleEmblemBuffer(2)).toBe(fine);
@@ -192,13 +207,14 @@ describe("opening shot behind the Modern Title Screen", () => {
       expect(cover(fine)).toBeCloseTo(cover(grainy), 1);
 
       // Also verify starting cold in Modern then switching to Retro reuses the studio.
+      studiosMade.mockClear();
       vi.resetModules();
       const reverseSwitch =
         await import("../../src/render/retro/titleScreenArt.js");
       const coldModern = reverseSwitch.renderTitleEmblemBuffer(2);
-      expect(reverseSwitch.getTitleEmblemStudioRenderCount()).toBe(1);
+      expect(studiosMade).toHaveBeenCalledTimes(1);
       const retroAfterModern = reverseSwitch.renderTitleEmblemBuffer(1);
-      expect(reverseSwitch.getTitleEmblemStudioRenderCount()).toBe(1);
+      expect(studiosMade).toHaveBeenCalledTimes(1);
       expect(coldModern.width).toBe(TITLE_EMBLEM_WIDTH * 2);
       expect(retroAfterModern.width).toBe(TITLE_EMBLEM_WIDTH);
     },

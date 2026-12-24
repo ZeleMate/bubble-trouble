@@ -9,7 +9,6 @@ export const EXTRA_LIFE_FIRST_SCORE = 10_000;
 export const EXTRA_LIFE_SECOND_SCORE = 40_000;
 export const EXTRA_LIFE_STEP_SCORE = 40_000;
 
-export const BONUS_MULTIPLIER_STEPS = [1, 2, 3, 4, 5] as const;
 export const PEARL_LETTERS = ["P", "E", "A", "R", "L"] as const;
 
 export type CornerAssistMode = "smooth";

@@ -8,7 +8,6 @@ import { nextTitleFocusIndex } from "../../src/app/title/titleMenu.js";
 import {
   TITLE_EMBLEM_HEIGHT,
   TITLE_EMBLEM_WIDTH,
-  TITLE_FOAM_BUBBLE_COUNT,
   getTitleFoamClusterSpec,
   getTitleStarBuffer,
   renderTitleBackdropBuffer,
@@ -40,7 +39,6 @@ describe("1996 Title Screen 3D artwork and star cursor trail", () => {
 
   it("generates 50+ small glossy dark-purple micro-bubbles hugging the emblem silhouette", () => {
     const spec = getTitleFoamClusterSpec();
-    expect(TITLE_FOAM_BUBBLE_COUNT).toBeGreaterThanOrEqual(50);
     expect(spec.length).toBeGreaterThanOrEqual(50);
     for (const bubble of spec) {
       expect(bubble.radius).toBeGreaterThanOrEqual(5);

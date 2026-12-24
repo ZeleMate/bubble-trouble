@@ -125,8 +125,6 @@ export const AgentPlanSchema = z
   })
   .strict();
 
-export type AgentActionKind = z.infer<typeof AgentActionKindSchema>;
-export type AgentActionDir = z.infer<typeof AgentActionDirSchema>;
 export type AgentPlanStep = z.infer<typeof AgentPlanStepSchema>;
 export type AgentPlan = z.infer<typeof AgentPlanSchema>;
 
