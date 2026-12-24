@@ -1292,6 +1292,12 @@ describe("Localhost OpenRouter BFF Proxy (src/server/agentProxy.ts)", () => {
       });
       expect(okRes.res.statusCode).toBe(200);
       expect(infoSpy).toHaveBeenCalled();
+
+      // Neither upstream call may follow a redirect away from openrouter.ai
+      expect(stubFetch).toHaveBeenCalledTimes(2);
+      for (const [, init] of stubFetch.mock.calls) {
+        expect(init).toMatchObject({ redirect: "error" });
+      }
     } finally {
       vi.unstubAllGlobals();
       infoSpy.mockRestore();
