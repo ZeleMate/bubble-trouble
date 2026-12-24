@@ -2,7 +2,7 @@ name: Evals
 
 # PRs touching agent controllers, proxy, eval bridge, evals, or agent policy:
 # build the Node eval bridge and run the Inspect AI harness check with --mock (free, no secrets).
-# Nightly & manual workflow_dispatch: real OpenRouter model(s) against thresholds if EVAL_OPENROUTER_API_KEY is set.
+# Manual workflow_dispatch: real OpenRouter model(s) against thresholds if EVAL_OPENROUTER_API_KEY is set.
 on:
   pull_request:
     paths:
@@ -11,8 +11,6 @@ on:
       - "src/eval/**"
       - "evals/**"
       - "docs/agent-policy.md"
-  schedule:
-    - cron: "17 3 * * *"
   workflow_dispatch:
     inputs:
       model:

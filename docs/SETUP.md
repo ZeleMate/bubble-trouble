@@ -25,5 +25,5 @@ _(Public-only items above remain unchecked until repository visibility flips to 
    - **Release PRs (`RELEASE_PLEASE_TOKEN`):** waived — `release.yml` is disabled (`gh workflow disable release.yml`) because Bubble Trouble is an unpublished local app. Re-enable `release.yml` and set `RELEASE_PLEASE_TOKEN` only if you later decide to publish tagged releases.
    - **Template updates (`TEMPLATE_READ_TOKEN`):** not needed while `ZeleMate/repo-template` (`_src_path` in `.copier-answers.yml`) is public.
    - **Model API keys (`OPENROUTER_API_KEY`):** spend-capped OpenRouter key stored locally in macOS Keychain (see `docs/secrets.md`).
-   - **Nightly evals (`EVAL_OPENROUTER_API_KEY`):** a spend-capped OpenRouter key, then `gh secret set EVAL_OPENROUTER_API_KEY` (see ADR `0003-openrouter-evals.md`).
+   - **Live evals, started by hand (`EVAL_OPENROUTER_API_KEY`):** a spend-capped OpenRouter key, then `gh secret set EVAL_OPENROUTER_API_KEY` (see ADR `0003-openrouter-evals.md`).
 1. **Completed:** `docs/THREAT_MODEL.md` §5 and `docs/agent-policy.md` are populated and verified alongside the **Agent Run** implementation.

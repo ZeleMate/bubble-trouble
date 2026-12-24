@@ -10,7 +10,7 @@ Following the OWASP Secrets Management Cheat Sheet: centralise, prefer short-liv
 | `RELEASE_PLEASE_TOKEN` (not needed while `release.yml` is disabled) | GitHub Actions secret | `release.yml` | fine-grained PAT, ≤ 1 year |
 | `TEMPLATE_READ_TOKEN` (only if the template repo is private) | GitHub Actions secret | `template-update.yml` | fine-grained PAT, contents:read on the template repo, ≤ 1 year |
 | Model API keys (`OPENROUTER_API_KEY`) | macOS Keychain → runtime env | the app | 90 days |
-| `EVAL_OPENROUTER_API_KEY` | GitHub Actions secret | `evals.yml` | 90 days |
+| `EVAL_OPENROUTER_API_KEY` (only for live evals started by hand) | GitHub Actions secret | `evals.yml` | 90 days, or revoke it while no live evals are planned |
 
 The machine-readable list is `.github/secret-requirements.json`; `scripts/bootstrap-github.sh` reads it, and with `--check` reports a needed secret that isn't set.
 
