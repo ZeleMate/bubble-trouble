@@ -29,8 +29,9 @@ interface Rect {
 }
 
 /**
- * Paints sprites and drawn pixels onto a 2D canvas, on whole pixels. It alone knows whether a
- * picture comes from a baked sheet or was drawn by the procedural fallback.
+ * Paints sprites and drawn pixels onto a 2D canvas, on whole pixels. It hides where a picture is
+ * kept and how it becomes something the canvas can draw. Drawn extras that a baked sheet already
+ * shows are up to the caller, who asks `isBaked`.
  */
 export class PixelPainter {
   private readonly bufferCanvases: BufferCanvases;
