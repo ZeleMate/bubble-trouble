@@ -6,7 +6,8 @@ import {
   type Renderer,
   type RendererKind,
 } from "../../../src/render/index.js";
-import { CLASSIC_01, createInitialRunState } from "../../../src/sim/index.js";
+import { createInitialRunState } from "../../../src/sim/index.js";
+import { CLASSIC_01 } from "../../../src/sim/levels/act1.js";
 
 const STATE = createInitialRunState([CLASSIC_01], { mode: "classic", seed: 1 });
 const FRAME = { prevState: STATE, currState: STATE, alpha: 0, events: [] };

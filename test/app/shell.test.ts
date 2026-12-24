@@ -13,11 +13,11 @@ import {
   LOGICAL_CANVAS_WIDTH,
 } from "../../src/render/retro/layoutPlanner.js";
 import {
-  ACT1_CLASSIC_LEVELS,
   SHOWCASE_LEVELS,
   createInitialRunState,
   type RunState,
 } from "../../src/sim/index.js";
+import { ACT1_CLASSIC_LEVELS } from "../../src/sim/levels/act1.js";
 
 function mustEl(root: ParentNode, selector: string): HTMLElement {
   const el = root.querySelector(selector);

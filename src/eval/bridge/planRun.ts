@@ -4,7 +4,7 @@ import {
   type RunPhase,
   type RunState,
   type SimEvent,
-} from "../../index.js";
+} from "../../sim/index.js";
 import { MAX_STEP_TICKS } from "./protocol.js";
 
 const NEUTRAL_INTENT: Intent = Object.freeze({ move: null, push: false });

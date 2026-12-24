@@ -375,7 +375,7 @@ function isSafeRelativeAssetPath(src: string): boolean {
   return /^\/?[a-zA-Z0-9._/-]+$/.test(src);
 }
 
-export const SheetSourceSchema = z
+const SheetSourceSchema = z
   .object({
     src: z.string().min(1).refine(isSafeRelativeAssetPath, {
       error:
@@ -386,7 +386,7 @@ export const SheetSourceSchema = z
   })
   .strict();
 
-export const SpriteFrameRectSchema = z
+const SpriteFrameRectSchema = z
   .object({
     sx: z.number().int().nonnegative(),
     sy: z.number().int().nonnegative(),

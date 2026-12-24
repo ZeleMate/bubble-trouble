@@ -1,16 +1,20 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   DEFAULT_AUDIO_SETTINGS,
-  INITIAL_AUDIO_PLANNER_STATE,
-  ModernSoundBank,
-  RetroSoundBank,
   WebAudioSink,
-  planAudioStep,
-  planDiveRecipe,
   type AudioSettings,
-  type AudioSyncState,
-  type DiveSoundAction,
 } from "../../src/audio/index.js";
+import type { AudioSyncState } from "../../src/audio/audioSink.js";
+import {
+  INITIAL_AUDIO_PLANNER_STATE,
+  planAudioStep,
+} from "../../src/audio/cuePlanner.js";
+import {
+  planDiveRecipe,
+  type DiveSoundAction,
+} from "../../src/audio/diveSound.js";
+import { ModernSoundBank } from "../../src/audio/modernSoundBank.js";
+import { RetroSoundBank } from "../../src/audio/retroSoundBank.js";
 
 const MODERN: AudioSettings = { ...DEFAULT_AUDIO_SETTINGS, profile: "modern" };
 const CLEARED: AudioSyncState = {

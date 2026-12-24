@@ -95,14 +95,8 @@ export const MAX_AGENT_THOUGHT_LENGTH = 4_000;
 
 const UTF8_ENCODER = new TextEncoder();
 
-export const AgentActionKindSchema = z.enum(["move", "push", "wait"]);
-export const AgentActionDirSchema = z.enum([
-  "up",
-  "down",
-  "left",
-  "right",
-  "none",
-]);
+const AgentActionKindSchema = z.enum(["move", "push", "wait"]);
+const AgentActionDirSchema = z.enum(["up", "down", "left", "right", "none"]);
 
 export const AgentPlanStepSchema = z
   .object({

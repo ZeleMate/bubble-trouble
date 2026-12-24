@@ -2,7 +2,6 @@ import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 
 import {
-  ACT1_CLASSIC_LEVELS,
   ARENA_HEIGHT,
   ARENA_WIDTH,
   AgentPlanSchema,
@@ -13,13 +12,10 @@ import {
   hashRunState,
   initialBouncesForKind,
   parseAgentPlan,
-  parseAndValidateLevel,
-  parseReplayArtifact,
   recordReplay,
   serializeReplay,
   stepSimulation,
   validateLevel,
-  verifyReplay,
   type BubbleKind,
   type CardinalDir,
   type ClassicLevelDefinition,
@@ -29,6 +25,10 @@ import {
   type RunState,
   type SimEvent,
 } from "../../src/index.js";
+import { parseReplayArtifact } from "../../src/controllers/replay/artifact.js";
+import { verifyReplay } from "../../src/controllers/replay/verify.js";
+import { ACT1_CLASSIC_LEVELS } from "../../src/sim/levels/act1.js";
+import { parseAndValidateLevel } from "../../src/sim/levels/validateLevel.js";
 import { arenaGrid } from "../support/arena.js";
 
 const DEFAULT_NUM_RUNS = 100;

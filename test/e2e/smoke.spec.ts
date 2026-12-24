@@ -7,15 +7,15 @@ import {
   DEFAULT_AGENT_MODEL,
   PINNED_AGENT_MODELS,
   createInitialRunState,
-  decodeIntentRuns,
   deserializeReplay,
   stepSimulation,
-  verifyReplay,
   type AgentPlan,
   type CardinalDir,
   type ReplayArtifact,
   type SimEvent,
 } from "../../src/index.js";
+import { decodeIntentRuns } from "../../src/controllers/replay/artifact.js";
+import { verifyReplay } from "../../src/controllers/replay/verify.js";
 
 /** `main.ts` seeds each Run from `Date.now()`, so a fixed clock gives a fixed seed. */
 const FIXED_SEED = 1;

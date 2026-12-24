@@ -3,13 +3,25 @@ import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import {
+  CLASSIC_CAMPAIGN_LEVELS,
+  createInitialRunState,
+  deserializeReplay,
+  hashRunState,
+  stepSimulation,
+  validateLevel,
+  type ClassicLevelDefinition,
+} from "../../src/index.js";
+import { decodeIntentRuns } from "../../src/controllers/replay/artifact.js";
+import {
   ACT1_CLASSIC_LEVELS,
-  ACT2_CLASSIC_LEVELS,
-  ACT3_CLASSIC_LEVELS,
-  ACT4_CLASSIC_LEVELS,
   CLASSIC_01,
   CLASSIC_02,
   CLASSIC_03,
+} from "../../src/sim/levels/act1.js";
+import {
+  ACT2_CLASSIC_LEVELS,
+  ACT3_CLASSIC_LEVELS,
+  ACT4_CLASSIC_LEVELS,
   CLASSIC_04,
   CLASSIC_05,
   CLASSIC_06,
@@ -19,16 +31,8 @@ import {
   CLASSIC_10,
   CLASSIC_11,
   CLASSIC_12,
-  CLASSIC_CAMPAIGN_LEVELS,
-  createInitialRunState,
-  decodeIntentRuns,
-  deserializeReplay,
-  hashRunState,
-  parseAndValidateLevel,
-  stepSimulation,
-  validateLevel,
-  type ClassicLevelDefinition,
-} from "../../src/index.js";
+} from "../../src/sim/levels/classic.js";
+import { parseAndValidateLevel } from "../../src/sim/levels/validateLevel.js";
 
 const EXPECTED_CAMPAIGN: readonly {
   readonly level: ClassicLevelDefinition;

@@ -13,35 +13,40 @@ import { describe, expect, expectTypeOf, it } from "vitest";
 import {
   ARENA_HEIGHT,
   ARENA_WIDTH,
-  ACT1_CLASSIC_LEVELS,
-  CLASSIC_01,
   CLASSIC_CAMPAIGN_LEVELS,
   MAX_REPLAY_JSON_BYTES,
   MAX_REPLAY_TICKS,
-  REPLAY_CHECKPOINT_INTERVAL_TICKS,
   ReplayController,
   SHOWCASE_LEVELS,
   SIM_RULES_VERSION,
   createInitialRunState,
-  decodeIntentRuns,
   deserializeReplay,
-  encodeIntentRuns,
   hashRunState,
   isReplayJsonWithinByteLimit,
-  parseReplayArtifact,
   recordReplay,
-  rehashReplay,
   serializeReplay,
   stepSimulation,
-  verifyReplay,
   type ClassicLevelDefinition,
   type Intent,
   type LevelDefinition,
-  type RecordReplayOptions,
   type ReplayArtifact,
   type SimEvent,
-  type VerifyReplayOptions,
 } from "../../src/index.js";
+import {
+  decodeIntentRuns,
+  encodeIntentRuns,
+  parseReplayArtifact,
+} from "../../src/controllers/replay/artifact.js";
+import {
+  REPLAY_CHECKPOINT_INTERVAL_TICKS,
+  rehashReplay,
+  type RecordReplayOptions,
+} from "../../src/controllers/replay/record.js";
+import {
+  verifyReplay,
+  type VerifyReplayOptions,
+} from "../../src/controllers/replay/verify.js";
+import { ACT1_CLASSIC_LEVELS, CLASSIC_01 } from "../../src/sim/levels/act1.js";
 import {
   discoverReplayFiles,
   rehashReplayFiles,

@@ -17,10 +17,8 @@ import {
   canInterpolateStates,
   clampAlpha,
 } from "../../src/render/interpolation.js";
-import {
-  ACT1_CLASSIC_LEVELS,
-  createInitialRunState,
-} from "../../src/sim/index.js";
+import { createInitialRunState } from "../../src/sim/index.js";
+import { ACT1_CLASSIC_LEVELS } from "../../src/sim/levels/act1.js";
 
 describe("retro layout planner and pixel snapping", () => {
   it("defines 640x480 logical dimensions (16x11 borderless playfield at 40 px + 40 px HUD slot)", () => {

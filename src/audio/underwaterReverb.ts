@@ -1,8 +1,8 @@
 import { noiseBits, toSample } from "./noise.js";
 import { SmoothedParam } from "./smoothedParam.js";
 
-export const UNDERWATER_REVERB_DURATION_SEC = 1.15;
-export const UNDERWATER_REVERB_DECAY = 2.8;
+const UNDERWATER_REVERB_DURATION_SEC = 1.15;
+const UNDERWATER_REVERB_DECAY = 2.8;
 const DEFAULT_SAMPLE_RATE = 44_100;
 /** When the first echoes come back. */
 const ECHO_SECONDS = [0.014, 0.031, 0.052];

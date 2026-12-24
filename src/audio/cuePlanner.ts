@@ -25,16 +25,17 @@ import {
 } from "./musicPlanner.js";
 
 export const MAX_SFX_VOICES = 12;
-export const BOUNCE_CHAIN_WINDOW_MS = 900;
-export const SFX_FAST_FORWARD_SUPPRESS_THRESHOLD = 2;
+const BOUNCE_CHAIN_WINDOW_MS = 900;
+const SFX_FAST_FORWARD_SUPPRESS_THRESHOLD = 2;
 
-export const STINGER_DURATIONS_MS: Readonly<Record<StingerId, number>> =
-  Object.freeze({
+const STINGER_DURATIONS_MS: Readonly<Record<StingerId, number>> = Object.freeze(
+  {
     ready: 1200,
     level_clear: 1600,
     run_won: 3000,
     game_over: 2000,
-  });
+  },
+);
 
 export interface ActiveVoiceEntry {
   readonly id: number;

@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import { z } from "zod";
 
 import {
-  ACT1_CLASSIC_LEVELS,
   AGENT_PLAN_JSON_SCHEMA,
   AGENT_REASONING_EFFORTS,
   AgentPlanSchema,
@@ -11,23 +10,26 @@ import {
   DEFAULT_REASONING_EFFORT,
   DEFAULT_REQUEST_TIMEOUT_MS,
   MAX_AGENT_PLAN_JSON_BYTES,
-  MAX_AGENT_THOUGHT_LENGTH,
   MAX_CONSECUTIVE_AGENT_FAILURES,
   MAX_SESSION_USD,
   NEUTRAL_WAIT_PLAN,
   PINNED_AGENT_MODELS,
   PinnedAgentModelSchema,
-  ReasoningEffortSchema,
   resolveReasoningEffort,
   compileAgentPlan,
   compileAgentPlanStep,
-  compileAgentPlanWithSteps,
-  createAgentPlanJsonSchema,
   createInitialRunState,
   parseAgentPlan,
   stepSimulation,
   type AgentPlan,
 } from "../../src/index.js";
+import {
+  MAX_AGENT_THOUGHT_LENGTH,
+  ReasoningEffortSchema,
+  compileAgentPlanWithSteps,
+  createAgentPlanJsonSchema,
+} from "../../src/controllers/agentPlanSchema.js";
+import { ACT1_CLASSIC_LEVELS } from "../../src/sim/levels/act1.js";
 
 describe("AgentPlanSchema, policy constants, and plan compilation", () => {
   it("exports a flat strict JSON Schema compatible with OpenRouter structured outputs", () => {

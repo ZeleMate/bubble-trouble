@@ -22,8 +22,6 @@ import {
 } from "../../src/render/retro/castMotion.js";
 import type { SpriteId } from "../../src/render/retro/spriteManifest.js";
 import {
-  ACT1_CLASSIC_LEVELS,
-  CARDINAL_DIRS,
   createInitialRunState,
   type CardinalDir,
   type EnemyArchetype,
@@ -31,6 +29,8 @@ import {
   type PipState,
   type RunState,
 } from "../../src/sim/index.js";
+import { CARDINAL_DIRS } from "../../src/sim/grid.js";
+import { ACT1_CLASSIC_LEVELS } from "../../src/sim/levels/act1.js";
 import { CAST_SPRITES } from "../../scripts/sprites/castFrames.js";
 
 const BAKED_COUNTS = new Map(

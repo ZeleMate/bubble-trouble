@@ -4,15 +4,17 @@ import {
   ARENA_HEIGHT,
   ARENA_WIDTH,
   DEFAULT_RULES_CONFIG,
+  PEARL_LETTERS,
+  SIM_RULES_VERSION,
+  SIM_TICK_RATE_HZ,
+} from "../../src/sim/index.js";
+import {
   EXTRA_LIFE_FIRST_SCORE,
   EXTRA_LIFE_SECOND_SCORE,
   EXTRA_LIFE_STEP_SCORE,
   INITIAL_LIVES,
-  PEARL_LETTERS,
-  SIM_RULES_VERSION,
-  SIM_TICK_RATE_HZ,
   createRulesConfig,
-} from "../../src/sim/index.js";
+} from "../../src/sim/rules.js";
 
 describe("rules configuration", () => {
   it("locks all canonical 60 Hz constants and reconciled playerDyingTicks", () => {

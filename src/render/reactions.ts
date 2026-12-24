@@ -16,7 +16,7 @@ export const SCATTER_STAR_COLORS = Object.freeze([
 ] as const);
 
 /** How many tiles away an Enemy sees a sliding Bubble coming. */
-export const DREAD_TILES = 7;
+const DREAD_TILES = 7;
 
 /** Beats of the party after a win, in seconds. */
 export const PARTY_BEAT_SEC = 0.5;

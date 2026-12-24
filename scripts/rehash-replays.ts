@@ -11,10 +11,10 @@ import {
   CLASSIC_CAMPAIGN_LEVELS,
   SHOWCASE_LEVELS,
   deserializeReplay,
-  rehashReplay,
   serializeReplay,
   type LevelDefinition,
 } from "../src/index.js";
+import { rehashReplay } from "../src/controllers/replay/record.js";
 
 export const DEFAULT_REPLAY_FIXTURES_DIR = "test/fixtures/replays";
 

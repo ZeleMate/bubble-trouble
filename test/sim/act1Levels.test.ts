@@ -3,12 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   ARENA_HEIGHT,
   ARENA_WIDTH,
-  ACT1_CLASSIC_LEVELS,
-  CLASSIC_01,
-  CLASSIC_02,
-  CLASSIC_03,
   createInitialRunState,
-  parseAndValidateLevel,
   stepSimulation,
   validateLevel,
   type ClassicLevelDefinition,
@@ -16,6 +11,13 @@ import {
   type RunState,
   type SimEvent,
 } from "../../src/index.js";
+import {
+  ACT1_CLASSIC_LEVELS,
+  CLASSIC_01,
+  CLASSIC_02,
+  CLASSIC_03,
+} from "../../src/sim/levels/act1.js";
+import { parseAndValidateLevel } from "../../src/sim/levels/validateLevel.js";
 import { arenaGrid } from "../support/arena.js";
 
 const IDLE: Intent = { move: null, push: false };

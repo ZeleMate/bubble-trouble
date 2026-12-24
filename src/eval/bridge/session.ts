@@ -1,23 +1,25 @@
 import {
   AGENT_PLAN_JSON_SCHEMA,
-  CLASSIC_CAMPAIGN_LEVELS,
   MAX_RECENT_SNAPSHOT_EVENTS,
   NEUTRAL_WAIT_PLAN,
-  SHOWCASE_LEVELS,
   buildAgentMessages,
   compileAgentPlan,
   compileAgentPlanStep,
-  createInitialRunState,
   formatArenaSnapshotForPrompt,
-  hashRunState,
   sanitizeStrategyPrompt,
   serializeArenaSnapshot,
   type AgentPlan,
+} from "../../controllers/index.js";
+import {
+  CLASSIC_CAMPAIGN_LEVELS,
+  SHOWCASE_LEVELS,
+  createInitialRunState,
+  hashRunState,
   type Intent,
   type LevelDefinition,
   type RunState,
   type SimEvent,
-} from "../../index.js";
+} from "../../sim/index.js";
 import {
   isDonePhase,
   runPlan,

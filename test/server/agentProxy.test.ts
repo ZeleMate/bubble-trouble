@@ -2,8 +2,6 @@ import { IncomingMessage, ServerResponse } from "node:http";
 import { Socket } from "node:net";
 import { describe, expect, it, vi } from "vitest";
 import {
-  ACT1_CLASSIC_LEVELS,
-  AGENT_BASE_SYSTEM_PROMPT,
   AGENT_PLAN_JSON_SCHEMA,
   DEFAULT_AGENT_MODEL,
   DEFAULT_MAX_RUN_USD,
@@ -14,6 +12,8 @@ import {
   serializeArenaSnapshot,
   type AgentPlanRequest,
 } from "../../src/index.js";
+import { AGENT_BASE_SYSTEM_PROMPT } from "../../src/controllers/promptBuilder.js";
+import { ACT1_CLASSIC_LEVELS } from "../../src/sim/levels/act1.js";
 import {
   MAX_PROXY_REQUEST_BYTES,
   SESSION_CAP_ENV_VAR,

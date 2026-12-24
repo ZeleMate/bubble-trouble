@@ -1,4 +1,4 @@
-import { hashRunState, type RunState, type SimEvent } from "../../index.js";
+import { hashRunState, type RunState, type SimEvent } from "../../sim/index.js";
 import type { PlanRun } from "./planRun.js";
 import {
   MAX_RETURNED_EVENTS,

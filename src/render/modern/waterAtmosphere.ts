@@ -20,9 +20,9 @@ import { ARENA_WORLD_DEPTH, ARENA_WORLD_WIDTH } from "./cameraPlanner.js";
 import type { ModernThemePalette } from "./palette3d.js";
 
 /** The seabed drops away below this height, so fog thickens from here down. */
-export const FOG_FLOOR_Y = -0.4;
+const FOG_FLOOR_Y = -0.4;
 /** Going down one unit hides as much as going out this many. */
-export const FOG_DEPTH_GAIN = 3.2;
+const FOG_DEPTH_GAIN = 3.2;
 
 /** Water dome and fog that follow the active theme. */
 export interface WaterAtmosphere {

@@ -1,13 +1,13 @@
 import { describe, expect, it } from "vitest";
 
+import { nextInt } from "../../src/sim/index.js";
 import {
   nextFloat,
-  nextInt,
   nextUint32,
   nextWeightedIndex,
   normalizeSeed,
   pickOne,
-} from "../../src/sim/index.js";
+} from "../../src/sim/prng.js";
 
 function collectUint32Sequence(seed: number, count: number): number[] {
   const out: number[] = [];

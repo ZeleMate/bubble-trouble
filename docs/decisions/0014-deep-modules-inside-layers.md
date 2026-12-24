@@ -21,6 +21,7 @@ Chosen: **deepen by concern**.
 - **What earns a module.** It hides something its callers no longer have to know: state with rules (`TickClock`), a race (`RendererSlot`), a protocol or a format (`ReplaySession`, the OpenRouter client). If deleting a module would only move its lines into its one caller, it stays in the caller. File size alone is not a reason to split.
 - **The interface is the test surface.** A module gets tests at its own interface when it has behaviour that is hard to reach from outside, such as overlapping renderer swaps. The tests of the layer stay, and they are what proves a refactor.
 - **Entry files keep their paths.** `src/app/gameHost.ts`, `src/server/agentProxy.ts` and their like stay the only way in. What is behind them lives in a folder next to them.
+- **A layer names what it offers.** `src/<layer>/index.ts` lists every export by name, and only what another layer uses. ESLint forbids `export *` there. A test that looks at an internal name imports the file it is in, so the list shows the real interface.
 - **One direction.** ESLint checks what every layer may import. Everything points towards `src/sim/`, only `src/app/` knows how the layers fit together, and Retro and Modern share code through `src/render/`, never through each other.
 - **Same behaviour.** A refactor under this ADR changes no rule, no **Replay** hash, no baked asset and no pixel. The golden **Replays** and the bake tests check that.
 

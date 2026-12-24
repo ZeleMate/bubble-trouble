@@ -41,7 +41,6 @@ import {
   type RenderFrame,
 } from "../../src/render/renderer.js";
 import {
-  ACT1_CLASSIC_LEVELS,
   ARENA_HEIGHT,
   ARENA_WIDTH,
   SHOWCASE_LEVELS,
@@ -49,6 +48,7 @@ import {
   type LevelTheme,
   type SimEvent,
 } from "../../src/sim/index.js";
+import { ACT1_CLASSIC_LEVELS } from "../../src/sim/levels/act1.js";
 
 const THIRD_PERSON_OPTIONS = {
   ...DEFAULT_RENDERER_OPTIONS,

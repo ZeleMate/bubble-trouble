@@ -28,7 +28,7 @@ export const GridCoordSchema = z
   })
   .strict();
 
-export const EnemySpawnSchema = z
+const EnemySpawnSchema = z
   .object({
     archetype: EnemyArchetypeSchema,
     x: z.number().int(),
@@ -77,7 +77,7 @@ export const RULES_SHAPE = {
 
 export const RulesOverridesSchema = z.object(RULES_SHAPE).partial().strict();
 
-export const BossPhaseConfigSchema = z
+const BossPhaseConfigSchema = z
   .object({
     phase: BossPhaseSchema,
     currentGrid: z
@@ -90,7 +90,7 @@ export const BossPhaseConfigSchema = z
   })
   .strict();
 
-export const BossConfigSchema = z
+const BossConfigSchema = z
   .object({
     kind: z.literal("abyssal_kraken"),
     anchorX: z.number().int(),
@@ -136,7 +136,7 @@ const LevelBaseFields = {
   rulesOverrides: RulesOverridesSchema.optional(),
 };
 
-export const ClassicLevelDefinitionSchema = z
+const ClassicLevelDefinitionSchema = z
   .object({
     ...LevelBaseFields,
     mode: z.literal("classic"),
@@ -144,7 +144,7 @@ export const ClassicLevelDefinitionSchema = z
   })
   .strict();
 
-export const ShowcaseLevelDefinitionSchema = z
+const ShowcaseLevelDefinitionSchema = z
   .object({
     ...LevelBaseFields,
     mode: z.literal("showcase"),

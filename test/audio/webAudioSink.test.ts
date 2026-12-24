@@ -1,18 +1,17 @@
 import { describe, expect, it, vi } from "vitest";
 
+import { DEFAULT_AUDIO_SETTINGS, WebAudioSink } from "../../src/audio/index.js";
+import type { AudioSyncState } from "../../src/audio/audioSink.js";
 import {
   ACT1_C_MAJOR_MOTIF,
   ACT2_D_DORIAN_MOTIF,
   ACT3_A_MINOR_MOTIF,
   ACT4_E_PHRYGIAN_MOTIF,
-  DEFAULT_AUDIO_SETTINGS,
   KRAKEN_G_MINOR_MOTIF,
-  RetroSoundBank,
-  WebAudioSink,
   getMotifForTrack,
-  type AudioSyncState,
-  type VisibilityTarget,
-} from "../../src/audio/index.js";
+} from "../../src/audio/motifs.js";
+import { RetroSoundBank } from "../../src/audio/retroSoundBank.js";
+import type { VisibilityTarget } from "../../src/audio/webAudioSink.js";
 import type { SimEvent } from "../../src/sim/index.js";
 
 function createFakeAudioContext(initialState: AudioContextState = "suspended") {

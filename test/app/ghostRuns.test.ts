@@ -8,13 +8,13 @@ import {
 } from "../../src/app/ghostRuns.js";
 import type { StorageLike } from "../../src/app/hudState.js";
 import {
-  CLASSIC_01,
   SIM_RULES_VERSION,
   createInitialRunState,
   stepSimulation,
   type CardinalDir,
   type RunState,
 } from "../../src/sim/index.js";
+import { CLASSIC_01 } from "../../src/sim/levels/act1.js";
 import { arenaGrid } from "../support/arena.js";
 
 /** Pip starts at (0, 5) with a Bubble and an Enemy to the right, in an empty Arena. */

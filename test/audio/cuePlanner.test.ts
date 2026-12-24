@@ -2,29 +2,32 @@ import { describe, expect, it } from "vitest";
 
 import {
   DEFAULT_AUDIO_SETTINGS,
-  INITIAL_AUDIO_PLANNER_STATE,
-  INITIAL_CROSSFADE_STATE,
-  MAX_SFX_VOICES,
-  MUSIC_CROSSFADE_DURATION_SEC,
-  NullAudioSink,
-  computeDuckingProfile,
-  computeMusicTempoBpm,
   deriveAudioSyncState,
-  panFromArenaX,
-  panFromCameraRelative,
-  planAudioStep,
-  planMusicCrossfade,
   resolveAudioSettings,
   trackFrozenEnemies,
-  type AudioSyncState,
 } from "../../src/audio/index.js";
+import type { AudioSyncState } from "../../src/audio/audioSink.js";
+import {
+  INITIAL_AUDIO_PLANNER_STATE,
+  MAX_SFX_VOICES,
+  planAudioStep,
+} from "../../src/audio/cuePlanner.js";
+import { panFromArenaX, panFromCameraRelative } from "../../src/audio/cues.js";
+import {
+  INITIAL_CROSSFADE_STATE,
+  MUSIC_CROSSFADE_DURATION_SEC,
+  computeDuckingProfile,
+  computeMusicTempoBpm,
+  planMusicCrossfade,
+} from "../../src/audio/musicPlanner.js";
+import { NullAudioSink } from "../../src/audio/nullAudioSink.js";
 import {
   ARENA_WIDTH,
-  ACT1_CLASSIC_LEVELS,
   createInitialRunState,
   type RunState,
   type SimEvent,
 } from "../../src/sim/index.js";
+import { ACT1_CLASSIC_LEVELS } from "../../src/sim/levels/act1.js";
 
 const BASE_SYNC: AudioSyncState = {
   phase: "playing",

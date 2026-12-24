@@ -47,7 +47,7 @@ export const OPPOSITE_DIR: Readonly<Record<CardinalDir, CardinalDir>> =
   });
 
 /** Normalize negative zero (-0) to +0 for deterministic state and hashing. */
-export function normalizeZero(n: number): number {
+function normalizeZero(n: number): number {
   return Object.is(n, -0) ? 0 : n;
 }
 

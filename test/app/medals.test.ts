@@ -3,13 +3,12 @@ import { describe, expect, it } from "vitest";
 import type { StorageLike } from "../../src/app/hudState.js";
 import { MEDALS_STORAGE_KEY, MedalCase } from "../../src/app/medals.js";
 import {
-  ACT1_CLASSIC_LEVELS,
-  CLASSIC_01,
   createInitialRunState,
   stepSimulation,
   type RunState,
   type SimEvent,
 } from "../../src/sim/index.js";
+import { ACT1_CLASSIC_LEVELS, CLASSIC_01 } from "../../src/sim/levels/act1.js";
 import { arenaGrid } from "../support/arena.js";
 
 const LEVEL_ID = "classic-01";

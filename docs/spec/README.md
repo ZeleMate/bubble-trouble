@@ -61,7 +61,7 @@ flowchart LR
 ### Compile-Time & Lint-Time Purity Guardrails
 
 - **`src/sim/` Isolation**: Compiled under `tsconfig.sim.json` (`"lib": ["es2024"]`, zero `"DOM"` or `"node"` types) and protected by ESLint `no-restricted-imports` forbidding imports from `controllers/`, `render/`, `audio/`, `server/`, `eval/`, or `app/`.
-- **Headless Package Entry (`src/index.ts`)**: Exports pure `src/sim/` and `src/controllers/` contracts for Vitest, `ReplayController`, and `src/eval/bridge.ts`.
+- **Headless Package Entry (`src/index.ts`)**: Exports pure `src/sim/` and `src/controllers/` contracts for Vitest and for use as a package.
 - **Browser Entry (`index.html` → `src/app/main.ts`)**: Owns `requestAnimationFrame`, host-side hit-stop, outer DOM/HUD, and dynamic `import()` of `ModernRenderer`.
 
 ---

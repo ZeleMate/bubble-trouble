@@ -4,11 +4,11 @@ import {
   drawAstrolabeRadar,
 } from "../../src/app/reefRadar.js";
 import {
-  ACT1_CLASSIC_LEVELS,
   SHOWCASE_LEVELS,
   createInitialRunState,
   type RunState,
 } from "../../src/sim/index.js";
+import { ACT1_CLASSIC_LEVELS } from "../../src/sim/levels/act1.js";
 
 describe("Astrolabe Reef Radar & Screen-Edge Threat Flares", () => {
   it("projects walls, currents, caldera, blips, and camera-rotated edge threat flares", () => {

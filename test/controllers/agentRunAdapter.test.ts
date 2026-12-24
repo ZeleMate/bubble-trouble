@@ -1,22 +1,22 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  ACT1_CLASSIC_LEVELS,
   ARENA_HEIGHT,
   ARENA_WIDTH,
   AgentPlanRequestSchema,
   AgentRunAdapter,
   DEFAULT_MAX_RUN_USD,
-  MockAgentTransport,
   createInitialRunState,
   stepSimulation,
   type AgentPlan,
-  type AgentPlanResult,
   type AgentTelemetrySnapshot,
   type ClassicLevelDefinition,
   type RunState,
   type SimEvent,
 } from "../../src/index.js";
+import type { AgentPlanResult } from "../../src/controllers/agentTransport.js";
+import { MockAgentTransport } from "../../src/controllers/agentTransport/mock.js";
+import { ACT1_CLASSIC_LEVELS } from "../../src/sim/levels/act1.js";
 import { arenaGrid } from "../support/arena.js";
 
 function makeOpenTestLevel(overrides?: {

@@ -1,18 +1,19 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  ACT1_CLASSIC_LEVELS,
   ARENA_HEIGHT,
   ARENA_WIDTH,
-  CLASSIC_01,
   createInitialRunState,
   hashRunState,
   stepSimulation,
   type BossState,
-  type CurrentDir,
-  type ShowcaseLevelDefinition,
-  type ShowcaseRunState,
 } from "../../src/index.js";
+import { ACT1_CLASSIC_LEVELS, CLASSIC_01 } from "../../src/sim/levels/act1.js";
+import type {
+  CurrentDir,
+  ShowcaseLevelDefinition,
+  ShowcaseRunState,
+} from "../../src/sim/types.js";
 import { arenaGrid } from "../support/arena.js";
 
 function makeShowcaseState(): ShowcaseRunState {

@@ -43,13 +43,13 @@ import {
   type RenderFrame,
 } from "../../src/render/renderer.js";
 import {
-  ACT1_CLASSIC_LEVELS,
   SHOWCASE_LEVELS,
   createInitialRunState,
   type EnemyState,
   type RunState,
   type SimEvent,
 } from "../../src/sim/index.js";
+import { ACT1_CLASSIC_LEVELS } from "../../src/sim/levels/act1.js";
 
 const FRAME_SEC = 1 / 60;
 

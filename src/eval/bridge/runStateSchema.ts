@@ -26,7 +26,7 @@ import {
   type LevelDefinition,
   type RunState,
   type SimEvent,
-} from "../../index.js";
+} from "../../sim/index.js";
 
 const NonNegIntSchema = z.number().int().nonnegative();
 const PosIntSchema = z.number().int().positive();

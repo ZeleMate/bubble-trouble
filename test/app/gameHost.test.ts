@@ -8,33 +8,31 @@ import { FIXED_TICK_MS } from "../../src/app/host/tickClock.js";
 import type { StorageLike } from "../../src/app/hudState.js";
 import { MEDALS_STORAGE_KEY } from "../../src/app/medals.js";
 import { TrickShots } from "../../src/app/trickShots.js";
+import { DEFAULT_AUDIO_SETTINGS } from "../../src/audio/index.js";
+import type { AudioSyncState } from "../../src/audio/audioSink.js";
 import {
-  DEFAULT_AUDIO_SETTINGS,
   INITIAL_AUDIO_PLANNER_STATE,
-  NullAudioSink,
   planAudioStep,
-  type AudioSyncState,
-} from "../../src/audio/index.js";
+} from "../../src/audio/cuePlanner.js";
+import { NullAudioSink } from "../../src/audio/nullAudioSink.js";
 import {
   KeyboardController,
   MAX_REPLAY_JSON_BYTES,
-  MockAgentTransport,
   deserializeReplay,
   recordReplay,
   serializeReplay,
-  verifyReplay,
   type AgentTransport,
   type KeyInputEvent,
   type ReplayArtifact,
 } from "../../src/controllers/index.js";
+import { MockAgentTransport } from "../../src/controllers/agentTransport/mock.js";
+import { verifyReplay } from "../../src/controllers/replay/verify.js";
 import {
   DIVE_CLOSE_SEC,
   type RenderFrame,
   type Renderer,
 } from "../../src/render/index.js";
 import {
-  ACT1_CLASSIC_LEVELS,
-  CLASSIC_01,
   CLASSIC_CAMPAIGN_LEVELS,
   SHOWCASE_LEVELS,
   createInitialRunState,
@@ -44,6 +42,7 @@ import {
   type RunState,
   type SimEvent,
 } from "../../src/sim/index.js";
+import { ACT1_CLASSIC_LEVELS, CLASSIC_01 } from "../../src/sim/levels/act1.js";
 import { arenaGrid, wallRowWithGap } from "../support/arena.js";
 import { SOLUTIONS, TrickPlayer } from "../support/trickPlayer.js";
 import { pathTo, type Shot } from "../support/trickSolver.js";
