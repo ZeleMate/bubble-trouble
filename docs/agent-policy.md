@@ -32,7 +32,7 @@ Rules:
 
 ## Budgets
 
-Spend is controlled via **USD budget caps** (no artificial per-**Level** decision-count cap), enforced server-side in the local Vite BFF from OpenRouter `usage.cost` and verified on startup via `GET /api/v1/key` (`limit_remaining`):
+Spend is controlled via **USD budget caps** (no artificial per-**Level** decision-count cap), counted from OpenRouter `usage.cost`. The local Vite BFF enforces the session cap and checks the key's `limit_remaining` via `GET /api/v1/key`. The per-**Run** cap is enforced in the browser by `AgentRunAdapter`: the BFF validates `maxRunUsd` but does not track **Runs**. The session total lives in memory, so restarting the dev server resets it, and only the OpenRouter key cap holds across restarts:
 
 | Limit | Value |
 |---|---|

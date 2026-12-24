@@ -100,6 +100,8 @@ function defaultProxyFetch(
   return globalThis.fetch(url, {
     method: init.method,
     headers: { ...init.headers },
+    // The upstream URLs are fixed. A redirect would send the prompt somewhere else.
+    redirect: "error",
     ...(init.body !== undefined ? { body: init.body } : {}),
     ...(init.signal !== undefined ? { signal: init.signal } : {}),
   });

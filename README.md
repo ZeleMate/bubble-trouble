@@ -168,10 +168,10 @@ OPENROUTER_API_KEY="$(security find-generic-password -a "$USER" -s "bubble-troub
 
 ## Security
 
-- **Localhost-only proxy:** Dev and preview servers bind to `127.0.0.1` and reject non-loopback requests or cross-origin headers.
+- **Localhost-only proxy:** Dev and preview servers bind to `127.0.0.1`, reject non-loopback requests or cross-origin headers, and cannot be framed by other pages. The built page carries a same-origin Content Security Policy.
 - **No browser secrets and no agent tools:** `OPENROUTER_API_KEY` stays strictly in server `process.env`. OpenRouter requests omit function-calling tools and require strict JSON schema plans validated with Zod on both server and client.
 - **Prompt and output hygiene:** Arena snapshots are numeric/enum-only, strategy prompts strip control characters and XML delimiters, plans are size-bounded, and model thoughts render strictly via `textContent`.
-- **Supply-chain and logging hygiene:** Proxy logs omit prompt/response payloads by default, pnpm enforces a 7-day release cooldown and blocks install scripts, and CI pins all GitHub Actions by commit SHA alongside OSV-Scanner, Semgrep, and Gitleaks.
+- **Supply-chain and logging hygiene:** Proxy logs omit prompt/response payloads by default, pnpm enforces a 7-day release cooldown and blocks install scripts, and CI pins all GitHub Actions by commit SHA alongside OSV-Scanner, CodeQL, and Gitleaks.
 
 See [SECURITY.md](SECURITY.md) to report vulnerabilities and [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md) for the full OWASP ASVS / LLM / ASI analysis.
 
