@@ -1,6 +1,9 @@
 import type { ModernRendererConfig } from "./modern/modernRenderer.js";
 import type { Renderer, RendererKind } from "./renderer.js";
-import type { RetroRendererConfig } from "./retro/retroRenderer.js";
+import {
+  RetroRenderer,
+  type RetroRendererConfig,
+} from "./retro/retroRenderer.js";
 import { loadSheetSpriteAtlas } from "./retro/sheetAtlas.js";
 
 export {
@@ -18,7 +21,10 @@ export { CalloutWatcher, type Callout } from "./callouts.js";
 export type { GhostPip } from "./ghost.js";
 export { advanceHitStop, planHitStopFrames } from "./hitStop.js";
 
-/** Instantiate a Renderer adapter behind the symmetric Renderer seam (lazy-loading Modern 3D). */
+/**
+ * Create one of the two Renderers. Modern is large and loads on demand. Retro is always there,
+ * because the game falls back to it when Modern does not start.
+ */
 export async function createRenderer(
   kind: "retro",
   config?: RetroRendererConfig,
@@ -36,7 +42,6 @@ export async function createRenderer(
   config?: RetroRendererConfig | ModernRendererConfig,
 ): Promise<Renderer> {
   if (kind === "retro") {
-    const { RetroRenderer } = await import("./retro/retroRenderer.js");
     const retroConfig = config as RetroRendererConfig | undefined;
     if (retroConfig?.atlas !== undefined || typeof Image === "undefined") {
       return new RetroRenderer(retroConfig);

@@ -95,7 +95,7 @@ Executed on every PR (`numRuns: 100`, overridable via `FC_NUM_RUNS` for deeper l
 
 ## 5. 4-Command Node Eval Bridge & Inspect AI Suite
 
-- **Node Stdio Bridge (`src/eval/bridge.ts` → `dist/eval/bridge.js`)**: Zero-network JSON-lines stdio process importing `src/sim/` and `src/controllers/` directly via `src/index.ts`, exposing 4 commands:
+- **Node Stdio Bridge (`src/eval/bridge.ts` → `dist/eval/bridge.js`)**: Zero-network JSON-lines stdio process importing `src/sim/` and `src/controllers/` through their entry files, exposing 4 commands:
   - `start`: Initializes a `RunState` for a `levelId` + `seed` and returns the initial `ArenaSnapshot`.
   - `step`: Advances one `Intent` or compiled **Plan** step and returns `{ stateSummary, events, done }`. A **Plan** stops when its **Level** ends. In a `singleLevel: false` session, the step then settles through `level_clear` into the next **Level** (unless `settleNonPlaying: false`), and `done` stays `false`.
   - `compile_snapshot`: Serializes an arbitrary `RunState` + recent **Sim Events** via `serializeArenaSnapshot`.
