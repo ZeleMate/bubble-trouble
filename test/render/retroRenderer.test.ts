@@ -49,6 +49,10 @@ function createSpy2dContext(withImageData = true) {
     scale: vi.fn(() => {
       calls.scale += 1;
     }),
+    rotate: vi.fn(),
+    beginPath: vi.fn(),
+    rect: vi.fn(),
+    clip: vi.fn(),
     clearRect: vi.fn(() => {
       calls.clearRect += 1;
     }),
