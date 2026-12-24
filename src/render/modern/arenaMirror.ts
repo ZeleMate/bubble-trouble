@@ -1,5 +1,5 @@
 import { ARENA_HEIGHT, ARENA_WIDTH } from "../../sim/index.js";
-import { linearColor } from "./arenaGlow.js";
+import { linearColor } from "./linearColor.js";
 import {
   BUBBLE_PEARLS,
   DYNAMITE_HULLS,
@@ -148,7 +148,8 @@ export class ArenaMirror {
     const lastRow = Math.min(MIRROR_ROWS - 2, Math.floor(row + cells));
     for (let v = Math.max(1, Math.ceil(row - cells)); v <= lastRow; v += 1) {
       for (let u = Math.max(1, Math.ceil(col - cells)); u <= lastCol; u += 1) {
-        const gap = (cells - Math.hypot(u - col, v - row)) / CELLS_PER_TILE;
+        const away = Math.sqrt((u - col) ** 2 + (v - row) ** 2);
+        const gap = (cells - away) / CELLS_PER_TILE;
         const share = 255 * strength * Math.max(0, Math.min(1, gap / BLUR));
         const i = (v * MIRROR_COLS + u) * 4;
         texels[i] = Math.max(texels[i] ?? 0, Math.round(r * share));

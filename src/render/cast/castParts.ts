@@ -96,7 +96,8 @@ export function computeVertexNormalsFast(geometry: BufferGeometry): void {
     const nx = norm[i] ?? 0;
     const ny = norm[i + 1] ?? 0;
     const nz = norm[i + 2] ?? 0;
-    const len = Math.hypot(nx, ny, nz);
+    // Math.hypot would be right too, but it is several times slower.
+    const len = Math.sqrt(nx * nx + ny * ny + nz * nz);
     if (len > 0) {
       const inv = 1 / len;
       norm[i] = nx * inv;
