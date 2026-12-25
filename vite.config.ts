@@ -10,10 +10,13 @@ export default defineConfig({
   server: {
     host: "127.0.0.1",
     strictPort: false,
+    // Vite's default lets pages on any other localhost port read every file it serves.
+    cors: false,
     headers: { ...LOCAL_SERVER_HEADERS },
   },
   preview: {
     host: "127.0.0.1",
+    cors: false,
     headers: { ...LOCAL_SERVER_HEADERS },
   },
   build: {

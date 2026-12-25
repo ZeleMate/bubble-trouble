@@ -16,6 +16,7 @@ import { AGENT_BASE_SYSTEM_PROMPT } from "../../src/controllers/promptBuilder.js
 import { ACT1_CLASSIC_LEVELS } from "../../src/sim/levels/act1.js";
 import {
   MAX_PROXY_REQUEST_BYTES,
+  MAX_UPSTREAM_RESPONSE_BYTES,
   SESSION_CAP_ENV_VAR,
   createAgentProxy,
   createAgentProxyVitePlugin,
@@ -529,6 +530,7 @@ describe("Localhost OpenRouter BFF Proxy (src/server/agentProxy.ts)", () => {
       expect("tool_choice" in call.body).toBe(false);
       expect("functions" in call.body).toBe(false);
       expect(call.body.stream).toBe(false);
+      expect(call.body.max_tokens).toBe(8_192);
       expect(call.body.reasoning).toEqual({ effort: "medium" });
       expect(call.body.response_format).toEqual({
         type: "json_schema",
@@ -1257,12 +1259,100 @@ describe("Localhost OpenRouter BFF Proxy (src/server/agentProxy.ts)", () => {
     ]);
   });
 
+  it("stops reading an upstream answer that is far too large", async () => {
+    let sentChunks = 0;
+    let cancelled = false;
+    const endless = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        sentChunks += 1;
+        controller.enqueue(new Uint8Array(64 * 1024).fill(0x20));
+      },
+      cancel() {
+        cancelled = true;
+      },
+    });
+    vi.stubGlobal("fetch", (url: string) =>
+      Promise.resolve(
+        url === OPENROUTER_KEY_URL
+          ? Response.json({ data: { limit_remaining: 4.75 } })
+          : new Response(endless),
+      ),
+    );
+    const logs: AgentProxyLogEntry[] = [];
+    try {
+      const proxy = createAgentProxy({
+        apiKey: FAKE_TEST_API_KEY,
+        onLog: (entry) => logs.push(entry),
+      });
+      const { res } = await invokeProxy(proxy, {
+        method: "POST",
+        url: "/api/agent/act",
+        headers: defaultLocalhostHeaders(),
+        body: makeActRequest(),
+      });
+      expect(res.statusCode).toBe(502);
+      // Its cost is lost, so the Agent Run must halt instead of paying again.
+      expect(res.json().retryable).toBe(false);
+      expect(logs.at(-1)?.errorCode).toBe("upstream_too_large");
+      expect(cancelled).toBe(true);
+      expect(sentChunks * 64 * 1024).toBeLessThan(
+        2 * MAX_UPSTREAM_RESPONSE_BYTES,
+      );
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it.each([
+    ["cut off mid-plan", '{"thought":"Step ri'],
+    ["spent on reasoning alone", null],
+  ])(
+    "names the token limit when an answer was %s, and counts its cost",
+    async (_case, content) => {
+      const logs: AgentProxyLogEntry[] = [];
+      const proxy = createAgentProxy({
+        apiKey: FAKE_TEST_API_KEY,
+        onLog: (entry) => logs.push(entry),
+        fetchImpl: (url) =>
+          Promise.resolve({
+            ok: true,
+            status: 200,
+            json: () =>
+              Promise.resolve(
+                url === OPENROUTER_KEY_URL
+                  ? { data: { limit_remaining: 4.75 } }
+                  : {
+                      choices: [
+                        { message: { content }, finish_reason: "length" },
+                      ],
+                      usage: { cost: 0.002 },
+                    },
+              ),
+          }),
+      });
+      const { res } = await invokeProxy(proxy, {
+        method: "POST",
+        url: "/api/agent/act",
+        headers: defaultLocalhostHeaders(),
+        body: makeActRequest(),
+      });
+      expect(res.statusCode).toBe(502);
+      expect(res.json().reason).toContain("8192 output tokens");
+      expect(res.json().costUsd).toBe(0.002);
+      expect(logs.at(-1)?.errorCode).toBe("output_truncated");
+    },
+  );
+
   it("handles stream aborts, network errors, non-JSON upstream failures, embedded errors, key check races, and default globals cleanly", async () => {
     // 1) Default fetchImpl, default console.info log, explicit sessionCapUsd, invalid positiveIntOr fallbacks
     const infoSpy = vi
       .spyOn(console, "info")
       .mockImplementation(() => undefined);
-    const stubFetch = vi.fn(makeOpenRouterPlanFetch({ cost: 0 }));
+    const planFetch = makeOpenRouterPlanFetch({ cost: 0 });
+    const stubFetch = vi.fn(async (url: string, init: ProxyFetchInit) => {
+      const answer = await planFetch(url, init);
+      return Response.json(await answer.json(), { status: answer.status });
+    });
     vi.stubGlobal("fetch", stubFetch);
     try {
       const defaultProxy = createAgentProxy({
