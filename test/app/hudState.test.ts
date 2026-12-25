@@ -1,13 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { createDailyReef } from "../../src/app/dailyLevels.js";
-import {
-  HIGH_SCORE_STORAGE_KEY,
-  deriveHudSnapshot,
-  readHighScore,
-  writeHighScore,
-  type StorageLike,
-} from "../../src/app/hudState.js";
+import { deriveHudSnapshot } from "../../src/app/hudState.js";
 import { TRICK_LEVELS } from "../../src/app/trickLevels.js";
 import {
   CLASSIC_CAMPAIGN_LEVELS,
@@ -18,41 +12,7 @@ import {
 import { ACT1_CLASSIC_LEVELS } from "../../src/sim/levels/act1.js";
 import type { ShowcaseRunState } from "../../src/sim/types.js";
 
-describe("HUD state helpers and high-score persistence", () => {
-  it("reads and writes high score safely across valid, corrupt, and failing storage", () => {
-    const store = new Map<string, string>();
-    const memoryStorage: StorageLike = {
-      getItem: (k) => store.get(k) ?? null,
-      setItem: (k, v) => {
-        store.set(k, v);
-      },
-    };
-
-    expect(readHighScore(null)).toBe(0);
-    expect(readHighScore(memoryStorage)).toBe(0);
-
-    expect(writeHighScore(4321.9, memoryStorage)).toBe(4321);
-    expect(readHighScore(memoryStorage)).toBe(4321);
-
-    store.set(HIGH_SCORE_STORAGE_KEY, "-12");
-    expect(readHighScore(memoryStorage)).toBe(0);
-
-    store.set(HIGH_SCORE_STORAGE_KEY, "not-a-number");
-    expect(readHighScore(memoryStorage)).toBe(0);
-
-    const brokenStorage: StorageLike = {
-      getItem: () => {
-        throw new Error("denied");
-      },
-      setItem: () => {
-        throw new Error("quota");
-      },
-    };
-    expect(readHighScore(brokenStorage)).toBe(0);
-    expect(writeHighScore(100, brokenStorage)).toBe(100);
-    expect(writeHighScore(Number.NaN, null)).toBe(0);
-  });
-
+describe("HUD state helpers", () => {
   it("tells how a Daily Reef went", () => {
     const { levels, seed } = createDailyReef("2026-12-23");
     const base = createInitialRunState(levels, { mode: "classic", seed });

@@ -10,8 +10,8 @@ import {
   AGENT_STRATEGY_PRESETS,
   createDefaultAgentHudSnapshot,
   deriveAgentHudSnapshot,
-  deriveHudSnapshot,
-} from "../../src/app/hudState.js";
+} from "../../src/app/agentHud.js";
+import { deriveHudSnapshot } from "../../src/app/hudState.js";
 import { mountGameShell } from "../../src/app/shell.js";
 import { NullAudioSink } from "../../src/audio/nullAudioSink.js";
 import {

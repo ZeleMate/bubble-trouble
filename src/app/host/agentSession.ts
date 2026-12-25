@@ -13,7 +13,7 @@ import {
   type AgentHealthStatus,
   type AgentHudSnapshot,
   type ControlMode,
-} from "../hudState.js";
+} from "../agentHud.js";
 import type { HostFetch } from "./browserEnvironment.js";
 
 const AgentHealthStatusSchema = z.object({

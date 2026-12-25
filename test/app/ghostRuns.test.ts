@@ -6,7 +6,7 @@ import {
   GHOSTS_STORAGE_KEY,
   GhostRuns,
 } from "../../src/app/ghostRuns.js";
-import type { StorageLike } from "../../src/app/hudState.js";
+import type { StorageLike } from "../../src/app/storage.js";
 import {
   SIM_RULES_VERSION,
   createInitialRunState,

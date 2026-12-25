@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 import { createGameHost } from "../../src/app/gameHost.js";
 import type { HostWindowTarget } from "../../src/app/host/browserEnvironment.js";
 import { FIXED_TICK_MS } from "../../src/app/host/tickClock.js";
-import type { StorageLike } from "../../src/app/hudState.js";
+import type { StorageLike } from "../../src/app/storage.js";
 import { MEDALS_STORAGE_KEY } from "../../src/app/medals.js";
 import { TrickShots } from "../../src/app/trickShots.js";
 import { DEFAULT_AUDIO_SETTINGS } from "../../src/audio/index.js";

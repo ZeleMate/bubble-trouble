@@ -1,28 +1,12 @@
-import { z } from "zod";
-
 import type { RunState, SimEvent, StepResult } from "../sim/index.js";
-import type { StorageLike } from "./hudState.js";
 import { LevelNotes } from "./levelNotes.js";
+import { StoredIds, type StorageLike } from "./storage.js";
 import { TRICK_LEVELS, trickPushesOf } from "./trickLevels.js";
 
 const TRICK_SHOTS_STORAGE_KEY = "tide_poppers_trick_shots_v1";
 
 /** After a miss there is a moment to see what went wrong. Pip is hit for longer than this. */
 const MISS_TICKS = 60;
-
-const storedTricksSchema = z.array(z.string());
-
-function readSolved(storage: StorageLike | null): readonly string[] {
-  try {
-    return (
-      storedTricksSchema.safeParse(
-        JSON.parse(storage?.getItem(TRICK_SHOTS_STORAGE_KEY) ?? "[]"),
-      ).data ?? []
-    );
-  } catch {
-    return [];
-  }
-}
 
 /** Whether Pip hit something with this push. Dynamite that sets off more doesn't count. */
 function isPush(event: SimEvent, { rules }: Readonly<RunState>): boolean {
@@ -66,14 +50,14 @@ interface TrickTally {
  * player has solved. It only watches the Run: the rules know nothing of it.
  */
 export class TrickShots {
-  private readonly solved: Set<string>;
+  private readonly solved: StoredIds;
   private readonly levels = new LevelNotes<TrickTally>(() => ({
     pushes: 0,
     ticksSinceMiss: null,
   }));
 
-  constructor(private readonly storage: StorageLike | null) {
-    this.solved = new Set(readSolved(storage));
+  constructor(storage: StorageLike | null) {
+    this.solved = new StoredIds(storage, TRICK_SHOTS_STORAGE_KEY);
   }
 
   /**
@@ -106,7 +90,7 @@ export class TrickShots {
     ) {
       tally.ticksSinceMiss = 0;
     } else if (cleared && counts) {
-      this.keep(before.levelId);
+      this.solved.add(before.levelId);
     }
   }
 
@@ -141,20 +125,5 @@ export class TrickShots {
       0,
       TRICK_LEVELS.findIndex(({ id }) => !this.solved.has(id)),
     );
-  }
-
-  private keep(levelId: string): void {
-    // Another tab may have solved some since.
-    for (const id of [...readSolved(this.storage), levelId]) {
-      this.solved.add(id);
-    }
-    try {
-      this.storage?.setItem(
-        TRICK_SHOTS_STORAGE_KEY,
-        JSON.stringify([...this.solved]),
-      );
-    } catch {
-      // It counts until the page is closed.
-    }
   }
 }

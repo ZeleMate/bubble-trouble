@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import type { StorageLike } from "../../src/app/hudState.js";
+import type { StorageLike } from "../../src/app/storage.js";
 import { MEDALS_STORAGE_KEY, MedalCase } from "../../src/app/medals.js";
 import {
   createInitialRunState,

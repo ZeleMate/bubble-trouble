@@ -54,29 +54,23 @@ import {
 } from "./host/replaySession.js";
 import { captureShellCarryOver } from "./host/shellCarryOver.js";
 import { TickClock } from "./host/tickClock.js";
-import {
-  deriveHudSnapshot,
-  readHighScore,
-  writeHighScore,
-  type AgentHealthStatus,
-  type ControlMode,
-} from "./hudState.js";
+import type { AgentHealthStatus, ControlMode } from "./agentHud.js";
+import { HighScore } from "./highScore.js";
+import { deriveHudSnapshot } from "./hudState.js";
 import {
   LevelShotPlayer,
   LevelShotRecorder,
   audibleShotEvents,
 } from "./levelShot.js";
 import { AGENT_GHOSTS_STORAGE_KEY, GhostRuns } from "./ghostRuns.js";
-import { createDailyReef, reefDateOf, type DailyReef } from "./dailyLevels.js";
+import type { Course } from "./course.js";
+import { createDailyReef, reefDateOf } from "./dailyLevels.js";
 import { DailyRecords, reefDateAt, type DailyStanding } from "./dailyReef.js";
-import { ReachedLevels, deriveLevelBoard } from "./levelBoard.js";
+import { deriveLevelBoard } from "./levelBoard.js";
 import { MedalCase } from "./medals.js";
 import { deriveReefRadarSnapshot } from "./reefRadar.js";
-import {
-  TRICK_COURSE,
-  trickPushesOf,
-  type TrickCourse,
-} from "./trickLevels.js";
+import { StoredIds } from "./storage.js";
+import { TRICK_COURSE, trickPushesOf } from "./trickLevels.js";
 import { TrickShots } from "./trickShots.js";
 import {
   mountGameShell,
@@ -86,6 +80,7 @@ import {
   type ShellUiSettings,
 } from "./shell.js";
 
+const REACHED_LEVELS_STORAGE_KEY = "tide_poppers_levels_v1";
 const MAX_TICKS_PER_FRAME = 5;
 const QUARTER_TURN_RAD = Math.PI * 0.5;
 
@@ -205,7 +200,8 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
   const medalCase = new MedalCase(env.storage);
   const ghostRuns = new GhostRuns(env.storage);
   const agentRuns = new GhostRuns(env.storage, AGENT_GHOSTS_STORAGE_KEY);
-  const reachedLevels = new ReachedLevels(env.storage);
+  const highScore = new HighScore(env.storage);
+  const reachedLevels = new StoredIds(env.storage, REACHED_LEVELS_STORAGE_KEY);
   const dailyRecords = new DailyRecords(env.storage);
   const trickShots = new TrickShots(env.storage);
 
@@ -219,7 +215,7 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
   /** Where a new Run starts: the Level that the player picked last. */
   let startLevelIndex = 0;
   /** Set while the Run goes through other Levels than the mode's own. */
-  let course: DailyReef | TrickCourse | null = null;
+  let course: Course | null = null;
   /** How the player stood when this Run of the Daily Reef ended. */
   let dailyResult: DailyStanding | null = null;
   /** The day that the menu and the Level Board were filled in for. */
@@ -233,7 +229,6 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
     seed: activeSeed,
   });
   let currState = prevState;
-  let highScore = readHighScore(env.storage);
   let paused = false;
   let titleScreenVisible = config.initialScreen === "title";
   /** The controller had no Intent for the last Tick, for example at the end of a Replay. */
@@ -364,7 +359,7 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
 
   const syncHud = (): void => {
     shell.updateHud(
-      deriveHudSnapshot(currState, highScore, {
+      deriveHudSnapshot(currState, highScore.value, {
         paused,
         muted: audioSettings.muted,
         agentThinking: agent.holdsTheRun,
@@ -462,8 +457,8 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
     callouts: readonly Callout[] = [],
     hasLevelChanged = false,
   ): void => {
-    if (!replay.active && !isTrickShot() && currState.score > highScore) {
-      highScore = writeHighScore(currState.score, env.storage);
+    if (!replay.active && !isTrickShot()) {
+      highScore.offer(currState.score);
     }
     syncHud();
     syncAgentHud();
@@ -1166,7 +1161,10 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
       }
       drivenByPlayer &&= isPlayerDriving();
       if (drivenByPlayer && course === null) {
-        reachedLevels.add(stepped.state.levelId);
+        // This runs on every Tick, so only a new Level is written.
+        if (!reachedLevels.has(stepped.state.levelId)) {
+          reachedLevels.add(stepped.state.levelId);
+        }
       } else if (
         drivenByPlayer &&
         course?.kind === "daily" &&

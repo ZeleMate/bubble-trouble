@@ -8,7 +8,7 @@ import {
   AGENT_STRATEGY_PRESETS,
   createDefaultAgentHudSnapshot,
   type AgentHudSnapshot,
-} from "../hudState.js";
+} from "../agentHud.js";
 import type { GameShellCallbacks } from "./contract.js";
 import { blurFocusedElement, type ControlKit } from "./controlKit.js";
 import {

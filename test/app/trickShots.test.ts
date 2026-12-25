@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import type { StorageLike } from "../../src/app/hudState.js";
+import type { StorageLike } from "../../src/app/storage.js";
 import { TRICK_LEVELS, trickPushesOf } from "../../src/app/trickLevels.js";
 import { TrickShots } from "../../src/app/trickShots.js";
 import {

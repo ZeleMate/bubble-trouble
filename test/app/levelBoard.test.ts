@@ -1,9 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
-import type { StorageLike } from "../../src/app/hudState.js";
 import {
-  REACHED_LEVELS_STORAGE_KEY,
-  ReachedLevels,
   deriveLevelBoard,
   type LevelRecords,
 } from "../../src/app/levelBoard.js";
@@ -17,18 +14,6 @@ import {
 
 const LEVELS = { classic: CLASSIC_CAMPAIGN_LEVELS, showcase: SHOWCASE_LEVELS };
 
-function sharedStorage(initial?: string): StorageLike & { raw: string | null } {
-  return {
-    raw: initial ?? null,
-    getItem() {
-      return this.raw;
-    },
-    setItem(_key, value) {
-      this.raw = value;
-    },
-  };
-}
-
 const NOT_PLAYED = { bestScore: null, streak: 0 };
 
 const records = (over: Partial<LevelRecords> = {}): LevelRecords => ({
@@ -37,44 +22,6 @@ const records = (over: Partial<LevelRecords> = {}): LevelRecords => ({
   bestTicksOf: () => null,
   hasSolved: () => false,
   ...over,
-});
-
-describe("ReachedLevels", () => {
-  it("remembers Levels and keeps those of another tab", () => {
-    const storage = sharedStorage();
-    const setItem = vi.spyOn(storage, "setItem");
-    const first = new ReachedLevels(storage);
-    const second = new ReachedLevels(storage);
-    first.add("classic-02");
-    first.add("classic-02");
-    expect(setItem).toHaveBeenCalledTimes(1);
-    expect(setItem.mock.calls[0]?.[0]).toBe(REACHED_LEVELS_STORAGE_KEY);
-    second.add("classic-03");
-    expect(JSON.parse(storage.raw ?? "")).toEqual(["classic-02", "classic-03"]);
-    expect(new ReachedLevels(storage).has("classic-02")).toBe(true);
-  });
-
-  it("works without storage and with broken data", () => {
-    const blocked: StorageLike = {
-      getItem: () => {
-        throw new Error("blocked");
-      },
-      setItem: () => {
-        throw new Error("blocked");
-      },
-    };
-    for (const storage of [
-      null,
-      blocked,
-      sharedStorage("{"),
-      sharedStorage('{"a":1}'),
-    ]) {
-      const reached = new ReachedLevels(storage);
-      expect(reached.has("classic-02")).toBe(false);
-      reached.add("classic-02");
-      expect(reached.has("classic-02")).toBe(true);
-    }
-  });
 });
 
 describe("deriveLevelBoard", () => {

@@ -1,9 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
-import {
-  createDefaultAgentHudSnapshot,
-  deriveHudSnapshot,
-} from "../../src/app/hudState.js";
+import { createDefaultAgentHudSnapshot } from "../../src/app/agentHud.js";
+import { deriveHudSnapshot } from "../../src/app/hudState.js";
 import { deriveReefRadarSnapshot } from "../../src/app/reefRadar.js";
 import { mountGameShell, type ShellUiSettings } from "../../src/app/shell.js";
 import { mountTitleScreen } from "../../src/app/titleScreen.js";
