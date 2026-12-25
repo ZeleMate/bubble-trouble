@@ -1,26 +1,19 @@
-import { planRisingAirBubbles } from "../../render/retro/airBubbles.js";
-import { BufferCanvases } from "../../render/retro/bufferCanvases.js";
+import { planRisingAirBubbles } from "./airBubbles.js";
+import { BufferCanvases } from "./bufferCanvases.js";
 import {
   LOGICAL_CANVAS_HEIGHT,
   LOGICAL_CANVAS_WIDTH,
-} from "../../render/retro/layoutPlanner.js";
-import {
-  AMBIENT_BUBBLE_PADDING,
-  getAmbientBubbleBuffer,
-} from "../../render/retro/retroVfx.js";
-import {
-  loadSeabedTile,
-  type SeabedTile,
-} from "../../render/retro/sheetAtlas.js";
-import { isPixelBuffer } from "../../render/retro/spriteManifest.js";
+} from "./layoutPlanner.js";
+import { AMBIENT_BUBBLE_PADDING, getAmbientBubbleBuffer } from "./retroVfx.js";
+import { loadSeabedTile, type SeabedTile } from "./sheetAtlas.js";
+import { isPixelBuffer } from "./spriteManifest.js";
 import {
   TITLE_EMBLEM_HEIGHT,
   TITLE_EMBLEM_WIDTH,
   getTitleStarBuffer,
   renderTitleBackdropBuffer,
   renderTitleEmblemBuffer,
-} from "../../render/retro/titleScreenArt.js";
-import { createEl } from "../dom.js";
+} from "./titleScreenArt.js";
 import type { TrailStar } from "./starTrail.js";
 
 /** What moves on the title screen. With reduced motion nothing does. */
@@ -50,13 +43,15 @@ export class TitlePainter {
     private readonly showsReef: boolean,
   ) {
     this.buffers = new BufferCanvases(() => doc.createElement("canvas"));
-    this.canvas = createEl(doc, "canvas", "title-canvas");
+    this.canvas = doc.createElement("canvas");
+    this.canvas.className = "title-canvas";
     this.canvas.width = LOGICAL_CANVAS_WIDTH;
     this.canvas.height = LOGICAL_CANVAS_HEIGHT;
     this.canvas.setAttribute("data-testid", "title-canvas");
     this.canvas.setAttribute("aria-hidden", "true");
     this.emblemScale = showsReef ? 2 : 1;
-    this.emblem = createEl(doc, "canvas", "title-emblem-canvas");
+    this.emblem = doc.createElement("canvas");
+    this.emblem.className = "title-emblem-canvas";
     this.emblem.width = TITLE_EMBLEM_WIDTH * this.emblemScale;
     this.emblem.height = TITLE_EMBLEM_HEIGHT * this.emblemScale;
     this.emblem.setAttribute("data-testid", "title-emblem");

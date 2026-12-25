@@ -20,7 +20,7 @@ import {
   createKerbGeometry,
 } from "../ruinGeometry.js";
 import { addBounceRings, buildDynamite } from "../toyModels.js";
-import type { SharedCastModelId } from "./castActor.js";
+import type { SharedCastModelId } from "./sharedCast.js";
 import { addGroup, addMesh, type Placement } from "../modelParts.js";
 
 /** Everything in the Arena that is not alive. */

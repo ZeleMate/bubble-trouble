@@ -21,7 +21,6 @@ import {
   type CameraPose,
 } from "../../src/render/modern/cameraPlanner.js";
 import {
-  SANCTUARY_BRAZIER_COORDS,
   aimGodRay,
   computeFlagstoneVariation,
   planBrazierCelebrationBubbles,
@@ -31,6 +30,7 @@ import {
   planSanctuaryBraziers,
   startleWildlife,
 } from "../../src/render/modern/environmentPlanner.js";
+import { SANCTUARY_BRAZIER_COORDS } from "../../src/render/modern/shrineLamps.js";
 import { getModernThemePalette } from "../../src/render/modern/palette3d.js";
 import {
   FLORA_KINDS,

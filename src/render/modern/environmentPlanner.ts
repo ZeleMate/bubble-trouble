@@ -1,7 +1,7 @@
 import type { LevelTheme } from "../../sim/index.js";
 import type { ModernThemePalette } from "./palette3d.js";
 import { seabedHeight } from "./seabedTerrain.js";
-import type { ShrineLamp } from "./shrineLamps.js";
+import { SANCTUARY_BRAZIER_COORDS, type ShrineLamp } from "./shrineLamps.js";
 
 export interface FlagstoneVariation {
   readonly dy: number;
@@ -91,17 +91,6 @@ export interface PlannedBrazierBubble3d {
   readonly z: number;
   readonly scale: number;
 }
-
-export const SANCTUARY_BRAZIER_COORDS: readonly {
-  readonly x: number;
-  readonly y: number;
-  readonly z: number;
-}[] = Object.freeze([
-  { x: -8.85, y: 0.24, z: -6.35 },
-  { x: 8.85, y: 0.24, z: -6.35 },
-  { x: -8.85, y: 0.24, z: 6.35 },
-  { x: 8.85, y: 0.24, z: 6.35 },
-]);
 
 function hashUnit(a: number, b: number, seed: number): number {
   let h =

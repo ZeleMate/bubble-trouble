@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { planSanctuaryBraziers } from "../../src/render/modern/environmentPlanner.js";
 import { getModernThemePalette } from "../../src/render/modern/palette3d.js";
+import { planLampSparks } from "../../src/render/modern/scene/planLampSparks.js";
 import {
   SLEEPING_LAMPS,
   advanceShrineLamps,
-  planLampSparks,
   restingLamps,
   type ShrineLamp,
 } from "../../src/render/modern/shrineLamps.js";

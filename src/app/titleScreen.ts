@@ -1,11 +1,11 @@
 import {
   LOGICAL_CANVAS_HEIGHT,
   LOGICAL_CANVAS_WIDTH,
-} from "../render/retro/layoutPlanner.js";
+  StarTrail,
+  TitlePainter,
+} from "../render/index.js";
 import { createEl } from "./dom.js";
-import { StarTrail } from "./title/starTrail.js";
 import { TitleMenu, type TitleMenuActionId } from "./title/titleMenu.js";
-import { TitlePainter } from "./title/titlePainter.js";
 
 /** Longest step the rising air bubbles take in one frame, e.g. after the tab was hidden. */
 const MAX_AMBIENT_STEP_MS = 100;

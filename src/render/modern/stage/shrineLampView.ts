@@ -4,8 +4,8 @@ import {
   PointLight,
   type BufferGeometry,
 } from "three";
-import { SANCTUARY_BRAZIER_COORDS } from "../environmentPlanner.js";
 import { createShrineLampGeometries } from "../ruinGeometry.js";
+import { SANCTUARY_BRAZIER_COORDS } from "../shrineLamps.js";
 import { InstanceBatch } from "./instanceBatch.js";
 import type { Stage, StageFrame, StageLook, StageView } from "./stage.js";
 

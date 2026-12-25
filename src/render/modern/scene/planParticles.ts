@@ -2,7 +2,6 @@ import { arenaTileToWorld } from "../cameraPlanner.js";
 import { burstParticleAt } from "../burstPlanner.js";
 import { planKnockout } from "../knockouts.js";
 import { MODERN_ENTITY_COLORS } from "../palette3d.js";
-import { planLampSparks } from "../shrineLamps.js";
 import { DIZZY_SEC } from "../vfx/vfxState.js";
 import { planBlastAir } from "./planBlasts.js";
 import type {
@@ -12,6 +11,7 @@ import type {
   PlannedParticle3d,
   PlannedPip3d,
 } from "./plannedScene.js";
+import { planLampSparks } from "./planLampSparks.js";
 import type { SceneContext } from "./sceneContext.js";
 
 const DIZZY_STARS = 4;
