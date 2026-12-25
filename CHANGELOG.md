@@ -4,38 +4,43 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [1.2.0] - 2026-12-24
 
+Version 1.2.0 adds the Daily Reef, Trick Shots, medals and ghosts. It also improves the look and the frame times of the Modern renderer.
+
+### Before you update
+
+- Replays exported from 1.1.0 no longer play. Bank shots change the scoring rules, so the game refuses older replays with "Rules mismatch". Scores from earlier versions are not directly comparable.
+- The game no longer opens inside an `<iframe>`, which includes embedded previews (#200).
+
 ### Added
 
-- **Daily Reef**: three new Levels every day, the same for everyone, with a best score for the day and a count of days in a row (#178).
-- **Trick Shots**: ten small puzzles in which the Enemies hold still and one to four pushes have to clear the Level (#182).
-- **Level Board**: a map of all Levels with their Medals and best times. Start a Run at any Level you have reached (#174).
-- **Medals**: three per Level, for clearing it with half of the time left, for losing no life, and for crushing two Enemies at once (#169).
-- **Ghosts**: race a see-through Pip that swims your fastest clear of a Level, or the Agent's (#172, #180).
-- **Bank Shots**: every rebound before a hit adds the Enemy's base points once more (#185, ADR 0015).
-- **Push preview** in Modern: see where a pushed Bubble will go, round Currents and back after a rebound, and which Jewels will fuse (#162).
-- **Shot of the Level** in Modern: the best hit of a cleared Level again, close up and in slow motion (#146, ADR 0013).
-- **Cheers** for close calls, friendly fire and own goals (#166), and music and corner pearls that build up with the multiplier (#164).
-- **A livelier Modern reef** (ADR 0012): a dense coral reef and an opening swoop from the Title Screen (#142), ruins for each biome (#148), opal pearls (#150), blasts that explode under water (#151), ripples and wakes (#152), coloured light from glowing things (#153), reflections in the wet floor (#154), and a dive through bubbles to the next Level with its own sound (#161, #183).
-- **Clearer characters and items** in Modern: a lit outline, beating veins and a fall for the Kraken (#155), Pip and the Enemies in their own colours in every biome (#156), and Dynamite as a sea mine and rings of light on Bounce Bubbles (#160).
-- **Retro**: Bubbles closer to 1996, and playful reactions of Pip and the Enemies (#142, #143).
+- **Daily Reef.** Three new levels every day, the same for everyone, with a best score for the day and a count of days in a row (#178).
+- **Trick Shots.** Ten puzzles with stationary enemies, each to be solved in one to four pushes (#182).
+- **Level Board.** An overview of all levels with your medals and best times. You can start at any level you have reached (#174).
+- **Medals.** Three per level: finish with half of the time left, lose no life, and crush two enemies at once (#169).
+- **Ghosts.** Race your own fastest clear of a level, or the agent's (#172, #180).
+- **Bank shots.** Each rebound before a hit adds the enemy's base points again (#185).
+- **Push preview (Modern).** Shows the path of a pushed bubble and which jewels will fuse (#162).
+- **Shot of the Level (Modern).** Repeats the best hit of a cleared level in slow motion (#146).
+- **Cheers and music.** The game cheers close calls and friendly fire, and the music builds up with the score multiplier (#164, #166).
 
 ### Changed
 
-- **Replays exported from 1.1.0 no longer play.** Bank Shots raise the rules version to `0.3.0`, so an older Replay is refused with "Rules mismatch". High scores from before are not quite comparable.
-- **Modern runs smoother**: no more periodic stutters (#147), unlit blast lights cost no GPU time (#149), a frame takes about a fifth less CPU time (#195), and switching to Modern no longer waits for the title logo (#143).
-- **The code is split into deep modules** with one small entry per layer, and ESLint checks which layer may import which (ADR 0014, #157 to #194).
-- **Upkeep**: live evals run on demand instead of every night (#198), and only GitHub Actions updates from Dependabot still merge by themselves (#201).
+- The Modern reef has denser coral, ruins in each biome, and new water, light and explosion effects (#142, #148, #150, #151, #152, #153, #154). A dive through bubbles now leads to the next level (#161, #183).
+- Characters and items stand out more clearly in Modern (#155, #156, #160).
+- Retro bubbles look closer to the 1996 game, and Pip and the enemies have new reactions (#142, #143).
+- Modern no longer stutters periodically (#147), spends no GPU time on unlit blast lights (#149), and uses about a fifth less CPU time per frame (#195).
+- The source code is split into smaller modules, and ESLint checks the imports between layers (#157 to #194).
 
 ### Fixed
 
-- **Agent Run**: Step plays exactly one Decision and no longer throws away a Plan that was already paid for, and a fatal error is no longer replaced by the budget message (#179).
-- **Custom `.glb` models**: all texture slots and every mesh that shares a geometry now count towards the size limits (#190).
+- In Agent Run, **Step** plays exactly one decision and keeps a plan that was already paid for. The budget message no longer hides a fatal error (#179).
+- The size limits for custom `.glb` models count all textures and all meshes that share a geometry (#190).
 
 ### Security
 
-- **The local servers can't be framed by other pages**, so nobody can trick you into clicking Start Agent. The game therefore no longer opens in previews that use an `<iframe>` (#200).
-- **The built page has a Content Security Policy** that allows only its own scripts, styles and fonts (#200).
-- **The OpenRouter proxy refuses redirects**, so a prompt can't be sent to another address (#200).
+- Other pages cannot frame the local servers, so they cannot trick you into starting the agent (#200).
+- The built page has a Content Security Policy that allows only its own scripts, styles and fonts (#200).
+- The OpenRouter proxy refuses redirects, so prompts cannot be sent to another address (#200).
 
 ## [1.1.0] - 2026-12-22
 
