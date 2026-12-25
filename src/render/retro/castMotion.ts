@@ -136,8 +136,7 @@ function advanceAttack(
   const { telegraphKind: kind, telegraphTicksRemaining: remaining } = enemy;
   if (kind !== undefined && remaining !== undefined) {
     const ongoing =
-      prev !== null &&
-      prev.kind === kind &&
+      prev?.kind === kind &&
       prev.dir === enemy.dir &&
       tick < prev.startTick + prev.warningTicks;
     return ongoing
@@ -145,8 +144,7 @@ function advanceAttack(
       : { kind, dir: enemy.dir, startTick: tick, warningTicks: remaining };
   }
   // The strike plays out unless the Enemy turns away.
-  return prev !== null &&
-    prev.dir === enemy.dir &&
+  return prev?.dir === enemy.dir &&
     tick < prev.startTick + prev.warningTicks + ENEMY_STRIKE_TICKS
     ? prev
     : null;
