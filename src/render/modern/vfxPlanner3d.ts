@@ -3,7 +3,6 @@ import type { RenderFrame, ResolvedRendererOptions } from "../renderer.js";
 import { SCATTER_STAR_COLORS } from "../reactions.js";
 import { BOSS_REEL_SEC, shieldSplinters } from "./bossDrama.js";
 import { arenaTileToWorld } from "./cameraPlanner.js";
-import { SANCTUARY_BRAZIER_COORDS } from "./environmentPlanner.js";
 import { advanceKnockouts } from "./knockouts.js";
 import { MODERN_ENTITY_COLORS, resolveQualityPreset } from "./palette3d.js";
 import {
@@ -36,7 +35,11 @@ import {
   isFastForward,
 } from "./scene/sceneContext.js";
 import { planPushPath } from "./pushPath.js";
-import { advanceShrineLamps, restingLamps } from "./shrineLamps.js";
+import {
+  SANCTUARY_BRAZIER_COORDS,
+  advanceShrineLamps,
+  restingLamps,
+} from "./shrineLamps.js";
 import { stageCallout, stageEvent } from "./vfx/eventVfx.js";
 import { BOSS_HURT_FLASH_SEC, VfxStage, ageNudges } from "./vfx/vfxStage.js";
 import {

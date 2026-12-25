@@ -20,6 +20,12 @@ export {
 export { CalloutWatcher, type Callout } from "./callouts.js";
 export type { GhostPip } from "./ghost.js";
 export { advanceHitStop, planHitStopFrames } from "./hitStop.js";
+export {
+  LOGICAL_CANVAS_HEIGHT,
+  LOGICAL_CANVAS_WIDTH,
+} from "./retro/layoutPlanner.js";
+export { StarTrail } from "./retro/starTrail.js";
+export { TitlePainter } from "./retro/titlePainter.js";
 
 /**
  * Create one of the two Renderers. Modern is large and loads on demand. Retro is always there,

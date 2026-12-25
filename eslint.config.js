@@ -42,6 +42,11 @@ function forbidImports(dir, forbidden) {
               regex: `^\\.\\.?/(.*/)?(${forbidden.join("|")})/`,
               message: `src/${dir}/ must not depend on ${forbidden.join(", ")} (ADR 0014).`,
             },
+            {
+              regex: `^(\\.\\./)+(${LAYERS.join("|")})/(?!index\\.js$)`,
+              message:
+                "Import another layer through its index.js, which names what it offers (ADR 0014).",
+            },
           ],
         },
       ],

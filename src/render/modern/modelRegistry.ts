@@ -3,10 +3,7 @@ import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import * as SkeletonUtils from "three/addons/utils/SkeletonUtils.js";
 import type { CastModel } from "../cast/index.js";
 import type { ModelId } from "./modelManifest.js";
-import {
-  buildSharedCastActor,
-  isSharedCastModelId,
-} from "./models/castActor.js";
+import { buildSharedCastActor } from "./models/castActor.js";
 import {
   loadGlbOverrides,
   type GlbSource,
@@ -16,6 +13,7 @@ import {
 import { findModelSubGroups, type ModelSubGroups } from "./modelParts.js";
 import { disposeObject3DResources } from "./objectResources.js";
 import { buildPropModel, type PropModelId } from "./models/propModels.js";
+import { isSharedCastModelId } from "./models/sharedCast.js";
 
 export const DEFAULT_MODEL_MANIFEST_URL = "/assets/models/manifest.json";
 /** Mounting waits for the overrides, so a stalled request must not block the Arena. */

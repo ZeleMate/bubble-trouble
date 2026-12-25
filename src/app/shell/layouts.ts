@@ -1,7 +1,7 @@
 import {
   LOGICAL_CANVAS_HEIGHT,
   LOGICAL_CANVAS_WIDTH,
-} from "../../render/retro/layoutPlanner.js";
+} from "../../render/index.js";
 import type { AgentDrawer } from "./agentDrawer.js";
 import type { ControlKit } from "./controlKit.js";
 import type { HudView } from "./hudView.js";

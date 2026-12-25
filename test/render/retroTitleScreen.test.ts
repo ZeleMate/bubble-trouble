@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   StarTrail,
   TITLE_TRAIL_MAX_STARS,
-} from "../../src/app/title/starTrail.js";
+} from "../../src/render/retro/starTrail.js";
 import { nextTitleFocusIndex } from "../../src/app/title/titleMenu.js";
 import {
   TITLE_EMBLEM_HEIGHT,

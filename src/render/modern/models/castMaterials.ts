@@ -6,7 +6,7 @@ import {
   type Material,
 } from "three";
 import type { CastMaterialFactory, CastSurface } from "../../cast/index.js";
-import type { SharedCastModelId } from "./castActor.js";
+import type { SharedCastModelId } from "./sharedCast.js";
 
 const CHARACTER_MODEL_IDS: ReadonlySet<SharedCastModelId> =
   new Set<SharedCastModelId>([

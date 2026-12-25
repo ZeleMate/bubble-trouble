@@ -33,6 +33,10 @@ describe("layer rules", () => {
     ["src/audio/x.ts", "../controllers/index.js"],
     ["src/server/x.ts", "../app/shell.js"],
     ["src/app/host/x.ts", "../../server/agentProxy.js"],
+    ["src/app/x.ts", "../render/retro/layoutPlanner.js"],
+    ["src/app/host/x.ts", "../../sim/rules.js"],
+    ["src/render/modern/x.ts", "../../sim/grid.js"],
+    ["src/eval/bridge/x.ts", "../../controllers/replay/verify.js"],
   ])("%s must not import %s", async (file, specifier) => {
     expect(await isAllowed(file, specifier)).toBe(false);
   });
