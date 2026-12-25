@@ -14,7 +14,9 @@ set -euo pipefail
 OWNER="ZeleMate"
 REPO="bubble-trouble"
 VISIBILITY="public"
-DESCRIPTION="Retro-inspired arcade remake of 1996 Bubble Trouble with modernized showcase levels and an OpenRouter agentic player mode"
+# Single-quoted, so a backtick or $ in the description stays text.
+# shellcheck disable=SC2016
+DESCRIPTION='Retro-inspired arcade remake of 1996 Bubble Trouble with modernized showcase levels and an OpenRouter agentic player mode'
 ANSWERS=".copier-answers.yml"
 SETTINGS=.github/settings-requirements.json
 SECRETS=.github/secret-requirements.json
