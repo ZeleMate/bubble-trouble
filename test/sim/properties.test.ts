@@ -449,8 +449,8 @@ const INSTANT_START_ACT1_LEVELS = ACT1_CLASSIC_LEVELS.map((level) => ({
 }));
 
 describe("fast-check property-based simulation and schema invariants", () => {
-  it("Family 1: preserves bitwise determinism, event parity, and Replay round-trip hashes", () => {
-    fc.assert(
+  it("Family 1: preserves bitwise determinism, event parity, and Replay round-trip hashes", async () => {
+    await fc.assert(
       fc.property(
         fc.integer({ min: 0, max: ACT1_CLASSIC_LEVELS.length - 1 }),
         fc.integer({ min: -2_147_483_648, max: 2_147_483_647 }),
@@ -520,8 +520,8 @@ describe("fast-check property-based simulation and schema invariants", () => {
     );
   });
 
-  it("Family 2: maintains spatial bounds, wall non-overlap, resting cell uniqueness, and finite numbers", () => {
-    fc.assert(
+  it("Family 2: maintains spatial bounds, wall non-overlap, resting cell uniqueness, and finite numbers", async () => {
+    await fc.assert(
       fc.property(
         fc.integer({ min: 1, max: 1_000_000 }),
         fc.array(intentArb, { minLength: 20, maxLength: 100 }),
@@ -543,8 +543,8 @@ describe("fast-check property-based simulation and schema invariants", () => {
     );
   });
 
-  it("Family 3: guarantees sliding termination, bounce monotonicity, Jewel conservation, tick monotonicity, and unique entity IDs", () => {
-    fc.assert(
+  it("Family 3: guarantees sliding termination, bounce monotonicity, Jewel conservation, tick monotonicity, and unique entity IDs", async () => {
+    await fc.assert(
       fc.property(
         fc.integer({ min: 1, max: 1_000_000 }),
         fc.array(intentArb, { minLength: 20, maxLength: 90 }),
@@ -655,10 +655,10 @@ describe("fast-check property-based simulation and schema invariants", () => {
     );
   }, 30_000);
 
-  it("Family 4: any LevelDefinition accepted by validateLevel() simulates cleanly and parseAndValidateLevel() never throws", () => {
+  it("Family 4: any LevelDefinition accepted by validateLevel() simulates cleanly and parseAndValidateLevel() never throws", async () => {
     const generatedLevelArb = buildGeneratedClassicLevelArb();
 
-    fc.assert(
+    await fc.assert(
       fc.property(
         generatedLevelArb,
         fc.array(intentArb, { minLength: 30, maxLength: 60 }),
@@ -683,7 +683,7 @@ describe("fast-check property-based simulation and schema invariants", () => {
       { numRuns: NUM_RUNS },
     );
 
-    fc.assert(
+    await fc.assert(
       fc.property(fc.anything(), (arbitraryInput) => {
         const res = parseAndValidateLevel(arbitraryInput);
         expect(typeof res.ok).toBe("boolean");
@@ -692,8 +692,8 @@ describe("fast-check property-based simulation and schema invariants", () => {
     );
   });
 
-  it("Family 5 (LLM10): AgentPlanSchema.safeParse, parseAgentPlan, and Replay parsers never throw on arbitrary untrusted inputs", () => {
-    fc.assert(
+  it("Family 5 (LLM10): AgentPlanSchema.safeParse, parseAgentPlan, and Replay parsers never throw on arbitrary untrusted inputs", async () => {
+    await fc.assert(
       fc.property(
         fc.anything(),
         fc.string(),
@@ -723,8 +723,8 @@ describe("fast-check property-based simulation and schema invariants", () => {
     );
   });
 
-  it("Family 6: Showcase blueprints (currents & Abyssal Kraken) maintain spatial integrity, uniqueness, deflection cap, and determinism", () => {
-    fc.assert(
+  it("Family 6: Showcase blueprints (currents & Abyssal Kraken) maintain spatial integrity, uniqueness, deflection cap, and determinism", async () => {
+    await fc.assert(
       fc.property(
         fc.integer({ min: 0, max: SHOWCASE_LEVELS.length - 1 }),
         fc.integer({ min: 1, max: 1_000_000 }),

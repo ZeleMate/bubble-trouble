@@ -581,8 +581,8 @@ describe("serializeArenaSnapshot and ArenaSnapshotSchema", () => {
     expect(snapshot.pip.x).toBe(0);
   });
 
-  it("fast-check fuzz: serializeArenaSnapshot always satisfies ArenaSnapshotSchema across live simulation steps", () => {
-    fc.assert(
+  it("fast-check fuzz: serializeArenaSnapshot always satisfies ArenaSnapshotSchema across live simulation steps", async () => {
+    await fc.assert(
       fc.property(
         fc.integer({ min: 1, max: 10000 }),
         fc.array(
