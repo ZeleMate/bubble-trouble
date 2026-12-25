@@ -13,13 +13,13 @@ import {
 } from "../../controllers/index.js";
 import {
   SIM_RULES_VERSION,
-  type GameMode,
   type InputController,
   type Intent,
   type LevelDefinition,
   type RunState,
 } from "../../sim/index.js";
 import type { ReplaySpeed, ReplayUiState } from "../shell.js";
+import type { LiveRun } from "./runSelection.js";
 
 const MAX_STATUS_TEXT_LENGTH = 140;
 
@@ -40,14 +40,6 @@ type ReplayStartResult =
       readonly initialState: RunState;
     }
   | { readonly ok: false; readonly error: string };
-
-/** What a live Run was started with, so that it can be recorded. */
-interface LiveRun {
-  readonly levels: readonly LevelDefinition[];
-  readonly startLevelIndex: number;
-  readonly mode: GameMode;
-  readonly seed: number;
-}
 
 interface Playback {
   readonly controller: ReplayController;

@@ -1,10 +1,7 @@
 import {
-  DEFAULT_AUDIO_SETTINGS,
   WebAudioSink,
   deriveAudioSyncState,
-  resolveAudioSettings,
   trackFrozenEnemies,
-  type AudioSettings,
   type AudioSink,
 } from "../audio/index.js";
 import {
@@ -16,11 +13,8 @@ import {
 } from "../controllers/index.js";
 import {
   CalloutWatcher,
-  DIVE_CLOSE_SEC,
-  DEFAULT_RENDERER_OPTIONS,
   advanceHitStop,
   createRenderer,
-  nextCameraMode,
   planHitStopFrames,
   type Callout,
   type GhostPip,
@@ -32,7 +26,6 @@ import {
 import {
   CLASSIC_CAMPAIGN_LEVELS,
   SHOWCASE_LEVELS,
-  createInitialRunState,
   stepSimulation,
   type GameMode,
   type InputController,
@@ -40,38 +33,29 @@ import {
   type RunState,
   type SimEvent,
 } from "../sim/index.js";
+import type { AgentHealthStatus, ControlMode } from "./agentHud.js";
+import { reefDateAt } from "./dailyReef.js";
 import { AgentSession } from "./host/agentSession.js";
 import {
   resolveHostEnvironment,
   type HostEnvironment,
 } from "./host/browserEnvironment.js";
 import { hostCommandForKey, type HostCommand } from "./host/hotkeys.js";
+import { LevelEnding } from "./host/levelEnding.js";
+import { PlayerRecords, type Driver } from "./host/playerRecords.js";
+import { PlayerSettings } from "./host/playerSettings.js";
 import { RendererSlot } from "./host/rendererSlot.js";
 import {
   ReplaySession,
   type ExportedReplayResult,
   type ReplayLoadResult,
 } from "./host/replaySession.js";
+import { RunSelection } from "./host/runSelection.js";
 import { captureShellCarryOver } from "./host/shellCarryOver.js";
 import { TickClock } from "./host/tickClock.js";
-import type { AgentHealthStatus, ControlMode } from "./agentHud.js";
-import { HighScore } from "./highScore.js";
 import { deriveHudSnapshot } from "./hudState.js";
-import {
-  LevelShotPlayer,
-  LevelShotRecorder,
-  audibleShotEvents,
-} from "./levelShot.js";
-import { AGENT_GHOSTS_STORAGE_KEY, GhostRuns } from "./ghostRuns.js";
-import type { Course } from "./course.js";
-import { createDailyReef, reefDateOf } from "./dailyLevels.js";
-import { DailyRecords, reefDateAt, type DailyStanding } from "./dailyReef.js";
-import { deriveLevelBoard } from "./levelBoard.js";
-import { MedalCase } from "./medals.js";
+import { audibleShotEvents } from "./levelShot.js";
 import { deriveReefRadarSnapshot } from "./reefRadar.js";
-import { StoredIds } from "./storage.js";
-import { TRICK_COURSE, trickPushesOf } from "./trickLevels.js";
-import { TrickShots } from "./trickShots.js";
 import {
   mountGameShell,
   type GameShellCallbacks,
@@ -80,9 +64,7 @@ import {
   type ShellUiSettings,
 } from "./shell.js";
 
-const REACHED_LEVELS_STORAGE_KEY = "tide_poppers_levels_v1";
 const MAX_TICKS_PER_FRAME = 5;
-const QUARTER_TURN_RAD = Math.PI * 0.5;
 
 export interface GameHostConfig extends Partial<HostEnvironment> {
   readonly container: HTMLElement;
@@ -190,74 +172,53 @@ function isRunOver(state: Readonly<RunState>): boolean {
 export function createGameHost(config: GameHostConfig): GameHostHandle {
   const env = resolveHostEnvironment(config);
   const levels = resolveLevels(config);
-  const baseSeed = config.seed ?? 1;
   const audioSink = config.audioSink ?? new WebAudioSink();
   const keyboard = config.inputController ?? new KeyboardController();
+  const today = (): string => reefDateAt(env.now());
   const clock = new TickClock();
   const replay = new ReplaySession();
-  const shotRecorder = new LevelShotRecorder();
   const calloutWatcher = new CalloutWatcher();
-  const medalCase = new MedalCase(env.storage);
-  const ghostRuns = new GhostRuns(env.storage);
-  const agentRuns = new GhostRuns(env.storage, AGENT_GHOSTS_STORAGE_KEY);
-  const highScore = new HighScore(env.storage);
-  const reachedLevels = new StoredIds(env.storage, REACHED_LEVELS_STORAGE_KEY);
-  const dailyRecords = new DailyRecords(env.storage);
-  const trickShots = new TrickShots(env.storage);
+  const records = new PlayerRecords(env.storage, today);
+  const selection = new RunSelection({
+    levels,
+    mode: config.initialMode ?? config.levels?.[0]?.mode ?? "classic",
+    baseSeed: config.seed ?? 1,
+    today,
+  });
+  const initialRendererKind = config.initialRenderer ?? "retro";
+  const settings = new PlayerSettings({
+    initialRenderer: initialRendererKind,
+    rendererKind: () => slot.kind,
+    prefersReducedMotion: env.matchReducedMotion,
+  });
+  const ending = new LevelEnding({
+    clock,
+    replay,
+    hasCameraMotion: () => slot.kind === "modern" && !settings.reducedMotion,
+    isRunWaiting: () => isRunWaiting,
+    onShotVisible: (visible) => {
+      shell.setShotVisible(visible);
+    },
+  });
 
   let started = false;
   let disposed = false;
   let rafId: number | null = null;
 
   // The Run
-  let currentMode: GameMode =
-    config.initialMode ?? config.levels?.[0]?.mode ?? "classic";
-  /** Where a new Run starts: the Level that the player picked last. */
-  let startLevelIndex = 0;
-  /** Set while the Run goes through other Levels than the mode's own. */
-  let course: Course | null = null;
-  /** How the player stood when this Run of the Daily Reef ended. */
-  let dailyResult: DailyStanding | null = null;
-  /** The day that the menu and the Level Board were filled in for. */
-  let boardDate = "";
-  /** No Agent and no Replay has had a hand in this Run so far. */
-  let drivenByPlayer = true;
-  let runCount = 0;
-  let activeSeed = baseSeed;
-  let prevState = createInitialRunState(levels[currentMode], {
-    mode: currentMode,
-    seed: activeSeed,
-  });
+  let prevState = selection.begin();
   let currState = prevState;
   let paused = false;
   let titleScreenVisible = config.initialScreen === "title";
   /** The controller had no Intent for the last Tick, for example at the end of a Replay. */
   let isRunWaiting = false;
   let hitStopRemainingFrames = 0;
-  let shotPlayer: LevelShotPlayer | null = null;
 
   // The presentation
-  const initialRendererKind = config.initialRenderer ?? "retro";
-  let cameraYawSteps = 0;
   let frozenEnemyIds: ReadonlySet<number> = new Set<number>();
   let lastRadarInputs: readonly unknown[] = [];
-  let uiSettings: ShellUiSettings = {
-    scaling: "fit",
-    scanlines: false,
-    reducedMotion: "auto",
-    masterVolume: DEFAULT_AUDIO_SETTINGS.masterVolume,
-    musicVolume: DEFAULT_AUDIO_SETTINGS.musicVolume,
-    sfxVolume: DEFAULT_AUDIO_SETTINGS.sfxVolume,
-    renderer: initialRendererKind,
-    cameraMode: DEFAULT_RENDERER_OPTIONS.cameraMode,
-    quality: DEFAULT_RENDERER_OPTIONS.quality,
-    showRadar: true,
-    ghost: "best",
-  };
-  let audioSettings: AudioSettings = resolveAudioSettings({
-    ...DEFAULT_AUDIO_SETTINGS,
-    profile: initialRendererKind,
-  });
+  /** The day that the menu and the Level Board were filled in for. */
+  let boardDate = "";
 
   const agent = createAgentSession(config, env, {
     // Audio is left to the Frame's syncPresentation(): telemetry can arrive between two
@@ -278,67 +239,26 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
   const activeController = (): InputController =>
     replay.controller ?? (agent.inControl ? agent.adapter : keyboard);
 
-  const runLevels = (): readonly LevelDefinition[] =>
-    course?.levels ?? levels[currentMode];
-
-  const today = (): string => reefDateAt(env.now());
-
-  const isPlayerDriving = (): boolean => !replay.active && !agent.inControl;
-
-  /** Trick Shots are about pushes only: no Medals, times, ghosts or high score. */
-  const isTrickShot = (): boolean => course?.kind === "tricks";
-
-  // --- Camera and renderer options ---
-
-  const isReducedMotion = (): boolean =>
-    uiSettings.reducedMotion === "auto"
-      ? env.matchReducedMotion()
-      : uiSettings.reducedMotion === "on";
-
-  const cameraMode = (): RendererOptions["cameraMode"] =>
-    uiSettings.cameraMode ?? DEFAULT_RENDERER_OPTIONS.cameraMode;
-
-  const isModernThirdPerson = (): boolean =>
-    slot.kind === "modern" && cameraMode() === "third_person";
-
-  /** Only the 3rd-person camera orbits. The others always look north. */
-  const effectiveYawSteps = (): number =>
-    isModernThirdPerson() ? cameraYawSteps : 0;
-
-  const setCameraYaw = (steps: number): void => {
-    cameraYawSteps = steps;
-    keyboard.setCameraYawSteps(effectiveYawSteps());
+  const driver = (): Driver => {
+    if (replay.active) {
+      return "replay";
+    }
+    return agent.inControl ? "agent" : "player";
   };
 
-  const rendererOptions = (): RendererOptions => ({
-    ...DEFAULT_RENDERER_OPTIONS,
-    reducedMotion: isReducedMotion(),
-    cameraMode: cameraMode(),
-    cameraYawSteps: effectiveYawSteps(),
-    quality: uiSettings.quality ?? DEFAULT_RENDERER_OPTIONS.quality,
-    scanlines: uiSettings.scanlines,
-    retroScaling: uiSettings.scaling,
-  });
+  /** A Trick Shot that the player may start again at any time. */
+  const isOwnTrickShot = (): boolean =>
+    selection.isTrickShot && driver() === "player";
 
   /** The ghost to race, for a picture between the last two Ticks. */
   const ghostCue = (alpha: number): { ghost?: GhostPip } => {
-    const choice = uiSettings.ghost ?? "best";
-    if (choice === "off") {
-      return {};
-    }
-    const chosen = choice === "agent" ? agentRuns : ghostRuns;
-    const other = choice === "agent" ? ghostRuns : agentRuns;
-    const opponent =
-      chosen.bestTicksOf(currState.levelId) === null ? other : chosen;
-    const ghost = ghostRuns.ghostAt(
+    const ghost = records.ghostAt(
       currState,
       alpha,
-      isPlayerDriving(),
-      opponent,
+      driver(),
+      settings.ui.ghost ?? "best",
     );
-    return ghost === null
-      ? {}
-      : { ghost: { ...ghost, byAgent: opponent === agentRuns } };
+    return ghost === null ? {} : { ghost };
   };
 
   /** The current state as a picture without motion. */
@@ -359,20 +279,12 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
 
   const syncHud = (): void => {
     shell.updateHud(
-      deriveHudSnapshot(currState, highScore.value, {
+      deriveHudSnapshot(currState, records.highScore, {
         paused,
-        muted: audioSettings.muted,
+        muted: settings.audio.muted,
         agentThinking: agent.holdsTheRun,
         agentModel: agent.telemetry.model,
-        medals: isTrickShot()
-          ? []
-          : medalCase.view(currState, isPlayerDriving()),
-        levelTime: isTrickShot()
-          ? null
-          : ghostRuns.timeOf(currState, isPlayerDriving()),
-        agentTicks: agentRuns.bestTicksOf(currState.levelId),
-        daily: dailyResult,
-        trick: agent.inControl ? null : trickShots.view(currState),
+        ...records.levelView(currState, driver()),
       }),
     );
   };
@@ -380,17 +292,7 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
   const syncLevelBoard = (): void => {
     boardDate = today();
     shell.updateLevelBoard(
-      deriveLevelBoard(
-        levels,
-        {
-          hasReached: (id) => reachedLevels.has(id),
-          medalsOf: (id) => medalCase.heldIn(id),
-          bestTicksOf: (id) => ghostRuns.bestTicksOf(id),
-          hasSolved: (id) => trickShots.hasSolved(id),
-        },
-        titleScreenVisible ? null : currState.levelId,
-        dailyRecords.standingOn(boardDate),
-      ),
+      records.board(levels, titleScreenVisible ? null : currState.levelId),
     );
   };
 
@@ -402,16 +304,15 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
     if (slot.kind !== "modern") {
       return;
     }
-    const showRadar = uiSettings.showRadar ?? true;
-    const yawSteps = effectiveYawSteps();
-    const reducedMotion = isReducedMotion();
-    const inputs = [currState, yawSteps, showRadar, reducedMotion];
+    const showRadar = settings.ui.showRadar ?? true;
+    const { yawRad, reducedMotion } = settings;
+    const inputs = [currState, yawRad, showRadar, reducedMotion];
     if (inputs.every((input, i) => input === lastRadarInputs[i])) {
       return;
     }
     lastRadarInputs = inputs;
     shell.updateRadar(
-      deriveReefRadarSnapshot(currState, yawSteps * QUARTER_TURN_RAD, {
+      deriveReefRadarSnapshot(currState, yawRad, {
         includeMap: showRadar,
       }),
       showRadar,
@@ -442,11 +343,10 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
         listener: {
           x: pip.x,
           y: pip.y,
-          cameraYawRad:
-            shot === undefined ? effectiveYawSteps() * QUARTER_TURN_RAD : 0,
-          thirdPerson: isModernThirdPerson(),
+          cameraYawRad: shot === undefined ? settings.yawRad : 0,
+          thirdPerson: settings.isThirdPerson,
         },
-        ...diveCue(hasLevelChanged),
+        ...ending.diveCue(currState, hasLevelChanged),
       }),
       events,
     );
@@ -457,89 +357,15 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
     callouts: readonly Callout[] = [],
     hasLevelChanged = false,
   ): void => {
-    if (!replay.active && !isTrickShot()) {
-      highScore.offer(currState.score);
-    }
     syncHud();
     syncAgentHud();
     frozenEnemyIds = trackFrozenEnemies(frozenEnemyIds, currState, events);
-    if (shotPlayer !== null) {
+    if (ending.inShot) {
       shell.setShotVisible(true, paused);
     }
     syncAudio(events, callouts, { hasLevelChanged });
     syncRadar();
     syncReplayUi();
-  };
-
-  // --- Shot of the Level ---
-
-  /** Shots need the Modern camera, and are motion that nobody asked for. */
-  const canShowShot = (): boolean =>
-    slot.kind === "modern" &&
-    !isReducedMotion() &&
-    replay.speedMultiplier === 1;
-
-  /** For the picture only: when the next Level comes, once a shot can't come first. */
-  const nextLevelCue = (): { nextLevelInSec?: number } => {
-    const { phase, phaseTicksRemaining, levelIndex, levels } = currState;
-    if (
-      phase !== "level_clear" ||
-      levelIndex + 1 >= levels.length ||
-      // A Replay can end before the next Level.
-      replay.endsBefore(currState.tick + phaseTicksRemaining)
-    ) {
-      return {};
-    }
-    if (shotPlayer !== null) {
-      return { nextLevelInSec: shotPlayer.remainingSec };
-    }
-    if (isRunWaiting || (canShowShot() && shotRecorder.hasShot)) {
-      return {};
-    }
-    return { nextLevelInSec: clock.msUntilTick(phaseTicksRemaining) / 1000 };
-  };
-
-  /** For the sound of the dive. It needs what a shot needs: Modern, with motion, at 1×. */
-  const diveCue = (hasLevelChanged: boolean): { diveInSec?: number } => {
-    // After a skipped shot the next Level can be there before anything announced it.
-    const nextLevelInSec = hasLevelChanged ? 0 : nextLevelCue().nextLevelInSec;
-    return nextLevelInSec !== undefined &&
-      nextLevelInSec < DIVE_CLOSE_SEC &&
-      canShowShot()
-      ? { diveInSec: nextLevelInSec }
-      : {};
-  };
-
-  const endShot = (): void => {
-    if (shotPlayer !== null) {
-      shotPlayer = null;
-      clock.dropBacklog();
-      shell.setShotVisible(false);
-    }
-  };
-
-  /** Forget the Level so far, for example because another Run starts. */
-  const resetShots = (): void => {
-    endShot();
-    shotRecorder.reset();
-  };
-
-  /** The last Tick of a cleared Level waits until its best hit has been shown again. */
-  const startShotIfDue = (): boolean => {
-    if (
-      currState.phase !== "level_clear" ||
-      currState.phaseTicksRemaining > 1 ||
-      !canShowShot()
-    ) {
-      return false;
-    }
-    const shot = shotRecorder.take();
-    if (shot === null) {
-      return false;
-    }
-    shotPlayer = new LevelShotPlayer(shot);
-    shell.setShotVisible(true);
-    return true;
   };
 
   // --- Runs ---
@@ -562,15 +388,19 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
     shell.setLevelBoardOpen(false);
   };
 
+  const lookNorth = (): void => {
+    settings.lookNorth();
+    keyboard.setCameraYawSteps(settings.yawSteps);
+  };
+
   /** Put a new Run on screen. Its driver has to be started by the caller. */
   const showNewRun = (initialState: RunState): void => {
     setTitleScreenVisible(false);
-    drivenByPlayer = true;
-    dailyResult = null;
+    records.beginRun();
     prevState = initialState;
     currState = initialState;
     hitStopRemainingFrames = 0;
-    setCameraYaw(0);
+    lookNorth();
     unpause();
     freshenInput();
   };
@@ -579,54 +409,36 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
     if (disposed) {
       return;
     }
-    resetShots();
+    ending.reset();
     replay.beginLiveRun();
-    runCount += 1;
-    if (course?.kind === "daily") {
-      // It may be past midnight by now.
-      course = createDailyReef(today());
-    }
-    // Everyone meets the same Enemies in the reef of the day.
-    activeSeed = nextSeed ?? course?.seed ?? (baseSeed + runCount) >>> 0;
-    showNewRun(
-      createInitialRunState(runLevels(), {
-        mode: currentMode,
-        seed: activeSeed,
-        startLevelIndex,
-      }),
-    );
+    showNewRun(selection.begin(nextSeed));
     agent.beginRun(currState);
     slot.render(stillFrame());
     syncPresentation();
   };
 
+  /** The player starts what was just selected. */
+  const startSelected = (): void => {
+    agent.release();
+    restartRun();
+  };
+
   /** Start a Run at a Level that the player has got to before. */
   const startLevel = (mode: GameMode, levelIndex: number): void => {
-    if (levels[mode][levelIndex] !== undefined) {
-      agent.release();
-      currentMode = mode;
-      course = null;
-      startLevelIndex = levelIndex;
-      restartRun();
+    if (selection.selectMode(mode, levelIndex)) {
+      startSelected();
     }
   };
 
   const startDailyReef = (): void => {
-    agent.release();
-    currentMode = "classic";
-    course = createDailyReef(today());
-    startLevelIndex = 0;
-    restartRun();
+    selection.selectDaily();
+    startSelected();
   };
 
   /** Start at one of the Trick Shots, or at the first that is still to be solved. */
-  const startTrickShots = (index = trickShots.nextIndex()): void => {
-    if (TRICK_COURSE.levels[index] !== undefined) {
-      agent.release();
-      currentMode = "classic";
-      course = TRICK_COURSE;
-      startLevelIndex = index;
-      restartRun();
+  const startTrickShots = (index = records.nextTrickIndex()): void => {
+    if (selection.selectTricks(index)) {
+      startSelected();
     }
   };
 
@@ -636,12 +448,13 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
   };
 
   const setMode = (mode: GameMode, nextSeed?: number): void => {
-    if (!disposed) {
-      currentMode = mode;
-      course = null;
-      startLevelIndex = 0;
-      restartRun(nextSeed);
+    if (disposed) {
+      return;
     }
+    if (!selection.selectMode(mode)) {
+      throw new RangeError(`There are no ${mode} Levels.`);
+    }
+    restartRun(nextSeed);
   };
 
   /** The menu starts the Run that already waits behind it, or a new one. */
@@ -650,14 +463,13 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
     const untouched = currState.tick === 0;
     if (
       untouched &&
-      currentMode === mode &&
-      course === null &&
+      selection.isMode(mode) &&
       currState.levelIndex === 0 &&
       !replay.active
     ) {
       freshenInput();
     } else {
-      setMode(mode, untouched ? activeSeed : undefined);
+      setMode(mode, untouched ? selection.seed : undefined);
     }
   };
 
@@ -698,7 +510,7 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
     if (disposed) {
       return;
     }
-    if (isTrickShot() && agent.inControl) {
+    if (selection.isTrickShot && agent.inControl) {
       // The Agent's pushes are gone, so the player gets a fresh Arena.
       retryTrickShot();
       return;
@@ -712,12 +524,7 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
   // --- Replays ---
 
   const exportReplay = (): ExportedReplayResult => {
-    const exported = replay.export({
-      levels: runLevels(),
-      startLevelIndex,
-      mode: currentMode,
-      seed: activeSeed,
-    });
+    const exported = replay.export(selection.liveRun);
     syncReplayUi();
     env.downloadReplay(exported.filename, exported.json);
     return exported;
@@ -727,31 +534,16 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
     if (disposed) {
       return { ok: false, error: "Game host is disposed." };
     }
-    let loadedCourse: typeof course = null;
-    const loaded = replay.load(json, ({ levelId, mode }) => {
-      const date = reefDateOf(levelId);
-      loadedCourse =
-        date !== null
-          ? createDailyReef(date)
-          : trickPushesOf(levelId) !== null
-            ? TRICK_COURSE
-            : null;
-      return loadedCourse?.levels ?? levels[mode];
-    });
+    const loaded = replay.load(json, (artifact) =>
+      selection.levelsOf(artifact),
+    );
     if (!loaded.ok) {
       syncReplayUi();
       return loaded;
     }
-    resetShots();
+    ending.reset();
     agent.release();
-    if (currentMode !== loaded.replay.mode || course !== loadedCourse) {
-      startLevelIndex = 0;
-    }
-    currentMode = loaded.replay.mode;
-    course = loadedCourse;
-    if (isTrickShot()) {
-      startLevelIndex = loaded.initialState.levelIndex;
-    }
+    selection.selectReplay(loaded.replay, loaded.initialState);
     showNewRun(loaded.initialState);
     slot.render(stillFrame());
     syncPresentation();
@@ -777,35 +569,30 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
 
   // --- Settings ---
 
-  const applyAudioSettings = (patch: Partial<AudioSettings>): void => {
-    audioSettings = resolveAudioSettings({ ...audioSettings, ...patch });
-    audioSink.setSettings(audioSettings);
-  };
-
   const toggleMute = (): void => {
     if (!disposed) {
-      applyAudioSettings({ muted: !audioSettings.muted });
+      settings.toggleMute();
+      audioSink.setSettings(settings.audio);
       syncPresentation();
     }
   };
 
+  /** The camera has turned: steer by it, and show it. */
+  const applyCamera = (): void => {
+    keyboard.setCameraYawSteps(settings.yawSteps);
+    slot.setOptions(settings.rendererOptions);
+  };
+
   const changeSettings = (patch: Partial<ShellUiSettings>): void => {
-    uiSettings = { ...uiSettings, ...patch };
-    const leavesOrbit =
-      patch.cameraMode !== undefined && patch.cameraMode !== "third_person";
-    setCameraYaw(leavesOrbit ? 0 : cameraYawSteps);
-    slot.setOptions(rendererOptions());
-    applyAudioSettings({
-      masterVolume: uiSettings.masterVolume,
-      musicVolume: uiSettings.musicVolume,
-      sfxVolume: uiSettings.sfxVolume,
-    });
-    shell.updateSettings(uiSettings);
+    settings.change(patch);
+    applyCamera();
+    audioSink.setSettings(settings.audio);
+    shell.updateSettings(settings.ui);
     syncRadar();
     if (
       patch.ghost !== undefined &&
       paused &&
-      shotPlayer === null &&
+      !ending.inShot &&
       !titleScreenVisible
     ) {
       // No other picture comes until the Run goes on.
@@ -814,8 +601,8 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
   };
 
   const orbitCamera = (steps: number): void => {
-    setCameraYaw((cameraYawSteps + steps + 4) % 4);
-    slot.setOptions(rendererOptions());
+    settings.orbit(steps);
+    applyCamera();
     syncRadar();
   };
 
@@ -824,7 +611,7 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
   const runCommand = (command: HostCommand): void => {
     switch (command) {
       case "skipShot":
-        endShot();
+        ending.endShot();
         break;
       case "togglePause":
         togglePause();
@@ -836,7 +623,7 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
         toggleMute();
         break;
       case "cycleCamera":
-        changeSettings({ cameraMode: nextCameraMode(cameraMode()) });
+        changeSettings({ cameraMode: settings.nextCamera });
         break;
       case "orbitLeft":
         orbitCamera(1);
@@ -859,7 +646,7 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
     onTogglePause: onGesture(togglePause),
     onToggleMute: onGesture(toggleMute),
     onRestartRun: onGesture(() => {
-      if (isTrickShot() && isPlayerDriving()) {
+      if (isOwnTrickShot()) {
         retryTrickShot();
       } else {
         restartRun();
@@ -868,9 +655,11 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
     onCycleCamera: onGesture(() => {
       runCommand("cycleCamera");
     }),
-    onSkipShot: endShot,
+    onSkipShot: () => {
+      ending.endShot();
+    },
     onBannerAction: onGesture(() => {
-      if (isRunOver(currState) && isTrickShot() && isPlayerDriving()) {
+      if (isRunOver(currState) && isOwnTrickShot()) {
         startTrickShots();
       } else if (isRunOver(currState)) {
         restartRun();
@@ -986,9 +775,9 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
     }
     const command = hostCommandForKey(event, {
       titleScreenVisible,
-      shotSkippable: shotPlayer !== null && !paused,
-      cameraOrbits: isModernThirdPerson(),
-      canRetry: isTrickShot() && isPlayerDriving() && !paused,
+      shotSkippable: ending.inShot && !paused,
+      cameraOrbits: settings.isThirdPerson,
+      canRetry: isOwnTrickShot() && !paused,
     });
     if (command !== null) {
       event.preventDefault?.();
@@ -1026,7 +815,7 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
   );
 
   const showShell = (kind: RendererKind): void => {
-    setCameraYaw(0);
+    lookNorth();
     if (disposed || kind === shellKind) {
       return;
     }
@@ -1041,7 +830,7 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
     shell.setTitleScreenVisible(titleScreenVisible);
     syncLevelBoard();
     carryOver.reopenDrawers(shell);
-    shell.updateSettings(uiSettings);
+    shell.updateSettings(settings.ui);
     syncPresentation();
     carryOver.restoreFocus();
   };
@@ -1055,15 +844,14 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
       showShell,
       arenaMount: () => shell.arenaMount,
       onKindSettled: (kind) => {
-        uiSettings = { ...uiSettings, renderer: kind };
-        if (audioSettings.profile !== kind) {
-          applyAudioSettings({ profile: kind });
+        if (settings.useRenderer(kind)) {
+          audioSink.setSettings(settings.audio);
         }
         shell.arenaMount.setAttribute("data-renderer", kind);
-        shell.updateSettings(uiSettings);
+        shell.updateSettings(settings.ui);
       },
       firstFrame: () => ({
-        options: rendererOptions(),
+        options: settings.rendererOptions,
         frame: {
           ...stillFrame(),
           ...(titleScreenVisible && slot.kind === "modern"
@@ -1076,7 +864,7 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
 
   shell.setTitleScreenVisible(titleScreenVisible);
   syncLevelBoard();
-  shell.updateSettings(uiSettings);
+  shell.updateSettings(settings.ui);
 
   const setRenderer = async (kind: RendererKind): Promise<void> => {
     if (!disposed) {
@@ -1107,15 +895,11 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
 
   /** Show the next picture of a running shot. False if there is none, or it just ended. */
   const stepShotFrame = (deltaMs: number): boolean => {
-    if (shotPlayer === null) {
+    const frame = ending.advanceShot(deltaMs);
+    if (frame === null) {
       return false;
     }
-    if (!canShowShot() || shotPlayer.done) {
-      endShot();
-      return false;
-    }
-    const frame = shotPlayer.advance(deltaMs);
-    slot.render({ ...frame, ...nextLevelCue() });
+    slot.render({ ...frame, ...ending.nextLevelCue(currState) });
     syncAudio(audibleShotEvents(frame.events), [], { shot: frame.currState });
     return true;
   };
@@ -1134,8 +918,7 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
       budget > 0 && clock.tickDue;
       budget -= 1
     ) {
-      if (startShotIfDue()) {
-        clock.dropBacklog();
+      if (ending.startShotIfDue(currState)) {
         break;
       }
       const polled = controller.pollIntent(currState, currState.tick);
@@ -1147,37 +930,8 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
       }
 
       const stepped = stepSimulation(currState, polled.intent);
-      shotRecorder.record(currState, polled.intent, stepped);
-      if (isTrickShot()) {
-        trickShots.observe(currState, stepped, isPlayerDriving());
-      } else {
-        medalCase.observe(currState, stepped, isPlayerDriving());
-        ghostRuns.observe(currState, stepped, isPlayerDriving());
-        agentRuns.observe(
-          currState,
-          stepped,
-          !replay.active && agent.inControl,
-        );
-      }
-      drivenByPlayer &&= isPlayerDriving();
-      if (drivenByPlayer && course === null) {
-        // This runs on every Tick, so only a new Level is written.
-        if (!reachedLevels.has(stepped.state.levelId)) {
-          reachedLevels.add(stepped.state.levelId);
-        }
-      } else if (
-        drivenByPlayer &&
-        course?.kind === "daily" &&
-        !isRunOver(currState) &&
-        isRunOver(stepped.state)
-      ) {
-        dailyResult = dailyRecords.finish(
-          course.date,
-          stepped.state.score,
-          stepped.state.phase === "run_won",
-          today(),
-        );
-      }
+      ending.record(currState, polled.intent, stepped);
+      records.observe(currState, stepped, driver());
       callouts.push(
         ...calloutWatcher.observe(currState, stepped.state, stepped.events),
       );
@@ -1192,7 +946,7 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
 
       hitStopRemainingFrames = planHitStopFrames(stepped.events, {
         renderer: slot.kind,
-        reducedMotion: isReducedMotion(),
+        reducedMotion: settings.reducedMotion,
         speedMultiplier,
       });
       if (hitStopRemainingFrames > 0) {
@@ -1219,7 +973,7 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
     const simSpeedMultiplier = replay.speedMultiplier;
     const hitStop = advanceHitStop(hitStopRemainingFrames, [], {
       renderer: slot.kind,
-      reducedMotion: isReducedMotion(),
+      reducedMotion: settings.reducedMotion,
       speedMultiplier: simSpeedMultiplier,
     });
     hitStopRemainingFrames = hitStop.nextRemainingFrames;
@@ -1232,7 +986,7 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
         events: [],
         simSpeedMultiplier,
         ...ghostCue(1),
-        ...nextLevelCue(),
+        ...ending.nextLevelCue(currState),
       });
       syncPresentation();
       return;
@@ -1250,14 +1004,10 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
       callouts,
       simSpeedMultiplier,
       ...ghostCue(alpha),
-      ...nextLevelCue(),
+      ...ending.nextLevelCue(currState),
     });
     syncPresentation(events, callouts, currState.levelIndex > levelIndex);
-    if (
-      isTrickShot() &&
-      isPlayerDriving() &&
-      trickShots.isRetryDue(currState)
-    ) {
+    if (isOwnTrickShot() && records.isTrickRetryDue(currState)) {
       retryTrickShot();
     }
   };
@@ -1286,7 +1036,7 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
         return;
       }
       keyboard.start(currState);
-      audioSink.setSettings(audioSettings);
+      audioSink.setSettings(settings.audio);
       syncPresentation();
       attachListeners();
       scheduleNextFrame();
@@ -1296,7 +1046,7 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
     toggleMute,
     restartRun,
     setMode,
-    getMode: () => currentMode,
+    getMode: () => selection.mode,
     exportReplay,
     loadReplayJson,
     setReplaySpeed,
@@ -1305,10 +1055,10 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
     stopReplay,
     setRenderer,
     getRendererKind: () => slot.kind,
-    getRendererOptions: rendererOptions,
+    getRendererOptions: () => settings.rendererOptions,
     getState: () => currState,
     isPaused: () => paused,
-    isMuted: () => audioSettings.muted,
+    isMuted: () => settings.audio.muted,
     getControlMode: () => agent.controlMode,
     getAgentTelemetry: () => agent.telemetry,
     startAgentRun,
@@ -1317,7 +1067,7 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
     isTitleScreenVisible: () => titleScreenVisible,
     showTitleScreen() {
       if (!disposed) {
-        resetShots();
+        ending.reset();
         clock.reset();
         setTitleScreenVisible(true);
         syncLevelBoard();
