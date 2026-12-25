@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 import { reefDateOf, reefDateSchema, type ReefDate } from "./dailyLevels.js";
-import type { StorageLike } from "./hudState.js";
+import { StoredValue, type StorageLike } from "./storage.js";
 
 export const DAILY_REEF_STORAGE_KEY = "tide_poppers_daily_v1";
 
@@ -50,18 +50,6 @@ const recordSchema = z.object({
 });
 type DailyRecord = z.infer<typeof recordSchema>;
 
-function readRecord(storage: StorageLike | null): DailyRecord | null {
-  try {
-    return (
-      recordSchema.safeParse(
-        JSON.parse(storage?.getItem(DAILY_REEF_STORAGE_KEY) ?? "null"),
-      ).data ?? null
-    );
-  } catch {
-    return null;
-  }
-}
-
 /** What both know together: the newer day, the higher score and the longer streak. */
 function mergeRecords(
   a: DailyRecord | null,
@@ -94,9 +82,17 @@ export interface DailyStanding {
 
 /** Keeps the player's best score of the day, and the days in a row. */
 export class DailyRecords {
+  private readonly stored: StoredValue<DailyRecord | null>;
   private record: DailyRecord | null = null;
 
-  constructor(private readonly storage: StorageLike | null) {}
+  constructor(storage: StorageLike | null) {
+    this.stored = new StoredValue(
+      storage,
+      DAILY_REEF_STORAGE_KEY,
+      recordSchema.nullable(),
+      null,
+    );
+  }
 
   /** How the player stands on this day, which is today. */
   standingOn(date: ReefDate): DailyStanding {
@@ -133,14 +129,7 @@ export class DailyRecords {
       clearedOn: cleared ? date : (record?.clearedOn ?? null),
       streak,
     };
-    try {
-      this.storage?.setItem(
-        DAILY_REEF_STORAGE_KEY,
-        JSON.stringify(this.record),
-      );
-    } catch {
-      // It counts until the page is closed.
-    }
+    this.stored.write(this.record);
     return { bestScore: before.bestScore, streak };
   }
 
@@ -149,8 +138,8 @@ export class DailyRecords {
    * clock was wrong, and must not stand in the way until that day comes.
    */
   private recordUntil(today: ReefDate): DailyRecord | null {
-    const [mine, stored] = [this.record, readRecord(this.storage)].map(
-      (record) => (record !== null && record.date <= today ? record : null),
+    const [mine, stored] = [this.record, this.stored.read()].map((record) =>
+      record !== null && record.date <= today ? record : null,
     );
     return mergeRecords(mine ?? null, stored ?? null);
   }

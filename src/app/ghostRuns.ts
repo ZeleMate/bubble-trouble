@@ -11,8 +11,8 @@ import {
   type StepResult,
 } from "../sim/index.js";
 import { withoutOldReefs } from "./dailyReef.js";
-import type { StorageLike } from "./hudState.js";
 import { LevelNotes } from "./levelNotes.js";
+import { StoredValue, type StorageLike } from "./storage.js";
 
 export const GHOSTS_STORAGE_KEY = "tide_poppers_ghosts_v1";
 export const AGENT_GHOSTS_STORAGE_KEY = "tide_poppers_agent_ghosts_v1";
@@ -71,47 +71,20 @@ const bestRunSchema = z
  * 0.3.0 only changed the points. Empty the list when a Level or a speed changes.
  */
 export const EQUALLY_FAST_RULES = ["0.2.4"];
-const storedGhostsSchema = z.object({
-  rulesVersion: z.enum([SIM_RULES_VERSION, ...EQUALLY_FAST_RULES]),
-  levels: z.record(z.string(), bestRunSchema),
-});
-
 /** An old ghost could swim through walls that are new, so not every rules version will do. */
-function readBestRuns(storage: StorageLike | null, key: string): BestRuns {
-  const best = new Map<string, BestRun>();
-  try {
-    const parsed = storedGhostsSchema.safeParse(
-      JSON.parse(storage?.getItem(key) ?? "null"),
-    );
-    for (const [levelId, run] of Object.entries(parsed.data?.levels ?? {})) {
-      if (run !== null) {
-        best.set(levelId, run);
-      }
-    }
-  } catch {
-    // Blocked storage or broken JSON: start without ghosts.
-  }
-  return best;
-}
-
-function writeBestRuns(
-  best: BestRuns,
-  playedLevelId: string,
-  storage: StorageLike | null,
-  key: string,
-): void {
-  try {
-    storage?.setItem(
-      key,
-      JSON.stringify({
-        rulesVersion: SIM_RULES_VERSION,
-        levels: Object.fromEntries(withoutOldReefs(best, playedLevelId)),
-      }),
-    );
-  } catch {
-    // The ghosts still swim until the page is closed.
-  }
-}
+const storedGhostsSchema = z
+  .object({
+    rulesVersion: z.enum([SIM_RULES_VERSION, ...EQUALLY_FAST_RULES]),
+    levels: z.record(z.string(), bestRunSchema),
+  })
+  .transform(
+    ({ levels }): BestRuns =>
+      new Map(
+        Object.entries(levels).flatMap(([levelId, run]) =>
+          run === null ? [] : [[levelId, run] as const],
+        ),
+      ),
+  );
 
 /** For each Level the faster of the two. */
 function fasterOf(a: BestRuns, b: BestRuns): BestRuns {
@@ -205,6 +178,7 @@ class GhostSwim {
  * of it.
  */
 export class GhostRuns {
+  private readonly stored: StoredValue<BestRuns>;
   private best: BestRuns;
   private swim: GhostSwim | null = null;
   private readonly levels = new LevelNotes<LevelRun>(() => ({
@@ -213,11 +187,9 @@ export class GhostRuns {
     result: null,
   }));
 
-  constructor(
-    private readonly storage: StorageLike | null,
-    private readonly key = GHOSTS_STORAGE_KEY,
-  ) {
-    this.best = readBestRuns(storage, key);
+  constructor(storage: StorageLike | null, key = GHOSTS_STORAGE_KEY) {
+    this.stored = new StoredValue(storage, key, storedGhostsSchema, new Map());
+    this.best = this.stored.read();
   }
 
   /** Watch one Tick. `byDriver` is false while somebody else drives it. */
@@ -308,7 +280,7 @@ export class GhostRuns {
 
   /** Another tab may have saved some since. */
   private reload(): void {
-    this.best = fasterOf(this.best, readBestRuns(this.storage, this.key));
+    this.best = fasterOf(this.best, this.stored.read());
   }
 
   private finish(levelId: string, run: LevelRun): void {
@@ -322,6 +294,9 @@ export class GhostRuns {
       ticks: run.ticks,
       path: encodePath(run.points),
     });
-    writeBestRuns(this.best, levelId, this.storage, this.key);
+    this.stored.write({
+      rulesVersion: SIM_RULES_VERSION,
+      levels: Object.fromEntries(withoutOldReefs(this.best, levelId)),
+    });
   }
 }

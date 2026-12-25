@@ -6,7 +6,8 @@ import type {
 import type { CameraMode, RendererKind } from "../../render/index.js";
 import type { GameMode } from "../../sim/index.js";
 import type { LevelBoardSnapshot } from "../levelBoard.js";
-import type { AgentHudSnapshot, HudSnapshot } from "../hudState.js";
+import type { AgentHudSnapshot } from "../agentHud.js";
+import type { HudSnapshot } from "../hudState.js";
 import type { ReefRadarSnapshot } from "../reefRadar.js";
 
 export type ReducedMotionPreference = "auto" | "on" | "off";

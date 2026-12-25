@@ -3,7 +3,7 @@ import type {
   KeyInputEvent,
   KeyboardListenerHost,
 } from "../../controllers/index.js";
-import type { StorageLike } from "../hudState.js";
+import type { StorageLike } from "../storage.js";
 
 /** Some browsers read the blob after click() returns; revoking early cancels the download. */
 const REPLAY_URL_REVOKE_DELAY_MS = 30_000;

@@ -2,8 +2,8 @@ import { z } from "zod";
 
 import type { RunState, StepResult } from "../sim/index.js";
 import { withoutOldReefs } from "./dailyReef.js";
-import type { StorageLike } from "./hudState.js";
 import { LevelNotes } from "./levelNotes.js";
+import { StoredValue, type StorageLike } from "./storage.js";
 
 export const MEDALS_STORAGE_KEY = "tide_poppers_medals_v1";
 
@@ -28,36 +28,9 @@ export interface MedalView {
 type MedalsByLevel = ReadonlyMap<string, readonly string[]>;
 
 /** A Level that can't be read counts as one without Medals and spoils no other. */
-const storedMedalsSchema = z.record(z.string(), z.array(z.string()).catch([]));
-
-function readMedals(storage: StorageLike | null): MedalsByLevel {
-  try {
-    const parsed = storedMedalsSchema.safeParse(
-      JSON.parse(storage?.getItem(MEDALS_STORAGE_KEY) ?? "{}"),
-    );
-    return new Map(Object.entries(parsed.data ?? {}));
-  } catch {
-    // Blocked storage or broken JSON: start with an empty case.
-    return new Map();
-  }
-}
-
-function writeMedals(
-  medals: MedalsByLevel,
-  playedLevelId: string,
-  storage: StorageLike | null,
-): void {
-  try {
-    storage?.setItem(
-      MEDALS_STORAGE_KEY,
-      JSON.stringify(
-        Object.fromEntries(withoutOldReefs(medals, playedLevelId)),
-      ),
-    );
-  } catch {
-    // The Medals still count until the page is closed.
-  }
-}
+const storedMedalsSchema = z
+  .record(z.string(), z.array(z.string()).catch([]))
+  .transform((byLevel): MedalsByLevel => new Map(Object.entries(byLevel)));
 
 function mergeMedals(a: MedalsByLevel, b: MedalsByLevel): MedalsByLevel {
   const merged = new Map(a);
@@ -96,6 +69,7 @@ interface LevelRecord {
  * points and changes nothing in the Run. A Level counts only if the player drove all of it.
  */
 export class MedalCase {
+  private readonly stored: StoredValue<MedalsByLevel>;
   private medals: MedalsByLevel;
   private readonly levels = new LevelNotes<LevelRecord>(() => ({
     lifeLost: false,
@@ -104,8 +78,14 @@ export class MedalCase {
     won: [],
   }));
 
-  constructor(private readonly storage: StorageLike | null) {
-    this.medals = readMedals(storage);
+  constructor(storage: StorageLike | null) {
+    this.stored = new StoredValue(
+      storage,
+      MEDALS_STORAGE_KEY,
+      storedMedalsSchema,
+      new Map(),
+    );
+    this.medals = this.stored.read();
   }
 
   /** Watch one Tick. `byPlayer` is false while an Agent or a Replay drives it. */
@@ -178,10 +158,12 @@ export class MedalCase {
     if (level.won.length > 0) {
       // Another tab may have saved some since.
       this.medals = mergeMedals(
-        mergeMedals(readMedals(this.storage), this.medals),
+        mergeMedals(this.stored.read(), this.medals),
         new Map([[levelId, level.won]]),
       );
-      writeMedals(this.medals, levelId, this.storage);
+      this.stored.write(
+        Object.fromEntries(withoutOldReefs(this.medals, levelId)),
+      );
     }
   }
 }

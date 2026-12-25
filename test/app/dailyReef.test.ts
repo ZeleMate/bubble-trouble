@@ -7,7 +7,7 @@ import {
   reefDateAt,
   withoutOldReefs,
 } from "../../src/app/dailyReef.js";
-import type { StorageLike } from "../../src/app/hudState.js";
+import type { StorageLike } from "../../src/app/storage.js";
 import { validateLevel } from "../../src/sim/index.js";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
