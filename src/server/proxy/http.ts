@@ -7,8 +7,8 @@ export function getHeader(req: IncomingMessage, name: string): string | null {
 }
 
 export class PayloadTooLargeError extends Error {
-  constructor() {
-    super("Request payload exceeds maximum allowed size.");
+  constructor(message = "Request payload exceeds maximum allowed size.") {
+    super(message);
     this.name = "PayloadTooLargeError";
   }
 }
@@ -87,6 +87,24 @@ export async function readRequestBodyUtf8(
     req.on("error", onError);
     req.on("aborted", onAborted);
   });
+}
+
+/** Parse a fetched JSON body, but stop reading as soon as it is larger than allowed. */
+export async function readResponseJson(
+  response: Response,
+  maxBytes: number,
+): Promise<unknown> {
+  const chunks: Uint8Array[] = [];
+  let totalBytes = 0;
+  // Leaving the loop early also cancels the download.
+  for await (const chunk of response.body ?? []) {
+    totalBytes += chunk.byteLength;
+    if (totalBytes > maxBytes) {
+      throw new PayloadTooLargeError("Upstream answer is too large.");
+    }
+    chunks.push(chunk);
+  }
+  return JSON.parse(Buffer.concat(chunks).toString("utf8")) as unknown;
 }
 
 export function sendJson(

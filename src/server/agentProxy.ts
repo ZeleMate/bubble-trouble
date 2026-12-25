@@ -16,6 +16,7 @@ import {
   PayloadTooLargeError,
   getHeader,
   readRequestBodyUtf8,
+  readResponseJson,
   sendJson,
 } from "./proxy/http.js";
 import { CircuitBreaker, SpendLedger } from "./proxy/limits.js";
@@ -36,6 +37,8 @@ import {
 } from "./proxy/outcome.js";
 
 export const MAX_PROXY_REQUEST_BYTES = 64 * 1024;
+/** Far more than a Plan with its reasoning and metadata needs. */
+export const MAX_UPSTREAM_RESPONSE_BYTES = 1024 * 1024;
 const DEFAULT_CIRCUIT_BREAKER_COOLDOWN_MS = 30_000;
 const DEFAULT_KEY_CACHE_TTL_MS = 30_000;
 export const SESSION_CAP_ENV_VAR = "AGENT_SESSION_CAP_USD";
@@ -93,11 +96,11 @@ type LogDetails = Pick<
   "model" | "reasoningEffort" | "costUsd" | "errorCode"
 >;
 
-function defaultProxyFetch(
+async function defaultProxyFetch(
   url: string,
   init: ProxyFetchInit,
 ): Promise<ProxyFetchResponse> {
-  return globalThis.fetch(url, {
+  const response = await globalThis.fetch(url, {
     method: init.method,
     headers: { ...init.headers },
     // The upstream URLs are fixed. A redirect would send the prompt somewhere else.
@@ -105,6 +108,11 @@ function defaultProxyFetch(
     ...(init.body !== undefined ? { body: init.body } : {}),
     ...(init.signal !== undefined ? { signal: init.signal } : {}),
   });
+  return {
+    ok: response.ok,
+    status: response.status,
+    json: () => readResponseJson(response, MAX_UPSTREAM_RESPONSE_BYTES),
+  };
 }
 
 function defaultLog(entry: AgentProxyLogEntry): void {

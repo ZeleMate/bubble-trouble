@@ -41,4 +41,9 @@ describe("Browser security policy (src/server/securityHeaders.ts)", () => {
     expect(viteConfig.server?.headers).toEqual(LOCAL_SERVER_HEADERS);
     expect(viteConfig.preview?.headers).toEqual(LOCAL_SERVER_HEADERS);
   });
+
+  it("does not let pages on other localhost ports read what the servers serve", () => {
+    expect(viteConfig.server?.cors).toBe(false);
+    expect(viteConfig.preview?.cors).toBe(false);
+  });
 });

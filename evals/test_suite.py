@@ -410,6 +410,14 @@ class EvalSuiteGuardTests(unittest.TestCase):
             },
         )
 
+    def test_output_token_limit_matches_the_game(self) -> None:
+        schema_ts = (
+            suite_runtime.REPO_ROOT / "src" / "controllers" / "agentPlanSchema.ts"
+        ).read_text(encoding="utf-8")
+        match = re.search(r"export const MAX_AGENT_OUTPUT_TOKENS = ([\d_]+);", schema_ts)
+        assert match is not None
+        self.assertEqual(suite_runtime.MAX_OUTPUT_TOKENS, int(match[1]))
+
     def test_provider_routing_matches_the_game(self) -> None:
         schema_ts = (
             suite_runtime.REPO_ROOT / "src" / "controllers" / "agentPlanSchema.ts"

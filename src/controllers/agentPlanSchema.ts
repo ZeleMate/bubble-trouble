@@ -92,6 +92,11 @@ export const MAX_CONSECUTIVE_AGENT_FAILURES = 5;
 export const MAX_STRATEGY_PROMPT_LENGTH = 2_000;
 export const MAX_AGENT_PLAN_JSON_BYTES = 32 * 1024;
 export const MAX_AGENT_THOUGHT_LENGTH = 4_000;
+/**
+ * The longest answer a model may write, reasoning included. OpenRouter bills an aborted request
+ * for its whole answer without reporting the cost, so this bounds what the USD caps cannot see.
+ */
+export const MAX_AGENT_OUTPUT_TOKENS = 8_192;
 
 const UTF8_ENCODER = new TextEncoder();
 

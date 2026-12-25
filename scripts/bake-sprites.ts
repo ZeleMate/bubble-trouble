@@ -45,7 +45,14 @@ async function bakeCast(
     optimizeDeps: {
       entries: ["scripts/sprites/bakePage.html"],
     },
-    server: { host: "127.0.0.1", port: 0, hmr: false, watch: null },
+    server: {
+      host: "127.0.0.1",
+      port: 0,
+      // Without vite.config.ts, pages on other localhost ports could read the repo folder.
+      cors: false,
+      hmr: false,
+      watch: null,
+    },
   });
   try {
     await server.listen();

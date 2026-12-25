@@ -38,8 +38,8 @@ MAX_RUN_USD = 0.25
 MAX_SUITE_USD = 0.50
 USD_EPSILON = 1e-9
 MAX_CONSECUTIVE_INVALID_PLANS = 5
-# Covers the Plan, plus reasoning on models that cannot turn it off. The USD caps above, not this
-# limit, bound the spend.
+# Same limit as the game (MAX_AGENT_OUTPUT_TOKENS in src/controllers/agentPlanSchema.ts); a test
+# keeps them in step. It covers the Plan, plus reasoning on models that cannot turn it off.
 MAX_OUTPUT_TOKENS = 8192
 # Same defaults as the game (src/controllers/agentPlanSchema.ts); a test keeps them in step.
 DEFAULT_REASONING_EFFORT: Literal["none"] = "none"

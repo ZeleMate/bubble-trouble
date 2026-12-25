@@ -1,11 +1,13 @@
 import { z } from "zod";
 import {
   AGENT_PLAN_JSON_SCHEMA,
+  MAX_AGENT_OUTPUT_TOKENS,
   buildAgentMessages,
   parseAgentPlan,
   providerRoutingFor,
   type AgentPlanRequest,
 } from "../../controllers/index.js";
+import { PayloadTooLargeError } from "./http.js";
 import {
   CLIENT_ABORTED,
   refuse,
@@ -81,6 +83,7 @@ const OpenRouterSuccessBodySchema = z
               })
               .loose()
               .optional(),
+            finish_reason: z.unknown().optional(),
           })
           .loose(),
       )
@@ -302,8 +305,12 @@ export class OpenRouterClient {
       let body: unknown;
       try {
         body = await response.json();
-      } catch {
+      } catch (err) {
         if (response.ok) {
+          if (err instanceof PayloadTooLargeError) {
+            // Paid for, but its cost was in the part not read. Another try could cost the same.
+            return refuse(502, "upstream_too_large", err.message);
+          }
           return deadline.signal.aborted
             ? timeout()
             : upstreamFailure(
@@ -349,6 +356,7 @@ export class OpenRouterClient {
           strategyPrompt: request.strategyPrompt,
         }),
         stream: false,
+        max_tokens: MAX_AGENT_OUTPUT_TOKENS,
         reasoning: { effort: request.reasoningEffort },
         response_format: {
           type: "json_schema",
@@ -422,7 +430,8 @@ function readCompletion(body: unknown, apiKey: string): PlanOutcome {
     costUsd,
   });
 
-  const message = choices?.[0]?.message;
+  const choice = choices?.[0];
+  const message = choice?.message;
   if (
     (message?.tool_calls ?? []).length > 0 ||
     (message?.function_call ?? null) !== null
@@ -433,13 +442,19 @@ function readCompletion(body: unknown, apiKey: string): PlanOutcome {
     );
   }
   const content = extractMessageContent(message?.content);
-  if (content === null) {
+  const plan = content === null ? null : parseAgentPlan(content);
+  if (plan?.ok !== true && choice?.finish_reason === "length") {
+    return unusable(
+      "output_truncated",
+      `The model hit the limit of ${String(MAX_AGENT_OUTPUT_TOKENS)} output tokens before its plan was complete.`,
+    );
+  }
+  if (plan === null) {
     return unusable(
       "empty_completion",
       "Upstream model returned empty completion content.",
     );
   }
-  const plan = parseAgentPlan(content);
   if (!plan.ok) {
     return unusable(
       "invalid_agent_plan",
