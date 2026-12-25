@@ -144,7 +144,7 @@ Imports only point towards `src/sim/`, and each layer exports its public interfa
 The git hooks and the Python evals also need [uv](https://docs.astral.sh/uv/). Set up once:
 
 ```bash
-uvx pre-commit install
+uvx --exclude-newer "7 days" pre-commit install
 pnpm exec playwright install chromium
 ```
 
@@ -157,7 +157,7 @@ pnpm run typecheck
 pnpm run test:coverage
 pnpm run build
 pnpm run test:e2e
-uvx pre-commit run --all-files
+uvx --exclude-newer "7 days" pre-commit run --all-files
 ```
 
 <details>
