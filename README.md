@@ -1,51 +1,53 @@
 # Bubble Trouble (*Tide Poppers*)
 
-A retro-inspired remake of the 1996 Mac arcade puzzle-action game *Bubble Trouble*, built from scratch in TypeScript. Play as **Pip**, a pufferfish darting through `16 × 11` underwater arenas, sliding bubbles to crush sea creatures, setting off dynamite chains, triggering jewel fusions, and taking on the Abyssal Kraken.
+A clean-room remake of the 1996 Mac arcade game *Bubble Trouble*, written in TypeScript. You play Pip, a pufferfish who pushes bubbles through underwater mazes to crush sea creatures, set off dynamite and fuse jewels.
 
-Switch live between a 1996-style **Retro** 2D renderer and a Three.js WebGPU **Modern** 3D reef renderer mid-run without resetting the arena, record deterministic replays, or hand the controls to an LLM through **Agent Run**.
+The game has a 2D **Retro** renderer and a 3D **Modern** renderer, and you can switch between them during a run. In **Agent Run**, a large language model plays instead of you.
 
 ![A dynamite blast in Modern 3D with a fireball, bounce bubbles, and score popup](docs/screenshots/modern-action.jpg)
 
 ## Quickstart
 
-Requires **Node.js 26 LTS** (`>=26`) and **pnpm** (`12.22.0`). Everything runs locally on `127.0.0.1`.
+You need Node.js 26 or later and pnpm 12.22.0.
 
 ```bash
 pnpm install --frozen-lockfile
 pnpm run dev
 ```
 
-Open the local `http://127.0.0.1` URL printed by Vite.
+Open the `http://127.0.0.1` address that Vite prints. The game runs locally and needs no account or API key, except for Agent Run.
 
 ### Controls
 
 | Key | Action |
 | --- | --- |
-| `Arrow keys` / `WASD` | Move Pip (remaps to camera orientation when orbiting in Modern) |
-| `Space`, `Z`, `J`, or `Enter` | Push an adjacent bubble or trapped enemy |
-| `V` | Cycle Modern camera angle (`Raised` → `Overhead` → `3rd-Person`) |
-| `Q` / `E` | Orbit the Modern 3rd-person camera `90°` left or right |
-| `R` | Start the current Trick Shot again |
+| Arrow keys or `WASD` | Move Pip |
+| `Space`, `Z`, `J` or `Enter` | Push an adjacent bubble or trapped enemy |
+| `R` | Restart the current Trick Shot |
 | `P` or `Esc` | Pause or resume |
-| `M` | Mute or unmute audio |
+| `M` | Mute or unmute |
+| `V` | Change the Modern camera: raised, overhead or third-person |
+| `Q` / `E` | Turn the third-person camera 90° left or right |
 
-Use the top bar to switch between the **Classic**, **Showcase**, **Daily** and **Tricks** modes, flip between **Retro** and **Modern** rendering on the fly, open **Settings** (quality, Reef Radar, scanlines, scaling, which ghost to race), export or play back a **Replay** at `1×` / `2×` / `4×` speed, or start an **Agent Run**.
+The top bar switches the game mode and the renderer. It also opens the settings, replays and Agent Run.
 
-## Ways to Play
+## Game modes
 
-- **Classic and Showcase:** the 12-level campaign, and three modern levels that end with the Abyssal Kraken.
-- **Daily Reef:** three new levels every day, the same for everyone, with a best score for the day and a count of days in a row. It works without a server.
-- **Trick Shots:** ten small puzzles where the enemies hold still and one to four pushes have to clear the level.
-- **Level Board:** start at any level you have reached, and see your medals and best times.
-- **Medals:** three per level, for clearing it with half of the time left, for losing no life, and for crushing two enemies at once.
-- **Ghosts:** race a see-through Pip that swims your fastest clear, or the fastest one of the LLM agent.
+- **Classic.** A campaign of 12 levels in four acts.
+- **Showcase.** Three levels with water currents, ending in a three-phase fight against the Abyssal Kraken.
+- **Daily Reef.** Three new levels every day, the same for everyone. It works without a server.
+- **Trick Shots.** Ten puzzles with stationary enemies, each to be solved in one to four pushes.
+
+The Level Board lists your medals and best times, and starts a run at any level you have reached. Each level has three medals: finish with half of the time left, lose no life, and crush two enemies at once. You can also race a ghost of your own fastest clear or the agent's.
+
+Runs can be exported as replays and played back at 1×, 2× or 4× speed.
 
 | Level Board (Modern and Retro) | Trick Shots (Modern and Retro) |
 | --- | --- |
 | ![Level Board with a small map, medals and best time for each level](docs/screenshots/level-board.jpg) | ![Two Trick Shots with the pushes that are left in the HUD](docs/screenshots/trick-shots.jpg) |
 
 <details>
-<summary>More screenshots: Daily Reef, medals, ghosts &amp; bank shots</summary>
+<summary>More screenshots: Daily Reef, medals, ghosts and bank shots</summary>
 
 | Daily Reef | Medals |
 | --- | --- |
@@ -57,19 +59,17 @@ Use the top bar to switch between the **Classic**, **Showcase**, **Daily** and *
 
 </details>
 
-## Retro & Modern Side by Side
+## Renderers
 
-Both renderers drive the same 60 Hz simulation, so toggling between Retro (`640 × 480` pre-rendered 2D arcade art) and Modern (lazy-loaded Three.js WebGPU with automatic WebGL2 fallback) keeps your run intact.
+Both renderers draw the same 60 Hz simulation, so switching does not affect the run. Retro draws pre-rendered sprites at 640 × 480. Modern uses Three.js with WebGPU and falls back to WebGL2. Each has its own procedural audio.
 
-| Classic (`classic-01` — *Tidepool Warmup*) | Showcase (`showcase-03` — *Caldera of the Abyssal Kraken*) |
-| --- | --- |
-| ![Retro Classic](docs/screenshots/retro-classic.jpg) | ![Retro Abyssal Kraken](docs/screenshots/retro-kraken.jpg) |
-| *Retro 2D* | *Retro 2D (Abyssal Kraken)* |
-| ![Modern Classic](docs/screenshots/modern-classic.jpg) | ![Modern Abyssal Kraken](docs/screenshots/modern-kraken.jpg) |
-| *Modern 3D (Raised Camera)* | *Modern 3D (Abyssal Kraken)* |
+| | Classic (`classic-01`) | Showcase (`showcase-03`) |
+| --- | --- | --- |
+| **Retro** | ![Retro Classic](docs/screenshots/retro-classic.jpg) | ![Retro Abyssal Kraken](docs/screenshots/retro-kraken.jpg) |
+| **Modern** | ![Modern Classic](docs/screenshots/modern-classic.jpg) | ![Modern Abyssal Kraken](docs/screenshots/modern-kraken.jpg) |
 
 <details>
-<summary>More screenshots: Retro Acts, Showcase levels, Title Screens &amp; Modern cameras</summary>
+<summary>More screenshots: other levels, title screens and Modern cameras</summary>
 
 | Act 2 (`classic-05`) | Act 3 (`classic-08`) | Act 4 (`classic-11`) |
 | --- | --- | --- |
@@ -79,114 +79,108 @@ Both renderers drive the same 60 Hz simulation, so toggling between Retro (`640 
 | --- | --- |
 | ![Retro Showcase 1, Currents on the Act 1 floor](docs/screenshots/retro-showcase-01.jpg) | ![Retro Showcase 2, dark sapphire floor](docs/screenshots/retro-showcase-02.jpg) |
 
-| Retro Title Screen | Modern Title Screen |
+| Retro title screen | Modern title screen |
 | --- | --- |
-| ![Retro Title Screen](docs/screenshots/retro-title-screen.jpg) | ![Modern Title Screen](docs/screenshots/modern-title-screen.jpg) |
+| ![Retro title screen](docs/screenshots/retro-title-screen.jpg) | ![Modern title screen](docs/screenshots/modern-title-screen.jpg) |
 
-![Modern Camera Views — Raised, 3rd-Person, and Overhead](docs/screenshots/modern-views-contact-sheet.jpg)
+![Modern camera views: raised, third-person and overhead](docs/screenshots/modern-views-contact-sheet.jpg)
 
 </details>
 
-## What's Included
+## Agent Run
 
-- **12-level Classic campaign (4 acts):** Tight `16 × 11` bubble mazes spanning four themed acts, four enemy archetypes (Drift Urchin, Pinch Crab, Ink Squid, and Volt Jelly), four bounce tiers (Clear, Blue, Purple, Gold), standard and super dynamite cascades, jewel fusion, rising drifters (Freeze, Invisibility, and `P-E-A-R-L` 1-Up letters), multi-kill bonus multipliers up to `×5`, and bank shots that score more for every rebound before the hit.
-- **3 Showcase levels:** Opt-in modernized arenas introducing directional underwater currents (which drift swimmers and deflect sliding bubbles) and a three-phase Abyssal Kraken encounter, playable in either renderer.
-- **Dual renderers and procedural audio:** Retro pairs supersampled `40 × 40` sprites and seamless `256 × 256` seabed tiles with chiptune audio and classic starburst VFX. Modern renders sunlit caustics, swaying coral reefs, pearl bubbles, sculpted 3D creatures, kinetic shockwaves, a frameless HUD with Reef Radar, and stereo-panned procedural audio with smooth crossfades.
-- **Lively reactions, deterministic core:** Crushed enemies flatten and tumble away, doomed ones panic, Pip hops and grins after a big hit, dynamite rolls out fireballs, close calls get a cheer, and the music builds up with the multiplier. Modern shows where a pushed bubble will go, and replays the best hit of a cleared level in slow motion. All of it lives in the presentation layer so replays never drift.
-- **Pure simulation and deterministic replays:** The 60 Hz simulation in `src/sim/` has zero DOM or Node imports, hashes every state with 64-bit FNV-1a, and records compact RLE replays you can export, import, and play back at `1×`, `2×`, or `4×` speed.
-- **Agent Run (OpenRouter):** Hand the controls to an LLM through a localhost-only Vite proxy, choose **Tactical** (pause while thinking) or **Arcade Live** pacing, edit the strategy prompt or reasoning effort, and click **Take Over (Human)** at any time without resetting the arena.
+Agent Run sends the state of the game to a model on [OpenRouter](https://openrouter.ai/) and plays the moves it returns. **It spends real API credits.** You can pause the game while the model thinks or let it play in real time, edit the strategy prompt, and take over at any point.
 
-## Agent Run Setup
-
-Agent Run calls [OpenRouter](https://openrouter.ai/) through the local Vite BFF proxy and spends real API credits. Keep `OPENROUTER_API_KEY` out of `.env*` files and browser storage, and inject it only into the dev server environment at launch:
+Pass the API key to the dev server when you start it. Do not store it in a `.env*` file or in the browser. On macOS, use the Keychain:
 
 ```bash
-# macOS Keychain (recommended) — store once:
+# Store the key once
 security add-generic-password -U -a "$USER" -s "bubble-trouble/OPENROUTER_API_KEY" -w
 
-# Launch with the key in the local server process only:
+# Start the server with the key
 OPENROUTER_API_KEY="$(security find-generic-password -a "$USER" -s "bubble-trouble/OPENROUTER_API_KEY" -w)" pnpm run dev
 ```
 
-On Linux or Windows, pass `OPENROUTER_API_KEY` directly in your shell environment when starting `pnpm run dev` (never commit it or save it in a `.env*` file).
+On Linux or Windows, set `OPENROUTER_API_KEY` in the environment of `pnpm run dev`. Then open **Agent Run**, pick a model and click **Start Agent**.
 
-Open **Agent Run** in the HUD, pick a model, and click **Start Agent**.
+### Models and spending limits
 
-### Allowed Models & Spend Caps
+The local proxy accepts only these models:
 
-The local BFF (`POST /api/agent/act`) only accepts these four pinned models and rejects everything else with `400`:
+| Model | Default reasoning effort |
+| --- | --- |
+| `deepseek/deepseek-v4.1-flash-1017` (default) | `none` |
+| `z-ai/glm-5.3-flash` | `low` (it cannot be turned off) |
+| `openai/gpt-6-luna` | `none` |
+| `anthropic/claude-haiku-5.5` | `none` |
 
-| Role | Model ID | Default `reasoning_effort` |
-| --- | --- | --- |
-| Default | `deepseek/deepseek-v4.1-flash-1017` | `none` |
-| Low-cost Flash alternative | `z-ai/glm-5.3-flash` | `low` (fallback when `none` is selected) |
-| OpenAI fast alternative | `openai/gpt-6-luna` | `none` |
-| Anthropic fast alternative | `anthropic/claude-haiku-5.5` | `none` |
+A run stops at $0.25 by default, which you can change in the game. The proxy stops at $1.00 per session, which you can change with `AGENT_SESSION_CAP_USD`. The session total resets when the server restarts, so also set a daily limit on the OpenRouter key. We recommend $5.
 
-- **Spend guardrails:** `$0.25` default cap per run (adjustable in the HUD up to the `$1.00` local BFF session cap, configurable via `AGENT_SESSION_CAP_USD`), backed by a recommended `$5.00/day` OpenRouter per-key cap, serialized upstream requests, `15 s` timeouts, and a 5-strike failure breaker.
-- **Current capability:** Don't expect models to clear full levels reliably yet. The default model cleared `1` of `5` benchmark levels (`classic-05`) in the [latest green `16 × 11` eval run](docs/slo.md) (`0`–`1` of `5` across five recent runs, at `~$0.04` per suite).
+Models do not clear levels reliably yet. The default model cleared one of five levels in the [latest benchmark](docs/slo.md), and none in some earlier runs.
 
-See [docs/agent-policy.md](docs/agent-policy.md) and [docs/secrets.md](docs/secrets.md) for the full runtime policy and key-rotation details.
+The [agent policy](docs/agent-policy.md) describes all limits, and [docs/secrets.md](docs/secrets.md) covers key rotation.
 
 ## Architecture
 
-The codebase separates pure deterministic simulation from input controllers, rendering, audio, the localhost proxy, and evals behind narrow interfaces:
+The simulation is deterministic and does not depend on the DOM or Node. Input, rendering, audio and the agent are separate layers around it.
 
-| Path | Responsibility |
+| Path | Contents |
 | --- | --- |
-| `src/sim/` | Pure 60 Hz 9-pass simulation engine, seeded PRNG, `16 × 11` level layouts, validator, and FNV-1a state hashing (zero DOM or Node imports) |
-| `src/controllers/` | Keyboard input (with camera-yaw remapping), replay playback, Agent Run adapter, snapshot serialization, and Zod plan validation |
-| `src/render/` | Shared `Renderer` interface, Retro 2D renderer and sprite atlas (`retro/`), lazy-loaded Three.js WebGPU/WebGL2 Modern renderer (`modern/`), and shared posable 3D cast (`cast/`) |
-| `src/audio/` | Procedural Web Audio engine with hot-swappable Retro and Modern sound banks |
-| `src/server/` | Localhost-only Vite BFF proxy (`agentProxy.ts`) for `/api/agent/health` and `/api/agent/act` |
-| `src/app/` | Browser host loop, hit-stop timing, Reef Radar, Retro shell, and Modern HUD |
-| `src/eval/` | Headless Node JSON-lines stdio bridge for offline and live evals |
-| `evals/` | [Inspect AI](https://inspect.aisi.org.uk/) `red_team`, `golden`, and `benchmark` suites |
-| `test/` | Vitest unit, property (`fast-check`), and DOM tests, golden replay fixtures, and Playwright Chromium smoke tests |
-| `scripts/` | Golden replay recorder/rehasher, Retro sprite and seabed bakes, and repo tooling |
-| `docs/` | Game design & architecture spec, MADR decision records, threat model, agent policy, SLOs, and runbooks |
+| `src/sim/` | Simulation, level layouts, level validation and state hashing |
+| `src/controllers/` | Keyboard input, replay playback, and the agent's input and plan validation |
+| `src/render/` | Retro and Modern renderers, and the 3D character models they share |
+| `src/audio/` | Procedural audio with Retro and Modern sound banks |
+| `src/server/` | Local proxy to OpenRouter |
+| `src/app/` | Game loop, menus and HUD |
+| `src/eval/` | Command-line bridge between the simulation and the evals |
+| `evals/` | [Inspect AI](https://inspect.aisi.org.uk/) suites for the agent |
+| `test/` | Unit, property, DOM and browser tests, and golden replays |
+| `scripts/` | Replay recording, sprite and seabed generation, and repository tools |
 
-Imports only point towards `src/sim/`, and each layer names what it offers in its `index.ts`. ESLint checks both. [ADR 0014](docs/decisions/0014-deep-modules-inside-layers.md) explains how the modules inside a layer are cut: a small interface in front, and the files behind it in a folder of the same subject.
+Imports only point towards `src/sim/`, and each layer exports its public interface from `index.ts`. ESLint enforces both rules. [ADR 0014](docs/decisions/0014-deep-modules-inside-layers.md) explains the module structure.
 
 ## Development
 
-Toolchains: **Node.js 26 LTS** (`pnpm`), plus [uv](https://docs.astral.sh/uv/) for git hooks and Python evals.
+The git hooks and the Python evals also need [uv](https://docs.astral.sh/uv/). Set up once:
 
 ```bash
-# Install repo git hooks once
 uvx pre-commit install
+pnpm exec playwright install chromium
+```
 
-# Full verification suite (matches CI)
+Run these checks before you open a pull request. CI runs them too.
+
+```bash
 pnpm run format:check
 pnpm run lint
 pnpm run typecheck
-pnpm run test:coverage      # Vitest (>= 90% lines & branches)
-pnpm run build              # Builds library/eval bridge (dist/) and web app (dist/web/)
-pnpm run test:e2e           # Playwright Chromium smoke tests (run `pnpm exec playwright install chromium` once)
+pnpm run test:coverage
+pnpm run build
+pnpm run test:e2e
 uvx pre-commit run --all-files
 ```
 
 <details>
-<summary>Asset bakes, golden replays, benchmarks &amp; eval commands</summary>
+<summary>Generated assets, golden replays, benchmark and evals</summary>
 
 ```bash
-# Re-bake Retro sprite sheets (after changing src/render/cast/) or seabeds
+# Regenerate the Retro sprites (after changing src/render/cast/) or seabeds
 pnpm run sprites:bake       # add `--contact-sheet FILE` for an overview sheet
 pnpm run seabeds:bake
 
-# Re-record or rehash golden replays after level or simulation changes
-pnpm run replays:record     # or target specific levels: `pnpm run replays:record 01 05`
-pnpm run replays:rehash     # when only SIM_RULES_VERSION changes
+# Update the golden replays after changing a level or the simulation
+pnpm run replays:record     # or only some levels: `pnpm run replays:record 01 05`
+pnpm run replays:rehash     # if only SIM_RULES_VERSION changed
 
-# Modern GPU frame-budget benchmark
-# Run `pnpm run dev`, then open http://127.0.0.1:5173/scripts/bench/modernFrame.html
+# Modern frame-time benchmark: run `pnpm run dev`, then open
+# http://127.0.0.1:5173/scripts/bench/modernFrame.html
 
-# Offline eval bridge self-test and mock suite (free, no API key needed)
+# Offline evals (free, no API key)
 pnpm run build
 uv run --locked evals/run.py --self-test
 uv run --locked evals/run.py --mock
 
-# Live OpenRouter eval suite (requires OPENROUTER_API_KEY; capped at $0.50/suite)
+# Live evals (at most $0.50 per suite)
 OPENROUTER_API_KEY="$(security find-generic-password -a "$USER" -s "bubble-trouble/OPENROUTER_API_KEY" -w)" \
   uv run --locked evals/run.py --model openrouter/deepseek/deepseek-v4.1-flash-1017
 ```
@@ -195,27 +189,24 @@ OPENROUTER_API_KEY="$(security find-generic-password -a "$USER" -s "bubble-troub
 
 ## Security
 
-- **Localhost-only proxy:** Dev and preview servers bind to `127.0.0.1`, reject non-loopback requests or cross-origin headers, and cannot be framed by other pages. The built page carries a same-origin Content Security Policy.
-- **No browser secrets and no agent tools:** `OPENROUTER_API_KEY` stays strictly in server `process.env`. OpenRouter requests omit function-calling tools and require strict JSON schema plans validated with Zod on both server and client.
-- **Prompt and output hygiene:** Arena snapshots are numeric/enum-only, strategy prompts strip control characters and XML delimiters, plans are size-bounded, and model thoughts render strictly via `textContent`.
-- **Supply-chain and logging hygiene:** Proxy logs omit prompt/response payloads by default, pnpm enforces a 7-day release cooldown and blocks install scripts, and CI pins all GitHub Actions by commit SHA alongside OSV-Scanner, CodeQL, and Gitleaks.
+- The dev and preview servers listen only on `127.0.0.1`, reject cross-origin requests to the proxy, and cannot be framed by other pages.
+- The OpenRouter key stays in the server process and is never sent to the browser.
+- The model has no tools. Its replies are validated against a schema and shown as plain text.
 
-See [SECURITY.md](SECURITY.md) to report vulnerabilities and [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md) for the full OWASP ASVS / LLM / ASI analysis.
+Report vulnerabilities as described in [SECURITY.md](SECURITY.md). The [threat model](docs/THREAT_MODEL.md) lists the known risks and mitigations.
 
 ## Documentation
 
-| Document | Contents |
+| Topic | Documents |
 | --- | --- |
-| [Game Design & Architecture Spec](docs/spec/README.md) | Canonical rules, visual/audio spec, and milestone docs |
-| [Domain Glossary](GLOSSARY.md) & [ADRs](docs/decisions/) | Shared vocabulary and architecture decision records |
-| [Agent Policy](docs/agent-policy.md) & [Eval Baseline](docs/slo.md) | Model allowlist, USD budgets, and benchmark results |
-| [Threat Model](docs/THREAT_MODEL.md) & [Secrets](docs/secrets.md) | Security analysis, Keychain workflow, and key rotation |
-| [Setup Checklist](docs/SETUP.md) & [Dependencies](docs/dependencies.md) | Repo setup checklist and supply-chain policy |
-| [Contributing](CONTRIBUTING.md), [Code of Conduct](CODE_OF_CONDUCT.md) & [Agent Guide](AGENTS.md) | Workflow, conventions, and verification commands |
-| [Changelog](CHANGELOG.md) & [Runbooks](docs/runbooks/README.md) | Release history and operational playbooks |
+| Game rules and design | [Specification](docs/spec/README.md), [glossary](GLOSSARY.md), [decision records](docs/decisions/) |
+| Agent | [Policy](docs/agent-policy.md), [benchmark results](docs/slo.md) |
+| Security | [Threat model](docs/THREAT_MODEL.md), [secrets](docs/secrets.md), [dependencies](docs/dependencies.md) |
+| Contributing | [Guide](CONTRIBUTING.md), [code of conduct](CODE_OF_CONDUCT.md), [instructions for coding agents](AGENTS.md) |
+| Maintenance | [Changelog](CHANGELOG.md), [setup checklist](docs/SETUP.md), [runbooks](docs/runbooks/README.md) |
 
-## Clean-Room Notice & License
+## License
 
-All code, art, procedural audio, character names (*Tide Poppers*, Pip, Drift Urchin, Pinch Crab, Ink Squid, Volt Jelly, Abyssal Kraken, PEARL), and all level layouts are original clean-room work—no original 1996 assets, binaries, or layouts are used.
+The code is available under the [MIT License](LICENSE). The bundled fonts, Pixelify Sans and Silkscreen, use the SIL Open Font License 1.1.
 
-Licensed under the [MIT License](LICENSE). Bundled fonts (Pixelify Sans and Silkscreen in `public/fonts/`) are licensed under the SIL Open Font License 1.1.
+All code, art, audio, character names and level layouts are original. The project contains no assets, binaries or layouts from the 1996 game.
