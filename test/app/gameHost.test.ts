@@ -617,6 +617,22 @@ describe("createGameHost", () => {
     host.dispose();
   });
 
+  it("says so when a mode has no Levels", () => {
+    const host = createGameHost({
+      container: document.createElement("div"),
+      showcaseLevels: [],
+      renderer: createFakeRenderer().renderer,
+      audioSink: new NullAudioSink(),
+      storage: null,
+      windowTarget: null,
+    });
+    expect(() => {
+      host.setMode("showcase");
+    }).toThrow(RangeError);
+    expect(host.getMode()).toBe("classic");
+    host.dispose();
+  });
+
   it("supports opt-in Showcase mode at boot and via setMode / shell mode selector without breaking controls", async () => {
     const container = document.createElement("div");
     const fakeRenderer = createFakeRenderer();
