@@ -116,7 +116,7 @@ The local proxy accepts only these models:
 
 A run stops at $0.25 by default, which you can change in the game. The proxy stops at $1.00 per session, which you can change with `AGENT_SESSION_CAP_USD`. The session total resets when the server restarts, so also set a daily limit on the OpenRouter key. We recommend $5.
 
-Models do not clear levels reliably yet. The default model cleared one of five levels in the [latest benchmark](docs/slo.md), and none in some earlier runs.
+Models do not clear levels reliably yet. The default model cleared none of five levels in the [latest benchmark](docs/slo.md), and one in some earlier runs.
 
 The [agent policy](docs/agent-policy.md) describes all limits, and [docs/secrets.md](docs/secrets.md) covers key rotation.
 
