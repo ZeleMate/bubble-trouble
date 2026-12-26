@@ -1,9 +1,4 @@
-import {
-  WebAudioSink,
-  deriveAudioSyncState,
-  trackFrozenEnemies,
-  type AudioSink,
-} from "../audio/index.js";
+import { WebAudioSink, type AudioSink } from "../audio/index.js";
 import {
   HttpAgentTransport,
   KeyboardController,
@@ -215,7 +210,6 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
   let hitStopRemainingFrames = 0;
 
   // The presentation
-  let frozenEnemyIds: ReadonlySet<number> = new Set<number>();
   let lastRadarInputs: readonly unknown[] = [];
   /** The day that the menu and the Level Board were filled in for. */
   let boardDate = "";
@@ -261,15 +255,30 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
     return ghost === null ? {} : { ghost };
   };
 
-  /** The current state as a picture without motion. */
-  const stillFrame = (): RenderFrame => ({
+  /** A picture of the Run with all its cues, `alpha` of the way between its last two Ticks. */
+  const runFrame = (
+    alpha: number,
+    moment: Partial<
+      Pick<RenderFrame, "prevState" | "events" | "callouts">
+    > = {},
+    { announcesNextLevel = true } = {},
+  ): RenderFrame => ({
     prevState,
     currState,
-    alpha: 0,
+    alpha,
     events: [],
+    ...moment,
     simSpeedMultiplier: replay.speedMultiplier,
-    ...ghostCue(0),
+    ...ghostCue(alpha),
+    ...(announcesNextLevel ? ending.nextLevelCue(currState) : {}),
   });
+
+  /**
+   * The current state as a picture without motion. It doesn't announce the next Level: in a
+   * cleared Level, Modern would draw the wall of bubbles of the dive into it.
+   */
+  const stillFrame = (): RenderFrame =>
+    runFrame(0, {}, { announcesNextLevel: false });
 
   // --- Keeping the shell and the sound in step with the Run ---
 
@@ -334,12 +343,12 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
   ): void => {
     const { pip } = (shot ?? currState).arena;
     audioSink.sync(
-      deriveAudioSyncState(currState, {
+      currState,
+      {
         // The Run behind the title screen is first heard when it starts.
         paused: paused || titleScreenVisible,
         simSpeedMultiplier: replay.speedMultiplier,
         agentWaiting: agent.holdsTheRun,
-        frozenEnemyIds,
         callouts,
         listener: {
           x: pip.x,
@@ -348,7 +357,8 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
           thirdPerson: settings.isThirdPerson,
         },
         ...ending.diveCue(currState, hasLevelChanged),
-      }),
+        inShot: shot !== undefined,
+      },
       events,
     );
   };
@@ -360,7 +370,6 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
   ): void => {
     syncHud();
     syncAgentHud();
-    frozenEnemyIds = trackFrozenEnemies(frozenEnemyIds, currState, events);
     if (ending.inShot) {
       shell.setShotVisible(true, paused);
     }
@@ -1010,15 +1019,7 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
     hitStopRemainingFrames = hitStop.nextRemainingFrames;
     if (hitStop.freezeSim) {
       clock.dropBacklog();
-      slot.render({
-        prevState: currState,
-        currState,
-        alpha: 1,
-        events: [],
-        simSpeedMultiplier,
-        ...ghostCue(1),
-        ...ending.nextLevelCue(currState),
-      });
+      slot.render(runFrame(1, { prevState: currState }));
       syncPresentation();
       return;
     }
@@ -1027,16 +1028,7 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
     const { levelIndex } = currState;
     const { events, callouts } = stepDueTicks();
     const alpha = hitStopRemainingFrames > 0 ? 1 : clock.alpha;
-    slot.render({
-      prevState,
-      currState,
-      alpha,
-      events,
-      callouts,
-      simSpeedMultiplier,
-      ...ghostCue(alpha),
-      ...ending.nextLevelCue(currState),
-    });
+    slot.render(runFrame(alpha, { events, callouts }));
     syncPresentation(events, callouts, currState.levelIndex > levelIndex);
     if (isOwnTrickShot() && records.isTrickRetryDue(currState)) {
       retryTrickShot();

@@ -1,8 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  DEFAULT_AUDIO_SETTINGS,
-  deriveAudioSyncState,
-} from "../../src/audio/index.js";
+import { DEFAULT_AUDIO_SETTINGS } from "../../src/audio/index.js";
 import {
   INITIAL_AUDIO_PLANNER_STATE,
   planAudioStep,
@@ -22,6 +19,7 @@ import {
   type SimEvent,
 } from "../../src/sim/index.js";
 import { ACT1_CLASSIC_LEVELS } from "../../src/sim/levels/act1.js";
+import { PLAYING_SYNC } from "../support/audio.js";
 
 const state: RunState = {
   ...createInitialRunState(ACT1_CLASSIC_LEVELS, { mode: "classic", seed: 1 }),
@@ -92,7 +90,7 @@ describe("what a Bank Shot looks and sounds like", () => {
     const stepOf = (event: SimEvent): number | undefined =>
       planAudioStep(
         INITIAL_AUDIO_PLANNER_STATE,
-        deriveAudioSyncState(state),
+        PLAYING_SYNC,
         [event],
         1000,
         DEFAULT_AUDIO_SETTINGS,

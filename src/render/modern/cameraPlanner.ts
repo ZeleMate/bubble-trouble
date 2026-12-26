@@ -4,6 +4,7 @@ import {
   type CardinalDir,
   type SimEvent,
 } from "../../sim/index.js";
+import { hasJumped } from "../frameFlow.js";
 import {
   DEFAULT_RENDERER_OPTIONS,
   type ActionShotCue,
@@ -387,8 +388,7 @@ export function advanceCameraState(
   const safeDt = Number.isFinite(dtSec) && dtSec > 0 ? Math.min(0.1, dtSec) : 0;
   const { currState, prevState, events } = frame;
   const alpha = clamp01(frame.alpha);
-  const reset =
-    prev.levelId !== currState.levelId || currState.tick < prev.lastTick;
+  const reset = hasJumped(prev, frame);
 
   const pipX = lerpNum(prevState.arena.pip.x, currState.arena.pip.x, alpha);
   const pipY = lerpNum(prevState.arena.pip.y, currState.arena.pip.y, alpha);

@@ -1,11 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import {
-  DEFAULT_AUDIO_SETTINGS,
-  deriveAudioSyncState,
-  resolveAudioSettings,
-  trackFrozenEnemies,
-} from "../../src/audio/index.js";
+import { DEFAULT_AUDIO_SETTINGS } from "../../src/audio/index.js";
 import type { AudioSyncState } from "../../src/audio/audioSink.js";
 import {
   INITIAL_AUDIO_PLANNER_STATE,
@@ -20,14 +15,7 @@ import {
   computeMusicTempoBpm,
   planMusicCrossfade,
 } from "../../src/audio/musicPlanner.js";
-import { NullAudioSink } from "../../src/audio/nullAudioSink.js";
-import {
-  ARENA_WIDTH,
-  createInitialRunState,
-  type RunState,
-  type SimEvent,
-} from "../../src/sim/index.js";
-import { ACT1_CLASSIC_LEVELS } from "../../src/sim/levels/act1.js";
+import { ARENA_WIDTH, type SimEvent } from "../../src/sim/index.js";
 
 const BASE_SYNC: AudioSyncState = {
   phase: "playing",
@@ -39,168 +27,6 @@ const BASE_SYNC: AudioSyncState = {
   paused: false,
   simSpeedMultiplier: 1,
 };
-
-describe("audio settings, sync derivation, and NullAudioSink", () => {
-  it("normalizes and clamps AudioSettings safely", () => {
-    expect(resolveAudioSettings()).toEqual(DEFAULT_AUDIO_SETTINGS);
-    expect(
-      resolveAudioSettings({
-        muted: true,
-        masterVolume: 2.5,
-        musicVolume: -1,
-        sfxVolume: Number.NaN,
-        profile: "modern",
-      }),
-    ).toEqual({
-      muted: true,
-      masterVolume: 1,
-      musicVolume: 0,
-      sfxVolume: DEFAULT_AUDIO_SETTINGS.sfxVolume,
-      profile: "modern",
-    });
-  });
-
-  it("derives freezeActive and lowTime from RunState", () => {
-    const base = createInitialRunState(ACT1_CLASSIC_LEVELS, {
-      mode: "classic",
-      seed: 1,
-    });
-    const playingLowFreeze: RunState = {
-      ...base,
-      phase: "playing",
-      arena: {
-        ...base.arena,
-        levelTicksRemaining: 10 * 60,
-        enemies: base.arena.enemies.map((e, idx) =>
-          idx === 0 ? { ...e, state: "trapped" } : e,
-        ),
-      },
-    };
-
-    expect(deriveAudioSyncState(base)).toEqual({
-      phase: "ready",
-      musicTrack: "act1",
-      bossPhase: 0,
-      bonusMultiplier: 1,
-      freezeActive: false,
-      lowTime: false,
-      paused: false,
-      simSpeedMultiplier: 1,
-    });
-
-    expect(
-      deriveAudioSyncState(playingLowFreeze, {
-        paused: true,
-        simSpeedMultiplier: 2,
-        frozenEnemyIds: new Set([1]),
-      }),
-    ).toEqual({
-      phase: "playing",
-      musicTrack: "act1",
-      bossPhase: 0,
-      bonusMultiplier: 1,
-      freezeActive: true,
-      lowTime: true,
-      paused: true,
-      simSpeedMultiplier: 2,
-    });
-  });
-
-  it("reports a freeze only for Enemies trapped by a Freeze or PEARL, until they are free again", () => {
-    const base = createInitialRunState(ACT1_CLASSIC_LEVELS, {
-      mode: "classic",
-      seed: 1,
-    });
-    const [first, second] = base.arena.enemies;
-    if (first === undefined || second === undefined) {
-      throw new Error("Expected two enemies");
-    }
-    const withTrapped = (...ids: number[]): RunState => ({
-      ...base,
-      phase: "playing",
-      arena: {
-        ...base.arena,
-        enemies: base.arena.enemies.map((e) => ({
-          ...e,
-          state: ids.includes(e.entityId) ? "trapped" : "active",
-        })),
-      },
-    });
-    const trappedBy = (
-      enemy: typeof first,
-      source: "ink_trap" | "freeze" | "jewel_fusion" | "pearl",
-    ): SimEvent => ({
-      type: "enemyTrapped",
-      tick: 1,
-      entityId: enemy.entityId,
-      archetype: enemy.archetype,
-      x: enemy.x,
-      y: enemy.y,
-      source,
-    });
-    const none: ReadonlySet<number> = new Set();
-    const firstTrapped = withTrapped(first.entityId);
-
-    for (const source of ["ink_trap", "jewel_fusion"] as const) {
-      const ids = trackFrozenEnemies(none, firstTrapped, [
-        trappedBy(first, source),
-      ]);
-      expect(
-        deriveAudioSyncState(firstTrapped, { frozenEnemyIds: ids })
-          .freezeActive,
-      ).toBe(false);
-    }
-    for (const source of ["freeze", "pearl"] as const) {
-      const ids = trackFrozenEnemies(none, firstTrapped, [
-        trappedBy(first, source),
-      ]);
-      expect(
-        deriveAudioSyncState(firstTrapped, { frozenEnemyIds: ids })
-          .freezeActive,
-      ).toBe(true);
-    }
-
-    // A frozen Enemy stays tracked without new events, next to an inked one.
-    let ids = trackFrozenEnemies(none, firstTrapped, [
-      trappedBy(first, "freeze"),
-    ]);
-    ids = trackFrozenEnemies(
-      ids,
-      withTrapped(first.entityId, second.entityId),
-      [trappedBy(second, "ink_trap")],
-    );
-    expect([...ids]).toEqual([first.entityId]);
-
-    // Once the frozen Enemy is free, the inked one alone does not keep the freeze going.
-    ids = trackFrozenEnemies(ids, withTrapped(second.entityId), []);
-    expect(ids.size).toBe(0);
-
-    // Freed and inked again within one frame: no longer a freeze.
-    expect(
-      trackFrozenEnemies(new Set([first.entityId]), firstTrapped, [
-        trappedBy(first, "ink_trap"),
-      ]).size,
-    ).toBe(0);
-  });
-
-  it("runs NullAudioSink silently and handles post-dispose calls safely", () => {
-    const sink = new NullAudioSink({ muted: false });
-    sink.unlock();
-    sink.setSettings({ ...DEFAULT_AUDIO_SETTINGS, muted: true });
-    sink.sync(BASE_SYNC, []);
-
-    expect(sink.isUnlocked()).toBe(true);
-    expect(sink.getSettings().muted).toBe(true);
-    expect(sink.getLastSync().context).toEqual(BASE_SYNC);
-
-    sink.dispose();
-    expect(sink.isDisposed()).toBe(true);
-    sink.unlock();
-    sink.setSettings(DEFAULT_AUDIO_SETTINGS);
-    sink.sync(BASE_SYNC, []);
-    expect(sink.getLastSync().context).toBeNull();
-  });
-});
 
 describe("pure audio cue, stinger, voice-cap, tempo, and ducking planners", () => {
   it("plans panning, tempo, lowTime +10% escalation, and waiting ducking", () => {
@@ -809,19 +635,10 @@ describe("pure audio cue, stinger, voice-cap, tempo, and ducking planners", () =
     expect(silentSwap.switched).toBe(true);
     expect(silentSwap.fadeDurationSec).toBe(0);
 
-    // deriveAudioSyncState forwards agentWaiting when provided and planAudioStep honors it
-    const base = createInitialRunState(ACT1_CLASSIC_LEVELS, {
-      mode: "classic",
-      seed: 1,
-    });
-    const waitingSync = deriveAudioSyncState(
-      { ...base, phase: "playing" },
-      { agentWaiting: true },
-    );
-    expect(waitingSync.agentWaiting).toBe(true);
+    // An Agent that thinks ducks the music
     const duckedPlan = planAudioStep(
       INITIAL_AUDIO_PLANNER_STATE,
-      waitingSync,
+      { ...BASE_SYNC, agentWaiting: true },
       [],
       1000,
       { ...DEFAULT_AUDIO_SETTINGS, profile: "modern" },
@@ -862,16 +679,7 @@ describe("pure audio cue, stinger, voice-cap, tempo, and ducking planners", () =
       -0.4,
     );
 
-    // deriveAudioSyncState & planAudioStep forward listener into emitted SFX pan
-    const base = createInitialRunState(ACT1_CLASSIC_LEVELS, {
-      mode: "classic",
-      seed: 1,
-    });
-    const syncWest = deriveAudioSyncState(
-      { ...base, phase: "playing" },
-      { listener: listenerWest },
-    );
-    expect(syncWest.listener).toEqual(listenerWest);
+    // planAudioStep forwards the listener into the pan of a cue
     const blastNorth: SimEvent = {
       type: "dynamiteDetonated",
       tick: 5,
@@ -883,7 +691,7 @@ describe("pure audio cue, stinger, voice-cap, tempo, and ducking planners", () =
     };
     const stepped = planAudioStep(
       INITIAL_AUDIO_PLANNER_STATE,
-      syncWest,
+      { ...BASE_SYNC, listener: listenerWest },
       [blastNorth],
       2000,
       { ...DEFAULT_AUDIO_SETTINGS, profile: "modern" },

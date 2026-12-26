@@ -1,3 +1,4 @@
+import { redrawOf } from "../frameFlow.js";
 import { observeResize } from "../observeResize.js";
 import {
   DEFAULT_RENDERER_OPTIONS,
@@ -156,15 +157,7 @@ export class RetroRenderer implements Renderer {
       this.options,
       deltaMs / FRAME_MS,
     );
-    this.lastFrame = {
-      prevState: frame.prevState,
-      currState: frame.currState,
-      alpha: frame.alpha,
-      events: [],
-      ...(frame.simSpeedMultiplier !== undefined
-        ? { simSpeedMultiplier: frame.simSpeedMultiplier }
-        : {}),
-    };
+    this.lastFrame = redrawOf(frame);
     this.drawScene(frame, this.vfxState);
   }
 

@@ -200,17 +200,11 @@ Standardized across Ticket `#13`, Ticket `#14`, Ticket `#19`, and `#89`: Retro t
 
 ## 4. Dual Procedural Web Audio (`src/audio/`)
 
-- **`AudioSink` Seam**: `sync(context: AudioSyncState, events: readonly SimEvent[])`, `setSettings(settings: AudioSettings)`, `unlock()`, `dispose()`, backed by `WebAudioSink` and headless `NullAudioSink`.
-- **Reconciled `AudioSyncState`**:
+- **`AudioSink` Seam**: `sync(state: RunState, status: AudioStatus, events: readonly SimEvent[])`, `setSettings(settings: AudioSettings)`, `unlock()`, `dispose()`, backed by `WebAudioSink` and headless `NullAudioSink`.
+- **`AudioStatus`** is what the host knows and the `RunState` does not:
 
 ```typescript
-export interface AudioSyncState {
-  readonly phase: RunState["phase"];
-  readonly musicTrack: "act1" | "act2" | "act3" | "act4" | "kraken";
-  readonly bossPhase: 0 | 1 | 2 | 3;
-  readonly bonusMultiplier: 1 | 2 | 3 | 4 | 5;
-  readonly freezeActive: boolean;
-  readonly lowTime: boolean;
+export interface AudioStatus {
   readonly paused: boolean;
   readonly simSpeedMultiplier: number;
   readonly agentWaiting?: boolean;
@@ -227,9 +221,11 @@ export interface AudioSyncState {
     readonly ownGoal?: boolean;
   }[];
   readonly diveInSec?: number;
+  readonly inShot?: boolean;
 }
 ```
 
+- **Behind the Seam**: the sink works out the rest (`AudioSyncState`): phase, music track, boss phase, **Bonus Multiplier**, low time, and whether a Freeze is on. `RunState` does not say why an **Enemy** is trapped, so the sink follows the **Sim Events** for that, also while nothing can be heard. `inShot` marks the **Sim Events** of a **Shot of the Level**: they are heard again, but tell the sink nothing new about the **Run**.
 - **Internal `SoundBank` Seam**: Swaps `RetroSoundBank` (mono-centered chiptune/FM) ↔ `ModernSoundBank` (lush underwater pads, `StereoPannerNode.pan ∈ [-0.65, +0.65]` mapped to `x ∈ [0..15]`, procedural `ConvolverNode` reverb) with `~300 ms` music crossfade and zero external audio files.
 - **Mix Protections**: Master `DynamicsCompressorNode`, `≤ 12` concurrent SFX voices, `30–50 ms` per-event cooldown, visibility/pause auto-suspend, **Agent Run** `waiting` ducking (`-6 dB` + `1,200 Hz` low-pass sweep over `300 ms`), and SFX suppression at `> 2×` replay fast-forward.
 - **5 In-Key Loopable Motifs + Stingers** (`25 ms` poll / `100 ms` lookahead scheduler):

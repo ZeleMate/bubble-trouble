@@ -3,6 +3,7 @@ import type {
   RestingBubble,
   RunState,
 } from "../../../sim/index.js";
+import { isFastForward } from "../../frameFlow.js";
 import { canInterpolateStates, clampAlpha } from "../../interpolation.js";
 import type { RenderFrame, ResolvedRendererOptions } from "../../renderer.js";
 import { arenaTileToWorld, type Vec3Tuple } from "../cameraPlanner.js";
@@ -35,10 +36,6 @@ function listResting({ arena }: Readonly<RunState>): RestingBubble[] {
     }
   }
   return resting;
-}
-
-export function isFastForward(frame: RenderFrame): boolean {
-  return (frame.simSpeedMultiplier ?? 1) > 1;
 }
 
 export function createSceneContext(

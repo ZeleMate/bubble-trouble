@@ -1,3 +1,4 @@
+import { isFastForward } from "../frameFlow.js";
 import type { RenderFrame } from "../renderer.js";
 import { LOGICAL_CANVAS_WIDTH } from "./layoutPlanner.js";
 
@@ -21,11 +22,7 @@ export function startsLevelSlide(
   frame: RenderFrame,
   reducedMotion: boolean,
 ): boolean {
-  if (
-    lastFrame === null ||
-    reducedMotion ||
-    (frame.simSpeedMultiplier ?? 1) > 1
-  ) {
+  if (lastFrame === null || reducedMotion || isFastForward(frame)) {
     return false;
   }
   const last = lastFrame.currState;
