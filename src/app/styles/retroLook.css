@@ -12,6 +12,7 @@
   --gold: #ffd23a;
   --gold-lit: #ffee8c;
   --coral: #ff7a58;
+  --unlit: #7f97a5;
   --rule: #1f7f86;
   --tracking: 0;
   --shade: #050a18;
@@ -180,7 +181,7 @@
 }
 
 .retro-shell .pearl-letter {
-  color: #58707f;
+  color: var(--unlit);
 }
 
 .retro-shell .pearl-letter--collected {
@@ -227,7 +228,7 @@
 /* --- The two buttons --- */
 
 .retro-shell .icon {
-  width: calc(14 * var(--dot));
+  width: calc(12 * var(--dot));
   fill: currentColor;
   filter: drop-shadow(var(--dot) var(--dot) 0 #02040c);
 }

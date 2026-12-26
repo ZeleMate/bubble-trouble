@@ -45,7 +45,7 @@ function luminance(r: number, g: number, b: number): number {
 /** The colours of the readouts, as the stylesheet of the Retro shell has them. */
 function hudColors(): readonly string[] {
   const css = readFileSync(resolve("src/app/styles/retroLook.css"), "utf8");
-  return ["ivory", "gold", "gold-lit", "coral"].map((name) => {
+  return ["ivory", "gold", "gold-lit", "coral", "unlit"].map((name) => {
     const color = new RegExp(`--${name}: (#[0-9a-f]{6});`).exec(css)?.[1];
     if (color === undefined) {
       throw new Error(`Expected --${name} in retroLook.css`);

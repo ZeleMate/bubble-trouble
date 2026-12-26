@@ -144,7 +144,9 @@ export class ControlKit {
     onClick: () => void,
     note = "",
   ): MenuRow {
-    const root = this.bareButton("", testId, onClick, "menu-row");
+    // It keeps its focus after a click, because the arrow keys belong to the open menu.
+    const root = this.plainButton("", testId, "menu-row");
+    this.listen(root, "click", onClick);
     root.append(this.el("span", "menu-row-name", label));
     return new MenuRow(root, note);
   }
@@ -156,8 +158,7 @@ export class ControlKit {
     onClick: () => void,
     className: string,
   ): HTMLButtonElement {
-    const button = this.tagged("button", testId, className, label);
-    button.type = "button";
+    const button = this.plainButton(label, testId, className);
     this.blurAfterClick(button);
     this.listen(button, "click", onClick);
     return button;
@@ -262,6 +263,16 @@ export class ControlKit {
 
   dispose(): void {
     this.lifetime.abort();
+  }
+
+  private plainButton(
+    label: string,
+    testId: string,
+    className: string,
+  ): HTMLButtonElement {
+    const button = this.tagged("button", testId, className, label);
+    button.type = "button";
+    return button;
   }
 
   private blurAfterClick(control: HTMLElement): void {

@@ -844,7 +844,10 @@ describe("mountGameShell", () => {
       expect(controlsPanel.hidden).toBe(true);
       mustButton(container, '[data-testid="title-btn-controls"]').click();
       expect(controlsPanel.hidden).toBe(false);
-      titleRoot.dispatchEvent(
+      // A click on its text leaves the focus in it, and so the Escape key.
+      controlsPanel.focus();
+      expect(document.activeElement).toBe(controlsPanel);
+      controlsPanel.dispatchEvent(
         new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
       );
       expect(controlsPanel.hidden).toBe(true);

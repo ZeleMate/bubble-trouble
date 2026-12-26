@@ -187,7 +187,10 @@ export class GameMenu {
       event.preventDefault();
       // The host would open the menu again.
       event.stopPropagation();
-      this.callbacks.onToggleMenu?.();
+      // Held since it opened the menu, it would close it at once.
+      if (!event.repeat) {
+        this.callbacks.onToggleMenu?.();
+      }
       return;
     }
     if (event.key === "Enter" && event.repeat) {

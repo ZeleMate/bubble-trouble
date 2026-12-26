@@ -157,6 +157,21 @@ describe.each(["retro", "modern"] as const)("the %s game menu", (kind) => {
     expect(document.activeElement).toBe(document.body);
   });
 
+  it("stays open while the Escape that opened it is held", () => {
+    shell.setMenuOpen(true);
+    expect(press("Escape", { repeat: true }).defaultPrevented).toBe(true);
+    expect(callbacks.onToggleMenu).not.toHaveBeenCalled();
+  });
+
+  it("keeps its arrow keys after a click with the mouse", () => {
+    shell.setMenuOpen(true);
+    find("btn-mute").focus();
+    find("btn-mute").dispatchEvent(new MouseEvent("click", { detail: 1 }));
+    expect(focused()).toBe("btn-mute");
+    press("ArrowDown");
+    expect(focused()).toBe("setting-renderer");
+  });
+
   it("ignores an Enter that was held since before it opened", () => {
     shell.setMenuOpen(true);
     expect(press("Enter", { repeat: true }).defaultPrevented).toBe(true);

@@ -2335,7 +2335,7 @@ describe("createGameHost", () => {
     const host = createGameHost({
       container,
       levels: [makeMicroCrushLevel()],
-      renderer: createFakeRenderer().renderer,
+      createRendererImpl: () => Promise.resolve(createFakeRenderer().renderer),
       audioSink: new NullAudioSink(),
       requestFrame: () => 1,
       cancelFrame: vi.fn(),
@@ -2378,6 +2378,19 @@ describe("createGameHost", () => {
     press("btn-restart");
     expect(state()).toEqual([false, false]);
     expect(host.getState().tick).toBe(0);
+
+    // A new look leaves the menu open, at the row that brought it.
+    document.body.append(container);
+    press("btn-menu");
+    mustButton(container, '[data-testid="setting-renderer"]').focus();
+    await host.setRenderer("modern");
+    expect(container.querySelector('[data-shell="modern"]')).not.toBeNull();
+    expect(state()).toEqual([true, true]);
+    expect(document.activeElement).toBe(
+      container.querySelector('[data-testid="setting-renderer"]'),
+    );
+    press("btn-resume");
+    container.remove();
 
     // On the title screen the menu has no Run to stop.
     host.showTitleScreen();

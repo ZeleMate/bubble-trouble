@@ -23,13 +23,23 @@
 .retro-screen {
   position: relative;
   flex: none;
-  width: min(
+  --fit: min(
     calc(100vw - 32px - var(--drawer-space)),
     calc((100vh - 16px) * var(--retro-canvas-w) / var(--retro-canvas-h))
   );
+  width: var(--fit);
   aspect-ratio: var(--retro-canvas-w) / var(--retro-canvas-h);
   container-type: inline-size;
   overflow: hidden;
+}
+
+/* As large as the canvas is then, so that the HUD stays on its strip. */
+.retro-shell[data-zoom="integer"] .retro-screen {
+  --one: calc(var(--retro-canvas-w) * 1px);
+  width: max(
+    min(var(--fit), var(--one)),
+    min(round(down, var(--fit), var(--one)), 3 * var(--one))
+  );
 }
 
 .retro-shell .arena-stage {

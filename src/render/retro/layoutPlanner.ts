@@ -92,7 +92,8 @@ export function dirOffsetPixels(
 }
 
 /**
- * Compute CSS display width and height for integer (1x/2x/3x) or aspect-fit scaling
+ * Compute CSS display width and height for integer (1x/2x/3x) or aspect-fit scaling. Where
+ * not even 1x fits, integer scaling fits too. macShell.css sizes the HUD by the same rule.
  * inside a container of dimensions (containerWidth, containerHeight).
  */
 export function computeCanvasDisplaySize(
@@ -120,7 +121,7 @@ export function computeCanvasDisplaySize(
     validHeight / LOGICAL_CANVAS_HEIGHT,
   );
 
-  if (scaling === "fit") {
+  if (scaling === "fit" || rawScale < 1) {
     return {
       width: Math.max(1, Math.floor(LOGICAL_CANVAS_WIDTH * rawScale)),
       height: Math.max(1, Math.floor(LOGICAL_CANVAS_HEIGHT * rawScale)),
@@ -128,10 +129,7 @@ export function computeCanvasDisplaySize(
     };
   }
 
-  const intScale = Math.max(
-    1,
-    Math.min(MAX_INTEGER_SCALE, Math.floor(rawScale)),
-  );
+  const intScale = Math.min(MAX_INTEGER_SCALE, Math.floor(rawScale));
   return {
     width: LOGICAL_CANVAS_WIDTH * intScale,
     height: LOGICAL_CANVAS_HEIGHT * intScale,

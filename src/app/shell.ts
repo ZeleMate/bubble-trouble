@@ -154,6 +154,7 @@ export function mountGameShell(
     updateSettings: (next) => {
       settings.update(next);
       menu.setLook(next.renderer ?? "retro");
+      root.setAttribute("data-zoom", next.scaling);
       if (next.reducedMotion === "auto") {
         root.removeAttribute("data-reduced-motion");
       } else {

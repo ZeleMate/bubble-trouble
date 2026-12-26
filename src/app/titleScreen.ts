@@ -61,6 +61,8 @@ function buildControlsPanel(
   );
   panel.setAttribute("data-testid", "title-controls-panel");
   panel.setAttribute("aria-label", "Game Controls");
+  // A click on its text leaves the focus in it, so Escape goes on closing it.
+  panel.tabIndex = -1;
   panel.hidden = true;
   const list = createEl(doc, "dl", "title-controls-list");
   for (const [action, keys] of CONTROLS_ROWS) {

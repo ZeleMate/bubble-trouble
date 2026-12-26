@@ -223,8 +223,9 @@
     min-width: 0;
   }
 
+  /* Still there for a screen reader. */
   .icon-button .icon-button-name {
-    display: none;
+    clip-path: inset(50%);
   }
 
   .hud-buttons .icon-button .icon,
@@ -592,6 +593,7 @@
 .title-controls-panel {
   position: absolute;
   z-index: 5;
+  outline: none;
   width: min(92%, 420px);
   padding: 20px 26px 22px;
   display: flex;

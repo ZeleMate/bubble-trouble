@@ -100,6 +100,13 @@ describe("retro layout planner and pixel snapping", () => {
       scale: 3,
     });
 
+    // Not even 1x fits, and a cut picture would lose the HUD.
+    expect(computeCanvasDisplaySize(320, 400, "integer")).toEqual({
+      width: 320,
+      height: 240,
+      scale: 0.5,
+    });
+
     const fit = computeCanvasDisplaySize(960, 800, "fit");
     expect(fit.width).toBe(960);
     expect(fit.height).toBe(720);

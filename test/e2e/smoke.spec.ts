@@ -153,7 +153,9 @@ interface ExportedRun {
 
 /** Choose something in the menu, which pauses the Run. */
 async function chooseInMenu(page: Page, testId: string): Promise<void> {
-  await page.getByTestId("btn-menu").click();
+  if (await page.getByTestId("game-menu").isHidden()) {
+    await page.getByTestId("btn-menu").click();
+  }
   await page.getByTestId(testId).click();
 }
 
@@ -476,8 +478,12 @@ test("1996 Title Screen renders foamy 3D logo across Retro & Modern and launches
   await expect(titleScreen).toHaveAttribute("data-title-variant", "modern");
   expect(await countCanvasColors("title-emblem")).toBeGreaterThan(16);
 
+  // The menu stays open over the new look, and gives the keyboard back when it closes.
+  await expect(page.getByTestId("setting-renderer")).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("title-btn-classic")).toBeFocused();
+
   // Keyboard navigation to SHOWCASE + Enter starts Showcase Run immediately
-  await page.getByTestId("title-btn-classic").focus();
   await page.keyboard.press("ArrowDown");
   await expect(page.getByTestId("title-btn-showcase")).toBeFocused();
   await page.keyboard.press("Enter");
@@ -542,6 +548,29 @@ test("opens the menu with Escape, walks it with the keyboard, and plays on", asy
   await expect(menu).toBeHidden();
   await expect(page.getByRole("button", { name: "Pause" })).toBeVisible();
   await moveAndPushUntilScore(page, "ArrowLeft");
+});
+
+test("keeps the Retro HUD on its strip at a whole zoom", async ({ page }) => {
+  await bootClassic01(page);
+  await chooseInMenu(page, "btn-settings");
+  await page.getByTestId("setting-scaling").selectOption("integer");
+  const canvas = page.getByTestId("arena-stage").locator("canvas");
+  await expect(canvas).toHaveJSProperty("clientWidth", 640);
+  const picture = await canvas.boundingBox();
+  const hud = await page.getByTestId("hud-bar").boundingBox();
+  expect(hud?.x).toBeCloseTo(picture?.x ?? -1, 0);
+  expect(hud?.width).toBeCloseTo(640, 0);
+  expect((hud?.y ?? 0) + (hud?.height ?? 0)).toBeCloseTo(
+    (picture?.y ?? -1) + 480,
+    0,
+  );
+
+  // On a telephone the buttons are icons, but a screen reader still has their names.
+  await page.setViewportSize({ width: 420, height: 800 });
+  await expect(
+    page.getByRole("button", { name: "Menu", exact: true }),
+  ).toBeVisible();
+  await expect(canvas).toHaveJSProperty("clientWidth", 388);
 });
 
 test("goes back to the title screen from a paused Run", async ({ page }) => {

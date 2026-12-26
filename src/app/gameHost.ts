@@ -860,7 +860,7 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
     lastRadarInputs = [];
     shell.setTitleScreenVisible(titleScreenVisible);
     syncLevelBoard();
-    carryOver.reopenDrawers(shell);
+    carryOver.reopen(shell);
     shell.updateSettings(settings.ui);
     syncPresentation();
     carryOver.restoreFocus();
