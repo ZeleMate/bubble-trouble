@@ -1,7 +1,7 @@
 import type { RenderFrame } from "./renderer.js";
 
 /** What has to be remembered of the last Frame to tell whether the next one follows on it. */
-interface LastFrame {
+interface FrameMark {
   readonly levelId: string;
   readonly lastTick: number;
 }
@@ -11,7 +11,7 @@ interface LastFrame {
  * Tick. Whatever moved or glowed before has to start over.
  */
 export function hasJumped(
-  last: LastFrame,
+  last: FrameMark,
   { currState }: Pick<RenderFrame, "currState">,
 ): boolean {
   return currState.levelId !== last.levelId || currState.tick < last.lastTick;

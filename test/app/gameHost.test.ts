@@ -39,7 +39,7 @@ import {
   type SimEvent,
 } from "../../src/sim/index.js";
 import { ACT1_CLASSIC_LEVELS, CLASSIC_01 } from "../../src/sim/levels/act1.js";
-import { arenaGrid } from "../support/arena.js";
+import { arenaGrid, wallRowWithGap } from "../support/arena.js";
 import { SOLUTIONS, TrickPlayer } from "../support/trickPlayer.js";
 import { pathTo, type Shot } from "../support/trickSolver.js";
 
@@ -2108,6 +2108,79 @@ describe("createGameHost", () => {
     expect(host.getAgentTelemetry().status).toBe("thinking");
     expect(syncSpy).toHaveBeenCalledTimes(2);
     host.dispose();
+  });
+
+  it("switches to the freeze music for a Freeze but not for an ink-trapped Enemy", async () => {
+    const startHost = async (
+      overrides: Partial<Parameters<typeof createGameHost>[0]>,
+    ) => {
+      const audioSink = new NullAudioSink();
+      const host = createGameHost({
+        container: document.createElement("div"),
+        renderer: createFakeRenderer().renderer,
+        audioSink,
+        requestFrame: () => 1,
+        cancelFrame: vi.fn(),
+        windowTarget: null,
+        ...overrides,
+      });
+      await host.start();
+      /** Play until the first Enemy is trapped and return what the AudioSink got in that frame. */
+      const playToFirstTrap = (maxTick: number) => {
+        for (let ts = 0; host.getState().tick < maxTick; ts += FIXED_TICK_MS) {
+          host.stepFrame(ts);
+          const { context, events } = audioSink.getLastSync();
+          const trap = events.find((e) => e.type === "enemyTrapped");
+          if (trap !== undefined) {
+            return { source: trap.source, freezeActive: context?.freezeActive };
+          }
+          expect(context?.freezeActive).toBe(false);
+        }
+        throw new Error(`No Enemy trapped by tick ${String(maxTick)}`);
+      };
+      return { host, playToFirstTrap };
+    };
+
+    // Drifters spawn every Tick, only in Pip's cell; with this seed, the first one is a Freeze.
+    const freeze = await startHost({
+      seed: 77,
+      levels: [
+        {
+          ...makeMicroCrushLevel(),
+          grid: arenaGrid([], [wallRowWithGap(7).replace(".", "P")]),
+          enemies: [{ archetype: "urchin", x: 1, y: 1 }],
+          rulesOverrides: {
+            readyTicks: 0,
+            drifterSpawnTicks: 1,
+            urchinSpeed: 0.0001,
+          },
+        },
+      ],
+    });
+    expect(freeze.playToFirstTrap(30)).toEqual({
+      source: "freeze",
+      freezeActive: true,
+    });
+    freeze.host.dispose();
+
+    const ink = await startHost({});
+    const loaded = ink.host.loadReplayJson(
+      readFileSync(
+        resolve(
+          "test/fixtures/replays/06-classic-08-ink-squid-trap.replay.json",
+        ),
+        "utf8",
+      ),
+    );
+    if (!loaded.ok) {
+      throw new Error(loaded.error);
+    }
+    ink.host.setReplaySpeed(4);
+    expect(ink.playToFirstTrap(loaded.replay.totalTicks)).toEqual({
+      source: "ink_trap",
+      freezeActive: false,
+    });
+    ink.host.dispose();
   });
 
   it("gives the AudioSink the Run and each of its Sim Events once", async () => {

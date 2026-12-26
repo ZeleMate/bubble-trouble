@@ -162,8 +162,8 @@ export function advanceModernVfxState(
   const { currState, events } = frame;
   const dt =
     Number.isFinite(dtSec) && dtSec > 0 ? Math.min(MAX_FRAME_SEC, dtSec) : 0;
-  const isNewRun = hasJumped(last, frame);
-  const prev = isNewRun ? INITIAL_MODERN_VFX_STATE : last;
+  const jumped = hasJumped(last, frame);
+  const prev = jumped ? INITIAL_MODERN_VFX_STATE : last;
   const fastForward = isFastForward(frame);
   if (reducedMotion || fastForward) {
     return advanceStill(prev, frame, dt, fastForward);
@@ -173,7 +173,7 @@ export function advanceModernVfxState(
   stageKraken(prev, stage, dt);
   for (const event of events) stageEvent(event, stage);
 
-  const { lamps, woken } = isNewRun
+  const { lamps, woken } = jumped
     ? { lamps: restingLamps(currState.bonusMultiplier), woken: [] }
     : advanceShrineLamps(prev.lamps, currState.bonusMultiplier, dt);
   for (const index of woken) {

@@ -32,10 +32,17 @@ const KRAKEN_LAIR = createInitialRunState(SHOWCASE_LEVELS, {
   startLevelIndex: SHOWCASE_LEVELS.findIndex(({ boss }) => boss !== undefined),
 });
 
-/** The Enemies of `runIn()`. */
-export const [FIRST_ENEMY, SECOND_ENEMY] = CLASSIC.arena.enemies.map(
-  (enemy) => enemy.entityId,
-) as [number, number];
+function enemyIdAt(index: number): number {
+  const enemy = CLASSIC.arena.enemies[index];
+  if (enemy === undefined) {
+    throw new Error(`The first Level has no Enemy ${String(index)}.`);
+  }
+  return enemy.entityId;
+}
+
+/** Two Enemies of `runIn()`. */
+export const FIRST_ENEMY = enemyIdAt(0);
+export const SECOND_ENEMY = enemyIdAt(1);
 
 /** A Run in a phase, as far as an AudioSink can tell one from another. */
 export function runIn(
