@@ -3461,6 +3461,26 @@ describe("createGameHost", () => {
         press("banner-menu");
         expectMenu();
 
+        // The Enter that opened the menu may still be held. It chooses nothing there.
+        const enter = (repeat: boolean): boolean =>
+          mustButton(
+            container,
+            '[data-testid="title-btn-classic"]',
+          ).dispatchEvent(
+            new KeyboardEvent("keydown", {
+              key: "Enter",
+              repeat,
+              bubbles: true,
+              cancelable: true,
+            }),
+          );
+        expect(enter(true)).toBe(false);
+        expect(enter(false)).toBe(true);
+
+        // Retro's toolbar is beside the menu, but there is no Run to pause.
+        press("btn-pause");
+        expect(host.isPaused()).toBe(false);
+
         // What the menu opens does not bring the old Run back.
         press("title-btn-classic");
         expect(host.isTitleScreenVisible()).toBe(false);

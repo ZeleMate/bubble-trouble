@@ -497,7 +497,7 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
   };
 
   const togglePause = (): void => {
-    if (disposed || isRunOver(currState)) {
+    if (disposed || titleScreenVisible || isRunOver(currState)) {
       return;
     }
     paused = !paused;

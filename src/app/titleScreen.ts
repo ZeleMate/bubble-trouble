@@ -189,6 +189,11 @@ export function mountTitleScreen(
       if (!visible) {
         return;
       }
+      if (event.repeat && event.key === "Enter") {
+        // Held since before the menu had the focus, it would click an item.
+        event.preventDefault();
+        return;
+      }
       if (controlsOpen) {
         if (event.key === "Escape") {
           event.preventDefault();

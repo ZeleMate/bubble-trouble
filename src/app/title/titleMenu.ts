@@ -100,7 +100,8 @@ export class TitleMenu {
         this.mark(index);
       };
       button.addEventListener("focus", mark, { signal });
-      button.addEventListener("pointerenter", mark, { signal });
+      // Not pointerenter: it also comes when the menu opens under a pointer at rest.
+      button.addEventListener("pointermove", mark, { signal });
       button.addEventListener(
         "click",
         () => {
