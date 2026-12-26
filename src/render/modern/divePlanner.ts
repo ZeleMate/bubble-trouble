@@ -1,5 +1,6 @@
 import { Color } from "three";
 import { SIM_TICK_RATE_HZ, type LevelTheme } from "../../sim/index.js";
+import { isFastForward } from "../frameFlow.js";
 import { DIVE_CLOSE_SEC, type RenderFrame } from "../renderer.js";
 import { clamp01, smoothstep } from "../scalar.js";
 import { getModernThemePalette } from "./palette3d.js";
@@ -67,14 +68,15 @@ export function clearedLevel(
 /** Whether this picture is the first one of the Level that follows on the cleared one. */
 export function isDiveInto(
   cleared: number | null,
-  { currState, openingShot, simSpeedMultiplier = 1 }: RenderFrame,
+  frame: RenderFrame,
 ): boolean {
+  const { currState, openingShot } = frame;
   return (
     cleared !== null &&
     currState.levelIndex === cleared + 1 &&
     currState.phase === "ready" &&
     openingShot !== true &&
-    simSpeedMultiplier <= 1
+    !isFastForward(frame)
   );
 }
 
@@ -101,7 +103,7 @@ export function advanceDive(
     theme: arena.theme,
     fromTheme: arena.theme,
   };
-  if (reducedMotion || isMenu || (frame.simSpeedMultiplier ?? 1) > 1) {
+  if (reducedMotion || isMenu || isFastForward(frame)) {
     return { ...NO_DIVE, ...here };
   }
   const dt = Math.min(MAX_STEP_SEC, Math.max(0, dtSec));

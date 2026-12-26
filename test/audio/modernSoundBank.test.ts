@@ -1,7 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
 import { DEFAULT_AUDIO_SETTINGS, WebAudioSink } from "../../src/audio/index.js";
-import type { AudioSyncState } from "../../src/audio/audioSink.js";
 import { panFromArenaX, type PlannedSfxCue } from "../../src/audio/cues.js";
 import {
   planModernCueRecipe,
@@ -16,6 +15,7 @@ import {
 import { MUSIC_CROSSFADE_DURATION_SEC } from "../../src/audio/musicPlanner.js";
 import { buildUnderwaterReverbImpulse } from "../../src/audio/underwaterReverb.js";
 import { ARENA_WIDTH } from "../../src/index.js";
+import { LIVE, runIn } from "../support/audio.js";
 
 function createFullFakeAudioContext(
   initialState: AudioContextState = "running",
@@ -722,18 +722,7 @@ describe("ModernSoundBank and WebAudioSink Retro <-> Modern runtime switching", 
     await sink.unlock();
     expect(sink.getActiveProfile()).toBe("retro");
 
-    const baseCtx: AudioSyncState = {
-      phase: "playing",
-      musicTrack: "act1",
-      bossPhase: 0,
-      bonusMultiplier: 1,
-      freezeActive: false,
-      lowTime: false,
-      paused: false,
-      simSpeedMultiplier: 1,
-    };
-
-    sink.sync(baseCtx, []);
+    sink.sync(runIn("playing"), LIVE, []);
     sink.tickMusicScheduler();
 
     // Hot-swap Retro -> Modern mid-Run triggers ModernSoundBank creation and 300ms lane crossfade
@@ -758,14 +747,15 @@ describe("ModernSoundBank and WebAudioSink Retro <-> Modern runtime switching", 
     // Agent waiting triggers -6dB + 1200Hz ducking sweep over 300ms, then recovers cleanly
     nowMs = 2000;
     fake.advanceTime(0.5);
-    sink.sync({ ...baseCtx, agentWaiting: true }, []);
+    sink.sync(runIn("playing"), { ...LIVE, agentWaiting: true }, []);
     const duckFilter = fake.getStats().filterTracks[1];
     expect(duckFilter?.linearRamps.some((r) => r.value === 1200)).toBe(true);
 
     nowMs = 2500;
     fake.advanceTime(0.5);
     sink.sync(
-      { ...baseCtx, agentWaiting: false, musicTrack: "kraken", bossPhase: 2 },
+      runIn("playing", { musicTrack: "kraken", bossPhase: 2 }),
+      { ...LIVE, agentWaiting: false },
       [],
     );
     expect(duckFilter?.linearRamps.some((r) => r.value === 20_000)).toBe(true);
@@ -773,7 +763,7 @@ describe("ModernSoundBank and WebAudioSink Retro <-> Modern runtime switching", 
 
     // Spatial SFX panning fires in Modern mode
     nowMs = 2600;
-    sink.sync({ ...baseCtx, musicTrack: "kraken", bossPhase: 2 }, [
+    sink.sync(runIn("playing", { musicTrack: "kraken", bossPhase: 2 }), LIVE, [
       {
         type: "bubbleBounced",
         tick: 5,
@@ -818,7 +808,7 @@ describe("ModernSoundBank and WebAudioSink Retro <-> Modern runtime switching", 
       nowMs: () => nowMs,
       visibilityTarget: null,
     });
-    directModernSink.sync({ ...baseCtx, musicTrack: "act3" }, []);
+    directModernSink.sync(runIn("playing", { musicTrack: "act3" }), LIVE, []);
     await directModernSink.unlock();
     expect(directModernSink.getActiveProfile()).toBe("modern");
     directModernSink.dispose();
@@ -835,17 +825,7 @@ describe("ModernSoundBank and WebAudioSink Retro <-> Modern runtime switching", 
       visibilityTarget: null,
     });
     await sink.unlock();
-    const playing: AudioSyncState = {
-      phase: "playing",
-      musicTrack: "act1",
-      bossPhase: 0,
-      bonusMultiplier: 1,
-      freezeActive: false,
-      lowTime: false,
-      paused: false,
-      simSpeedMultiplier: 1,
-    };
-    sink.sync(playing, []);
+    sink.sync(runIn("playing"), LIVE, []);
 
     // Anchors set at the current time on every gain that then ramps to a new target.
     const rampsFromNow = () => {
@@ -886,11 +866,11 @@ describe("ModernSoundBank and WebAudioSink Retro <-> Modern runtime switching", 
 
     // An Agent answer that arrives halfway through the ducking sweep.
     fake.advanceTime(1);
-    sink.sync({ ...playing, agentWaiting: true }, []);
+    sink.sync(runIn("playing"), { ...LIVE, agentWaiting: true }, []);
     const ducked = rampsFromNow()[0]?.to ?? 1;
     expect(ducked).toBeCloseTo(0.501, 2);
     fake.advanceTime(0.15);
-    sink.sync({ ...playing, agentWaiting: false }, []);
+    sink.sync(runIn("playing"), { ...LIVE, agentWaiting: false }, []);
     expect(rampsFromNow()).toHaveLength(1);
     expect(rampsFromNow()[0]?.from).toBeCloseTo((1 + ducked) / 2);
     sink.dispose();

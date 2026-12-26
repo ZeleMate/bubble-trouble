@@ -24,14 +24,8 @@ export interface AudioCallout {
   readonly ownGoal?: boolean;
 }
 
-/** Per-frame simulation and host state consumed by AudioSink.sync(). */
-export interface AudioSyncState {
-  readonly phase: RunState["phase"];
-  readonly musicTrack: MusicTrackId;
-  readonly bossPhase: 0 | 1 | 2 | 3;
-  readonly bonusMultiplier: BonusMultiplier;
-  readonly freezeActive: boolean;
-  readonly lowTime: boolean;
+/** What the host knows about a Frame and the RunState does not. */
+export interface AudioStatus {
   readonly paused: boolean;
   readonly simSpeedMultiplier: number;
   readonly agentWaiting?: boolean;
@@ -39,6 +33,21 @@ export interface AudioSyncState {
   readonly callouts?: readonly AudioCallout[];
   /** While the camera dives to the next Level: seconds until bubbles fill the picture. */
   readonly diveInSec?: number;
+  /**
+   * The Sim Events are those of a Shot of the Level. They are heard again, but the Run has
+   * already had them, so they say nothing new about its state.
+   */
+  readonly inShot?: boolean;
+}
+
+/** Everything that decides what one Frame sounds like, apart from its Sim Events. */
+export interface AudioSyncState extends Omit<AudioStatus, "inShot"> {
+  readonly phase: RunState["phase"];
+  readonly musicTrack: MusicTrackId;
+  readonly bossPhase: 0 | 1 | 2 | 3;
+  readonly bonusMultiplier: BonusMultiplier;
+  readonly freezeActive: boolean;
+  readonly lowTime: boolean;
 }
 
 /** User-configurable audio output settings shared across AudioSink adapters. */
@@ -92,81 +101,16 @@ export function resolveAudioSettings(
 
 /** Symmetric seam separating host game loop from Web Audio vs. headless NullAudioSink. */
 export interface AudioSink {
-  sync(context: AudioSyncState, events: readonly SimEvent[]): void;
+  /**
+   * Sound one Frame. The state is always that of the Run, also during a Shot of the Level.
+   * Every Sim Event of the Run has to come here once, even while nothing can be heard.
+   */
+  sync(
+    state: Readonly<RunState>,
+    status: AudioStatus,
+    events: readonly SimEvent[],
+  ): void;
   setSettings(settings: AudioSettings): void;
   unlock(): Promise<void> | void;
   dispose(): void;
-}
-
-export interface DeriveAudioSyncOptions {
-  readonly paused?: boolean;
-  readonly simSpeedMultiplier?: number;
-  readonly agentWaiting?: boolean;
-  /** Enemies held by a Freeze, as tracked by trackFrozenEnemies(). */
-  readonly frozenEnemyIds?: ReadonlySet<number>;
-  readonly listener?: AudioListenerPose;
-  readonly callouts?: readonly AudioCallout[];
-  readonly diveInSec?: number;
-}
-
-const LOW_TIME_THRESHOLD_SECONDS = 15;
-
-/**
- * Track which Enemies are trapped by an Arena-wide freeze (Freeze Drifter or PEARL).
- * RunState does not record why an Enemy is trapped, and an Ink Trap or a Jewel Fusion
- * also traps Enemies without being a Freeze, so the source comes from the events.
- */
-export function trackFrozenEnemies(
-  prev: ReadonlySet<number>,
-  state: Readonly<RunState>,
-  events: readonly SimEvent[],
-): ReadonlySet<number> {
-  const frozen = new Set(prev);
-  for (const event of events) {
-    if (event.type !== "enemyTrapped") {
-      continue;
-    }
-    if (event.source === "freeze" || event.source === "pearl") {
-      frozen.add(event.entityId);
-    } else {
-      frozen.delete(event.entityId);
-    }
-  }
-  const trappedIds = new Set(
-    state.arena.enemies
-      .filter((enemy) => enemy.state === "trapped")
-      .map((enemy) => enemy.entityId),
-  );
-  return new Set([...frozen].filter((id) => trappedIds.has(id)));
-}
-
-/** Derive an AudioSyncState snapshot from the current RunState and host status. */
-export function deriveAudioSyncState(
-  state: Readonly<RunState>,
-  options?: DeriveAudioSyncOptions,
-): AudioSyncState {
-  const lowTimeTicks = LOW_TIME_THRESHOLD_SECONDS * state.rules.tickRateHz;
-  const lowTime =
-    state.phase === "playing" &&
-    state.arena.levelTicksRemaining > 0 &&
-    state.arena.levelTicksRemaining < lowTimeTicks;
-
-  return {
-    phase: state.phase,
-    musicTrack: state.arena.musicTrack,
-    bossPhase: state.arena.boss?.phase ?? 0,
-    bonusMultiplier: state.bonusMultiplier,
-    freezeActive: (options?.frozenEnemyIds?.size ?? 0) > 0,
-    lowTime,
-    paused: options?.paused ?? false,
-    simSpeedMultiplier: options?.simSpeedMultiplier ?? 1,
-    ...(options?.agentWaiting !== undefined
-      ? { agentWaiting: options.agentWaiting }
-      : {}),
-    ...(options?.listener !== undefined ? { listener: options.listener } : {}),
-    ...(options?.callouts !== undefined ? { callouts: options.callouts } : {}),
-    ...(options?.diveInSec !== undefined
-      ? { diveInSec: options.diveInSec }
-      : {}),
-  };
 }

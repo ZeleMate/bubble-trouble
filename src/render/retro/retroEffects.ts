@@ -6,6 +6,7 @@ import type {
   RunState,
   SimEvent,
 } from "../../sim/index.js";
+import { hasJumped, isFastForward } from "../frameFlow.js";
 import {
   KNOCKOUT_DURATION_SEC,
   PARTY_BEAT_SEC,
@@ -571,10 +572,9 @@ export function advanceVfxState(
 ): RetroVfxState {
   const { currState, events } = frame;
   const reducedMotion = options?.reducedMotion ?? false;
-  const fastForward = (frame.simSpeedMultiplier ?? 1) > 1;
+  const fastForward = isFastForward(frame);
   const playful = !reducedMotion && !fastForward;
-  const reset =
-    prevVfx.levelId !== currState.levelId || currState.tick < prevVfx.lastTick;
+  const reset = hasJumped(prevVfx, frame);
   const prev = reset ? INITIAL_RETRO_VFX_STATE : prevVfx;
 
   const stage = new EffectStage(

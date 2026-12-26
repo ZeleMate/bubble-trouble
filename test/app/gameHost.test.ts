@@ -8,12 +8,7 @@ import { FIXED_TICK_MS } from "../../src/app/host/tickClock.js";
 import type { StorageLike } from "../../src/app/storage.js";
 import { MEDALS_STORAGE_KEY } from "../../src/app/medals.js";
 import { TrickShots } from "../../src/app/trickShots.js";
-import { DEFAULT_AUDIO_SETTINGS } from "../../src/audio/index.js";
 import type { AudioSyncState } from "../../src/audio/audioSink.js";
-import {
-  INITIAL_AUDIO_PLANNER_STATE,
-  planAudioStep,
-} from "../../src/audio/cuePlanner.js";
 import { NullAudioSink } from "../../src/audio/nullAudioSink.js";
 import {
   KeyboardController,
@@ -36,6 +31,7 @@ import {
   CLASSIC_CAMPAIGN_LEVELS,
   SHOWCASE_LEVELS,
   createInitialRunState,
+  stepSimulation,
   type CardinalDir,
   type ClassicLevelDefinition,
   type PollIntentResult,
@@ -762,19 +758,16 @@ describe("createGameHost", () => {
     host.dispose();
   });
 
-  it("exports live replays, plays back at 1x/2x/4x with 0-frame hit-stop and >2x SFX suppression, and verifies golden fixtures", async () => {
+  it("exports live replays, plays back at 1x/2x/4x with 0-frame hit-stop, and verifies golden fixtures", async () => {
     const container = document.createElement("div");
     const fakeRenderer = createFakeRenderer();
-    const syncHistory: {
-      readonly context: AudioSyncState;
-      readonly events: readonly SimEvent[];
-    }[] = [];
     const audioSink = new NullAudioSink();
-    const origSync = audioSink.sync.bind(audioSink);
-    audioSink.sync = (context, events) => {
-      syncHistory.push({ context, events });
-      origSync(context, events);
-    };
+    const syncSpy = vi.spyOn(audioSink, "sync");
+    /** How fast the AudioSink was told the crush went by. */
+    const speedOfCrush = (): number | undefined =>
+      syncSpy.mock.calls.find(([, , events]) =>
+        events.some((e) => e.type === "enemyCrushed"),
+      )?.[1].simSpeedMultiplier;
 
     const fakeWin = createFakeWindowTarget();
     const downloads: { readonly filename: string; readonly json: string }[] =
@@ -897,8 +890,8 @@ describe("createGameHost", () => {
     host.stepFrame(ts);
     expect(host.getState().tick).toBeGreaterThan(crushTickAt1x);
 
-    // Play the same replay at 2x from tick 0: 0-frame hit-stop & SFX still audible (simSpeedMultiplier === 2)
-    syncHistory.length = 0;
+    // Play the same replay at 2x from tick 0: 0-frame hit-stop
+    syncSpy.mockClear();
     host.loadReplayJson(exported.json);
     let crushTickAt2x = -1;
     for (let i = 0; i < 20; i += 1) {
@@ -916,25 +909,12 @@ describe("createGameHost", () => {
     // At 2x, 0-frame hit-stop means sim advances by 2 ticks immediately
     expect(host.getState().tick).toBe(crushTickAt2x + 2);
 
-    const crushSync2x = syncHistory.find((entry) =>
-      entry.events.some((e) => e.type === "enemyCrushed"),
-    );
-    expect(crushSync2x?.context.simSpeedMultiplier).toBe(2);
-    if (crushSync2x !== undefined) {
-      const plan2x = planAudioStep(
-        INITIAL_AUDIO_PLANNER_STATE,
-        crushSync2x.context,
-        crushSync2x.events,
-        1000,
-        DEFAULT_AUDIO_SETTINGS,
-      );
-      expect(plan2x.cues.length).toBeGreaterThan(0);
-    }
+    expect(speedOfCrush()).toBe(2);
 
-    // Play at 4x speed: 4 ticks/frame, 0-frame hit-stop, and > 2x SFX suppression
+    // Play at 4x speed: 4 ticks/frame, 0-frame hit-stop
     mustButton(container, '[data-testid="replay-speed-4"]').click();
     expect(host.getReplaySpeed()).toBe(4);
-    syncHistory.length = 0;
+    syncSpy.mockClear();
     host.loadReplayJson(exported.json);
     host.stepFrame(ts);
     ts += FIXED_TICK_MS;
@@ -948,20 +928,7 @@ describe("createGameHost", () => {
       mustEl(container, '[data-testid="replay-status"]').textContent,
     ).toContain("Replay done");
 
-    const crushSync4x = syncHistory.find((entry) =>
-      entry.events.some((e) => e.type === "enemyCrushed"),
-    );
-    expect(crushSync4x?.context.simSpeedMultiplier).toBe(4);
-    if (crushSync4x !== undefined) {
-      const plan4x = planAudioStep(
-        INITIAL_AUDIO_PLANNER_STATE,
-        crushSync4x.context,
-        crushSync4x.events,
-        1000,
-        DEFAULT_AUDIO_SETTINGS,
-      );
-      expect(plan4x.cues).toHaveLength(0);
-    }
+    expect(speedOfCrush()).toBe(4);
 
     // Stop Replay button returns to Live run
     mustButton(container, '[data-testid="btn-stop-replay"]').click();
@@ -1863,12 +1830,7 @@ describe("createGameHost", () => {
     const container = document.createElement("div");
     const fakeWin = createFakeWindowTarget();
     const audioSink = new NullAudioSink();
-    const audioContexts: AudioSyncState[] = [];
-    const origSync = audioSink.sync.bind(audioSink);
-    audioSink.sync = (context, events) => {
-      audioContexts.push(context);
-      origSync(context, events);
-    };
+    const syncSpy = vi.spyOn(audioSink, "sync");
 
     const transport = new MockAgentTransport({
       responses: [
@@ -1945,7 +1907,9 @@ describe("createGameHost", () => {
       host.stepFrame(ts);
       ts += FIXED_TICK_MS;
       host.stepFrame(ts);
-      expect(audioContexts.some((ctx) => ctx.agentWaiting === true)).toBe(true);
+      expect(syncSpy.mock.calls.some(([, status]) => status.agentWaiting)).toBe(
+        true,
+      );
 
       await vi.waitFor(() => {
         expect(host.getAgentTelemetry().status).toBe("executing");
@@ -2087,8 +2051,12 @@ describe("createGameHost", () => {
     expect(shown[0]?.callouts).toMatchObject([
       { kind: "friendly_fire", ownGoal: true },
     ]);
-    const heard = syncSpy.mock.calls.filter(([sync]) => sync.callouts?.length);
-    expect(heard.map(([sync]) => sync.callouts)).toEqual([shown[0]?.callouts]);
+    const heard = syncSpy.mock.calls.filter(
+      ([, status]) => status.callouts?.length,
+    );
+    expect(heard.map(([, status]) => status.callouts)).toEqual([
+      shown[0]?.callouts,
+    ]);
     host.dispose();
   });
 
@@ -2213,6 +2181,51 @@ describe("createGameHost", () => {
       freezeActive: false,
     });
     ink.host.dispose();
+  });
+
+  it("gives the AudioSink the Run and each of its Sim Events once", async () => {
+    const audioSink = new NullAudioSink();
+    const syncSpy = vi.spyOn(audioSink, "sync");
+    const host = createGameHost({
+      container: document.createElement("div"),
+      levels: [makeMicroCrushLevel()],
+      renderer: createFakeRenderer().renderer,
+      audioSink,
+      requestFrame: () => 1,
+      cancelFrame: vi.fn(),
+      windowTarget: null,
+    });
+    await host.start();
+    const intents = [
+      { move: "right" as const, push: true },
+      ...Array.from({ length: 30 }, () => ({ move: null, push: false })),
+    ];
+    const { replay } = recordReplay([makeMicroCrushLevel()], {
+      levelId: "classic-01",
+      mode: "classic",
+      seed: 1,
+      intents,
+    });
+    const events: SimEvent[] = [];
+    let state = createInitialRunState([makeMicroCrushLevel()], {
+      mode: "classic",
+      seed: 1,
+    });
+    for (const intent of intents) {
+      const stepped = stepSimulation(state, intent);
+      state = stepped.state;
+      events.push(...stepped.events);
+    }
+    expect(host.loadReplayJson(serializeReplay(replay)).ok).toBe(true);
+    syncSpy.mockClear();
+    for (let i = 0; i < 60; i += 1) {
+      host.stepFrame(i * FIXED_TICK_MS);
+      expect(syncSpy.mock.lastCall?.[0]).toBe(host.getState());
+    }
+    expect(events.some((event) => event.type === "enemyCrushed")).toBe(true);
+    expect(syncSpy.mock.calls.flatMap(([, , heard]) => heard)).toEqual(events);
+    expect(syncSpy.mock.calls.some(([, { inShot }]) => inShot)).toBe(false);
+    host.dispose();
   });
 
   it("keeps the strategy caret across a shell swap and a failed Modern mount", async () => {
@@ -3140,9 +3153,23 @@ describe("createGameHost", () => {
         .flatMap((frame) => frame.events);
       expect(shown.some((event) => event.type === "enemyCrushed")).toBe(true);
       // The hit sounds again, the jingle does not.
-      const heard = t.audioSync.mock.calls.flatMap(([, events]) => events);
+      const heard = t.audioSync.mock.calls.flatMap(([, , events]) => events);
       expect(heard.some((event) => event.type === "enemyCrushed")).toBe(true);
       expect(heard.some((event) => event.type === "levelCleared")).toBe(false);
+      // The AudioSink can tell them from new ones. The Run waits, and only the ear moves.
+      const pictures = t.fake.frames
+        .slice(first)
+        .filter((frame) => frame.actionShot !== undefined);
+      const syncs = t.audioSync.mock.calls.filter(([, { inShot }]) => inShot);
+      expect(syncs).toHaveLength(pictures.length);
+      expect(syncs.every(([state]) => state === waiting)).toBe(true);
+      expect(syncs.map(([, { listener }]) => listener)).toMatchObject(
+        pictures.map(({ currState: { arena } }) => ({
+          x: arena.pip.x,
+          y: arena.pip.y,
+          cameraYawRad: 0,
+        })),
+      );
 
       expect(t.bars()).toBe(false);
       expect(t.host.getState().score).toBeGreaterThanOrEqual(waiting.score);
@@ -3222,7 +3249,7 @@ describe("createGameHost", () => {
       for (const skip of ["never", "early", "during the dive"] as const) {
         const t = await setUp();
         const dives = (): number[] =>
-          t.audioSync.mock.calls.flatMap(([{ diveInSec }]) =>
+          t.audioSync.mock.calls.flatMap(([, { diveInSec }]) =>
             diveInSec === undefined ? [] : [diveInSec],
           );
         t.audioSync.mockClear();
@@ -3248,7 +3275,7 @@ describe("createGameHost", () => {
         }
         expect(dives().at(-1)).toBe(0);
         // It is over once the next Level is there.
-        expect(t.audioSync.mock.lastCall?.[0].diveInSec).toBeUndefined();
+        expect(t.audioSync.mock.lastCall?.[1].diveInSec).toBeUndefined();
         t.host.dispose();
       }
     });
@@ -3327,7 +3354,7 @@ describe("createGameHost", () => {
         // Nor is there a dive to hear.
         expect(
           t.audioSync.mock.calls.every(
-            ([{ diveInSec }]) => diveInSec === undefined,
+            ([, { diveInSec }]) => diveInSec === undefined,
           ),
         ).toBe(true);
         t.host.dispose();

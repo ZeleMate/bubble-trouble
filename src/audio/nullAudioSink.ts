@@ -1,14 +1,17 @@
-import type { SimEvent } from "../sim/index.js";
+import type { RunState, SimEvent } from "../sim/index.js";
 import {
   DEFAULT_AUDIO_SETTINGS,
   resolveAudioSettings,
   type AudioSettings,
   type AudioSink,
+  type AudioStatus,
   type AudioSyncState,
 } from "./audioSink.js";
+import { AudioStateTracker } from "./audioStateTracker.js";
 
 /** Silent headless AudioSink adapter for Node tests, evals, and fallback hosts. */
 export class NullAudioSink implements AudioSink {
+  private readonly tracker = new AudioStateTracker();
   private settings: AudioSettings;
   private lastContext: AudioSyncState | null = null;
   private lastEvents: readonly SimEvent[] = [];
@@ -21,11 +24,15 @@ export class NullAudioSink implements AudioSink {
     );
   }
 
-  sync(context: AudioSyncState, events: readonly SimEvent[]): void {
+  sync(
+    state: Readonly<RunState>,
+    status: AudioStatus,
+    events: readonly SimEvent[],
+  ): void {
     if (this.disposed) {
       return;
     }
-    this.lastContext = context;
+    this.lastContext = this.tracker.observe(state, status, events);
     this.lastEvents = events;
   }
 
@@ -52,6 +59,7 @@ export class NullAudioSink implements AudioSink {
     return this.settings;
   }
 
+  /** What the last sync would have sounded like. */
   getLastSync(): {
     readonly context: AudioSyncState | null;
     readonly events: readonly SimEvent[];

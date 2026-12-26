@@ -1,12 +1,14 @@
-import type { SimEvent } from "../sim/index.js";
+import type { RunState, SimEvent } from "../sim/index.js";
 import {
   DEFAULT_AUDIO_SETTINGS,
   resolveAudioSettings,
   type AudioSettings,
   type AudioSink,
+  type AudioStatus,
   type AudioSyncState,
   type SoundBankProfile,
 } from "./audioSink.js";
+import { AudioStateTracker } from "./audioStateTracker.js";
 import {
   INITIAL_AUDIO_PLANNER_STATE,
   planAudioStep,
@@ -80,6 +82,7 @@ export class WebAudioSink implements AudioSink {
   private readonly clearIntervalFn: (handle: unknown) => void;
   private readonly visibilityTarget: VisibilityTarget | null;
 
+  private readonly tracker = new AudioStateTracker();
   private settings: AudioSettings;
   private plannerState: AudioPlannerState = INITIAL_AUDIO_PLANNER_STATE;
   private music: PlannedMusicState = SILENT_MUSIC;
@@ -168,10 +171,15 @@ export class WebAudioSink implements AudioSink {
     return this.settings.profile;
   }
 
-  sync(context: AudioSyncState, events: readonly SimEvent[]): void {
+  sync(
+    state: Readonly<RunState>,
+    status: AudioStatus,
+    events: readonly SimEvent[],
+  ): void {
     if (this.disposed) {
       return;
     }
+    const context = this.tracker.observe(state, status, events);
     this.paused = context.paused;
     const before = this.plannerState;
     const plan = planAudioStep(

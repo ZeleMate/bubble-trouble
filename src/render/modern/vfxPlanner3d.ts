@@ -1,4 +1,5 @@
 import type { RunState } from "../../sim/index.js";
+import { hasJumped, isFastForward } from "../frameFlow.js";
 import type { RenderFrame, ResolvedRendererOptions } from "../renderer.js";
 import { SCATTER_STAR_COLORS } from "../reactions.js";
 import { BOSS_REEL_SEC, shieldSplinters } from "./bossDrama.js";
@@ -29,11 +30,7 @@ import { planAmbientBubbles, planParticles } from "./scene/planParticles.js";
 import { planGhost, planPip } from "./scene/planPip.js";
 import { planFloorTelegraphs } from "./scene/planTelegraphs.js";
 import type { ModernScenePlan, PlannedBubble3d } from "./scene/plannedScene.js";
-import {
-  bossCentre,
-  createSceneContext,
-  isFastForward,
-} from "./scene/sceneContext.js";
+import { bossCentre, createSceneContext } from "./scene/sceneContext.js";
 import { planPushPath } from "./pushPath.js";
 import {
   SANCTUARY_BRAZIER_COORDS,
@@ -165,9 +162,8 @@ export function advanceModernVfxState(
   const { currState, events } = frame;
   const dt =
     Number.isFinite(dtSec) && dtSec > 0 ? Math.min(MAX_FRAME_SEC, dtSec) : 0;
-  const isNewRun =
-    last.levelId !== currState.levelId || currState.tick < last.lastTick;
-  const prev = isNewRun ? INITIAL_MODERN_VFX_STATE : last;
+  const jumped = hasJumped(last, frame);
+  const prev = jumped ? INITIAL_MODERN_VFX_STATE : last;
   const fastForward = isFastForward(frame);
   if (reducedMotion || fastForward) {
     return advanceStill(prev, frame, dt, fastForward);
@@ -177,7 +173,7 @@ export function advanceModernVfxState(
   stageKraken(prev, stage, dt);
   for (const event of events) stageEvent(event, stage);
 
-  const { lamps, woken } = isNewRun
+  const { lamps, woken } = jumped
     ? { lamps: restingLamps(currState.bonusMultiplier), woken: [] }
     : advanceShrineLamps(prev.lamps, currState.bonusMultiplier, dt);
   for (const index of woken) {
