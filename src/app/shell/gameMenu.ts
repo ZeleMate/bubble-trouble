@@ -20,6 +20,7 @@ export class GameMenu {
   /** Rows and texts that belong to a Run. */
   private readonly runOnly: readonly HTMLElement[];
   private readonly resume: MenuRow;
+  private readonly levels: MenuRow;
   private readonly sound: MenuRow;
   private readonly look: MenuRow;
   private lookKind: RendererKind;
@@ -53,7 +54,7 @@ export class GameMenu {
     const restart = kit.menuRow("Restart", "btn-restart", () => {
       callbacks.onRestartRun?.();
     });
-    const levels = kit.menuRow("Levels", "btn-levels", () => {
+    this.levels = kit.menuRow("Levels", "btn-levels", () => {
       callbacks.onOpenLevelBoard?.();
     });
     const panelRow = (label: string, panel: MenuPanel): MenuRow => {
@@ -82,7 +83,7 @@ export class GameMenu {
     const rows = [
       this.resume,
       restart,
-      levels,
+      this.levels,
       replays,
       agent,
       this.sound,
@@ -150,6 +151,13 @@ export class GameMenu {
     this.root.hidden = !open;
     if (open) {
       this.visibleRows()[0]?.focus();
+    }
+  }
+
+  /** Take the keyboard back from the Level Board, if it was opened over the menu. */
+  focusLevels(): void {
+    if (this.open) {
+      this.levels.root.focus();
     }
   }
 

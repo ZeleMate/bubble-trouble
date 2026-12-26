@@ -157,6 +157,18 @@ describe.each(["retro", "modern"] as const)("the %s game menu", (kind) => {
     expect(document.activeElement).toBe(document.body);
   });
 
+  it("gets the keyboard back from the Level Board over it", () => {
+    shell.setMenuOpen(true);
+    shell.setLevelBoardOpen(true);
+    shell.setLevelBoardOpen(false);
+    expect(focused()).toBe("btn-levels");
+
+    shell.setMenuOpen(false);
+    shell.setLevelBoardOpen(true);
+    shell.setLevelBoardOpen(false);
+    expect(document.activeElement).toBe(document.body);
+  });
+
   it("stays open while the Escape that opened it is held", () => {
     shell.setMenuOpen(true);
     expect(press("Escape", { repeat: true }).defaultPrevented).toBe(true);

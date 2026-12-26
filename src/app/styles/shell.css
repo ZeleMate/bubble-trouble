@@ -593,7 +593,6 @@
 .title-controls-panel {
   position: absolute;
   z-index: 5;
-  outline: none;
   width: min(92%, 420px);
   padding: 20px 26px 22px;
   display: flex;

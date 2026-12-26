@@ -96,6 +96,7 @@
   align-items: center;
   justify-content: center;
   overflow: hidden;
+  outline: none;
   user-select: none;
   /* The emblem and menu scale with the 4:3 frame, not with the window. */
   container-type: size;

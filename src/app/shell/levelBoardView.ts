@@ -43,6 +43,7 @@ export class LevelBoardView {
   constructor(
     private readonly kit: ControlKit,
     private readonly callbacks: GameShellCallbacks,
+    private readonly onClosed: () => void,
   ) {
     this.root = kit.tagged("section", "level-board", "level-board");
     this.root.setAttribute("role", "dialog");
@@ -126,6 +127,7 @@ export class LevelBoardView {
       // Only a player who came with the keyboard had a focus to go back to.
       this.opener?.focus();
       this.opener = null;
+      this.onClosed();
     }
   }
 

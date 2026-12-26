@@ -61,8 +61,6 @@ function buildControlsPanel(
   );
   panel.setAttribute("data-testid", "title-controls-panel");
   panel.setAttribute("aria-label", "Game Controls");
-  // A click on its text leaves the focus in it, so Escape goes on closing it.
-  panel.tabIndex = -1;
   panel.hidden = true;
   const list = createEl(doc, "dl", "title-controls-list");
   for (const [action, keys] of CONTROLS_ROWS) {
@@ -160,6 +158,8 @@ export function mountTitleScreen(
   root.setAttribute("data-title-variant", variant);
   root.setAttribute("role", "region");
   root.setAttribute("aria-label", "Tide Poppers Title Screen");
+  // A click beside the menu or the Controls leaves the focus in here, and so the keys.
+  root.tabIndex = -1;
   root.hidden = true;
   root.append(painter.canvas, overlay, controlsPanel);
   container.append(root);

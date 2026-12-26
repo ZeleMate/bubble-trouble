@@ -120,7 +120,9 @@ export function mountGameShell(
     blurFocusedElement(doc);
   });
 
-  const levelBoard = new LevelBoardView(kit, callbacks);
+  const levelBoard = new LevelBoardView(kit, callbacks, () => {
+    menu.focusLevels();
+  });
   const titleScreen = mountTitleScreen(titleMount, {
     variant: kind,
     callbacks: {

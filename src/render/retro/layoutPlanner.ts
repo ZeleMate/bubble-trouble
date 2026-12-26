@@ -92,9 +92,9 @@ export function dirOffsetPixels(
 }
 
 /**
- * Compute CSS display width and height for integer (1x/2x/3x) or aspect-fit scaling. Where
- * not even 1x fits, integer scaling fits too. macShell.css sizes the HUD by the same rule.
- * inside a container of dimensions (containerWidth, containerHeight).
+ * Compute CSS display width and height for integer (1x/2x/3x) or aspect-fit scaling
+ * inside a container of dimensions (containerWidth, containerHeight). Where not even 1x
+ * fits, integer scaling fits too. macShell.css sizes the HUD by the same rule.
  */
 export function computeCanvasDisplaySize(
   containerWidth: number,
