@@ -485,6 +485,52 @@ describe("RetroRenderer and createRenderer seam", () => {
     win.close();
   });
 
+  it("keeps the ghost in the picture when only the options change", async () => {
+    const win = new Window();
+    const doc = win.document;
+    const spy = createSpy2dContext();
+    const drawnAlphas: number[] = [];
+    const drawImage = vi.spyOn(spy.ctx, "drawImage");
+    drawImage.mockImplementation(() => {
+      drawnAlphas.push(spy.ctx.globalAlpha);
+    });
+    const renderer = new RetroRenderer({
+      createCanvas: () => {
+        const c = doc.createElement("canvas") as unknown as HTMLCanvasElement;
+        vi.spyOn(c, "getContext").mockImplementation(() => spy.ctx);
+        return c;
+      },
+      observeResize: () => () => undefined,
+    });
+    await renderer.mount(doc.createElement("div") as unknown as HTMLElement);
+    const state = createInitialRunState(ACT1_CLASSIC_LEVELS, {
+      mode: "classic",
+      seed: 1,
+    });
+    renderer.render({
+      prevState: state,
+      currState: state,
+      alpha: 0,
+      events: [],
+      ghost: {
+        x: 2,
+        y: 3,
+        facing: "left",
+        moving: true,
+        opacity: 0.4,
+        byAgent: false,
+      },
+    });
+    // Nothing else is this faint: a ghost is drawn at half of its opacity.
+    expect(drawnAlphas.filter((alpha) => alpha === 0.2)).toHaveLength(1);
+
+    drawnAlphas.length = 0;
+    renderer.setOptions({ ...DEFAULT_RENDERER_OPTIONS, scanlines: true });
+    expect(drawnAlphas.filter((alpha) => alpha === 0.2)).toHaveLength(1);
+    renderer.dispose();
+    win.close();
+  });
+
   it("slides the old Level out sideways over half a second, and cuts under reduced motion", async () => {
     const win = new Window();
     const doc = win.document;

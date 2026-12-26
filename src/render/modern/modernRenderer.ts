@@ -1,5 +1,6 @@
 import { PerspectiveCamera, Scene } from "three";
 import type { LevelTheme } from "../../sim/index.js";
+import { redrawOf } from "../frameFlow.js";
 import { observeResize } from "../observeResize.js";
 import {
   DEFAULT_RENDERER_OPTIONS,
@@ -272,8 +273,7 @@ export class ModernRenderer implements Renderer {
             Math.min(MAX_FRAME_SEC, (now - this.lastRenderMs) / 1000),
           );
     this.lastRenderMs = now;
-    // Drawn again when the options change. What happened in it must not happen twice.
-    this.lastFrame = { ...frame, events: [], callouts: [] };
+    this.lastFrame = redrawOf(frame);
     this.drawFrame(this.mounted, frame, sec);
   }
 
