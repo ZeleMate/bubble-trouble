@@ -6,6 +6,7 @@ import {
   type TrickBoardEntry,
 } from "../levelBoard.js";
 import type { GameShellCallbacks } from "./contract.js";
+import { setText } from "../dom.js";
 import type { ControlKit } from "./controlKit.js";
 import { drawLevelMap, planLevelMap } from "./levelMap.js";
 
@@ -42,6 +43,7 @@ export class LevelBoardView {
   constructor(
     private readonly kit: ControlKit,
     private readonly callbacks: GameShellCallbacks,
+    private readonly onClosed: () => void,
   ) {
     this.root = kit.tagged("section", "level-board", "level-board");
     this.root.setAttribute("role", "dialog");
@@ -125,12 +127,13 @@ export class LevelBoardView {
       // Only a player who came with the keyboard had a focus to go back to.
       this.opener?.focus();
       this.opener = null;
+      this.onClosed();
     }
   }
 
   update(board: LevelBoardSnapshot): void {
     const { entries, daily } = board;
-    this.count.textContent = formatMedalCount(board);
+    setText(this.count, formatMedalCount(board));
     this.daily.textContent = [
       `DAILY REEF ${formatDailyNote(daily)}`,
       ...(daily.streak > 1 ? [`${String(daily.streak)} DAYS IN A ROW`] : []),
@@ -225,7 +228,7 @@ export class LevelBoardView {
       );
     }
     for (const medal of medals.children) {
-      medal.append(kit.el("span", "medal-disc", "★"));
+      medal.append(kit.el("span", "medal-star", "★"));
     }
     const facts = kit.el("span", "level-tile-facts");
     facts.append(

@@ -1,0 +1,630 @@
+/*
+ * The HUD, the menu and the panels that both looks share: where things are, not how they are
+ * made. Each look brings its own colours, letters and materials in its own stylesheet.
+ *
+ * `--px` is the unit that everything on the picture scales with. The letters have a face and a
+ * size for each use, because Retro has a font of its own for each size:
+ * small, row, value and display on the picture, panel and panel-small at its side.
+ */
+.shell {
+  font-variant-numeric: lining-nums tabular-nums;
+  color: var(--ivory);
+}
+
+.shell [hidden] {
+  display: none;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.icon {
+  display: block;
+  flex: none;
+}
+
+/* --- Readouts --- */
+
+.hud-bar {
+  /* Stays readable over the shade of a paused Run. */
+  position: relative;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  line-height: 1;
+  font-family: var(--face-value);
+  font-size: var(--size-value);
+  pointer-events: none;
+}
+
+.hud-tally,
+.hud-lives,
+.hud-score,
+.hud-stakes,
+.pip-row,
+.pips {
+  display: flex;
+  align-items: center;
+}
+
+.hud-tally {
+  gap: calc(17 * var(--px));
+}
+
+.hud-lives {
+  gap: calc(6 * var(--px));
+}
+
+.hud-score {
+  gap: calc(7 * var(--px));
+}
+
+.hud-lives .hud-value::before {
+  content: "×";
+  content: "×" / "";
+  margin-right: 0.12em;
+  font-size: 0.72em;
+}
+
+.hud-bonus {
+  font-family: var(--face-row);
+  font-size: var(--size-row);
+}
+
+.clock {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.pip-row {
+  gap: calc(7 * var(--px));
+}
+
+.pip-row-label {
+  font-family: var(--face-small);
+  font-size: var(--size-small);
+}
+
+.pips {
+  gap: calc(4 * var(--px));
+}
+
+.push-pip--unused {
+  display: none;
+}
+
+.retro-shell .hud-bar {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+}
+
+/* Nearly in the middle of the picture, although the two buttons take room on the right. */
+.retro-shell .hud-pearl {
+  transform: translateX(calc(46 * var(--px)));
+}
+
+.retro-shell .hud-stakes {
+  justify-content: flex-end;
+  gap: calc(10 * var(--px));
+}
+
+/* The strip is too low for a line under the number. */
+.retro-shell .clock-line {
+  display: none;
+}
+
+.modern-shell .hud-bar {
+  gap: calc(20 * var(--px));
+  height: calc(40 * var(--px));
+}
+
+.modern-shell .hud-stakes {
+  position: absolute;
+  top: calc(13 * var(--px));
+  left: 50%;
+  transform: translateX(-50%);
+  flex-direction: column;
+  gap: calc(9 * var(--px));
+}
+
+.modern-shell .clock {
+  order: -1;
+}
+
+/* --- The two buttons --- */
+
+.hud-buttons {
+  position: absolute;
+  right: calc(4 * var(--px));
+  z-index: 11;
+  display: flex;
+}
+
+.retro-shell .hud-buttons {
+  bottom: 0;
+}
+
+.modern-shell .hud-buttons {
+  top: calc(12 * var(--px));
+  right: calc(8 * var(--px));
+}
+
+.icon-button {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: calc(68 * var(--px));
+  min-width: 72px;
+  height: calc(40 * var(--px));
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ivory);
+  font: inherit;
+  letter-spacing: inherit;
+  cursor: pointer;
+}
+
+.icon-button-name {
+  position: absolute;
+  bottom: calc(4 * var(--px));
+  font-family: var(--face-small);
+  font-size: var(--size-small);
+  line-height: 1;
+  white-space: nowrap;
+  opacity: 0;
+}
+
+.icon-button-name::after {
+  content: attr(data-key);
+  /* The empty text keeps it out of the name that a screen reader says. */
+  content: attr(data-key) / "";
+  margin-left: 0.45em;
+}
+
+.icon-button:hover,
+.icon-button:focus-visible {
+  outline: none;
+}
+
+/* The names are there whenever the player has time to read, and on demand. */
+.icon-button:hover .icon-button-name,
+.icon-button:focus-visible .icon-button-name,
+.hud-buttons--named .icon-button-name,
+.shell--title-open .icon-button-name,
+.shell--menu-open .icon-button-name {
+  opacity: 1;
+}
+
+.icon-button:hover .icon,
+.icon-button:focus-visible .icon,
+.hud-buttons--named .icon,
+.shell--title-open .icon-button .icon,
+.shell--menu-open .icon-button .icon {
+  transform: translateY(calc(-5 * var(--px)));
+}
+
+/* Over the Arena the icons stay where the readouts beside them are. */
+.modern-shell .icon-button .icon {
+  transform: translateY(calc(-5 * var(--px)));
+}
+
+/* On a telephone there is only room for the icons. */
+@container (max-width: 560px) {
+  .icon-button {
+    width: 44px;
+    min-width: 0;
+  }
+
+  /* Still there for a screen reader. */
+  .icon-button .icon-button-name {
+    clip-path: inset(50%);
+  }
+
+  .hud-buttons .icon-button .icon,
+  .retro-shell .hud-pearl {
+    transform: none;
+  }
+
+  .score-zeros {
+    display: none;
+  }
+}
+
+@media (max-width: 640px) {
+  .modern-shell .hud-pearl {
+    position: absolute;
+    top: calc(54 * var(--px));
+  }
+}
+
+/* --- Menu --- */
+
+.game-menu {
+  position: absolute;
+  inset: 0;
+  z-index: 10;
+  display: flex;
+  overflow: auto;
+  padding: calc(14 * var(--px)) calc(20 * var(--px)) calc(44 * var(--px));
+  line-height: 1.2;
+}
+
+.game-menu:focus {
+  outline: none;
+}
+
+.menu-page {
+  width: calc(220 * var(--px));
+  margin: auto;
+}
+
+.run-info {
+  margin-bottom: calc(9 * var(--px));
+  padding-bottom: calc(10 * var(--px));
+}
+
+.run-info-name {
+  margin: 0;
+  font-family: var(--face-value);
+  font-size: var(--size-value);
+  font-weight: 400;
+}
+
+.run-info-facts {
+  display: flex;
+  gap: 1.4em;
+  margin: calc(5 * var(--px)) 0 0;
+  font-family: var(--face-small);
+  font-size: var(--size-small);
+  letter-spacing: var(--tracking);
+}
+
+.menu-rows {
+  display: flex;
+  flex-direction: column;
+}
+
+.menu-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  padding: calc(4.5 * var(--px)) 0;
+  border: 0;
+  background: none;
+  color: var(--ivory);
+  font: inherit;
+  font-family: var(--face-row);
+  font-size: var(--size-row);
+  letter-spacing: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.menu-row-note {
+  font-family: var(--face-small);
+  font-size: var(--size-small);
+}
+
+.menu-row:focus,
+.menu-row:hover {
+  outline: none;
+}
+
+.menu-hint {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: calc(14 * var(--px));
+  margin: 0;
+  padding: 0 calc(146 * var(--px)) 0 calc(14 * var(--px));
+  font-family: var(--face-small);
+  font-size: var(--size-small);
+  text-align: center;
+}
+
+.modern-shell .menu-hint {
+  padding: 0 calc(18 * var(--px));
+}
+
+/* --- Banner --- */
+
+.banner {
+  z-index: 3;
+  line-height: 1.25;
+  text-align: center;
+}
+
+.banner--hidden,
+.shell--menu-open .banner,
+.shell--title-open .banner {
+  display: none;
+}
+
+/* Top-strip banners never obscure the centre of the Arena. */
+.banner--top_strip {
+  position: absolute;
+  top: calc(8 * var(--px));
+  left: 50%;
+  transform: translateX(-50%);
+  padding: calc(6 * var(--px)) calc(64 * var(--px));
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.modern-shell .banner--top_strip {
+  top: calc(62 * var(--px));
+}
+
+/* Below the gems of the Kraken, or the pushes. */
+.modern-shell:has(.pip-row:not([hidden])) .banner--top_strip {
+  top: calc(82 * var(--px));
+}
+
+/* Below the pearls, which have a line of their own there. */
+@media (max-width: 640px) {
+  .modern-shell .banner--top_strip,
+  .modern-shell:has(.pip-row:not([hidden])) .banner--top_strip {
+    top: calc(92 * var(--px));
+  }
+}
+
+.banner--center_modal {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding-bottom: calc(40 * var(--px));
+  pointer-events: auto;
+}
+
+.banner-title {
+  font-family: var(--face-row);
+  font-size: var(--size-row);
+  letter-spacing: var(--tracking);
+}
+
+.banner-subtitle {
+  margin-top: calc(2 * var(--px));
+  font-family: var(--face-small);
+  font-size: var(--size-small);
+  letter-spacing: var(--tracking);
+}
+
+.banner--center_modal .banner-title {
+  font-family: var(--face-display);
+  font-size: var(--size-display);
+}
+
+.banner--center_modal .banner-subtitle {
+  margin-top: calc(4 * var(--px));
+  font-family: var(--face-small);
+  font-size: var(--size-small);
+}
+
+.banner-choices {
+  display: flex;
+  justify-content: center;
+  gap: calc(22 * var(--px));
+  margin-top: calc(20 * var(--px));
+  font-family: var(--face-row);
+  font-size: var(--size-row);
+  letter-spacing: var(--tracking);
+}
+
+.banner--top_strip .banner-choices {
+  display: none;
+}
+
+/* --- Controls in the panels --- */
+
+.button-row {
+  display: flex;
+  gap: 18px;
+}
+
+/* --- Panels at the side --- */
+
+.drawers {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 10px;
+  overflow-y: auto;
+}
+
+.shell:not(:has(.drawer:not([hidden]))) .drawers {
+  display: none;
+}
+
+.drawer {
+  flex: none;
+  width: 288px;
+  padding: 12px 18px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+  font-family: var(--face-panel);
+  font-size: var(--size-panel);
+  line-height: 1.3;
+}
+
+.drawer:focus {
+  outline: none;
+}
+
+.drawer-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin-bottom: 2px;
+}
+
+.drawer-title {
+  margin: 0;
+  font-family: var(--face-value);
+  font-size: var(--size-value);
+  font-weight: 400;
+}
+
+.drawer-note {
+  font-family: var(--face-panel-small);
+  font-size: var(--size-panel-small);
+  overflow-wrap: anywhere;
+}
+
+.setting-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+/* --- Agent Run --- */
+
+.agent-status[data-agent-status="executing"] {
+  color: var(--gold-lit);
+}
+
+.agent-status[data-agent-status="halted"],
+.agent-halt,
+.agent-health--warn {
+  color: var(--coral);
+}
+
+.agent-health,
+.agent-halt,
+.agent-metrics {
+  font-family: var(--face-panel-small);
+  font-size: var(--size-panel-small);
+  overflow-wrap: anywhere;
+}
+
+.agent-field {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+/* What people and models write is long, so it is set in the letters of the system. */
+.agent-field > .select,
+.agent-textarea,
+.agent-thought,
+.agent-plan-list {
+  font-family: system-ui, sans-serif;
+  font-size: 13px;
+  letter-spacing: 0;
+  line-height: 1.45;
+}
+
+.agent-field > .select,
+.agent-field > .range {
+  width: 100%;
+}
+
+.agent-preset {
+  max-width: 130px;
+}
+
+.agent-textarea {
+  width: 100%;
+  min-height: 62px;
+  padding: 6px 0;
+  resize: vertical;
+  border: 0;
+  background: none;
+  color: var(--ivory);
+}
+
+.agent-textarea:focus {
+  outline: none;
+  border-bottom-color: var(--gold);
+}
+
+.agent-takeover {
+  align-self: flex-start;
+}
+
+.agent-takeover--alert {
+  color: var(--gold-lit);
+}
+
+.agent-telemetry {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 10px;
+}
+
+.agent-metrics {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.agent-thought,
+.agent-plan-list {
+  max-height: 96px;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  color: var(--dim);
+}
+
+.agent-thought {
+  white-space: pre-wrap;
+}
+
+.agent-plan-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* --- Controls, on the title screen --- */
+
+.title-controls-panel {
+  position: absolute;
+  z-index: 5;
+  width: min(92%, 420px);
+  padding: 20px 26px 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  font-family: var(--face-panel);
+  font-size: var(--size-panel);
+}
+
+.title-controls-heading {
+  margin: 0;
+  font-family: var(--face-value);
+  font-size: var(--size-value);
+  font-weight: 400;
+  letter-spacing: var(--tracking);
+}
+
+.title-controls-list {
+  margin: 0;
+}
+
+.title-controls-row {
+  display: flex;
+  justify-content: space-between;
+  padding: 7px 0;
+}
+
+.title-controls-val {
+  margin: 0;
+}
+
+.title-controls-close {
+  align-self: center;
+  letter-spacing: var(--tracking);
+}

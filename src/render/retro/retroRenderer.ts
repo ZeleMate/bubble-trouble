@@ -248,7 +248,7 @@ export class RetroRenderer implements Renderer {
       );
     }
 
-    paintHudStrip(ctx, frame.currState, this.options, this.painter);
+    paintHudStrip(ctx);
 
     if (this.options.scanlines) {
       this.drawScanlines(ctx);

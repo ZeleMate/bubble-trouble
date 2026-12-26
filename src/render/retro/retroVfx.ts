@@ -750,7 +750,7 @@ export function getPanicBadgeBuffer(): PixelBuffer {
 }
 
 /**
- * Plan black-outlined multi-colored compact floating score pop-up glyphs in the lettering of the HUD.
+ * Plan black-outlined multi-colored compact floating score pop-up glyphs.
  */
 export function planScorePopupGlyphs(
   points: number,
@@ -770,7 +770,7 @@ export function planScorePopupGlyphs(
         Math.abs(paletteOffset + i) % HUD_RAINBOW_COLORS.length
       ] ?? "#FFD426";
     result.push({
-      buffer: getHudGlyphBuffer(digit, "compact", tilt, color, true),
+      buffer: getHudGlyphBuffer(digit, tilt, color),
       offsetX: startOffsetX + i * stepX,
       offsetY: i % 2 === 0 ? -10 : -9,
     });

@@ -56,6 +56,14 @@ export function setValue(
   }
 }
 
+/** Move a slider. The stylesheet fills its line up to `--fill`. */
+export function setRangeValue(input: HTMLInputElement, value: string): void {
+  setValue(input, value);
+  const [min, max] = [Number(input.min), Number(input.max)];
+  const percent = ((Number(input.value) - min) / (max - min)) * 100;
+  input.style.setProperty("--fill", `${String(Math.round(percent))}%`);
+}
+
 export function setHidden(el: HTMLElement, hidden: boolean): void {
   if (el.hidden !== hidden) {
     el.hidden = hidden;

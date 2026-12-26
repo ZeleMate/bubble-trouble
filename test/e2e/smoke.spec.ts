@@ -151,10 +151,23 @@ interface ExportedRun {
   readonly events: readonly SimEvent[];
 }
 
+/** Choose something in the menu, which pauses the Run. */
+async function chooseInMenu(page: Page, testId: string): Promise<void> {
+  if (await page.getByTestId("game-menu").isHidden()) {
+    await page.getByTestId("btn-menu").click();
+  }
+  await page.getByTestId(testId).click();
+}
+
+/** Go on with the Run after the menu or a drawer. */
+async function resume(page: Page): Promise<void> {
+  await page.keyboard.press("p");
+  await expect(page.locator('[data-banner-kind="none"]')).toBeAttached();
+}
+
 /** Pause and export the Run through the UI. */
 async function exportReplay(page: Page): Promise<ReplayArtifact> {
-  await page.getByTestId("btn-pause").click();
-  await page.getByTestId("btn-replay").click();
+  await chooseInMenu(page, "btn-replay");
   const downloading = page.waitForEvent("download");
   await page.getByTestId("btn-export-replay").click();
   const download = await downloading;
@@ -209,30 +222,6 @@ function pushDirections(events: readonly SimEvent[]): CardinalDir[] {
   return dirs;
 }
 
-async function countHudStripColors(page: Page): Promise<number> {
-  return page.getByTestId("arena-stage").evaluate(async (stage) => {
-    const source = stage.querySelector("canvas");
-    if (source === null) {
-      throw new Error("The Arena stage has no canvas.");
-    }
-    const copy = document.createElement("canvas");
-    copy.width = 640;
-    copy.height = 40;
-    const context = copy.getContext("2d");
-    if (context === null) {
-      throw new Error("2D canvas context is unavailable.");
-    }
-    await new Promise<void>((resolve) => {
-      requestAnimationFrame(() => {
-        context.drawImage(source, 0, 440, 640, 40, 0, 0, 640, 40);
-        resolve();
-      });
-    });
-    const { data } = context.getImageData(0, 0, 640, 40);
-    return new Set(new Uint32Array(data.buffer)).size;
-  });
-}
-
 test("Retro boots and plays classic-01 from the keyboard", async ({ page }) => {
   await bootClassic01(page);
   const retroCanvasDims = await page
@@ -244,7 +233,12 @@ test("Retro boots and plays classic-01 from the keyboard", async ({ page }) => {
     }));
   expect(retroCanvasDims).toEqual({ width: 640, height: 480 });
   expect(await countArenaColors(page)).toBeGreaterThan(8);
-  expect(await countHudStripColors(page)).toBeGreaterThan(8);
+  // The readouts lie on the strip that the canvas keeps for them.
+  const canvasBox = await page.locator("canvas").first().boundingBox();
+  const scoreBox = await page.getByTestId("hud-score").boundingBox();
+  expect(scoreBox?.y).toBeGreaterThan(
+    (canvasBox?.y ?? 0) + ((canvasBox?.height ?? 0) * 440) / 480,
+  );
   expect(await readScore(page)).toBe(0);
 
   // Pip starts at (7, 10); the nearest bubble to the left is at (4, 10).
@@ -270,7 +264,7 @@ test("Retro and Modern renderers swap live without resetting the Run", async ({
   await moveAndPushUntilScore(page, "ArrowLeft");
   const retroScore = await readScore(page);
 
-  await page.getByTestId("setting-renderer").selectOption("modern");
+  await chooseInMenu(page, "setting-renderer");
   await expect(page.locator('[data-shell="modern"]')).toBeVisible();
   // Set once the renderer has mounted; a failed mount falls back to "retro" instead.
   await expect(page.getByTestId("arena-stage")).toHaveAttribute(
@@ -291,12 +285,14 @@ test("Retro and Modern renderers swap live without resetting the Run", async ({
       (canvas: HTMLCanvasElement) => canvas.getContext("webgl2") !== null,
     );
   expect(isWebGl2).toBe(true);
+  // The menu paused the Run, and only a running one draws the frames that are read here.
+  await resume(page);
   await expect
     .poll(() => countArenaColors(page), { timeout: 60_000 })
     .toBeGreaterThan(8);
 
   // Verify V camera cycling (Raised -> Overhead -> 3rd-Person -> Raised), Q/E orbit, and Reef Radar toggle.
-  await page.getByTestId("btn-settings").click();
+  await chooseInMenu(page, "btn-settings");
   await expect(page.getByTestId("setting-camera")).toHaveValue("diorama");
   await page.keyboard.press("v");
   await expect(page.getByTestId("setting-camera")).toHaveValue("overhead");
@@ -311,14 +307,15 @@ test("Retro and Modern renderers swap live without resetting the Run", async ({
   await expect(page.getByTestId("modern-reef-radar")).toBeHidden();
   await page.getByTestId("setting-radar").check();
   await expect(page.getByTestId("modern-reef-radar")).toBeVisible();
-  await page.getByTestId("btn-settings").click();
+  await page.getByTestId("settings-close").click();
+  await resume(page);
 
   // The Run is still playable in the Modern shell. The push takes about 20 frames,
   // and a slow runner needs well over a second to draw each one in software.
   await moveAndPushUntilScore(page, "ArrowRight", 120_000);
   const modernScore = await readScore(page);
 
-  await page.getByTestId("setting-renderer").selectOption("retro");
+  await chooseInMenu(page, "setting-renderer");
   await expect(page.locator('[data-shell="retro"]')).toBeVisible();
   await expect(page.getByTestId("arena-stage")).toHaveAttribute(
     "data-renderer",
@@ -385,7 +382,7 @@ test("a mocked Agent Run executes its Plan and hands over to a human mid-Plan", 
   });
 
   await bootClassic01(page);
-  await page.getByTestId("btn-agent").click();
+  await chooseInMenu(page, "btn-agent");
   await expect(page.getByTestId("agent-health-status")).toContainText(
     "Key: Ready",
   );
@@ -466,15 +463,27 @@ test("1996 Title Screen renders foamy 3D logo across Retro & Modern and launches
   await expect(page.getByTestId("title-controls-panel")).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(page.getByTestId("title-controls-panel")).toBeHidden();
+  await expect(page.getByTestId("game-menu")).toBeHidden();
+
+  // The next Escape opens the menu, and one more leads back to the title menu.
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("btn-mute")).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("game-menu")).toBeHidden();
+  await expect(page.getByTestId("title-btn-classic")).toBeFocused();
 
   // Swap Retro -> Modern while staying on Title Screen
-  await page.getByTestId("setting-renderer").selectOption("modern");
+  await chooseInMenu(page, "setting-renderer");
   await expect(titleScreen).toBeVisible();
   await expect(titleScreen).toHaveAttribute("data-title-variant", "modern");
   expect(await countCanvasColors("title-emblem")).toBeGreaterThan(16);
 
+  // The menu stays open over the new look, and gives the keyboard back when it closes.
+  await expect(page.getByTestId("setting-renderer")).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("title-btn-classic")).toBeFocused();
+
   // Keyboard navigation to SHOWCASE + Enter starts Showcase Run immediately
-  await page.getByTestId("title-btn-classic").focus();
   await page.keyboard.press("ArrowDown");
   await expect(page.getByTestId("title-btn-showcase")).toBeFocused();
   await page.keyboard.press("Enter");
@@ -483,7 +492,7 @@ test("1996 Title Screen renders foamy 3D logo across Retro & Modern and launches
   await expect(page.getByTestId("hud-level")).toHaveText("LV 1/3");
 
   // Mid-Run swap back to Retro never re-opens Title Screen
-  await page.getByTestId("setting-renderer").selectOption("retro");
+  await chooseInMenu(page, "setting-renderer");
   await expect(page.getByTestId("arena-stage")).toHaveAttribute(
     "data-renderer",
     "retro",
@@ -513,6 +522,55 @@ test("starts a Run at a Level picked on the Level Board", async ({ page }) => {
   const replay = await exportReplay(page);
   expect(replay.levelId).toBe("classic-05");
   expect(verifyReplay(replay, CLASSIC_CAMPAIGN_LEVELS).ok).toBe(true);
+});
+
+test("opens the menu with Escape, walks it with the keyboard, and plays on", async ({
+  page,
+}) => {
+  await bootClassic01(page);
+  const menu = page.getByRole("dialog", { name: "Menu" });
+  await page.keyboard.press("Escape");
+  await expect(menu).toBeVisible();
+  await expect(page.getByTestId("btn-resume")).toBeFocused();
+  await expect(menu).toContainText("Tidepool Warmup");
+
+  // Sound switches in place.
+  for (let i = 0; i < 5; i += 1) {
+    await page.keyboard.press("ArrowDown");
+  }
+  const sound = page.getByTestId("btn-mute");
+  await expect(sound).toBeFocused();
+  await expect(sound).toContainText("On");
+  await page.keyboard.press("Enter");
+  await expect(sound).toContainText("Off");
+
+  await page.keyboard.press("Escape");
+  await expect(menu).toBeHidden();
+  await expect(page.getByRole("button", { name: "Pause" })).toBeVisible();
+  await moveAndPushUntilScore(page, "ArrowLeft");
+});
+
+test("keeps the Retro HUD on its strip at a whole zoom", async ({ page }) => {
+  await bootClassic01(page);
+  await chooseInMenu(page, "btn-settings");
+  await page.getByTestId("setting-scaling").selectOption("integer");
+  const canvas = page.getByTestId("arena-stage").locator("canvas");
+  await expect(canvas).toHaveJSProperty("clientWidth", 640);
+  const picture = await canvas.boundingBox();
+  const hud = await page.getByTestId("hud-bar").boundingBox();
+  expect(hud?.x).toBeCloseTo(picture?.x ?? -1, 0);
+  expect(hud?.width).toBeCloseTo(640, 0);
+  expect((hud?.y ?? 0) + (hud?.height ?? 0)).toBeCloseTo(
+    (picture?.y ?? -1) + 480,
+    0,
+  );
+
+  // On a telephone the buttons are icons, but a screen reader still has their names.
+  await page.setViewportSize({ width: 420, height: 800 });
+  await expect(
+    page.getByRole("button", { name: "Menu", exact: true }),
+  ).toBeVisible();
+  await expect(canvas).toHaveJSProperty("clientWidth", 388);
 });
 
 test("goes back to the title screen from a paused Run", async ({ page }) => {

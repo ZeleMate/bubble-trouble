@@ -2,15 +2,10 @@ import {
   DEFAULT_RENDERER_OPTIONS,
   type CameraMode,
 } from "../../render/index.js";
+import { setRangeValue } from "../dom.js";
 import type { GameShellCallbacks, ShellUiSettings } from "./contract.js";
 import type { ControlKit } from "./controlKit.js";
 import { Drawer } from "./drawer.js";
-
-const CAMERA_BUTTON_LABELS: Readonly<Record<CameraMode, string>> = {
-  diorama: "Raised",
-  overhead: "Overhead",
-  third_person: "3rd-Person",
-};
 
 function toCameraMode(value: string): CameraMode {
   return value === "overhead" || value === "diorama" ? value : "third_person";
@@ -18,11 +13,9 @@ function toCameraMode(value: string): CameraMode {
 
 type VolumeKey = "masterVolume" | "musicVolume" | "sfxVolume";
 
-/** The picture and sound settings, and their two shortcuts in the toolbar. */
+/** The picture and sound settings. */
 export class SettingsDrawer {
   readonly drawer: Drawer;
-  readonly rendererSelect: HTMLSelectElement;
-  readonly cameraButton: HTMLButtonElement;
   private readonly camera: HTMLSelectElement;
   private readonly quality: HTMLSelectElement;
   private readonly scaling: HTMLSelectElement;
@@ -36,37 +29,13 @@ export class SettingsDrawer {
     private readonly kit: ControlKit,
     private readonly callbacks: GameShellCallbacks,
   ) {
-    const p = kit.prefix;
     this.drawer = new Drawer(kit, {
       name: "settings",
-      ariaLabel: kit.pick("Classic Mac Settings", "Modern Settings"),
-      modernTitle: "Settings",
-      toggleLabel: "Settings",
+      ariaLabel: "Settings",
+      title: "Settings",
     });
-    this.rendererSelect = kit.select(
-      "setting-renderer",
-      kit.pick("mac-select mac-mode-select", "modern-select"),
-      [
-        { value: "retro", label: "Retro" },
-        { value: "modern", label: "Modern" },
-      ],
-      (value) => {
-        callbacks.onSelectRenderer?.(value === "modern" ? "modern" : "retro");
-      },
-      "Renderer",
-    );
-    this.cameraButton = kit.button(
-      "View",
-      "btn-camera",
-      () => {
-        callbacks.onCycleCamera?.();
-      },
-      "modern-util-btn",
-    );
-
     this.camera = kit.select(
       "setting-camera",
-      `${p}-select`,
       [
         { value: "diorama", label: "Raised 40°" },
         { value: "overhead", label: "Overhead 85°" },
@@ -75,11 +44,10 @@ export class SettingsDrawer {
       (value) => {
         this.change({ cameraMode: toCameraMode(value) });
       },
-      "Camera Mode",
+      { ariaLabel: "Camera Mode" },
     );
     this.quality = kit.select(
       "setting-quality",
-      `${p}-select`,
       [
         { value: "high", label: "High" },
         { value: "balanced", label: "Balanced" },
@@ -87,11 +55,10 @@ export class SettingsDrawer {
       (value) => {
         this.change({ quality: value === "balanced" ? "balanced" : "high" });
       },
-      "Render Quality",
+      { ariaLabel: "Render Quality" },
     );
     this.scaling = kit.select(
       "setting-scaling",
-      `${p}-select`,
       [
         { value: "integer", label: "Integer" },
         { value: "fit", label: "Fit" },
@@ -113,12 +80,11 @@ export class SettingsDrawer {
     });
     this.radar = radar.input;
     this.radar.checked = true;
-    if (p === "mac") {
+    if (kit.kind === "retro") {
       radar.row.hidden = true;
     }
     this.ghost = kit.select(
       "setting-ghost",
-      `${p}-select`,
       [
         { value: "best", label: "My best" },
         { value: "agent", label: "Agent" },
@@ -132,7 +98,6 @@ export class SettingsDrawer {
     );
     this.motion = kit.select(
       "setting-motion",
-      `${p}-select`,
       [
         { value: "auto", label: "Auto" },
         { value: "off", label: "Full" },
@@ -160,11 +125,8 @@ export class SettingsDrawer {
   }
 
   update(settings: ShellUiSettings): void {
-    const cameraMode =
+    this.camera.value =
       settings.cameraMode ?? DEFAULT_RENDERER_OPTIONS.cameraMode;
-    this.rendererSelect.value = settings.renderer ?? "retro";
-    this.camera.value = cameraMode;
-    this.cameraButton.textContent = CAMERA_BUTTON_LABELS[cameraMode];
     this.quality.value = settings.quality ?? "high";
     this.scaling.value = settings.scaling;
     this.scanlines.checked = settings.scanlines;
@@ -172,7 +134,7 @@ export class SettingsDrawer {
     this.ghost.value = settings.ghost ?? "best";
     this.motion.value = settings.reducedMotion;
     for (const [key, input] of this.volumes) {
-      input.value = String(Math.round(settings[key] * 100));
+      setRangeValue(input, String(Math.round(settings[key] * 100)));
     }
   }
 
@@ -185,11 +147,7 @@ export class SettingsDrawer {
     testId: string,
     key: VolumeKey,
   ): HTMLElement {
-    const input = this.kit.tagged("input", testId, `${this.kit.prefix}-range`);
-    input.type = "range";
-    input.min = "0";
-    input.max = "100";
-    input.step = "5";
+    const input = this.kit.range(testId, { min: "0", max: "100", step: "5" });
     const row = this.kit.settingRow(label, input);
     this.kit.onRange(row, input, (value) => {
       this.change({ [key]: value / 100 });

@@ -114,7 +114,7 @@ describe("HUD state helpers", () => {
     });
     expect(readyHud.scoreText).toBe("0");
     expect(readyHud.highScoreText).toBe("500");
-    expect(readyHud.livesText).toBe("x3");
+    expect(readyHud.lives).toBe(3);
     expect(readyHud.actLabel).toBe("ACT 1");
     expect(readyHud.levelLabel).toBe("LV 1/3");
     expect(readyHud.levelName).toBe("Tidepool Warmup");
@@ -144,7 +144,7 @@ describe("HUD state helpers", () => {
       muted: true,
     });
     expect(lowHud.highScore).toBe(1250);
-    expect(lowHud.bonusMultiplierText).toBe("x3");
+    expect(lowHud.bonusMultiplierText).toBe("×3");
     expect(lowHud.lowTime).toBe(true);
     expect(lowHud.timeSeconds).toBe(12);
     expect(lowHud.timePercent).toBe(20);
@@ -286,12 +286,8 @@ describe("the HUD of a Trick Shot", () => {
     });
 
   it("belongs to a course of its own and counts the pushes", () => {
-    const { course, pushes, actLabel, levelLabel } = snapshot("playing");
-    expect([course, actLabel, levelLabel]).toEqual([
-      "tricks",
-      "TRICK SHOTS",
-      "LV 3/10",
-    ]);
+    const { pushes, actLabel, levelLabel } = snapshot("playing");
+    expect([actLabel, levelLabel]).toEqual(["TRICK SHOTS", "LV 3/10"]);
     expect(pushes).toMatchObject({ pushes: 2, pushesLeft: 1 });
   });
 

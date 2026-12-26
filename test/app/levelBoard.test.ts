@@ -114,11 +114,15 @@ describe("LevelBoardView", () => {
     const onStartDaily = vi.fn();
     const onStartTrickShots = vi.fn();
     const kit = new ControlKit(document, "modern");
-    const view = new LevelBoardView(kit, {
-      onStartLevel,
-      onStartDaily,
-      onStartTrickShots,
-    });
+    const view = new LevelBoardView(
+      kit,
+      {
+        onStartLevel,
+        onStartDaily,
+        onStartTrickShots,
+      },
+      vi.fn(),
+    );
     const opener = document.createElement("button");
     document.body.replaceChildren(opener, view.root);
     view.update(

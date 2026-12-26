@@ -1,11 +1,57 @@
-import { createEl } from "../dom.js";
-
-/** Class name prefix of a shell: `mac` in Retro, `modern` in Modern. */
-export type ShellPrefix = "mac" | "modern";
+import type { RendererKind } from "../../render/index.js";
+import { createEl, setRangeValue, setText } from "../dom.js";
+import { createIcon, type IconName } from "./icons.js";
 
 export interface SelectOption {
   readonly value: string;
   readonly label: string;
+}
+
+/**
+ * One of the few buttons that are always on screen. It is an icon, and its name and key show
+ * beside it when the player points at it, tabs to it, or a Level begins.
+ */
+export class IconButton {
+  private readonly name: HTMLElement;
+  private icon: IconName | null = null;
+
+  constructor(
+    readonly root: HTMLButtonElement,
+    private readonly kind: RendererKind,
+    key: { readonly label: string; readonly shortcut: string },
+  ) {
+    this.name = createEl(root.ownerDocument, "span", "icon-button-name");
+    // Drawn by the stylesheet, so that the button is not called "Pause P".
+    this.name.setAttribute("data-key", key.label);
+    root.setAttribute("aria-keyshortcuts", key.shortcut);
+    root.append(this.name);
+  }
+
+  show(icon: IconName, name: string): void {
+    setText(this.name, name);
+    if (icon !== this.icon) {
+      this.icon = icon;
+      this.root.querySelector("svg")?.remove();
+      this.root.prepend(createIcon(this.root.ownerDocument, this.kind, icon));
+    }
+  }
+}
+
+/** A line of the game menu: what it does, and at its end a key or the current choice. */
+export class MenuRow {
+  private readonly note: HTMLElement;
+
+  constructor(
+    readonly root: HTMLButtonElement,
+    note: string,
+  ) {
+    this.note = createEl(root.ownerDocument, "span", "menu-row-note", note);
+    root.append(this.note);
+  }
+
+  setNote(note: string): void {
+    setText(this.note, note);
+  }
 }
 
 /** Give the keyboard back to the game. */
@@ -29,7 +75,7 @@ export class ControlKit {
 
   constructor(
     readonly doc: Document,
-    readonly prefix: ShellPrefix,
+    readonly kind: RendererKind,
   ) {
     const releaseRange = (): void => {
       const range = this.draggedRange;
@@ -38,11 +84,6 @@ export class ControlKit {
     };
     this.listen(doc, "pointerup", releaseRange);
     this.listen(doc, "pointercancel", releaseRange);
-  }
-
-  /** Pick between the two shells where they are not alike. */
-  pick<T>(retro: T, modern: T): T {
-    return this.prefix === "mac" ? retro : modern;
   }
 
   el<K extends keyof HTMLElementTagNameMap>(
@@ -73,19 +114,41 @@ export class ControlKit {
     target.addEventListener(type, handler, { signal: this.lifetime.signal });
   }
 
+  /** A word that can be clicked. */
   button(
     label: string,
     testId: string,
     onClick: () => void,
     extraClass = "",
   ): HTMLButtonElement {
-    const base = `${this.prefix}-button`;
     return this.bareButton(
       label,
       testId,
       onClick,
-      extraClass === "" ? base : `${base} ${extraClass}`,
+      extraClass === "" ? "text-button" : `text-button ${extraClass}`,
     );
+  }
+
+  iconButton(
+    testId: string,
+    key: { readonly label: string; readonly shortcut: string },
+    onClick: () => void,
+  ): IconButton {
+    const root = this.bareButton("", testId, onClick, "icon-button");
+    return new IconButton(root, this.kind, key);
+  }
+
+  menuRow(
+    label: string,
+    testId: string,
+    onClick: () => void,
+    note = "",
+  ): MenuRow {
+    // It keeps its focus after a click, because the arrow keys belong to the open menu.
+    const root = this.plainButton("", testId, "menu-row");
+    this.listen(root, "click", onClick);
+    root.append(this.el("span", "menu-row-name", label));
+    return new MenuRow(root, note);
   }
 
   /** A button without the look of the shell's other buttons. */
@@ -95,8 +158,7 @@ export class ControlKit {
     onClick: () => void,
     className: string,
   ): HTMLButtonElement {
-    const button = this.tagged("button", testId, className, label);
-    button.type = "button";
+    const button = this.plainButton(label, testId, className);
     this.blurAfterClick(button);
     this.listen(button, "click", onClick);
     return button;
@@ -104,14 +166,16 @@ export class ControlKit {
 
   select(
     testId: string,
-    className: string,
     options: readonly SelectOption[],
     onChange: (value: string) => void,
-    ariaLabel?: string,
+    { ariaLabel, className }: { ariaLabel?: string; className?: string } = {},
   ): HTMLSelectElement {
-    const select = this.tagged("select", testId, className);
+    const select = this.tagged("select", testId, "select");
     if (ariaLabel !== undefined) {
       select.setAttribute("aria-label", ariaLabel);
+    }
+    if (className !== undefined) {
+      select.classList.add(className);
     }
     for (const { value, label } of options) {
       const option = this.el("option", "", label);
@@ -126,13 +190,13 @@ export class ControlKit {
 
   /** A labelled row of the settings drawer. */
   settingRow(label: string, control: HTMLElement): HTMLLabelElement {
-    const row = this.el("label", `${this.prefix}-setting-row`);
+    const row = this.el("label", "setting-row");
     row.append(this.settingLabel(label), control);
     return row;
   }
 
   settingLabel(text: string): HTMLElement {
-    return this.el("span", `${this.prefix}-setting-label`, text);
+    return this.el("span", "setting-label", text);
   }
 
   checkboxRow(
@@ -140,7 +204,7 @@ export class ControlKit {
     testId: string,
     onChange: (checked: boolean) => void,
   ): { readonly row: HTMLLabelElement; readonly input: HTMLInputElement } {
-    const input = this.tagged("input", testId, `${this.prefix}-checkbox`);
+    const input = this.tagged("input", testId, "checkbox");
     input.type = "checkbox";
     const row = this.settingRow(label, input);
     this.blurAfterClick(input);
@@ -148,6 +212,26 @@ export class ControlKit {
       onChange(input.checked);
     });
     return { row, input };
+  }
+
+  /** A slider. Give it its values, then wire it up with {@link onRange}. */
+  range(
+    testId: string,
+    limits: {
+      readonly min: string;
+      readonly max: string;
+      readonly step: string;
+    },
+  ): HTMLInputElement {
+    const input = this.tagged("input", testId, "range");
+    input.type = "range";
+    input.min = limits.min;
+    input.max = limits.max;
+    input.step = limits.step;
+    this.listen(input, "input", () => {
+      setRangeValue(input, input.value);
+    });
+    return input;
   }
 
   /** Report a slider's value while it moves. A press anywhere on its row counts as a drag. */
@@ -179,6 +263,16 @@ export class ControlKit {
 
   dispose(): void {
     this.lifetime.abort();
+  }
+
+  private plainButton(
+    label: string,
+    testId: string,
+    className: string,
+  ): HTMLButtonElement {
+    const button = this.tagged("button", testId, className, label);
+    button.type = "button";
+    return button;
   }
 
   private blurAfterClick(control: HTMLElement): void {

@@ -7,6 +7,7 @@ import {
 export type HostCommand =
   | "skipShot"
   | "togglePause"
+  | "toggleMenu"
   | "retry"
   | "toggleMute"
   | "cycleCamera"
@@ -48,10 +49,10 @@ export function hostCommandForKey(
   ) {
     return "skipShot";
   }
-  if (
-    !context.titleScreenVisible &&
-    (code === "KeyP" || code === "Escape" || key === "p" || key === "escape")
-  ) {
+  if (code === "Escape" || key === "escape") {
+    return "toggleMenu";
+  }
+  if (!context.titleScreenVisible && (code === "KeyP" || key === "p")) {
     return "togglePause";
   }
   if (

@@ -15,7 +15,7 @@ const PLAYING: HotkeyContext = {
 describe("hostCommandForKey", () => {
   it.each([
     [{ code: "KeyP", key: "p" }, "togglePause"],
-    [{ code: "Escape", key: "Escape" }, "togglePause"],
+    [{ code: "Escape", key: "Escape" }, "toggleMenu"],
     [{ code: "KeyM", key: "m" }, "toggleMute"],
     [{ code: "KeyV", key: "v" }, "cycleCamera"],
     // The letter counts too, wherever the keyboard layout puts it.
@@ -36,7 +36,7 @@ describe("hostCommandForKey", () => {
     );
   });
 
-  it("skips a shot before it pauses, but leaves Space to a focused button", () => {
+  it("skips a shot before it opens the menu, but leaves Space to a focused button", () => {
     const shot = { ...PLAYING, shotSkippable: true };
     const button = { tagName: "BUTTON" };
     expect(hostCommandForKey({ code: "Escape", key: "Escape" }, shot)).toBe(
@@ -66,6 +66,9 @@ describe("hostCommandForKey", () => {
     expect(hostCommandForKey({ code: "KeyQ", key: "q" }, title)).toBeNull();
     expect(hostCommandForKey({ code: "KeyM", key: "m" }, title)).toBe(
       "toggleMute",
+    );
+    expect(hostCommandForKey({ code: "Escape", key: "Escape" }, title)).toBe(
+      "toggleMenu",
     );
   });
 

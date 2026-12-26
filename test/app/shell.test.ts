@@ -49,8 +49,8 @@ function mustInput(root: ParentNode, selector: string): HTMLInputElement {
   return el;
 }
 
-describe("Borderless Retro shell and slim outer utility bar", () => {
-  it("renders slim utility bar, borderless 640x480 frame, screen-reader-synced HUD counters, P-E-A-R-L chips, and non-obscuring banners", () => {
+describe("mountGameShell", () => {
+  it("shows the borderless 640x480 picture with the HUD on its strip, two buttons and a banner that does not hide the lane", () => {
     const container = document.createElement("div");
     const callbacks = {
       onTogglePause: vi.fn(),
@@ -65,28 +65,23 @@ describe("Borderless Retro shell and slim outer utility bar", () => {
     expect(container.contains(shell.root)).toBe(true);
     expect(shell.root.querySelector("h1")?.textContent).toBe("Tide Poppers");
     expect(shell.arenaMount.getAttribute("data-testid")).toBe("arena-stage");
-    expect(container.querySelector(".mac-window")).toBeNull();
-    expect(container.querySelector(".mac-sidebar")).toBeNull();
-    expect(container.querySelector(".mac-titlebar")).toBeNull();
-    expect(container.querySelector(".mac-close-box")).toBeNull();
-    expect(container.querySelector(".mac-zoom-box")).toBeNull();
-
-    const utilityBar = mustEl(container, '[data-testid="retro-utility-bar"]');
-    expect(utilityBar.contains(shell.arenaMount)).toBe(false);
-    const srHudText = mustEl(container, ".retro-sr-hud").textContent;
-    expect(srHudText).toContain("SCORE");
-    expect(srHudText).toContain("HIGH SCORE");
-    expect(srHudText).toContain("PIP LIVES");
-    expect(srHudText).toContain("BONUS");
-    expect(srHudText).toContain("P-E-A-R-L");
-    expect(srHudText).toContain("TIME BONUS");
+    // Nothing stands around the picture: everything is on it.
+    const frame = mustEl(shell.root, '[data-testid="retro-frame"]');
+    for (const id of ["arena-stage", "hud-bar", "banner", "game-menu"]) {
+      expect(frame.contains(mustEl(container, `[data-testid="${id}"]`))).toBe(
+        true,
+      );
+    }
+    const hudText = mustEl(container, '[data-testid="hud-bar"]').textContent;
+    for (const name of ["Lives", "Score", "PEARL", "Seconds"]) {
+      expect(hudText).toContain(name);
+    }
 
     // macShell.css sizes the Arena stage from these two values (640x480).
-    const retroFrame = mustEl(shell.root, '[data-testid="retro-frame"]');
-    expect(retroFrame.style.getPropertyValue("--retro-canvas-w")).toBe(
+    expect(shell.root.style.getPropertyValue("--retro-canvas-w")).toBe(
       String(LOGICAL_CANVAS_WIDTH),
     );
-    expect(retroFrame.style.getPropertyValue("--retro-canvas-h")).toBe(
+    expect(shell.root.style.getPropertyValue("--retro-canvas-h")).toBe(
       String(LOGICAL_CANVAS_HEIGHT),
     );
     expect(LOGICAL_CANVAS_WIDTH).toBe(640);
@@ -126,11 +121,16 @@ describe("Borderless Retro shell and slim outer utility bar", () => {
       mustEl(container, '[data-testid="hud-high-score"]').textContent,
     ).toBe("3,000");
     expect(mustEl(container, '[data-testid="hud-lives"]').textContent).toBe(
-      "x4",
+      "4",
     );
+    // A readout of six digits, of which a screen reader only says the score.
+    const zeros = mustEl(container, ".score-zeros");
+    expect(zeros.textContent).toBe("00");
+    expect(zeros.getAttribute("aria-hidden")).toBe("true");
+    expect(container.querySelector(".life-sprite")).not.toBeNull();
     expect(
       mustEl(container, '[data-testid="hud-multiplier"]').textContent,
-    ).toBe("x2");
+    ).toBe("×2");
     expect(mustEl(container, '[data-testid="hud-act"]').textContent).toBe(
       "ACT 1",
     );
@@ -142,17 +142,16 @@ describe("Borderless Retro shell and slim outer utility bar", () => {
     ).toBe(xssPayload);
     expect(container.querySelectorAll("img")).toHaveLength(0);
     expect(mustEl(container, '[data-testid="hud-time"]').textContent).toBe(
-      "10s",
+      "10",
     );
 
-    const collected = container.querySelectorAll(".mac-pearl-chip--collected");
+    const collected = container.querySelectorAll(".pearl-letter--collected");
     expect(collected).toHaveLength(2);
     expect(collected[0]?.textContent).toBe("P");
     expect(collected[1]?.textContent).toBe("R");
 
     const muteBtn = mustEl(container, '[data-testid="btn-mute"]');
-    expect(muteBtn.textContent).toBe("Unmute");
-    expect(muteBtn.getAttribute("aria-pressed")).toBe("true");
+    expect(muteBtn.textContent).toBe("SoundOff");
 
     // Ready / level_clear banners render at top strip so center lane stays unobstructed.
     shell.updateHud(
@@ -162,7 +161,7 @@ describe("Borderless Retro shell and slim outer utility bar", () => {
       }),
     );
     const banner = mustEl(container, '[role="status"]');
-    expect(banner.className).toContain("mac-banner--top_strip");
+    expect(banner.className).toContain("banner--top_strip");
 
     // Paused / game_over renders center modal with interactive action button.
     shell.updateHud(
@@ -171,12 +170,12 @@ describe("Borderless Retro shell and slim outer utility bar", () => {
         muted: false,
       }),
     );
-    expect(banner.className).toContain("mac-banner--center_modal");
+    expect(banner.className).toContain("banner--center_modal");
 
     mustEl(container, '[data-testid="btn-pause"]').click();
     muteBtn.click();
     mustEl(container, '[data-testid="btn-restart"]').click();
-    mustEl(container, ".mac-banner-action").click();
+    mustEl(container, '[data-testid="banner-action"]').click();
 
     expect(callbacks.onTogglePause).toHaveBeenCalledTimes(1);
     expect(callbacks.onToggleMute).toHaveBeenCalledTimes(1);
@@ -187,7 +186,7 @@ describe("Borderless Retro shell and slim outer utility bar", () => {
     expect(container.children).toHaveLength(0);
   });
 
-  it("toggles Settings drawer and dispatches scaling, scanlines, motion, and volume updates", () => {
+  it("opens and closes the Settings drawer and dispatches scaling, scanlines, motion, and volume updates", () => {
     const container = document.createElement("div");
     const onChangeSettings = vi.fn();
     const shell = mountGameShell("retro", container, { onChangeSettings });
@@ -203,17 +202,16 @@ describe("Borderless Retro shell and slim outer utility bar", () => {
     shell.updateSettings(initial);
 
     const drawer = mustEl(container, '[data-testid="settings-drawer"]');
-    const settingsBtn = mustEl(container, '[data-testid="btn-settings"]');
-
     expect(shell.isSettingsOpen()).toBe(false);
-    expect(drawer.className).toContain("mac-settings-drawer--hidden");
+    expect(drawer.hidden).toBe(true);
 
-    settingsBtn.click();
+    mustEl(container, '[data-testid="btn-settings"]').click();
     expect(shell.isSettingsOpen()).toBe(true);
-    expect(drawer.className).not.toContain("mac-settings-drawer--hidden");
+    expect(drawer.hidden).toBe(false);
 
-    settingsBtn.click();
+    mustEl(container, '[data-testid="settings-close"]').click();
     expect(shell.isSettingsOpen()).toBe(false);
+    expect(drawer.hidden).toBe(true);
 
     const scaling = mustSelect(container, '[data-testid="setting-scaling"]');
     scaling.dispatchEvent(new Event("pointerdown"));
@@ -255,13 +253,11 @@ describe("Borderless Retro shell and slim outer utility bar", () => {
     sfxVol.value = "70";
     sfxVol.dispatchEvent(new Event("input"));
 
-    // Clicking the arena returns focus from any focused utility control
+    // Clicking the arena returns focus from any focused control
     document.body.append(container);
     musicVol.focus();
     expect(document.activeElement).toBe(musicVol);
-    mustEl(container, '[data-testid="retro-frame"]').dispatchEvent(
-      new Event("pointerdown"),
-    );
+    shell.arenaMount.dispatchEvent(new Event("pointerdown"));
     expect(document.activeElement).not.toBe(musicVol);
 
     // Clicking the <label> row of Scanlines fires synthetic click with detail === 0; pointerdown + change still blurs it.
@@ -324,9 +320,8 @@ describe("Borderless Retro shell and slim outer utility bar", () => {
     shell.dispose();
   });
 
-  it("renders Showcase mode selector, Kraken boss HUD panel, shield indicator, and setMode sync", () => {
+  it("swaps the look, reports camera and quality, and shows the Kraken with its shield", () => {
     const container = document.createElement("div");
-    const onSelectMode = vi.fn();
     const onSelectRenderer = vi.fn();
     const onChangeSettings = vi.fn();
     const shell = mountGameShell("retro", container, {
@@ -335,15 +330,10 @@ describe("Borderless Retro shell and slim outer utility bar", () => {
       onRestartRun: vi.fn(),
       onBannerAction: vi.fn(),
       onChangeSettings,
-      onSelectMode,
       onSelectRenderer,
     });
 
-    const modeSelect = mustSelect(container, '[data-testid="setting-mode"]');
-    const rendererSelect = mustSelect(
-      container,
-      '[data-testid="setting-renderer"]',
-    );
+    const look = mustButton(container, '[data-testid="setting-renderer"]');
     const cameraSelect = mustSelect(
       container,
       '[data-testid="setting-camera"]',
@@ -356,14 +346,10 @@ describe("Borderless Retro shell and slim outer utility bar", () => {
     const bossHp = mustEl(container, '[data-testid="hud-boss-hp"]');
     expect(bossPanel.hidden).toBe(true);
 
-    // Renderer, Camera, and Quality controls emit cleanly and sync via updateSettings
-    rendererSelect.dispatchEvent(new Event("pointerdown"));
-    rendererSelect.value = "modern";
-    rendererSelect.dispatchEvent(new Event("change"));
-    rendererSelect.value = "retro";
-    rendererSelect.dispatchEvent(new Event("change"));
-    expect(onSelectRenderer).toHaveBeenNthCalledWith(1, "modern");
-    expect(onSelectRenderer).toHaveBeenNthCalledWith(2, "retro");
+    // The row names the look that is on, and asks for the other one.
+    expect(look.textContent).toBe("LookRetro");
+    look.click();
+    expect(onSelectRenderer).toHaveBeenLastCalledWith("modern");
 
     cameraSelect.dispatchEvent(new Event("pointerdown"));
     cameraSelect.value = "overhead";
@@ -386,18 +372,11 @@ describe("Borderless Retro shell and slim outer utility bar", () => {
       cameraMode: "overhead",
       quality: "balanced",
     });
-    expect(rendererSelect.value).toBe("modern");
+    expect(look.textContent).toBe("LookModern");
+    look.click();
+    expect(onSelectRenderer).toHaveBeenLastCalledWith("retro");
     expect(cameraSelect.value).toBe("overhead");
     expect(qualitySelect.value).toBe("balanced");
-
-    // Selecting Showcase emits onSelectMode("showcase") and classic emits "classic"
-    modeSelect.dispatchEvent(new Event("pointerdown"));
-    modeSelect.value = "showcase";
-    modeSelect.dispatchEvent(new Event("change"));
-    modeSelect.value = "classic";
-    modeSelect.dispatchEvent(new Event("change"));
-    expect(onSelectMode).toHaveBeenNthCalledWith(1, "showcase");
-    expect(onSelectMode).toHaveBeenNthCalledWith(2, "classic");
 
     // Boss panel displays when Kraken boss is present and updates SHIELD tag
     const bossRun = createInitialRunState(SHOWCASE_LEVELS, {
@@ -433,12 +412,12 @@ describe("Borderless Retro shell and slim outer utility bar", () => {
       ),
     );
     expect(bossHp.textContent).toBe("2/3 SHIELD");
-    expect(modeSelect.value).toBe("showcase");
+    expect(container.querySelectorAll(".boss-pip--shielded")).toHaveLength(2);
 
     shell.dispose();
   });
 
-  it("toggles Replay drawer, handles Export/Load/Speed/Stop callbacks, enforces byte limits, and coexists with Agent drawer", async () => {
+  it("opens the Replay drawer, handles Export/Load/Speed/Stop callbacks, enforces byte limits, and coexists with Agent drawer", async () => {
     const container = document.createElement("div");
     const callbacks = {
       onExportReplay: vi.fn(),
@@ -450,26 +429,28 @@ describe("Borderless Retro shell and slim outer utility bar", () => {
 
     const shell = mountGameShell("retro", container, callbacks);
     const replayDrawer = mustEl(container, '[data-testid="replay-drawer"]');
-    const replayBtn = mustButton(container, '[data-testid="btn-replay"]');
-    const agentBtn = mustButton(container, '[data-testid="btn-agent"]');
-    const settingsBtn = mustButton(container, '[data-testid="btn-settings"]');
+    const press = (id: string): void => {
+      mustButton(container, `[data-testid="${id}"]`).click();
+    };
 
     expect(shell.isReplayOpen()).toBe(false);
-    expect(replayDrawer.className).toContain("mac-replay-drawer--hidden");
-    expect(replayBtn.getAttribute("aria-expanded")).toBe("false");
+    expect(replayDrawer.hidden).toBe(true);
 
-    replayBtn.click();
+    press("btn-replay");
     expect(shell.isReplayOpen()).toBe(true);
-    expect(replayDrawer.className).not.toContain("mac-replay-drawer--hidden");
-    expect(replayBtn.getAttribute("aria-expanded")).toBe("true");
+    expect(replayDrawer.hidden).toBe(false);
 
-    // Coexistence: Replay, Settings, and Agent drawers can all toggle independently
-    settingsBtn.click();
-    agentBtn.click();
+    // The Replay, Settings and Agent drawers open and close on their own.
+    press("btn-settings");
+    press("btn-agent");
     expect(shell.isReplayOpen()).toBe(true);
     expect(shell.isSettingsOpen()).toBe(true);
     expect(shell.isAgentDrawerOpen()).toBe(true);
-    expect(shell.root.className).toContain("retro-shell--agent-open");
+    press("settings-close");
+    press("agent-close");
+    expect(shell.isReplayOpen()).toBe(true);
+    expect(shell.isSettingsOpen()).toBe(false);
+    expect(shell.isAgentDrawerOpen()).toBe(false);
 
     shell.setReplayOpen(false);
     expect(shell.isReplayOpen()).toBe(false);
@@ -577,43 +558,31 @@ describe("Borderless Retro shell and slim outer utility bar", () => {
     shell.dispose();
   });
 
-  it("mounts Modern full-bleed glassmorphic shell with all controls, drawers, focus blur, reduced motion attr, and textContent-only XSS safety", () => {
+  it("mounts the full-bleed Modern shell with all controls, drawers, focus blur, reduced motion attr, and textContent-only XSS safety", () => {
     const container = document.createElement("div");
     const callbacks = {
       onTogglePause: vi.fn(),
       onToggleMute: vi.fn(),
       onRestartRun: vi.fn(),
       onBannerAction: vi.fn(),
-      onCycleCamera: vi.fn(),
-      onSelectMode: vi.fn(),
       onSelectRenderer: vi.fn(),
       onChangeSettings: vi.fn(),
-      onToggleAgentDrawer: vi.fn(),
+      onOpenAgentDrawer: vi.fn(),
     };
 
     const shell = mountGameShell("modern", container, callbacks);
     expect(shell.root.getAttribute("data-shell")).toBe("modern");
     expect(shell.root.className).toContain("modern-shell");
-    expect(shell.arenaMount.className).toContain("modern-arena-stage");
-    expect(mustEl(container, "h1.modern-title").textContent).toBe(
-      "Tide Poppers",
-    );
+    expect(shell.arenaMount.className).toContain("arena-stage");
+    expect(mustEl(container, "h1").textContent).toBe("Tide Poppers");
 
-    // Drawers dock and banner sit inside .modern-hud-stage between .modern-topbar and .modern-footer-bar
-    // so wrapped topbars (e.g. 1280x720) are never overlapped or click-intercepted.
+    // Over the Arena lie the readouts, the banner and the radar. Drawers and menu lie over them.
     const hudLayer = mustEl(container, ".modern-hud-layer");
-    const topbar = mustEl(hudLayer, ".modern-topbar");
-    const hudStage = mustEl(hudLayer, '[data-testid="modern-hud-stage"]');
-    const footerBar = mustEl(hudLayer, ".modern-footer-bar");
     expect(Array.from(hudLayer.children)).toEqual([
-      topbar,
-      hudStage,
-      footerBar,
+      mustEl(container, '[data-testid="hud-bar"]'),
+      mustEl(container, '[data-testid="banner"]'),
+      mustEl(container, '[data-testid="modern-reef-radar"]'),
     ]);
-    const drawersDock = mustEl(hudStage, ".modern-drawers-dock");
-    const bannerEl = mustEl(hudStage, '[role="status"]');
-    expect(topbar.contains(drawersDock)).toBe(false);
-    expect(topbar.contains(bannerEl)).toBe(false);
 
     const xssPayload = '<img src=x onerror="alert(1)">Modern Reef';
     const bossRun = createInitialRunState(SHOWCASE_LEVELS, {
@@ -655,24 +624,19 @@ describe("Borderless Retro shell and slim outer utility bar", () => {
       mustEl(container, '[data-testid="hud-level-name"]').textContent,
     ).toBe(xssPayload);
     expect(container.querySelectorAll("img")).toHaveLength(0);
-    expect(
-      container.querySelectorAll(".modern-pearl-chip--collected"),
-    ).toHaveLength(3);
-    expect(
-      container.querySelectorAll(".modern-life-diamond--active"),
-    ).toHaveLength(3);
-    expect(container.querySelectorAll(".modern-boss-pip--intact")).toHaveLength(
-      1,
+    expect(container.querySelectorAll(".pearl-letter--collected")).toHaveLength(
+      3,
     );
-    expect(
-      container.querySelectorAll(".modern-boss-pip--shielded"),
-    ).toHaveLength(1);
+    expect(mustEl(container, '[data-testid="hud-lives"]').textContent).toBe(
+      "5",
+    );
+    expect(container.querySelector(".score-zeros")).toBeNull();
+    expect(container.querySelector(".hud-lives .icon--fish")).not.toBeNull();
+    expect(container.querySelectorAll(".boss-pip--intact")).toHaveLength(1);
+    expect(container.querySelectorAll(".boss-pip--shielded")).toHaveLength(1);
     expect(mustEl(container, '[data-testid="hud-boss-hp"]').textContent).toBe(
       "1/3 SHIELD",
     );
-
-    mustButton(container, '[data-testid="btn-camera"]').click();
-    expect(callbacks.onCycleCamera).toHaveBeenCalledTimes(1);
 
     const radarCanvas = mustEl(container, '[data-testid="modern-reef-radar"]');
     expect(radarCanvas.hidden).toBe(false);
@@ -734,7 +698,7 @@ describe("Borderless Retro shell and slim outer utility bar", () => {
       }),
     );
     expect(mustEl(container, '[role="status"]').className).toContain(
-      "modern-banner--top_strip",
+      "banner--top_strip",
     );
 
     shell.updateHud(
@@ -744,18 +708,18 @@ describe("Borderless Retro shell and slim outer utility bar", () => {
       }),
     );
     expect(mustEl(container, '[role="status"]').className).toContain(
-      "modern-banner--center_modal",
+      "banner--center_modal",
     );
     mustButton(container, '[data-testid="banner-action"]').click();
     expect(callbacks.onBannerAction).toHaveBeenCalledTimes(1);
 
-    // Drawers toggle independently with .modern-drawer--hidden
+    // The drawers open independently.
     const settingsDrawer = mustEl(container, '[data-testid="settings-drawer"]');
     const replayDrawer = mustEl(container, '[data-testid="replay-drawer"]');
     const agentDrawer = mustEl(container, '[data-testid="agent-drawer"]');
-    expect(settingsDrawer.className).toContain("modern-drawer--hidden");
-    expect(replayDrawer.className).toContain("modern-drawer--hidden");
-    expect(agentDrawer.className).toContain("modern-drawer--hidden");
+    expect(settingsDrawer.hidden).toBe(true);
+    expect(replayDrawer.hidden).toBe(true);
+    expect(agentDrawer.hidden).toBe(true);
 
     mustButton(container, '[data-testid="btn-settings"]').click();
     mustButton(container, '[data-testid="btn-replay"]').click();
@@ -763,7 +727,7 @@ describe("Borderless Retro shell and slim outer utility bar", () => {
     expect(shell.isSettingsOpen()).toBe(true);
     expect(shell.isReplayOpen()).toBe(true);
     expect(shell.isAgentDrawerOpen()).toBe(true);
-    expect(shell.root.className).toContain("modern-shell--agent-open");
+    expect(callbacks.onOpenAgentDrawer).toHaveBeenCalledOnce();
 
     // Reduced motion attribute tracks "on" / "off" / "auto"
     shell.updateSettings({
@@ -880,6 +844,9 @@ describe("Borderless Retro shell and slim outer utility bar", () => {
       expect(controlsPanel.hidden).toBe(true);
       mustButton(container, '[data-testid="title-btn-controls"]').click();
       expect(controlsPanel.hidden).toBe(false);
+      // A click on something that takes no focus leaves it on the screen, and so the keys.
+      titleRoot.focus();
+      expect(document.activeElement).toBe(titleRoot);
       titleRoot.dispatchEvent(
         new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
       );
@@ -922,7 +889,7 @@ describe("Borderless Retro shell and slim outer utility bar", () => {
           "data-title-variant",
         ),
       ).toBe("modern");
-      expect(modernShell.root.className).toContain("modern-shell--title-open");
+      expect(modernShell.root.className).toContain("shell--title-open");
       modernShell.dispose();
 
       // Stub HTMLCanvasElement.getContext to exercise 2D canvas drawing, buffer caching, and trail stars
@@ -1135,7 +1102,7 @@ describe("Borderless Retro shell and slim outer utility bar", () => {
     });
     expect(planList.children[0]).not.toBe(firstNode);
     expect(planList.children[1]?.className).toContain(
-      "modern-agent-plan-step--active",
+      "agent-plan-step--active",
     );
 
     shell.dispose();

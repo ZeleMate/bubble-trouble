@@ -383,9 +383,10 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
     keyboard.start(currState);
   };
 
-  /** Let the Run go on, never behind the Level Board: Retro's toolbar is beside it. */
+  /** Let the Run go on, never behind the menu or the Level Board. */
   const unpause = (): void => {
     paused = false;
+    shell.setMenuOpen(false);
     shell.setLevelBoardOpen(false);
   };
 
@@ -509,6 +510,18 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
       keyboard.start(currState);
     }
     syncPresentation();
+  };
+
+  /** The Run stands still while the menu is open, and goes on when it is closed. */
+  const toggleMenu = (): void => {
+    const opens = !shell.isMenuOpen();
+    shell.setMenuOpen(opens);
+    if (opens !== paused) {
+      togglePause();
+    }
+    if (!opens && titleScreenVisible) {
+      shell.focusTitleMenu();
+    }
   };
 
   const startAgentRun = (): void => {
@@ -639,6 +652,9 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
       case "togglePause":
         togglePause();
         break;
+      case "toggleMenu":
+        toggleMenu();
+        break;
       case "retry":
         retryTrickShot();
         break;
@@ -667,6 +683,7 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
 
   const shellCallbacks: GameShellCallbacks = {
     onTogglePause: onGesture(togglePause),
+    onToggleMenu: onGesture(toggleMenu),
     onToggleMute: onGesture(toggleMute),
     onRestartRun: onGesture(() => {
       if (isOwnTrickShot()) {
@@ -674,9 +691,6 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
       } else {
         restartRun();
       }
-    }),
-    onCycleCamera: onGesture(() => {
-      runCommand("cycleCamera");
     }),
     onSkipShot: () => {
       ending.endShot();
@@ -690,17 +704,12 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
         togglePause();
       }
     }),
-    onSelectMode: onGesture((mode) => {
-      setMode(mode);
-    }),
     onSelectRenderer: onGesture((kind) => {
       void setRenderer(kind);
     }),
     onChangeSettings: onGesture(changeSettings),
-    onToggleAgentDrawer: onGesture((open) => {
-      if (open) {
-        void agent.refreshHealth();
-      }
+    onOpenAgentDrawer: onGesture(() => {
+      void agent.refreshHealth();
     }),
     onAgentStart: onGesture(startAgentRun),
     onAgentPauseToggle: onGesture(() => {
@@ -851,7 +860,7 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
     lastRadarInputs = [];
     shell.setTitleScreenVisible(titleScreenVisible);
     syncLevelBoard();
-    carryOver.reopenDrawers(shell);
+    carryOver.reopen(shell);
     shell.updateSettings(settings.ui);
     syncPresentation();
     carryOver.restoreFocus();

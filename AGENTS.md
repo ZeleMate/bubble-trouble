@@ -27,6 +27,8 @@ After changing a model in `src/render/cast/` or the frame plan in `scripts/sprit
 
 After changing `scripts/seabeds/`, redraw the Retro seabeds with `pnpm run seabeds:bake` and commit the result.
 
+After changing `scripts/fonts/`, redraw the pixel fonts of the Retro shell with `uv run scripts/fonts/bake_pixel_fonts.py` and commit the result.
+
 
 Repo-wide hooks: `uvx --exclude-newer "7 days" pre-commit run --all-files` (or `prek run --all-files`).
 

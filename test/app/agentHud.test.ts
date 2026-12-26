@@ -345,7 +345,7 @@ describe("Agent Run HUD state, Classic Mac drawer, and live Human Takeover", () 
   it("renders Agent Run controls, rejects XSS via textContent-only telemetry (LLM10), and dispatches all callbacks", () => {
     const container = document.createElement("div");
     const callbacks = {
-      onToggleAgentDrawer: vi.fn(),
+      onOpenAgentDrawer: vi.fn(),
       onAgentStart: vi.fn(),
       onAgentPauseToggle: vi.fn(),
       onAgentStep: vi.fn(),
@@ -363,12 +363,12 @@ describe("Agent Run HUD state, Classic Mac drawer, and live Human Takeover", () 
     const agentBtn = mustButton(container, '[data-testid="btn-agent"]');
 
     expect(shell.isAgentDrawerOpen()).toBe(false);
-    expect(agentDrawer.className).toContain("mac-agent-drawer--hidden");
+    expect(agentDrawer.hidden).toBe(true);
 
     agentBtn.click();
     expect(shell.isAgentDrawerOpen()).toBe(true);
-    expect(agentDrawer.className).not.toContain("mac-agent-drawer--hidden");
-    expect(callbacks.onToggleAgentDrawer).toHaveBeenCalledWith(true);
+    expect(agentDrawer.hidden).toBe(false);
+    expect(callbacks.onOpenAgentDrawer).toHaveBeenCalledOnce();
 
     // Pinned model picker, reasoning, pacing, USD cap, presets, and strategy textarea
     const modelSelect = mustSelect(container, '[data-testid="agent-model"]');
