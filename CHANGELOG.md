@@ -2,6 +2,30 @@
 
 All notable changes to this project are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/). Entries are written by hand at each release, because `release.yml` is disabled (see `docs/SETUP.md`).
 
+## [1.3.0] - 2026-12-26
+
+Version 1.3.0 replaces the rows of buttons around the game with two buttons and one menu, and adds a way back to the main menu. The rules are the same, and saved progress and replays from 1.2.x still work.
+
+### Before you update
+
+- `Esc` now opens the menu, which also pauses the run. `P` still pauses without the menu (#219).
+- The mode list and the camera button are gone. Every mode starts from the title screen or the Level Board. `V` or the settings change the camera (#219).
+
+### Added
+
+- **One menu.** It holds the levels, replays, Agent Run, sound, look and settings. Only **Pause** and **Menu** stay on screen while you play (#219).
+- **Main menu.** Leaves a paused or finished run for the title screen, and stops the agent or a replay (#218).
+
+### Changed
+
+- Retro and Modern each have their own finish: pixel letters and flat gold in Retro, metal letters and frosted glass in Modern (#219).
+
+### Fixed
+
+- With integer zoom, the Retro picture shrinks to fit a small window. It used to be cut off (#219).
+- The star in the title menu no longer jumps to an item under a mouse that has not moved (#218).
+- A run no longer starts paused after a click on **Pause** beside the Retro title screen (#218).
+
 ## [1.2.1] - 2026-12-26
 
 Version 1.2.1 fixes the gaps found in a security review of the whole repository. The game itself plays the same, and saved progress and replays from 1.2.0 still work.
