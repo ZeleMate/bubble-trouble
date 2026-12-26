@@ -2,6 +2,22 @@
 
 All notable changes to this project are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/). Entries are written by hand at each release, because `release.yml` is disabled (see `docs/SETUP.md`).
 
+## [1.2.1] - 2026-12-26
+
+Version 1.2.1 fixes the gaps found in a security review of the whole repository. The game itself plays the same, and saved progress and replays from 1.2.0 still work.
+
+### Changed
+
+- The game host and saved progress are split into smaller modules. The checks now reject import cycles, and imports that bypass a layer's public interface (#211, #212, #213).
+- Vite, fast-check and the other development tools are up to date (#205, #209).
+
+### Security
+
+- Model answers in Agent Run are limited to 8,192 tokens. OpenRouter bills a cancelled request for its whole answer without reporting the cost, so the spending limits in the game could not see it (#210).
+- The OpenRouter proxy stops reading an answer after 1 MiB and halts the agent (#210).
+- Pages on other localhost ports can no longer read the project folder through the dev server (#210).
+- The automated Claude review of pull requests can read only the project folder, and the format hook no longer runs Prettier configs that it finds next to a file (#210).
+
 ## [1.2.0] - 2026-12-24
 
 Version 1.2.0 adds the Daily Reef, Trick Shots, medals and ghosts. It also improves the look and the frame times of the Modern renderer.

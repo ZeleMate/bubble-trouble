@@ -3,7 +3,7 @@
 Canonical, implementation-ready specification for ***Tide Poppers*** (`bubble-trouble`), a clean-room, retro-inspired 1996 *Bubble Trouble* arcade remake in TypeScript featuring a 12-**Level** Classic campaign, 3 modernized 3D **Showcase** **Levels**, and an OpenRouter-powered **Agent Run** mode.
 
 > [!IMPORTANT]
-> **Single Sources of Truth**: Domain terms are defined in [`GLOSSARY.md`](../../GLOSSARY.md). Architectural rationales live in MADR ADRs [`0001`–`0015`](../decisions/). Agent runtime constraints and threat mitigations live in [`docs/agent-policy.md`](../agent-policy.md), [`docs/THREAT_MODEL.md`](../THREAT_MODEL.md), [`docs/slo.md`](../slo.md), and [`docs/secrets.md`](../secrets.md). This spec consolidates the design without duplicating policy text.
+> **Single Sources of Truth**: Domain terms are defined in [`GLOSSARY.md`](../../GLOSSARY.md). Architectural rationales live in MADR ADRs [`0001`–`0016`](../decisions/). Agent runtime constraints and threat mitigations live in [`docs/agent-policy.md`](../agent-policy.md), [`docs/THREAT_MODEL.md`](../THREAT_MODEL.md), [`docs/slo.md`](../slo.md), and [`docs/secrets.md`](../secrets.md). This spec consolidates the design without duplicating policy text.
 
 ---
 
