@@ -64,6 +64,8 @@ export interface GameShellCallbacks {
   readonly onChangeReplaySpeed?: (speed: ReplaySpeed) => void;
   readonly onStopReplay?: () => void;
   readonly onOpenLevelBoard?: () => void;
+  /** Leave the Run for the title screen. */
+  readonly onOpenMainMenu?: () => void;
   readonly onStartDaily?: () => void;
   /** Without a number it is the first one that is still to be solved. */
   readonly onStartTrickShots?: (index?: number) => void;
@@ -99,6 +101,8 @@ export interface GameShellHandle {
   isLevelBoardOpen(): boolean;
   setTitleScreenVisible(visible: boolean): void;
   isTitleScreenVisible(): boolean;
+  /** Put the keyboard on the menu of the title screen. */
+  focusTitleMenu(): void;
   /**
    * Clear the picture for a shot of the Level: black bars and a way to skip it. While
    * paused, the HUD with its Resume button is back.

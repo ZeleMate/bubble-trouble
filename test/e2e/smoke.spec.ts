@@ -515,6 +515,23 @@ test("starts a Run at a Level picked on the Level Board", async ({ page }) => {
   expect(verifyReplay(replay, CLASSIC_CAMPAIGN_LEVELS).ok).toBe(true);
 });
 
+test("goes back to the title screen from a paused Run", async ({ page }) => {
+  await page.goto("/");
+  await page.getByTestId("title-btn-classic").click();
+  await expect(page.locator('[data-banner-kind="none"]')).toBeAttached();
+
+  await page.keyboard.press("p");
+  await page.getByTestId("banner-menu").click();
+  await expect(page.getByTestId("title-screen")).toBeVisible();
+  await expect(page.getByTestId("title-btn-classic")).toBeFocused();
+
+  // The keyboard works at once, and the next Run starts from the beginning.
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Enter");
+  await expect(page.getByTestId("title-screen")).toBeHidden();
+  await expect(page.getByTestId("hud-level")).toHaveText("LV 1/3");
+});
+
 test("plays the Daily Reef and exports a Replay of it", async ({ page }) => {
   await page.goto("/");
   await page.getByTestId("title-btn-daily").click();

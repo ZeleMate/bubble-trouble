@@ -38,6 +38,8 @@ export interface TitleScreenHandle {
   readonly root: HTMLElement;
   setVisible(visible: boolean): void;
   isVisible(): boolean;
+  /** Put the keyboard on the first item of the menu. */
+  focusMenu(): void;
   setReducedMotion(reduced: boolean): void;
   /** A few characters beside an item of the menu, or none. */
   setMenuNote(id: TitleMenuActionId, text: string): void;
@@ -239,6 +241,9 @@ export function mountTitleScreen(
       }
     },
     isVisible: () => visible,
+    focusMenu: () => {
+      menu.focus("classic");
+    },
     setReducedMotion(reduced) {
       if (reduced !== reducedMotion) {
         reducedMotion = reduced;

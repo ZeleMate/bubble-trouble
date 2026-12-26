@@ -29,7 +29,7 @@ Open the `http://127.0.0.1` address that Vite prints. The game runs locally and 
 | `V` | Change the Modern camera: raised, overhead or third-person |
 | `Q` / `E` | Turn the third-person camera 90° left or right |
 
-The top bar switches the game mode and the renderer. It also opens the settings, replays and Agent Run.
+To leave a run, pause it and choose **Main menu**. The top bar switches the game mode and the renderer. It also opens the settings, replays and Agent Run.
 
 ## Game modes
 

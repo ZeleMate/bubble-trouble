@@ -3398,4 +3398,156 @@ describe("createGameHost", () => {
 
     host.dispose();
   });
+
+  it.each(["retro", "modern"] as const)(
+    "leaves a Run for the title screen from the %s banner",
+    async (kind) => {
+      const container = document.createElement("div");
+      document.body.append(container);
+      const audioSink = new NullAudioSink();
+      const requests: (AbortSignal | undefined)[] = [];
+      const host = createGameHost({
+        container,
+        initialRenderer: kind,
+        audioSink,
+        agentTransport: {
+          requestPlan: (_request, signal) => {
+            requests.push(signal);
+            return new Promise(() => undefined);
+          },
+        },
+        createRendererImpl: () =>
+          Promise.resolve(createFakeRenderer().renderer),
+        requestFrame: () => 1,
+        cancelFrame: vi.fn(),
+        windowTarget: createFakeWindowTarget().target,
+      });
+      const press = (id: string): void => {
+        mustButton(container, `[data-testid="${id}"]`).click();
+      };
+      const menuButton = mustButton.bind(
+        null,
+        container,
+        '[data-testid="banner-menu"]',
+      );
+      let ts = 0;
+      const step = (count: number): void => {
+        for (let i = 0; i < count; i += 1) {
+          host.stepFrame(ts);
+          ts += FIXED_TICK_MS;
+        }
+      };
+      const heard = (): AudioSyncState | null =>
+        audioSink.getLastSync().context;
+      /** A new Run waits, unheard, and the keyboard is on the menu. */
+      const expectMenu = (): void => {
+        expect(host.isTitleScreenVisible()).toBe(true);
+        expect(host.isPaused()).toBe(false);
+        expect(host.getControlMode()).toBe("human");
+        step(5);
+        expect(host.getState()).toMatchObject({ tick: 0, levelIndex: 0 });
+        expect(heard()?.paused).toBe(true);
+        expect(document.activeElement).toBe(
+          mustButton(container, '[data-testid="title-btn-classic"]'),
+        );
+      };
+
+      try {
+        await host.start();
+        step(5);
+        expect(menuButton().hidden).toBe(true);
+        host.togglePause();
+        expect(menuButton().hidden).toBe(false);
+        press("banner-menu");
+        expectMenu();
+
+        // What the menu opens does not bring the old Run back.
+        press("title-btn-classic");
+        expect(host.isTitleScreenVisible()).toBe(false);
+        expect(heard()?.paused).toBe(false);
+        step(5);
+        expect(host.getState().tick).toBeGreaterThan(0);
+
+        // A thinking Agent is cut off, and its drawer closes.
+        press("btn-agent");
+        press("agent-start");
+        step(200);
+        expect(requests).toHaveLength(1);
+        host.togglePause();
+        press("banner-menu");
+        expectMenu();
+        expect(requests[0]?.aborted).toBe(true);
+        expect(
+          mustEl(container, '[data-testid="agent-drawer"]').className,
+        ).toContain("hidden");
+
+        // From a course it goes back to the Levels of the mode, as after a reload.
+        host.setMode("showcase");
+        host.togglePause();
+        press("banner-menu");
+        expectMenu();
+        expect(host.getState().mode).toBe("showcase");
+        press("title-btn-daily");
+        host.togglePause();
+        press("banner-menu");
+        expectMenu();
+        expect(host.getState().levelId).toBe("classic-01");
+      } finally {
+        host.dispose();
+        container.remove();
+      }
+      host.showTitleScreen();
+      expect(host.isTitleScreenVisible()).toBe(true);
+    },
+  );
+
+  it("leaves a Replay and a lost Run for the title screen", async () => {
+    const container = document.createElement("div");
+    const host = createGameHost({
+      container,
+      audioSink: new NullAudioSink(),
+      createRendererImpl: () => Promise.resolve(createFakeRenderer().renderer),
+      requestFrame: () => 1,
+      cancelFrame: vi.fn(),
+      windowTarget: null,
+    });
+    await host.start();
+    let ts = 0;
+    const step = (): void => {
+      host.stepFrame(ts);
+      ts += FIXED_TICK_MS;
+    };
+    const leave = (): void => {
+      mustButton(container, '[data-testid="banner-menu"]').click();
+      expect(host.isTitleScreenVisible()).toBe(true);
+      expect(host.isReplayActive()).toBe(false);
+      expect(host.getState()).toMatchObject({ phase: "ready", tick: 0 });
+    };
+
+    const json = readFileSync(
+      resolve(
+        "test/fixtures/replays/03-classic-09-dynamite-cascade.replay.json",
+      ),
+      "utf8",
+    );
+    expect(host.loadReplayJson(json).ok).toBe(true);
+    step();
+    step();
+    host.togglePause();
+    leave();
+    expect(host.getState().levelId).toBe("classic-01");
+
+    mustButton(container, '[data-testid="title-btn-classic"]').click();
+    for (
+      let i = 0;
+      i < 40_000 && host.getState().phase !== "game_over";
+      i += 1
+    ) {
+      step();
+    }
+    step();
+    expect(host.getState().phase).toBe("game_over");
+    leave();
+    host.dispose();
+  });
 });
