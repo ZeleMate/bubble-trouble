@@ -335,7 +335,8 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
     const { pip } = (shot ?? currState).arena;
     audioSink.sync(
       deriveAudioSyncState(currState, {
-        paused,
+        // The Run behind the title screen is first heard when it starts.
+        paused: paused || titleScreenVisible,
         simSpeedMultiplier: replay.speedMultiplier,
         agentWaiting: agent.holdsTheRun,
         frozenEnemyIds,
@@ -394,8 +395,8 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
   };
 
   /** Put a new Run on screen. Its driver has to be started by the caller. */
-  const showNewRun = (initialState: RunState): void => {
-    setTitleScreenVisible(false);
+  const showNewRun = (initialState: RunState, behindTitle = false): void => {
+    setTitleScreenVisible(behindTitle);
     records.beginRun();
     prevState = initialState;
     currState = initialState;
@@ -405,13 +406,13 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
     freshenInput();
   };
 
-  const restartRun = (nextSeed?: number): void => {
+  const restartRun = (nextSeed?: number, behindTitle = false): void => {
     if (disposed) {
       return;
     }
     ending.reset();
     replay.beginLiveRun();
-    showNewRun(selection.begin(nextSeed));
+    showNewRun(selection.begin(nextSeed), behindTitle);
     agent.beginRun(currState);
     slot.render(stillFrame());
     syncPresentation();
@@ -457,9 +458,31 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
     restartRun(nextSeed);
   };
 
+  /** Leave the Run, whoever drives it, for the menu. A new Run waits behind it. */
+  const showTitleScreen = (): void => {
+    if (disposed) {
+      return;
+    }
+    agent.release();
+    selection.selectMode(selection.mode);
+    restartRun(undefined, true);
+    shell.setSettingsOpen(false);
+    shell.setReplayOpen(false);
+    shell.setAgentDrawerOpen(false);
+    syncLevelBoard();
+    shell.focusTitleMenu();
+  };
+
+  /** Go from the menu to the Run that waits behind it. */
+  const enterWaitingRun = (): void => {
+    setTitleScreenVisible(false);
+    freshenInput();
+    // Still inside the click, or the browser may not let the sound start.
+    syncPresentation();
+  };
+
   /** The menu starts the Run that already waits behind it, or a new one. */
   const startFromTitle = (mode: GameMode): void => {
-    setTitleScreenVisible(false);
     const untouched = currState.tick === 0;
     if (
       untouched &&
@@ -467,14 +490,14 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
       currState.levelIndex === 0 &&
       !replay.active
     ) {
-      freshenInput();
+      enterWaitingRun();
     } else {
       setMode(mode, untouched ? selection.seed : undefined);
     }
   };
 
   const togglePause = (): void => {
-    if (disposed || isRunOver(currState)) {
+    if (disposed || titleScreenVisible || isRunOver(currState)) {
       return;
     }
     paused = !paused;
@@ -738,6 +761,7 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
       syncLevelBoard();
       shell.setLevelBoardOpen(true);
     }),
+    onOpenMainMenu: onGesture(showTitleScreen),
     onStartDaily: onGesture(startDailyReef),
     onStartTrickShots: onGesture(startTrickShots),
     onStartLevel: onGesture(startLevel),
@@ -748,15 +772,13 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
       startFromTitle("showcase");
     }),
     onTitleOpenReplay: onGesture(() => {
-      setTitleScreenVisible(false);
+      enterWaitingRun();
       shell.setReplayOpen(true);
-      freshenInput();
     }),
     onTitleOpenAgent: onGesture(() => {
-      setTitleScreenVisible(false);
+      enterWaitingRun();
       shell.setAgentDrawerOpen(true);
       void agent.refreshHealth();
-      freshenInput();
     }),
     onTitleOpenSettings: onGesture(() => {
       shell.setSettingsOpen(!shell.isSettingsOpen());
@@ -1065,14 +1087,7 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
     takeOverHuman,
     refreshAgentHealth: () => agent.refreshHealth(),
     isTitleScreenVisible: () => titleScreenVisible,
-    showTitleScreen() {
-      if (!disposed) {
-        ending.reset();
-        clock.reset();
-        setTitleScreenVisible(true);
-        syncLevelBoard();
-      }
-    },
+    showTitleScreen,
     dispose() {
       if (disposed) {
         return;

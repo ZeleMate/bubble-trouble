@@ -170,6 +170,9 @@ export function mountGameShell(
       root.classList.toggle(`${kind}-shell--title-open`, visible);
     },
     isTitleScreenVisible: () => titleScreen.isVisible(),
+    focusTitleMenu: () => {
+      titleScreen.focusMenu();
+    },
     setShotVisible: (visible, paused = false) => {
       if (modern !== null) {
         modern.shotFrame.hidden = !visible;

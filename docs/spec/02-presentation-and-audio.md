@@ -60,6 +60,8 @@ The host keeps the fastest clears of the **Agent** in the same way, apart from t
 
 A **Level** is open once the player has reached it or cleared the one before; the first **Level** of each mode always is. A **Run** that an **Agent** had a hand in, or a **Replay**, opens none by reaching it. The open **Levels** are kept in `localStorage` (`tide_poppers_levels_v1`) and checked with a schema when read back. While the board is open it has the keyboard to itself: arrow keys move between open **Levels**, `Escape` closes it.
 
+`MAIN MENU`, beside `LEVELS` in that banner, leaves the **Run** for the title screen. It ends the **Run**, stops the **Agent** or the **Replay**, and closes the drawers. A new **Run** of the same mode waits behind the menu and makes no sound until it starts.
+
 ### Daily Reef (`src/app/dailyLevels.ts`, `src/app/dailyReef.ts`)
 
 `DAILY` on the title screen, and the button at the top of the **Level Board**, start a **Run** of three new **Levels** that get harder. The player's local date decides everything: the layouts, their seabeds, their names and the seed, so everyone meets the same reef on the same day, without a server.

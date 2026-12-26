@@ -63,6 +63,7 @@ export class HudView {
   private readonly medalChips: readonly MedalChip[];
   private readonly bannerAction: HTMLButtonElement;
   private readonly bannerLevels: HTMLButtonElement;
+  private readonly bannerMenu: HTMLButtonElement;
 
   constructor(
     private readonly kit: ControlKit,
@@ -149,6 +150,14 @@ export class HudView {
       },
       `${p}-banner-action`,
     );
+    this.bannerMenu = kit.button(
+      "MAIN MENU",
+      "banner-menu",
+      () => {
+        callbacks.onOpenMainMenu?.();
+      },
+      `${p}-banner-action`,
+    );
     const bannerBox = kit.el("div", `${p}-banner-box`);
     bannerBox.append(
       this.bannerTitle,
@@ -156,6 +165,7 @@ export class HudView {
       this.bannerMedals,
       this.bannerAction,
       this.bannerLevels,
+      this.bannerMenu,
     );
     this.banner = kit.el("div", `${p}-banner ${p}-banner--hidden`);
     this.banner.setAttribute("role", "status");
@@ -303,8 +313,10 @@ export class HudView {
     }
     setHidden(this.bannerAction, !banner.showAction);
     setText(this.bannerAction, banner.actionLabel);
-    // While the Run stands still there is time to pick another Level.
-    setHidden(this.bannerLevels, banner.position !== "center_modal");
+    // While the Run stands still there is time to pick another Level, or to leave.
+    const standsStill = banner.position === "center_modal";
+    setHidden(this.bannerLevels, !standsStill);
+    setHidden(this.bannerMenu, !standsStill);
   }
 
   private buildTimePanel(): HTMLElement {

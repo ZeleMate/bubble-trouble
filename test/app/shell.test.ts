@@ -984,7 +984,7 @@ describe("Borderless Retro shell and slim outer utility bar", () => {
           container,
           '[data-testid="title-btn-showcase"]',
         );
-        showcaseBtn.dispatchEvent(new Event("pointerenter"));
+        showcaseBtn.dispatchEvent(new Event("pointermove"));
 
         // Pointer movement spawns star trail and draws star PixelBuffer
         const lastSprite = (): unknown => drawImageSpy.mock.lastCall?.[0];
