@@ -6,6 +6,7 @@ import {
   type TrickBoardEntry,
 } from "../levelBoard.js";
 import type { GameShellCallbacks } from "./contract.js";
+import { setText } from "../dom.js";
 import type { ControlKit } from "./controlKit.js";
 import { drawLevelMap, planLevelMap } from "./levelMap.js";
 
@@ -130,7 +131,7 @@ export class LevelBoardView {
 
   update(board: LevelBoardSnapshot): void {
     const { entries, daily } = board;
-    this.count.textContent = formatMedalCount(board);
+    setText(this.count, formatMedalCount(board));
     this.daily.textContent = [
       `DAILY REEF ${formatDailyNote(daily)}`,
       ...(daily.streak > 1 ? [`${String(daily.streak)} DAYS IN A ROW`] : []),
@@ -225,7 +226,7 @@ export class LevelBoardView {
       );
     }
     for (const medal of medals.children) {
-      medal.append(kit.el("span", "medal-disc", "★"));
+      medal.append(kit.el("span", "medal-star", "★"));
     }
     const facts = kit.el("span", "level-tile-facts");
     facts.append(

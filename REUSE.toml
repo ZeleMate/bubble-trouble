@@ -9,5 +9,5 @@ SPDX-License-Identifier = "MIT"
 [[annotations]]
 path = "public/fonts/**"
 precedence = "override"
-SPDX-FileCopyrightText = ["2021 The Pixelify Sans Project Authors", "2001 The Silkscreen Project Authors"]
+SPDX-FileCopyrightText = ["2021 The Pixelify Sans Project Authors", "2001 The Silkscreen Project Authors", "2012 Brian J. Bonislawsky DBA Astigmatic (AOETI)", "2020 The Cinzel Project Authors"]
 SPDX-License-Identifier = "OFL-1.1"

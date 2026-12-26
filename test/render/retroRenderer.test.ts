@@ -104,7 +104,7 @@ function createSpy2dContext(withImageData = true) {
 
 describe("RetroRenderer and createRenderer seam", () => {
   it(
-    "mounts into DOM, snaps logical canvas 640x480, scales integer/fit, draws sprites, HUD slot & scanlines, and disposes cleanly",
+    "mounts into DOM, snaps logical canvas 640x480, scales integer/fit, draws sprites, the HUD strip & scanlines, and disposes cleanly",
     { timeout: 45_000 },
     async () => {
       const win = new Window();
@@ -216,9 +216,9 @@ describe("RetroRenderer and createRenderer seam", () => {
 
       renderer.render(frame);
       expect(spy.calls.clearRect).toBe(1);
-      // 1 atlas + 1 seabed + HUD buffers (Pip icon, compact 'x', '3', 6 score digits, P-E-A-R-L, time '6','0')
+      // The atlas and the seabed.
       const initialUploads = spy.calls.putImageData;
-      expect(initialUploads).toBeGreaterThan(2);
+      expect(initialUploads).toBeGreaterThanOrEqual(2);
       expect(spy.calls.drawDestRects.slice(0, 6)).toEqual([
         [0, 0, 256, 256],
         [256, 0, 256, 256],
@@ -227,21 +227,14 @@ describe("RetroRenderer and createRenderer seam", () => {
         [256, 256, 256, 224],
         [512, 256, 128, 224],
       ]);
-      // Floor tiles are NOT overdrawn per 40x40 cell; seabed + playfield sprites + HUD glyph/icon draws.
+      // Floor tiles are NOT overdrawn per 40x40 cell; only seabed + playfield sprites.
       expect(spy.calls.drawImage).toBeLessThan(140);
       expect(spy.calls.scale).toBeGreaterThan(0);
       expect(spy.calls.strokeRect).toBeGreaterThan(0);
-      expect(spy.calls.rects).toContainEqual([0, 439, 640, 1]);
-      expect(spy.calls.rects).toContainEqual([0, 440, 640, 1]);
-      expect(spy.calls.rects).toContainEqual([0, 441, 640, 1]);
-      expect(spy.calls.rects).toContainEqual([0, 442, 640, 1]);
+      // The strip is only darkened. The shell shows the HUD on it.
       expect(spy.calls.rects).toContainEqual([0, 440, 640, 40]);
-      // HUD strip is pixel-rendered via drawImage, never ctx.fillText.
       expect(spy.calls.fillText).toBe(0);
-      const hudDraws = spy.calls.drawDestRects.filter(([, dy]) => dy >= 440);
-      expect(hudDraws.length).toBeGreaterThanOrEqual(16);
-      // Mini 3D Pip icon (28x28) sits at the left of the HUD strip.
-      expect(hudDraws).toContainEqual([12, 446, 28, 28]);
+      expect(spy.calls.drawDestRects.filter(([, dy]) => dy >= 440)).toEqual([]);
 
       const fillBeforeScanlines = spy.calls.fillRect;
       renderer.setOptions({
@@ -249,7 +242,7 @@ describe("RetroRenderer and createRenderer seam", () => {
         scanlines: true,
         retroScaling: "fit",
       });
-      // Cached PixelBuffers (atlas + seabed + HUD glyphs/icons) do not re-upload on re-render.
+      // Cached PixelBuffers (atlas + seabed) do not re-upload on re-render.
       expect(spy.calls.putImageData).toBe(initialUploads);
       // One scanline every other row of the 480 px canvas: 240 rows
       expect(spy.calls.fillRect - fillBeforeScanlines).toBeGreaterThanOrEqual(
@@ -416,12 +409,11 @@ describe("RetroRenderer and createRenderer seam", () => {
     const size = (call: unknown[]): string => call.slice(-2).join("x");
     // 640 × 480 px in 80 px tiles.
     expect(draws.filter((call) => size(call) === "80x80")).toHaveLength(48);
-    expect(draws.filter((call) => size(call) === "28x28")).toHaveLength(1);
     expect(draws.filter((call) => size(call) === "40x40")).toHaveLength(1);
     win.close();
   });
 
-  it("uses the baked Kraken for its HUD icon and lights only the creature when hit", async () => {
+  it("lights only the creature when the baked Kraken is hit", async () => {
     const win = new Window();
     const doc = win.document;
     const container = doc.createElement("div") as unknown as HTMLElement;
@@ -490,7 +482,6 @@ describe("RetroRenderer and createRenderer seam", () => {
     const boss = draws.filter(({ size }) => size === "120x120");
     expect(boss).toHaveLength(2);
     expect(boss[1]?.blend).toBe("lighter");
-    expect(draws.filter(({ size }) => size === "36x36")).toHaveLength(1);
     win.close();
   });
 
@@ -904,15 +895,6 @@ describe("RetroRenderer and createRenderer seam", () => {
       expect(spy.calls.fillRect).toBeGreaterThan(0);
       expect(spy.calls.strokeRect).toBeGreaterThan(0);
       expect(spy.calls.fillText).toBe(0);
-      const bossHudDraws = spy.calls.drawDestRects
-        .slice(drawsBeforeVolcanic)
-        .filter(([, dy]) => dy >= 440);
-      // Includes mini 3D Kraken icon (26x26) + 3 HP orbs (14x14) + multiplier + low-time digit
-      expect(bossHudDraws).toContainEqual([524, 447, 26, 26]);
-      expect(bossHudDraws).toContainEqual([556, 453, 14, 14]);
-      expect(bossHudDraws).toContainEqual([574, 453, 14, 14]);
-      expect(bossHudDraws).toContainEqual([592, 453, 14, 14]);
-      expect(bossHudDraws).toContainEqual([472, 452, 14, 20]);
 
       // Verify arcade VFX draws (starburst, scatter stars, capture rings, score pop-ups, silhouettes)
       const c01 = createInitialRunState(ACT1_CLASSIC_LEVELS, {

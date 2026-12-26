@@ -1,0 +1,679 @@
+/*
+ * What the Modern shell is made of: light. The letters are metal lit from above, the pearls
+ * have the sheen of the Bubbles in the Arena, and what lies over the reef is frosted glass
+ * that lets its colours through.
+ */
+.modern-shell {
+  --ivory: #fbf7ee;
+  --dim: rgba(228, 238, 246, 0.74);
+  --gold: #e9cb8b;
+  --gold-lit: #ffe7b0;
+  --coral: #ff9078;
+  --rule: rgba(233, 203, 139, 0.34);
+  --tracking: 0.12em;
+  --metal: linear-gradient(180deg, #ffffff 22%, #f8ecd2 50%, #d8b46e 88%);
+  /* A hairline that runs out at both ends. */
+  --hairline: linear-gradient(
+    90deg,
+    transparent,
+    rgba(255, 231, 176, 0.85) 50%,
+    transparent
+  );
+  --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+
+  --face-small: var(--font-inscription);
+  --size-small: max(11.5px, calc(9.5 * var(--px)));
+  --face-row: var(--font-inscription);
+  --size-row: calc(18 * var(--px));
+  --face-value: var(--font-inscription);
+  --size-value: calc(23 * var(--px));
+  --face-display: var(--font-inscription);
+  --size-display: calc(44 * var(--px));
+  --face-panel: var(--font-inscription);
+  --size-panel: 16px;
+  --face-panel-small: var(--font-inscription);
+  --size-panel-small: 13.5px;
+  --face-star: system-ui, sans-serif;
+  font-family: var(--font-inscription);
+  letter-spacing: 0.02em;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* --- Letters --- */
+
+.modern-shell
+  :is(
+    .run-info-name,
+    .banner-title,
+    .drawer-title,
+    .level-board-title,
+    .title-controls-heading
+  ) {
+  background: var(--metal);
+  background-clip: text;
+  color: transparent;
+}
+
+.modern-shell
+  :is(
+    .hud-bonus,
+    .pip-row-label,
+    .run-info-facts,
+    .banner-subtitle,
+    .agent-status
+  ) {
+  color: var(--gold);
+}
+
+.modern-shell
+  :is(
+    .menu-row-note,
+    .menu-hint,
+    .drawer-note,
+    .setting-label,
+    .title-controls-key
+  ) {
+  color: var(--dim);
+}
+
+.modern-shell .icon-button-name::after {
+  color: var(--gold);
+}
+
+/* --- Readouts --- */
+
+.modern-shell :is(.hud-bar, .hud-buttons) {
+  text-shadow:
+    0 1px 12px rgba(2, 14, 28, 0.6),
+    0 0 2px rgba(2, 14, 28, 0.45);
+}
+
+.modern-shell .icon {
+  width: calc(21 * var(--px));
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  filter: drop-shadow(0 1px 5px rgba(2, 14, 28, 0.55));
+}
+
+.modern-shell .icon-fill {
+  fill: currentColor;
+  stroke: none;
+}
+
+.modern-shell .icon--pause {
+  stroke-width: 2.4;
+}
+
+.modern-shell .icon--fish {
+  width: calc(25 * var(--px));
+  stroke-width: 1.5;
+}
+
+.modern-shell .hud-pearl {
+  display: flex;
+  gap: calc(5 * var(--px));
+  font-size: calc(11.5 * var(--px));
+  letter-spacing: 0;
+}
+
+.modern-shell .pearl-letter {
+  display: grid;
+  place-items: center;
+  width: calc(21 * var(--px));
+  height: calc(21 * var(--px));
+  border-radius: 50%;
+  background: rgba(4, 22, 40, 0.28);
+  box-shadow: inset 0 0 0 1px rgba(233, 244, 255, 0.4);
+  color: rgba(240, 247, 255, 0.82);
+}
+
+/* The sheen of the Bubbles, from a window above. */
+.modern-shell .pearl-letter--collected {
+  background:
+    radial-gradient(circle at 34% 26%, #ffffff 0 9%, transparent 30%),
+    radial-gradient(
+      circle at 70% 78%,
+      rgba(255, 214, 236, 0.95),
+      transparent 46%
+    ),
+    radial-gradient(
+      circle at 26% 72%,
+      rgba(190, 232, 255, 0.95),
+      transparent 48%
+    ),
+    radial-gradient(circle at 50% 42%, #fffaf2 40%, #d9d3ee 78%, #a9a4cf);
+  box-shadow:
+    0 0 calc(9 * var(--px)) rgba(255, 233, 196, 0.6),
+    0 1px 4px rgba(2, 14, 28, 0.4);
+  color: #3b3554;
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.8);
+  animation: pearl-land 520ms var(--ease);
+}
+
+@keyframes pearl-land {
+  from {
+    transform: scale(1.7);
+    filter: brightness(1.7);
+  }
+}
+
+.modern-shell .clock {
+  font-size: calc(31 * var(--px));
+}
+
+.modern-shell .clock .hud-value {
+  background: var(--metal);
+  background-clip: text;
+  color: transparent;
+  text-shadow: none;
+  filter: drop-shadow(0 1px 8px rgba(2, 14, 28, 0.6));
+}
+
+/* A line of light that burns down from both ends. */
+.modern-shell .clock-line {
+  display: flex;
+  justify-content: center;
+  width: calc(132 * var(--px));
+  height: max(1px, calc(1.2 * var(--px)));
+  margin-top: calc(5 * var(--px));
+  border-radius: 1px;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    rgba(255, 255, 255, 0.24) 20% 80%,
+    transparent
+  );
+}
+
+.modern-shell .clock-fill {
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, var(--gold), #fff6df 50%, var(--gold));
+  box-shadow: 0 0 calc(7 * var(--px)) rgba(255, 222, 156, 0.75);
+  transition: width 80ms linear;
+}
+
+.modern-shell .clock--low .hud-value {
+  background-image: linear-gradient(#fff 20%, #ffc4b2 50%, var(--coral) 90%);
+}
+
+.modern-shell .clock--low .clock-fill {
+  background: linear-gradient(90deg, var(--coral), #ffe3da 50%, var(--coral));
+  box-shadow: 0 0 calc(8 * var(--px)) rgba(255, 130, 104, 0.9);
+}
+
+.modern-shell .pip {
+  width: calc(9 * var(--px));
+  height: calc(9 * var(--px));
+  border-radius: 50%;
+  background: rgba(4, 22, 40, 0.35);
+  box-shadow: inset 0 0 0 1px rgba(233, 244, 255, 0.45);
+  transition: background 200ms ease;
+}
+
+.modern-shell .push-pip--left {
+  background: radial-gradient(circle at 34% 28%, #fff 0 20%, #d9d3ee 80%);
+  box-shadow: 0 0 calc(6 * var(--px)) rgba(233, 226, 255, 0.6);
+}
+
+.modern-shell .boss-pip--intact {
+  background: radial-gradient(circle at 34% 28%, #fff3cf 0 14%, #ffab4a 70%);
+  box-shadow: 0 0 calc(7 * var(--px)) rgba(255, 160, 64, 0.85);
+}
+
+/* The shield takes the hit, so the gem is closed. */
+.modern-shell .boss-pip--shielded {
+  background: radial-gradient(circle at 34% 28%, #fff 0 14%, #7ddcf5 70%);
+  box-shadow:
+    0 0 0 calc(2 * var(--px)) rgba(125, 220, 245, 0.35),
+    0 0 calc(8 * var(--px)) rgba(125, 220, 245, 0.9);
+}
+
+/* --- The two buttons --- */
+
+/* A soft light behind the one that is pointed at. */
+.modern-shell .icon-button::before {
+  content: "";
+  position: absolute;
+  inset: -30% -10%;
+  z-index: -1;
+  background: radial-gradient(
+    closest-side,
+    rgba(255, 231, 176, 0.26),
+    transparent
+  );
+  opacity: 0;
+  transition: opacity 260ms ease;
+}
+
+.modern-shell .icon-button:hover::before,
+.modern-shell .icon-button:focus-visible::before {
+  opacity: 1;
+}
+
+.modern-shell .icon-button {
+  transition: color 200ms ease;
+}
+
+.modern-shell .icon-button-name {
+  transition: opacity 260ms ease;
+}
+
+.modern-shell .icon-button:hover,
+.modern-shell .icon-button:focus-visible {
+  color: var(--gold-lit);
+}
+
+/* --- Menu --- */
+
+/* The page stands in the shade at the left, and the reef stays in view beside it. */
+.modern-shell .game-menu {
+  padding-left: 11vw;
+  background: linear-gradient(
+    90deg,
+    rgba(2, 12, 26, 0.94),
+    rgba(2, 14, 30, 0.82) 34%,
+    rgba(3, 20, 40, 0.34) 78%,
+    rgba(3, 20, 40, 0.26)
+  );
+  backdrop-filter: blur(9px) saturate(1.25);
+  animation: veil-in 260ms ease-out;
+}
+
+.modern-shell .menu-page {
+  width: min(100%, calc(290 * var(--px)));
+  margin: auto 0;
+}
+
+.modern-shell .run-info-name {
+  font-size: calc(33 * var(--px));
+}
+
+.modern-shell .run-info {
+  margin-bottom: calc(12 * var(--px));
+  padding-bottom: calc(13 * var(--px));
+  background: linear-gradient(90deg, var(--gold-lit), transparent) bottom left /
+    100% 1px no-repeat;
+}
+
+.modern-shell .menu-row {
+  position: relative;
+  padding: calc(5.5 * var(--px)) 0;
+  color: rgba(251, 247, 238, 0.86);
+  transition:
+    transform 240ms var(--ease),
+    color 160ms ease;
+}
+
+.modern-shell .menu-row::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  width: 100%;
+  height: 1px;
+  background: linear-gradient(90deg, var(--gold-lit), transparent 80%);
+  transform: scaleX(0);
+  transform-origin: left;
+  transition: transform 320ms var(--ease);
+}
+
+.modern-shell .menu-row:focus {
+  color: var(--gold-lit);
+  transform: translateX(calc(8 * var(--px)));
+}
+
+.modern-shell .menu-row:focus::after {
+  transform: none;
+}
+
+.modern-shell .menu-row:focus .menu-row-note {
+  color: var(--gold);
+}
+
+.modern-shell .run-info,
+.modern-shell .menu-rows {
+  animation: page-in 420ms var(--ease) both;
+}
+
+.modern-shell .menu-rows {
+  animation-delay: 60ms;
+}
+
+.modern-shell .menu-hint {
+  right: auto;
+  padding: 0 0 0 11vw;
+}
+
+@keyframes veil-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes page-in {
+  from {
+    opacity: 0;
+    transform: translateX(calc(-14 * var(--px)));
+  }
+}
+
+/* --- Banner --- */
+
+/* Frosted glass without edges, between two lines of light. */
+.modern-shell .banner--top_strip {
+  padding: calc(9 * var(--px)) calc(90 * var(--px)) calc(10 * var(--px));
+  animation: strip-in 480ms var(--ease);
+}
+
+.modern-shell .banner--top_strip::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: rgba(3, 18, 36, 0.62);
+  backdrop-filter: blur(14px) saturate(1.3);
+  mask: linear-gradient(90deg, transparent, #000 26% 74%, transparent);
+}
+
+.modern-shell .banner--top_strip::after {
+  content: "";
+  position: absolute;
+  inset: 0 8%;
+  background:
+    var(--hairline) top / 100% 1px no-repeat,
+    var(--hairline) bottom / 100% 1px no-repeat;
+}
+
+.modern-shell .banner--top_strip .banner-title {
+  font-size: calc(20 * var(--px));
+}
+
+@keyframes strip-in {
+  from {
+    opacity: 0;
+    transform: translateX(-50%) scaleX(0.86);
+  }
+}
+
+.modern-shell .banner--center_modal {
+  background: radial-gradient(
+    ellipse 70% 70% at 50% 48%,
+    rgba(2, 14, 30, 0.8),
+    rgba(2, 14, 30, 0.5) 60%,
+    rgba(2, 14, 30, 0.62)
+  );
+  backdrop-filter: blur(9px) saturate(1.2);
+  animation: veil-in 260ms ease-out;
+}
+
+.modern-shell .banner--center_modal .banner-title {
+  /* The last letter has its space too, which would push the word off the middle. */
+  margin-right: -0.2em;
+  letter-spacing: 0.2em;
+}
+
+.modern-shell .banner--center_modal .banner-subtitle {
+  margin-top: calc(10 * var(--px));
+  padding-top: calc(12 * var(--px));
+  background: var(--hairline) top / calc(260 * var(--px)) 1px no-repeat;
+}
+
+.modern-shell .banner-choices {
+  gap: calc(34 * var(--px));
+  margin-top: calc(26 * var(--px));
+  font-size: calc(15 * var(--px));
+}
+
+/* --- Controls in the panels --- */
+
+.modern-shell .text-button {
+  position: relative;
+  padding: 0.4em 0;
+  border: 0;
+  background: linear-gradient(var(--gold-lit), var(--gold-lit)) bottom left / 0
+    1px no-repeat;
+  color: var(--ivory);
+  font: inherit;
+  letter-spacing: inherit;
+  cursor: pointer;
+  transition:
+    color 160ms ease,
+    background-size 280ms var(--ease);
+}
+
+.modern-shell .text-button:hover:not(:disabled),
+.modern-shell .text-button:focus-visible,
+.modern-shell .text-button[aria-pressed="true"] {
+  outline: none;
+  color: var(--gold-lit);
+  background-size: 100% 1px;
+}
+
+.modern-shell .text-button:focus-visible {
+  text-shadow: 0 0 14px rgba(255, 224, 160, 0.7);
+}
+
+.modern-shell .text-button:disabled {
+  opacity: 0.36;
+  cursor: default;
+}
+
+.modern-shell .select {
+  appearance: none;
+  min-width: 0;
+  padding: 3px 20px 3px 0;
+  border: 0;
+  border-radius: 0;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none' stroke='%23e9cb8b' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m2.5 4.5 3.5 3.5 3.5-3.5'/%3E%3C/svg%3E")
+    right center / 12px no-repeat;
+  color: var(--ivory);
+  font: inherit;
+  letter-spacing: inherit;
+  text-align: right;
+  text-overflow: ellipsis;
+  cursor: pointer;
+  transition: color 160ms ease;
+}
+
+.modern-shell .select:hover,
+.modern-shell .select:focus-visible {
+  outline: none;
+  color: var(--gold-lit);
+}
+
+.modern-shell .select:focus-visible {
+  text-shadow: 0 0 14px rgba(255, 224, 160, 0.7);
+}
+
+.modern-shell .select option {
+  background: #0b1c30;
+  color: var(--ivory);
+}
+
+.modern-shell .range {
+  appearance: none;
+  width: 124px;
+  height: 20px;
+  margin: 0;
+  background:
+    linear-gradient(90deg, var(--gold), #fff0cf) left / var(--fill, 50%) 2px
+      no-repeat,
+    linear-gradient(rgba(233, 244, 255, 0.22), rgba(233, 244, 255, 0.22))
+      center / 100% 2px no-repeat;
+  cursor: pointer;
+}
+
+.modern-shell .range::-webkit-slider-thumb {
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 36% 28%, #ffffff 12%, #f3e4c4 60%);
+  box-shadow:
+    0 1px 5px rgba(0, 8, 18, 0.6),
+    0 0 0 0 rgba(255, 231, 176, 0);
+  transition: box-shadow 200ms ease;
+}
+
+.modern-shell .range::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  border: 0;
+  border-radius: 50%;
+  background: radial-gradient(circle at 36% 28%, #ffffff 12%, #f3e4c4 60%);
+  box-shadow: 0 1px 5px rgba(0, 8, 18, 0.6);
+}
+
+.modern-shell .range:focus-visible {
+  outline: none;
+}
+
+.modern-shell .range:hover::-webkit-slider-thumb,
+.modern-shell .range:focus-visible::-webkit-slider-thumb {
+  box-shadow:
+    0 1px 5px rgba(0, 8, 18, 0.6),
+    0 0 0 6px rgba(255, 231, 176, 0.22);
+}
+
+.modern-shell .range:focus-visible::-moz-range-thumb {
+  box-shadow: 0 0 0 6px rgba(255, 231, 176, 0.22);
+}
+
+.modern-shell .checkbox {
+  appearance: none;
+  width: 32px;
+  height: 18px;
+  margin: 0;
+  border-radius: 9px;
+  background:
+    radial-gradient(circle closest-side, #dfe9f2 86%, transparent) 3px center /
+      12px 12px no-repeat,
+    rgba(233, 244, 255, 0.2);
+  cursor: pointer;
+  transition:
+    background-position 220ms var(--ease),
+    background-color 220ms ease;
+}
+
+.modern-shell .checkbox:checked {
+  background-position: 17px center;
+  background-color: rgba(233, 203, 139, 0.72);
+}
+
+.modern-shell .checkbox:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 4px rgba(255, 231, 176, 0.26);
+}
+
+.modern-shell .agent-field > .select {
+  text-align: left;
+}
+
+/* --- Panels --- */
+
+/* The upper edge catches the light. */
+.modern-shell :is(.drawer, .title-controls-panel) {
+  border-radius: 16px;
+  background: linear-gradient(
+    170deg,
+    rgba(12, 38, 62, 0.72),
+    rgba(4, 18, 36, 0.8) 60%
+  );
+  backdrop-filter: blur(22px) saturate(1.4);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 244, 220, 0.34),
+    inset 0 0 0 1px rgba(214, 232, 248, 0.09),
+    0 18px 50px rgba(0, 8, 20, 0.45);
+}
+
+.modern-shell .drawer {
+  width: 316px;
+  padding: 18px 22px 22px;
+  gap: 13px;
+  animation: drawer-in 360ms var(--ease);
+}
+
+.modern-shell .drawer-title {
+  font-size: 25px;
+}
+
+@keyframes drawer-in {
+  from {
+    opacity: 0;
+    transform: translateX(24px);
+  }
+}
+
+.modern-shell .title-controls-row,
+.modern-shell .agent-textarea {
+  border-bottom: 1px solid rgba(214, 232, 248, 0.13);
+}
+
+.modern-shell .agent-telemetry {
+  border-top: 1px solid rgba(214, 232, 248, 0.13);
+}
+
+.modern-shell .agent-plan-step--active {
+  color: var(--gold-lit);
+}
+
+.modern-shell .level-board {
+  background: rgba(3, 16, 32, 0.74);
+  backdrop-filter: blur(20px) saturate(1.3);
+  animation: veil-in 260ms ease-out;
+}
+
+.modern-shell .level-tile-map {
+  overflow: hidden;
+  border-radius: 8px;
+  transition:
+    transform 260ms var(--ease),
+    box-shadow 260ms ease;
+}
+
+.modern-shell .level-tile:hover:not(:disabled) .level-tile-map,
+.modern-shell .level-tile:focus-visible .level-tile-map {
+  transform: translateY(-3px);
+  box-shadow:
+    0 0 0 1px var(--gold-lit),
+    0 12px 26px rgba(0, 8, 20, 0.55);
+}
+
+/* --- Reduced motion --- */
+
+.modern-shell[data-reduced-motion="true"],
+.modern-shell[data-reduced-motion="true"]
+  :is(
+    .shell,
+    .hud-bar,
+    .hud-buttons,
+    .game-menu,
+    .banner,
+    .drawer,
+    .level-board
+  ),
+.modern-shell[data-reduced-motion="true"]
+  :is(.hud-bar, .hud-buttons, .game-menu, .banner, .drawer, .level-board)
+  *,
+.modern-shell[data-reduced-motion="true"] .icon-button::before,
+.modern-shell[data-reduced-motion="true"] .menu-row::after {
+  animation: none;
+  transition: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .modern-shell:not([data-reduced-motion="false"])
+    :is(.hud-bar, .hud-buttons, .game-menu, .banner, .drawer, .level-board),
+  .modern-shell:not([data-reduced-motion="false"])
+    :is(.hud-bar, .hud-buttons, .game-menu, .banner, .drawer, .level-board)
+    *,
+  .modern-shell:not([data-reduced-motion="false"]) .icon-button::before,
+  .modern-shell:not([data-reduced-motion="false"]) .menu-row::after {
+    animation: none;
+    transition: none;
+  }
+}

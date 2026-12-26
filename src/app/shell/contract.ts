@@ -39,15 +39,15 @@ export interface ShellUiSettings {
 
 export interface GameShellCallbacks {
   readonly onTogglePause?: () => void;
+  /** Open the menu, or close it and play on. */
+  readonly onToggleMenu?: () => void;
   readonly onToggleMute?: () => void;
   readonly onRestartRun?: () => void;
   readonly onBannerAction?: () => void;
   readonly onSkipShot?: () => void;
-  readonly onCycleCamera?: () => void;
-  readonly onSelectMode?: (mode: GameMode) => void;
   readonly onSelectRenderer?: (kind: RendererKind) => void;
   readonly onChangeSettings?: (patch: Partial<ShellUiSettings>) => void;
-  readonly onToggleAgentDrawer?: (open: boolean) => void;
+  readonly onOpenAgentDrawer?: () => void;
   readonly onAgentStart?: () => void;
   readonly onAgentPauseToggle?: () => void;
   readonly onAgentStep?: () => void;
@@ -68,7 +68,7 @@ export interface GameShellCallbacks {
   readonly onOpenMainMenu?: () => void;
   readonly onStartDaily?: () => void;
   /** Without a number it is the first one that is still to be solved. */
-  readonly onStartTrickShots?: (index?: number) => void;
+  readonly onStartTrickShots?: (index: number) => void;
   readonly onStartLevel?: (mode: GameMode, levelIndex: number) => void;
   readonly onTitleStartClassic?: () => void;
   readonly onTitleStartShowcase?: () => void;
@@ -96,6 +96,8 @@ export interface GameShellHandle {
   isAgentDrawerOpen(): boolean;
   setReplayOpen(open: boolean): void;
   isReplayOpen(): boolean;
+  setMenuOpen(open: boolean): void;
+  isMenuOpen(): boolean;
   updateLevelBoard(board: LevelBoardSnapshot): void;
   setLevelBoardOpen(open: boolean): void;
   isLevelBoardOpen(): boolean;

@@ -24,12 +24,18 @@ describe("M0 purity and asset contracts", () => {
     expect(simTsConfig.compilerOptions?.rootDir).toBe("src/sim");
   });
 
-  it("bundles local SIL OFL 1.1 retro fonts in woff2 format", () => {
+  it("bundles local SIL OFL 1.1 fonts in woff2 format", () => {
     const fonts = [
       "public/fonts/pixelify-sans-latin-400-normal.woff2",
       "public/fonts/pixelify-sans-latin-700-normal.woff2",
       "public/fonts/silkscreen-latin-400-normal.woff2",
       "public/fonts/silkscreen-latin-700-normal.woff2",
+      "public/fonts/marcellus-latin-400-normal.woff2",
+      "public/fonts/cinzel-numerals-440-normal.woff2",
+      "public/fonts/tide-pixel-12.woff2",
+      "public/fonts/tide-pixel-16.woff2",
+      "public/fonts/tide-pixel-22.woff2",
+      "public/fonts/tide-pixel-32.woff2",
     ];
 
     for (const fontPath of fonts) {
@@ -37,16 +43,12 @@ describe("M0 purity and asset contracts", () => {
       expect(bytes.subarray(0, 4).toString("ascii")).toBe("wOF2");
     }
 
-    const pixelifyLicense = readFileSync(
-      resolve(process.cwd(), "public/fonts/PIXELIFY-SANS-OFL.txt"),
-      "utf8",
-    );
-    const silkscreenLicense = readFileSync(
-      resolve(process.cwd(), "public/fonts/SILKSCREEN-OFL.txt"),
-      "utf8",
-    );
-
-    expect(pixelifyLicense).toContain("SIL OPEN FONT LICENSE");
-    expect(silkscreenLicense).toContain("SIL OPEN FONT LICENSE");
+    for (const font of ["PIXELIFY-SANS", "SILKSCREEN", "MARCELLUS", "CINZEL"]) {
+      const license = readFileSync(
+        resolve(process.cwd(), `public/fonts/${font}-OFL.txt`),
+        "utf8",
+      );
+      expect(license).toContain("SIL OPEN FONT LICENSE");
+    }
   });
 });

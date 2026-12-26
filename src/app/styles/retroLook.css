@@ -1,0 +1,474 @@
+/*
+ * What the Retro shell is made of: the pixels of the 640 × 480 picture. The letters are carved
+ * and then cut into pixels, gold comes in three flat bands, shade is a pattern of dots, and
+ * nothing glides, glows or blurs. The sea-green line is that of the 1996 status strip.
+ */
+.retro-shell,
+.retro-shell .drawers,
+.retro-shell .level-board,
+.retro-shell .title-controls-panel {
+  --ivory: #fff6d8;
+  --dim: #a4b8c4;
+  --gold: #ffd23a;
+  --gold-lit: #ffee8c;
+  --coral: #ff7a58;
+  --rule: #1f7f86;
+  --tracking: 0;
+  --shade: #050a18;
+  /* Three flat bands, over letters whose line is as high as they are. */
+  --gold-bands: linear-gradient(#fff4b0 45%, #ffd23a 45% 67%, #f0922a 67%);
+  /* The line of the status strip, one pixel for each colour. */
+  --sea-line: linear-gradient(
+    #1b6b64 25%,
+    #4bff9e 25% 50%,
+    #2ce8d8 50% 75%,
+    #12494f 75%
+  );
+
+  /* A pixel of the letters is never smaller than one of the screen. */
+  --dot: max(1px, var(--px));
+  --face-small: "Tide Pixel 12", serif;
+  --size-small: calc(12 * var(--dot));
+  --face-row: "Tide Pixel 16", serif;
+  --size-row: calc(16 * var(--dot));
+  --face-value: "Tide Pixel 22", serif;
+  --size-value: calc(22 * var(--dot));
+  --face-display: "Tide Pixel 32", serif;
+  --size-display: calc(32 * var(--dot));
+  --face-panel: "Tide Pixel 16", serif;
+  --size-panel: 16px;
+  --face-panel-small: "Tide Pixel 16", serif;
+  --size-panel-small: 16px;
+  --face-star: "Tide Pixel 16", serif;
+  font-family: var(--face-row);
+  -webkit-font-smoothing: none;
+}
+
+/* Beside the picture there is room for one size only. */
+.retro-shell .drawers,
+.retro-shell .level-board,
+.retro-shell .title-controls-panel {
+  --dot: 1px;
+}
+
+/* Three dots of shade in every four. Whole pixels, so that the pattern stays even. */
+.retro-shell .game-menu,
+.retro-shell .banner--center_modal,
+.retro-shell .level-board {
+  --cell: calc(2 * max(1px, round(var(--px), 1px)));
+  background:
+    conic-gradient(var(--shade) 75%, transparent 0) 0 0 / var(--cell)
+      var(--cell),
+    rgba(5, 10, 24, 0.62);
+}
+
+/* Over the readouts, which would shine through behind the hint. */
+.retro-shell .game-menu {
+  background:
+    linear-gradient(var(--shade), var(--shade)) bottom / 100%
+      calc(41 * var(--px)) no-repeat,
+    conic-gradient(var(--shade) 75%, transparent 0) 0 0 / var(--cell)
+      var(--cell),
+    rgba(5, 10, 24, 0.55);
+}
+
+.retro-shell .level-board {
+  background-color: rgba(5, 10, 24, 0.97);
+}
+
+/* --- Letters --- */
+
+.retro-shell
+  :is(
+    .hud-bar,
+    .hud-buttons,
+    .game-menu,
+    .banner,
+    .drawer,
+    .level-board,
+    .title-controls-panel
+  ) {
+  text-shadow: var(--dot) var(--dot) 0 #02040c;
+}
+
+.retro-shell
+  :is(
+    .hud-score > .hud-value,
+    .run-info-name,
+    .banner-title,
+    .drawer-title,
+    .level-board-title,
+    .title-controls-heading
+  ) {
+  display: inline-block;
+  line-height: 1;
+  /* The bands start again on each line of a long name. */
+  background: var(--gold-bands) 0 0 / 100% 1lh;
+  background-clip: text;
+  color: transparent;
+  text-shadow: none;
+  filter: drop-shadow(var(--dot) var(--dot) 0 #02040c);
+}
+
+.retro-shell
+  :is(
+    .hud-bonus,
+    .pip-row-label,
+    .run-info-facts,
+    .banner-subtitle,
+    .level-board-count,
+    .level-board-group-name,
+    .trick-board-name,
+    .agent-status
+  ) {
+  color: var(--gold);
+}
+
+.retro-shell
+  :is(
+    .menu-row-note,
+    .menu-hint,
+    .drawer-note,
+    .setting-label,
+    .title-controls-key
+  ) {
+  color: var(--dim);
+}
+
+.retro-shell .icon-button-name::after {
+  color: var(--gold);
+}
+
+/* --- The strip under the playfield --- */
+
+/* A readout of six digits. The empty places are unlit. */
+.score-zeros {
+  margin-right: calc(-6 * var(--px));
+  color: #3d5262;
+}
+
+.retro-shell .hud-lives .hud-value::before {
+  font-family: var(--face-row);
+  font-size: var(--size-row);
+}
+
+.retro-shell .hud-bar::before {
+  content: "";
+  position: absolute;
+  top: calc(-1 * var(--px));
+  left: 0;
+  right: 0;
+  height: calc(4 * var(--px));
+  background: var(--sea-line);
+}
+
+/* Pip as in the picture, pixel for pixel. */
+.life-sprite {
+  width: calc(36 * var(--px));
+  height: calc(36 * var(--px));
+  margin: calc(2 * var(--px)) calc(-2 * var(--px)) 0 calc(-6 * var(--px));
+  background: url("/assets/sprites/cast-pip.png") calc(-2 * var(--px))
+    calc(-1 * var(--px)) / calc(960 * var(--px)) auto no-repeat;
+  image-rendering: pixelated;
+}
+
+.retro-shell .hud-pearl {
+  display: flex;
+  gap: calc(6 * var(--px));
+  font-family: var(--face-value);
+  font-size: var(--size-value);
+}
+
+.retro-shell .pearl-letter {
+  color: #58707f;
+}
+
+.retro-shell .pearl-letter--collected {
+  background: var(--gold-bands);
+  background-clip: text;
+  color: transparent;
+  text-shadow: none;
+  filter: drop-shadow(var(--dot) var(--dot) 0 #02040c);
+}
+
+.retro-shell .clock--low {
+  color: var(--coral);
+}
+
+/* A square stone, lit from above. */
+.retro-shell .pip {
+  width: calc(8 * var(--px));
+  height: calc(8 * var(--px));
+  background: #33475a;
+  box-shadow: inset var(--px) var(--px) 0 #1a2838;
+}
+
+.retro-shell .push-pip--left {
+  background: #e4dcff;
+  box-shadow:
+    inset var(--px) var(--px) 0 #ffffff,
+    inset calc(-1 * var(--px)) calc(-1 * var(--px)) 0 #9a90d8;
+}
+
+.retro-shell .boss-pip--intact {
+  background: #ff9436;
+  box-shadow:
+    inset var(--px) var(--px) 0 #fff066,
+    inset calc(-1 * var(--px)) calc(-1 * var(--px)) 0 #b03410;
+}
+
+.retro-shell .boss-pip--shielded {
+  background: #4fc8ff;
+  box-shadow:
+    inset var(--px) var(--px) 0 #ffffff,
+    inset calc(-1 * var(--px)) calc(-1 * var(--px)) 0 #1c6fb0;
+}
+
+/* --- The two buttons --- */
+
+.retro-shell .icon {
+  width: calc(14 * var(--dot));
+  fill: currentColor;
+  filter: drop-shadow(var(--dot) var(--dot) 0 #02040c);
+}
+
+.retro-shell .icon-button:hover,
+.retro-shell .icon-button:focus-visible {
+  color: var(--gold);
+}
+
+/* --- Menu --- */
+
+.retro-shell .run-info {
+  background: var(--sea-line) bottom / 100% calc(4 * var(--px)) no-repeat;
+}
+
+.retro-shell .menu-row {
+  position: relative;
+}
+
+/* The star of the title menu. */
+.retro-shell .menu-row:focus::before {
+  content: "★";
+  content: "★" / "";
+  position: absolute;
+  right: 100%;
+  margin-right: calc(8 * var(--px));
+}
+
+.retro-shell .menu-row:focus,
+.retro-shell .menu-row:focus .menu-row-note {
+  color: var(--gold);
+}
+
+/* --- Banner --- */
+
+/* The twin of the strip below: the same shade, and the same line towards the playfield. */
+.retro-shell .banner--top_strip {
+  top: 0;
+  left: 0;
+  right: 0;
+  transform: none;
+  padding: calc(8 * var(--px)) 0 calc(12 * var(--px));
+  background:
+    var(--sea-line) bottom / 100% calc(4 * var(--px)) no-repeat,
+    rgba(4, 8, 20, 0.86);
+}
+
+.retro-shell .banner--center_modal .banner-subtitle {
+  margin-top: calc(8 * var(--px));
+}
+
+/* --- Controls in the panels --- */
+
+.retro-shell .text-button {
+  padding: 4px 0;
+  border: 0;
+  background: linear-gradient(var(--rule), var(--rule)) bottom / 100%
+    calc(2 * var(--dot)) no-repeat;
+  color: var(--ivory);
+  font: inherit;
+  text-shadow: inherit;
+  cursor: pointer;
+}
+
+.retro-shell .text-button:hover:not(:disabled),
+.retro-shell .text-button:focus-visible,
+.retro-shell .text-button[aria-pressed="true"] {
+  outline: none;
+  color: var(--gold);
+  background-image: linear-gradient(#4bff9e 50%, #2ce8d8 50%);
+}
+
+.retro-shell .text-button:disabled {
+  color: #58707f;
+  cursor: default;
+}
+
+.retro-shell .select {
+  appearance: none;
+  min-width: 0;
+  padding: 2px 18px 2px 0;
+  border: 0;
+  border-radius: 0;
+  /* A stepped arrow, as in a pop-up menu of the time. */
+  background:
+    linear-gradient(var(--gold), var(--gold)) right 1px top 9px / 11px 2px
+      no-repeat,
+    linear-gradient(var(--gold), var(--gold)) right 3px top 11px / 7px 2px
+      no-repeat,
+    linear-gradient(var(--gold), var(--gold)) right 5px top 13px / 3px 2px
+      no-repeat;
+  color: var(--ivory);
+  font: inherit;
+  text-shadow: inherit;
+  text-align: right;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+
+.retro-shell .select:hover,
+.retro-shell .select:focus-visible {
+  outline: none;
+  color: var(--gold);
+}
+
+.retro-shell .select option {
+  background: #0a1524;
+  color: var(--ivory);
+}
+
+.retro-shell .range {
+  appearance: none;
+  width: 116px;
+  height: 18px;
+  margin: 0;
+  /* A groove, filled up to the stone. */
+  background:
+    linear-gradient(#4bff9e 50%, #2ce8d8 50%) left / var(--fill, 50%) 2px
+      no-repeat,
+    linear-gradient(#0b1622 50%, #35505f 50%) center / 100% 4px no-repeat;
+  cursor: pointer;
+}
+
+.retro-shell .range::-webkit-slider-thumb {
+  appearance: none;
+  width: 9px;
+  height: 15px;
+  background: #ffd23a;
+  box-shadow:
+    inset 1px 1px 0 #fff4b0,
+    inset -1px -1px 0 #f0922a,
+    1px 1px 0 #02040c;
+}
+
+.retro-shell .range::-moz-range-thumb {
+  width: 9px;
+  height: 15px;
+  border: 0;
+  border-radius: 0;
+  background: #ffd23a;
+  box-shadow:
+    inset 1px 1px 0 #fff4b0,
+    inset -1px -1px 0 #f0922a,
+    1px 1px 0 #02040c;
+}
+
+.retro-shell .range:focus-visible {
+  outline: 1px dotted var(--gold);
+  outline-offset: 2px;
+}
+
+/* The checkbox of Mac OS 7, with its cross. */
+.retro-shell .checkbox {
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  margin: 0;
+  border: 1px solid var(--ivory);
+  cursor: pointer;
+}
+
+.retro-shell .checkbox:checked {
+  background:
+    linear-gradient(
+      45deg,
+      transparent 44%,
+      var(--gold) 44% 56%,
+      transparent 56%
+    ),
+    linear-gradient(
+      -45deg,
+      transparent 44%,
+      var(--gold) 44% 56%,
+      transparent 56%
+    );
+}
+
+.retro-shell .checkbox:focus-visible {
+  outline: 1px dotted var(--gold);
+  outline-offset: 2px;
+}
+
+.retro-shell .button-row {
+  gap: 14px;
+  white-space: nowrap;
+}
+
+/* --- Panels --- */
+
+.retro-shell :is(.drawer, .title-controls-panel) {
+  background:
+    var(--sea-line) top / 100% 4px no-repeat,
+    linear-gradient(rgba(5, 10, 24, 0.86), rgba(5, 10, 24, 0.86)),
+    url("/assets/sprites/seabed-act1.png");
+  image-rendering: pixelated;
+}
+
+.retro-shell .drawer {
+  width: 328px;
+  padding: 18px 20px 20px;
+}
+
+.retro-shell .title-controls-panel {
+  background-color: var(--shade);
+}
+
+.retro-shell .title-controls-row,
+.retro-shell .agent-telemetry,
+.retro-shell .agent-textarea {
+  border-color: var(--rule);
+  border-style: dotted;
+  border-width: 0;
+}
+
+.retro-shell .title-controls-row,
+.retro-shell .agent-textarea {
+  border-bottom-width: 1px;
+}
+
+.retro-shell .agent-telemetry {
+  border-top-width: 1px;
+}
+
+/* Long texts, in the letters that a Mac of the time had for them. */
+.retro-shell
+  :is(
+    .agent-field > .select,
+    .agent-textarea,
+    .agent-thought,
+    .agent-plan-list
+  ) {
+  font-family: Monaco, "Lucida Console", ui-monospace, monospace;
+  font-size: 12px;
+  text-align: left;
+}
+
+.retro-shell .agent-plan-step--active {
+  color: var(--gold);
+}
+
+.retro-shell .level-board-head {
+  border-bottom: 0;
+  background: var(--sea-line) bottom / 100% 4px no-repeat;
+}

@@ -16,6 +16,7 @@ import {
   setDisabled,
   setFlag,
   setHidden,
+  setRangeValue,
   setText,
   setValue,
 } from "../dom.js";
@@ -70,42 +71,28 @@ export class AgentDrawer {
   constructor(
     private readonly kit: ControlKit,
     callbacks: GameShellCallbacks,
-    onOpenChange: (open: boolean) => void,
   ) {
-    const p = kit.prefix;
     this.drawer = new Drawer(kit, {
       name: "agent",
       ariaLabel: "Agent Run Controls",
-      toggleLabel: "Agent Run",
-      retroToggleClass: "mac-agent-toggle-btn",
-      modernPanelClass: "modern-agent-drawer",
-      onOpenChange: (open) => {
-        setFlag(this.drawer.toggle, "aria-pressed", open);
-        onOpenChange(open);
-      },
-      onToggle: (open) => {
-        callbacks.onToggleAgentDrawer?.(open);
-      },
+      title: "Agent run",
     });
 
     this.status = kit.tagged(
-      "span",
+      "div",
       "agent-status",
-      `${p}-agent-status-badge`,
+      "agent-status",
       "Human Control",
     );
-    const header = kit.el("div", `${p}-agent-header`);
-    header.append(kit.el("span", `${p}-agent-title`, "AGENT RUN"), this.status);
     this.health = kit.tagged(
       "div",
       "agent-health-status",
-      `${p}-agent-health`,
+      "agent-health",
       "BFF: Local Proxy",
     );
 
     this.model = kit.select(
       "agent-model",
-      `${p}-select ${p}-agent-select`,
       PINNED_AGENT_MODELS.map((id) => ({ value: id, label: id })),
       (value) => {
         const model = PINNED_AGENT_MODELS.find((id) => id === value);
@@ -116,7 +103,6 @@ export class AgentDrawer {
     );
     this.reasoning = kit.select(
       "agent-reasoning",
-      `${p}-select ${p}-agent-select`,
       AGENT_REASONING_EFFORTS.map((effort) => ({
         value: effort,
         label: effort === "none" ? "off" : effort,
@@ -137,27 +123,23 @@ export class AgentDrawer {
       callbacks.onAgentChangePacing?.("arcade_live");
     });
     this.arcade.setAttribute("aria-pressed", "false");
-    const pacing = kit.el("div", `${p}-agent-segmented`);
+    const pacing = kit.el("div", "button-row");
     pacing.append(this.tactical, this.arcade);
 
     this.capValue = kit.tagged(
       "span",
       "agent-max-usd-value",
-      `${p}-agent-cap-val`,
+      "agent-cap-val",
       "$0.25",
     );
-    const capHead = kit.el("div", `${p}-stage-row`);
+    const capHead = kit.el("div", "setting-row");
     capHead.append(kit.settingLabel("Run USD Cap"), this.capValue);
-    this.cap = kit.tagged(
-      "input",
-      "agent-max-usd",
-      `${p}-range ${p}-agent-cap-range`,
-    );
-    this.cap.type = "range";
-    this.cap.min = "0.05";
-    this.cap.max = "1.00";
-    this.cap.step = "0.05";
-    this.cap.value = "0.25";
+    this.cap = kit.range("agent-max-usd", {
+      min: "0.05",
+      max: "1.00",
+      step: "0.05",
+    });
+    setRangeValue(this.cap, "0.25");
     const capField = this.field("label", capHead, this.cap);
     kit.onRange(capField, this.cap, (value) => {
       callbacks.onAgentChangeMaxRunUsd?.(value);
@@ -165,7 +147,6 @@ export class AgentDrawer {
 
     this.preset = kit.select(
       "agent-preset",
-      `${p}-select ${p}-agent-preset`,
       [
         ...AGENT_STRATEGY_PRESETS.map(({ id, label }) => ({
           value: id,
@@ -180,16 +161,16 @@ export class AgentDrawer {
           callbacks.onAgentChangeStrategyPrompt?.(preset.prompt);
         }
       },
-      "Strategy Preset",
+      { ariaLabel: "Strategy Preset", className: "agent-preset" },
     );
-    const promptHead = kit.el("div", `${p}-stage-row`);
-    promptHead.append(kit.settingLabel("Strategy Prompt"), this.preset);
+    const promptHead = kit.el("div", "setting-row");
+    promptHead.append(kit.settingLabel("Strategy"), this.preset);
     this.prompt = kit.tagged(
       "textarea",
       "agent-strategy-prompt",
-      `${p}-agent-textarea`,
+      "agent-textarea",
     );
-    this.prompt.rows = 3;
+    this.prompt.rows = 4;
     this.prompt.maxLength = MAX_STRATEGY_PROMPT_LENGTH;
     this.prompt.setAttribute("aria-label", "Strategy Prompt");
     kit.listen(this.prompt, "input", () => {
@@ -210,7 +191,7 @@ export class AgentDrawer {
     this.stop = kit.button("Stop", "agent-stop", () => {
       callbacks.onAgentStop?.();
     });
-    const controls = kit.el("div", `${p}-agent-controls`);
+    const controls = kit.el("div", "button-row");
     controls.append(this.start, this.pause, this.step, this.stop);
     this.takeOver = kit.button(
       "Take Over (Human)",
@@ -219,32 +200,32 @@ export class AgentDrawer {
         blurFocusedElement(kit.doc);
         callbacks.onAgentTakeOver?.();
       },
-      `${p}-agent-takeover`,
+      "agent-takeover",
     );
 
     const metric = (testId: string, initial: string): HTMLElement =>
-      kit.tagged("span", testId, `${p}-agent-metric`, initial);
+      kit.tagged("span", testId, "agent-metric", initial);
     this.spend = metric("agent-spend", "$0.0000 / $0.25");
     this.latency = metric("agent-latency", "--");
     this.decisions = metric("agent-decisions", "0");
-    const metrics = kit.el("div", `${p}-agent-metrics`);
+    const metrics = kit.el("div", "agent-metrics");
     metrics.append(this.spend, this.latency, this.decisions);
-    this.haltReason = kit.tagged("div", "agent-halt-reason", `${p}-agent-halt`);
+    this.haltReason = kit.tagged("div", "agent-halt-reason", "agent-halt");
     this.haltReason.hidden = true;
-    this.thought = kit.tagged("div", "agent-thought", `${p}-agent-thought`);
-    this.planList = kit.tagged("ol", "agent-plan-list", `${p}-agent-plan-list`);
-    const telemetry = kit.el("div", `${p}-agent-telemetry`);
+    this.thought = kit.tagged("div", "agent-thought", "agent-thought");
+    this.planList = kit.tagged("ol", "agent-plan-list", "agent-plan-list");
+    const telemetry = kit.el("div", "agent-telemetry");
     telemetry.append(
       metrics,
       this.haltReason,
-      kit.el("div", `${p}-hud-label`, "THOUGHT"),
+      kit.settingLabel("Thought"),
       this.thought,
-      kit.el("div", `${p}-hud-label`, "ACTIVE PLAN"),
+      kit.settingLabel("Active plan"),
       this.planList,
     );
 
     this.drawer.panel.append(
-      header,
+      this.status,
       this.health,
       this.field("label", kit.settingLabel("Model"), this.model),
       this.field("label", kit.settingLabel("Reasoning"), this.reasoning),
@@ -259,12 +240,11 @@ export class AgentDrawer {
   }
 
   update(snapshot: AgentHudSnapshot): void {
-    const p = this.kit.prefix;
     setText(this.status, snapshot.statusLabel);
     setAttr(this.status, "data-agent-status", snapshot.status);
     setText(this.health, snapshot.healthText);
     this.health.classList.toggle(
-      `${p}-agent-health--warn`,
+      "agent-health--warn",
       snapshot.healthConfigured === false,
     );
 
@@ -281,7 +261,7 @@ export class AgentDrawer {
     setValue(this.reasoning, snapshot.reasoningEffort);
     setFlag(this.tactical, "aria-pressed", snapshot.pacing === "tactical");
     setFlag(this.arcade, "aria-pressed", snapshot.pacing === "arcade_live");
-    setValue(this.cap, snapshot.maxRunUsd.toFixed(2));
+    setRangeValue(this.cap, snapshot.maxRunUsd.toFixed(2));
     setText(this.capValue, snapshot.maxRunUsdText);
 
     // Never change the prompt under the player's cursor.
@@ -298,7 +278,7 @@ export class AgentDrawer {
     setDisabled(this.stop, !snapshot.canStop);
     setDisabled(this.takeOver, !snapshot.canTakeOver);
     this.takeOver.classList.toggle(
-      `${p}-agent-takeover--alert`,
+      "agent-takeover--alert",
       snapshot.requiresHumanTakeover,
     );
 
@@ -316,7 +296,7 @@ export class AgentDrawer {
       return;
     }
     this.shownPlan = steps.map(({ label, active }) => ({ label, active }));
-    const stepClass = `${this.kit.prefix}-agent-plan-step`;
+    const stepClass = "agent-plan-step";
     const items = steps.map(({ label, active }) =>
       this.kit.el(
         "li",
@@ -325,7 +305,7 @@ export class AgentDrawer {
       ),
     );
     if (items.length === 0) {
-      const emptyClass = `${this.kit.prefix}-agent-plan-empty`;
+      const emptyClass = "agent-plan-empty";
       items.push(this.kit.el("li", emptyClass, "No planned actions"));
     }
     this.planList.replaceChildren(...items);
@@ -336,7 +316,7 @@ export class AgentDrawer {
     head: HTMLElement,
     control: HTMLElement,
   ): HTMLElementTagNameMap[K] {
-    const field = this.kit.el(tag, `${this.kit.prefix}-agent-field`);
+    const field = this.kit.el(tag, "agent-field");
     field.append(head, control);
     return field;
   }

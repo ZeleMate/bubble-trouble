@@ -24,19 +24,16 @@ export class ReplayDrawer {
     kit: ControlKit,
     private readonly callbacks: GameShellCallbacks,
   ) {
-    const p = kit.prefix;
     this.drawer = new Drawer(kit, {
       name: "replay",
       ariaLabel: "Replay Controls",
-      modernTitle: "Replay",
-      toggleLabel: "Replay",
-      retroToggleClass: "mac-button--wide",
+      title: "Replays",
     });
 
     const fileInput = kit.tagged(
       "input",
       "replay-file-input",
-      `${p}-replay-file-input`,
+      "replay-file-input",
     );
     fileInput.type = "file";
     fileInput.accept = ".json,.replay.json,application/json";
@@ -58,10 +55,10 @@ export class ReplayDrawer {
       fileInput.click();
     });
     loadButton.setAttribute("aria-label", "Load Replay");
-    const actions = kit.el("div", `${p}-replay-actions`);
+    const actions = kit.el("div", "button-row");
     actions.append(exportButton, loadButton, fileInput);
 
-    const speedGroup = kit.el("div", `${p}-replay-speeds`);
+    const speedGroup = kit.el("div", "button-row");
     for (const speed of REPLAY_SPEEDS) {
       const button = kit.button(
         `${String(speed)}×`,
@@ -69,25 +66,19 @@ export class ReplayDrawer {
         () => {
           callbacks.onChangeReplaySpeed?.(speed);
         },
-        `${p}-replay-speed-btn`,
       );
       setFlag(button, "aria-pressed", speed === 1);
       this.speedButtons.set(speed, button);
       speedGroup.append(button);
     }
-    const speedRow = kit.el("div", `${p}-setting-row`);
+    const speedRow = kit.el("div", "setting-row");
     speedRow.append(kit.settingLabel("Speed"), speedGroup);
 
     this.stopButton = kit.button("Stop Replay", "btn-stop-replay", () => {
       callbacks.onStopReplay?.();
     });
     this.stopButton.hidden = true;
-    this.status = kit.tagged(
-      "div",
-      "replay-status",
-      `${p}-replay-status`,
-      "Live run",
-    );
+    this.status = kit.tagged("div", "replay-status", "drawer-note", "Live run");
     this.status.setAttribute("role", "status");
     this.status.setAttribute("aria-live", "polite");
 

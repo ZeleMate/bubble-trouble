@@ -49,8 +49,6 @@ export interface HudBossView {
 
 export interface HudSnapshot {
   readonly mode: GameMode;
-  /** What the Level belongs to: the mode, or one of the courses beside it. */
-  readonly course: GameMode | "daily" | "tricks";
   /** The pushes of a Trick Shot, or null in any other Level. */
   readonly pushes: Pick<TrickView, "pushes" | "pushesLeft"> | null;
   readonly score: number;
@@ -58,7 +56,6 @@ export interface HudSnapshot {
   readonly highScore: number;
   readonly highScoreText: string;
   readonly lives: number;
-  readonly livesText: string;
   readonly pearlSlots: readonly PearlSlotView[];
   readonly bonusMultiplier: number;
   readonly bonusMultiplierText: string;
@@ -66,7 +63,6 @@ export interface HudSnapshot {
   readonly levelLabel: string;
   readonly levelName: string;
   readonly timeSeconds: number;
-  readonly timeText: string;
   readonly timePercent: number;
   readonly lowTime: boolean;
   /** Without a time bonus there is nothing to be quick for, and no clock. */
@@ -369,25 +365,22 @@ export function deriveHudSnapshot(
 
   return {
     mode: state.mode,
-    course: course ?? state.mode,
     pushes: options.trick ?? null,
     score: state.score,
     scoreText: formatScore(state.score),
     highScore,
     highScoreText: formatScore(highScore),
-    lives: state.lives,
-    livesText: `x${String(Math.max(0, state.lives))}`,
+    lives: Math.max(0, state.lives),
     pearlSlots: PEARL_LETTERS.map((letter) => ({
       letter,
       collected: state.pearlProgress.includes(letter),
     })),
     bonusMultiplier: state.bonusMultiplier,
-    bonusMultiplierText: `x${String(state.bonusMultiplier)}`,
+    bonusMultiplierText: `×${String(state.bonusMultiplier)}`,
     actLabel,
     levelLabel: `LV ${String(state.levelIndex + 1)}/${String(state.levels.length)}`,
     levelName,
     timeSeconds,
-    timeText: `${String(timeSeconds)}s`,
     timePercent: Math.round(timeRatio * 100),
     lowTime,
     hasClock: state.arena.parTimeBonus > 0,

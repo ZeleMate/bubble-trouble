@@ -3,7 +3,7 @@ import { hexToRgba } from "../palette.js";
 import { createPixelBuffer } from "../pixelSurface.js";
 import type { PixelBuffer } from "../spriteManifest.js";
 
-/** Crisp thin black outline edge for hand-drawn HUD lettering. */
+/** Crisp thin black outline edge for hand-drawn score pop-ups. */
 export const HUD_EDGE_COLOR = "#060812";
 
 /** Vivid 1996 rainbow marker palette (orange, gold, hot pink, cyan, lime, white). */
@@ -17,40 +17,19 @@ export const HUD_RAINBOW_COLORS = Object.freeze([
 ] as const);
 
 export type HudGlyphChar =
-  | "0"
-  | "1"
-  | "2"
-  | "3"
-  | "4"
-  | "5"
-  | "6"
-  | "7"
-  | "8"
-  | "9"
-  | "P"
-  | "E"
-  | "A"
-  | "R"
-  | "L"
-  | "x";
+  "0" | "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9";
 
-export type HudGlyphSize = "tall" | "compact";
 export type HudTiltSlot = -1 | 0 | 1;
 
-interface GlyphShape {
-  readonly width: number;
-  readonly height: number;
-  readonly spanX: number;
-  readonly spanY: number;
+/** The pixels of a digit, and the part of them that its strokes span. */
+const GLYPH_SHAPE = {
+  width: 14,
+  height: 20,
+  spanX: 7.2,
+  spanY: 8.2,
   /** Half the width of the marker stroke. */
-  readonly fillRadius: number;
-}
-
-/** The pixels of a letter, and the part of them that its strokes span. */
-export const HUD_GLYPH_SHAPES: Readonly<Record<HudGlyphSize, GlyphShape>> = {
-  tall: { width: 22, height: 32, spanX: 12.2, spanY: 22, fillRadius: 1.9 },
-  compact: { width: 14, height: 20, spanX: 7.2, spanY: 8.2, fillRadius: 1.45 },
-};
+  fillRadius: 1.45,
+} as const;
 
 type QuadCurve = readonly [number, number, number, number, number, number];
 
@@ -122,36 +101,6 @@ const GLYPH_CURVES: Readonly<Record<HudGlyphChar, readonly QuadCurve[]>> = {
     [0.04, -0.49, 0.44, -0.46, 0.4, -0.04],
     [0.4, -0.04, 0.34, 0.36, -0.28, 0.48],
   ],
-  P: [
-    [-0.36, -0.48, -0.38, 0.0, -0.34, 0.49],
-    [-0.36, -0.48, 0.44, -0.5, 0.42, -0.2],
-    [0.42, -0.2, 0.38, 0.08, -0.36, 0.04],
-  ],
-  E: [
-    [-0.34, -0.48, -0.36, 0.0, -0.32, 0.48],
-    [-0.34, -0.48, 0.04, -0.5, 0.4, -0.46],
-    [-0.35, -0.01, -0.04, -0.03, 0.26, -0.01],
-    [-0.32, 0.48, 0.06, 0.46, 0.42, 0.47],
-  ],
-  A: [
-    [0.0, -0.49, -0.22, -0.02, -0.44, 0.49],
-    [0.0, -0.49, 0.24, -0.02, 0.44, 0.49],
-    [-0.24, 0.16, 0.0, 0.13, 0.26, 0.16],
-  ],
-  R: [
-    [-0.36, -0.48, -0.38, 0.0, -0.34, 0.49],
-    [-0.36, -0.48, 0.42, -0.5, 0.4, -0.22],
-    [0.4, -0.22, 0.36, 0.05, -0.35, 0.02],
-    [-0.08, 0.02, 0.2, 0.24, 0.42, 0.49],
-  ],
-  L: [
-    [-0.34, -0.48, -0.36, 0.0, -0.32, 0.48],
-    [-0.32, 0.48, 0.06, 0.44, 0.42, 0.47],
-  ],
-  x: [
-    [-0.38, -0.38, 0.0, 0.02, 0.38, 0.38],
-    [0.38, -0.38, 0.02, 0.0, -0.38, 0.38],
-  ],
 };
 
 const TILT_RADIANS: Readonly<Record<HudTiltSlot, number>> = {
@@ -168,38 +117,34 @@ export function asHudDigit(char: string): HudGlyphChar {
 const glyphCache = new Map<string, PixelBuffer>();
 
 /**
- * Return a cached, clean-room hand-drawn marker glyph PixelBuffer with thin #060812 edge.
+ * Return a cached, clean-room hand-drawn marker digit with a thin #060812 edge and a glow.
  */
 export function getHudGlyphBuffer(
   char: HudGlyphChar,
-  size: HudGlyphSize,
   tilt: HudTiltSlot,
   colorHex: string,
-  glow = false,
 ): PixelBuffer {
   const normalizedHex = colorHex.toUpperCase();
-  const key = `${char}|${size}|${String(tilt)}|${normalizedHex}|${glow ? "1" : "0"}`;
+  const key = `${char}|${String(tilt)}|${normalizedHex}`;
   const existing = glyphCache.get(key);
   if (existing !== undefined) {
     return existing;
   }
-  const baked = bakeHudGlyphBuffer(char, size, tilt, normalizedHex, glow);
+  const baked = bakeHudGlyphBuffer(char, tilt, normalizedHex);
   glyphCache.set(key, baked);
   return baked;
 }
 
 function bakeHudGlyphBuffer(
   char: HudGlyphChar,
-  size: HudGlyphSize,
   tilt: HudTiltSlot,
   colorHex: string,
-  glow: boolean,
 ): PixelBuffer {
-  const { width, height, fillRadius } = HUD_GLYPH_SHAPES[size];
+  const { width, height, fillRadius } = GLYPH_SHAPE;
   const edgeRadius = fillRadius + 1.0;
   const glowRadius = edgeRadius + 2.4;
 
-  const segments = buildTransformedSegments(char, size, tilt);
+  const segments = buildTransformedSegments(char, tilt);
   const [fr, fg, fb] = hexToRgba(colorHex, 255);
   const [er, eg, eb] = hexToRgba(HUD_EDGE_COLOR, 255);
   const out = createPixelBuffer(width, height);
@@ -258,7 +203,7 @@ function bakeHudGlyphBuffer(
               sumG += 6 * shadowAlpha;
               sumB += 16 * shadowAlpha;
               sumA += shadowAlpha;
-            } else if (glow && d <= glowRadius) {
+            } else if (d <= glowRadius) {
               const glowAlpha =
                 (1 - (d - edgeRadius) / (glowRadius - edgeRadius)) * 0.36;
               sumR += fr * glowAlpha;
@@ -287,10 +232,9 @@ function bakeHudGlyphBuffer(
 
 function buildTransformedSegments(
   char: HudGlyphChar,
-  size: HudGlyphSize,
   tilt: HudTiltSlot,
 ): readonly Segment2D[] {
-  const { width, height, spanX, spanY } = HUD_GLYPH_SHAPES[size];
+  const { width, height, spanX, spanY } = GLYPH_SHAPE;
   const cx = width * 0.5 - 0.5;
   const cy = height * 0.5 - 0.5;
   const angle = TILT_RADIANS[tilt];

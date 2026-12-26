@@ -274,7 +274,13 @@ describe("createGameHost", () => {
     host.stepFrame(ts);
     expect(host.getState().tick).toBe(pausedTick);
 
+    // Escape opens the menu over the paused Run. Closing it goes on with the Run.
+    const menu = mustEl(container, '[data-testid="game-menu"]');
     fakeWin.emitKey("keydown", { code: "Escape", repeat: false });
+    expect(menu.hidden).toBe(false);
+    expect(host.isPaused()).toBe(true);
+    fakeWin.emitKey("keydown", { code: "Escape", repeat: false });
+    expect(menu.hidden).toBe(true);
     expect(host.isPaused()).toBe(false);
 
     fakeWin.emitKey("keydown", { code: "KeyM", repeat: false });
@@ -327,7 +333,7 @@ describe("createGameHost", () => {
     });
     expect(host.isPaused()).toBe(true);
     fakeWin.emitKey("keydown", {
-      key: "Escape",
+      key: "p",
       repeat: false,
     });
     expect(host.isPaused()).toBe(false);
@@ -452,7 +458,7 @@ describe("createGameHost", () => {
     // Pause is ignored once run_won; banner Play Again button restarts the Run!
     host.togglePause();
     expect(host.isPaused()).toBe(false);
-    mustEl(container, ".mac-banner-action").click();
+    mustEl(container, '[data-testid="banner-action"]').click();
     expect(host.getState().levelIndex).toBe(0);
     expect(host.getState().phase).toBe("playing");
 
@@ -555,7 +561,7 @@ describe("createGameHost", () => {
     // Pause button + Banner Resume action
     mustEl(container, '[data-testid="btn-pause"]').click();
     expect(host.isPaused()).toBe(true);
-    mustEl(container, ".mac-banner-action").click();
+    mustEl(container, '[data-testid="banner-action"]').click();
     expect(host.isPaused()).toBe(false);
 
     // Mute & New Run buttons
@@ -592,7 +598,7 @@ describe("createGameHost", () => {
     expect(host.getState().phase).toBe("ready");
     const banner = mustEl(container, '[role="status"]');
     expect(banner.getAttribute("data-banner-kind")).toBe("ready");
-    expect(banner.className).toContain("mac-banner--top_strip");
+    expect(banner.className).toContain("banner--top_strip");
 
     let ts = 0;
     host.stepFrame(ts);
@@ -603,7 +609,7 @@ describe("createGameHost", () => {
 
     expect(host.getState().phase).toBe("playing");
     expect(banner.getAttribute("data-banner-kind")).toBe("none");
-    expect(banner.className).toContain("mac-banner--hidden");
+    expect(banner.className).toContain("banner--hidden");
 
     const startX = host.getState().arena.pip.x;
     fakeWin.emitKey("keydown", { code: "ArrowRight", repeat: false });
@@ -656,12 +662,7 @@ describe("createGameHost", () => {
     expect(host.getState().mode).toBe("showcase");
     expect(host.getState().levelId).toBe("showcase-01");
 
-    const modeSelect = mustSelect(container, '[data-testid="setting-mode"]');
-    expect(modeSelect.value).toBe("showcase");
-
-    // Toggle back to classic via selector and then back to showcase via host.setMode
-    modeSelect.value = "classic";
-    modeSelect.dispatchEvent(new Event("change"));
+    host.setMode("classic");
     expect(host.getMode()).toBe("classic");
     expect(host.getState().mode).toBe("classic");
     expect(host.getState().levelId).toBe("classic-01");
@@ -673,7 +674,6 @@ describe("createGameHost", () => {
       createInitialRunState(SHOWCASE_LEVELS, { mode: "showcase", seed: 77 })
         .rngState,
     );
-    expect(modeSelect.value).toBe("showcase");
 
     host.dispose();
   });
@@ -749,10 +749,8 @@ describe("createGameHost", () => {
     }
     expect(host.getState().arena.pip.x).toBeGreaterThan(startX);
 
-    // Toggling Mode selector while in Agent mode restarts cleanly into Classic under Agent control
-    const modeSelect = mustSelect(container, '[data-testid="setting-mode"]');
-    modeSelect.value = "classic";
-    modeSelect.dispatchEvent(new Event("change"));
+    // Changing the mode under Agent control restarts cleanly into Classic
+    host.setMode("classic");
     expect(host.getMode()).toBe("classic");
     expect(host.getState().levelId).toBe("classic-01");
     expect(bossPanel.hidden).toBe(true);
@@ -1350,13 +1348,8 @@ describe("createGameHost", () => {
     const midRunTick = host.getState().tick;
     const midRunPipX = host.getState().arena.pip.x;
 
-    // Hot-swap Retro -> Modern via UI selector
-    const rendererSelect = mustSelect(
-      container,
-      '[data-testid="setting-renderer"]',
-    );
-    rendererSelect.value = "modern";
-    rendererSelect.dispatchEvent(new Event("change"));
+    // Hot-swap Retro -> Modern in the menu
+    mustButton(container, '[data-testid="setting-renderer"]').click();
 
     await vi.waitFor(() => {
       expect(host.getRendererKind()).toBe("modern");
@@ -1446,7 +1439,9 @@ describe("createGameHost", () => {
     await host.setRenderer("modern");
     expect(host.getRendererKind()).toBe("retro");
     expect(
-      mustSelect(container, '[data-testid="setting-renderer"]').value,
+      mustEl(container, '[data-testid="setting-renderer"]').getAttribute(
+        "data-look",
+      ),
     ).toBe("retro");
 
     // Failed mount() after old renderer disposal falls back cleanly to Retro
@@ -1574,12 +1569,13 @@ describe("createGameHost", () => {
     await startCreateFailHost.start();
     expect(startCreateFailHost.getRendererKind()).toBe("retro");
     expect(
-      mustEl(startFailContainer, ".mac-arena-stage").getAttribute(
-        "data-renderer",
-      ),
+      mustEl(startFailContainer, ".arena-stage").getAttribute("data-renderer"),
     ).toBe("retro");
     expect(
-      mustSelect(startFailContainer, '[data-testid="setting-renderer"]').value,
+      mustEl(
+        startFailContainer,
+        '[data-testid="setting-renderer"]',
+      ).getAttribute("data-look"),
     ).toBe("retro");
     expect(fallbackRetro1.getMounted()).not.toBeNull();
     startCreateFailHost.dispose();
@@ -1667,7 +1663,7 @@ describe("createGameHost", () => {
     await firstSwap;
     expect(rapidMountHost.getRendererKind()).toBe("retro");
     expect(
-      mustEl(swapContainer, ".mac-arena-stage").getAttribute("data-renderer"),
+      mustEl(swapContainer, ".arena-stage").getAttribute("data-renderer"),
     ).toBe("retro");
     rapidMountHost.dispose();
 
@@ -1925,15 +1921,15 @@ describe("createGameHost", () => {
 
       expect(container.querySelector('[data-shell="modern"]')).not.toBeNull();
       expect(audioSink.getSettings().profile).toBe("modern");
-      expect(
-        mustEl(container, '[data-testid="settings-drawer"]').className,
-      ).not.toContain("modern-drawer--hidden");
-      expect(
-        mustEl(container, '[data-testid="replay-drawer"]').className,
-      ).not.toContain("modern-drawer--hidden");
-      expect(
-        mustEl(container, '[data-testid="agent-drawer"]').className,
-      ).not.toContain("modern-drawer--hidden");
+      expect(mustEl(container, '[data-testid="settings-drawer"]').hidden).toBe(
+        false,
+      );
+      expect(mustEl(container, '[data-testid="replay-drawer"]').hidden).toBe(
+        false,
+      );
+      expect(mustEl(container, '[data-testid="agent-drawer"]').hidden).toBe(
+        false,
+      );
 
       const modernPrompt = container.querySelector(
         '[data-testid="agent-strategy-prompt"]',
@@ -1956,10 +1952,7 @@ describe("createGameHost", () => {
       });
 
       // Switch Mode -> Showcase while in Modern + Agent control, then Take Over Human
-      mustSelect(container, '[data-testid="setting-mode"]').value = "showcase";
-      mustSelect(container, '[data-testid="setting-mode"]').dispatchEvent(
-        new Event("change"),
-      );
+      host.setMode("showcase");
       expect(host.getMode()).toBe("showcase");
       expect(host.getState().levelId).toBe("showcase-01");
       expect(host.getControlMode()).toBe("agent");
@@ -2274,9 +2267,9 @@ describe("createGameHost", () => {
       await host.setRenderer("modern");
       expect(host.getRendererKind()).toBe("retro");
       expect(container.querySelector('[data-shell="retro"]')).not.toBeNull();
-      expect(
-        mustEl(container, '[data-testid="agent-drawer"]').className,
-      ).not.toContain("hidden");
+      expect(mustEl(container, '[data-testid="agent-drawer"]').hidden).toBe(
+        false,
+      );
       expect(prompt().value).toBe("Push the gold bubble first");
       expect(document.activeElement).toBe(prompt());
       expect(caret()).toEqual([5, 13, "backward"]);
@@ -2333,6 +2326,65 @@ describe("createGameHost", () => {
 
     playTo(totalTicks);
     expect(status()).toContain("Replay done");
+    host.dispose();
+  });
+
+  it("stands still while the menu is open, and goes on when it closes", async () => {
+    const container = document.createElement("div");
+    const fakeWin = createFakeWindowTarget();
+    const host = createGameHost({
+      container,
+      levels: [makeMicroCrushLevel()],
+      renderer: createFakeRenderer().renderer,
+      audioSink: new NullAudioSink(),
+      requestFrame: () => 1,
+      cancelFrame: vi.fn(),
+      windowTarget: fakeWin.target,
+    });
+    await host.start();
+    const press = (id: string): void => {
+      mustButton(container, `[data-testid="${id}"]`).click();
+    };
+    const state = (): readonly [boolean, boolean] => [
+      !mustEl(container, '[data-testid="game-menu"]').hidden,
+      host.isPaused(),
+    ];
+
+    press("btn-menu");
+    expect(state()).toEqual([true, true]);
+    press("btn-menu");
+    expect(state()).toEqual([false, false]);
+    fakeWin.emitKey("keydown", { code: "Escape" });
+    expect(state()).toEqual([true, true]);
+    press("btn-resume");
+    expect(state()).toEqual([false, false]);
+
+    // P resumes too, and takes the menu away.
+    press("btn-menu");
+    fakeWin.emitKey("keydown", { code: "KeyP" });
+    expect(state()).toEqual([false, false]);
+
+    // A drawer replaces the menu, and the Run goes on waiting.
+    press("btn-menu");
+    press("btn-settings");
+    expect(state()).toEqual([false, true]);
+    press("btn-pause");
+    expect(state()).toEqual([false, false]);
+
+    // The Level Board opens over the menu. Restarting closes everything.
+    press("btn-menu");
+    press("btn-levels");
+    expect(state()).toEqual([true, true]);
+    press("btn-restart");
+    expect(state()).toEqual([false, false]);
+    expect(host.getState().tick).toBe(0);
+
+    // On the title screen the menu has no Run to stop.
+    host.showTitleScreen();
+    fakeWin.emitKey("keydown", { code: "Escape" });
+    expect(state()).toEqual([true, false]);
+    fakeWin.emitKey("keydown", { code: "Escape" });
+    expect(state()).toEqual([false, false]);
     host.dispose();
   });
 
@@ -2548,7 +2600,7 @@ describe("createGameHost", () => {
         },
       });
       const subtitle = (): string =>
-        mustEl(t.container, ".mac-banner-subtitle").textContent;
+        mustEl(t.container, ".banner-subtitle").textContent;
       const clear = (): void => {
         t.push();
         for (
@@ -2702,7 +2754,7 @@ describe("createGameHost", () => {
         },
       });
       const subtitle = (): string =>
-        mustEl(t.container, ".mac-banner-subtitle").textContent;
+        mustEl(t.container, ".banner-subtitle").textContent;
       const ghost = () => t.fake.frames.at(-1)?.ghost;
       const choose = (value: string): void => {
         const choice = mustSelect(t.container, '[data-testid="setting-ghost"]');
@@ -2806,13 +2858,10 @@ describe("createGameHost", () => {
           "aria-label",
         );
       const banner = (): string =>
-        mustEl(t.container, ".mac-banner-title").textContent;
-      const mode = mustSelect(t.container, '[data-testid="setting-mode"]');
-      mode.value = "tricks";
-      mode.dispatchEvent(new Event("change"));
+        mustEl(t.container, ".banner-title").textContent;
+      mustButton(t.container, '[data-testid="trick-tile-1"]').click();
       const first = t.host.getState();
       expect(first).toMatchObject({ levelId: "trick-01", tick: 0 });
-      expect(mode.value).toBe("tricks");
       expect(banner()).toBe("TRICK SHOT 1 · ALL IN A ROW");
       expect(pushes()).toBe("1 of 1 pushes left");
 
@@ -2925,7 +2974,7 @@ describe("createGameHost", () => {
       }
       expect(t.host.getState().phase).toBe("level_clear");
       t.step(130);
-      expect(mustEl(t.container, ".mac-banner-title").textContent).toBe(
+      expect(mustEl(t.container, ".banner-title").textContent).toBe(
         "LAST TRICK SHOT DONE!",
       );
       mustButton(t.container, '[data-testid="banner-action"]').click();
@@ -2951,7 +3000,7 @@ describe("createGameHost", () => {
         mustButton(t.container, `[data-testid="${id}"]`).click();
       };
       const banner = (): string =>
-        mustEl(t.container, ".mac-banner-subtitle").textContent;
+        mustEl(t.container, ".banner-subtitle").textContent;
       /** Nobody moves Pip, until the last life is lost. */
       const lose = (): void => {
         for (
@@ -3009,17 +3058,8 @@ describe("createGameHost", () => {
 
       // A Replay of an older reef still plays, but does not count.
       const saved = store.get("tide_poppers_daily_v1");
-      const mode = mustSelect(t.container, '[data-testid="setting-mode"]');
-      expect(mode.value).toBe("daily");
-      const choose = (value: string): void => {
-        mode.value = value;
-        mode.dispatchEvent(new Event("change"));
-      };
-      choose("classic");
+      t.host.setMode("classic");
       expect(t.host.getState().levelId).toBe("classic-01");
-      choose("daily");
-      expect(t.host.getState().levelId).toBe("daily-2026-12-24-1");
-      choose("classic");
       expect(t.host.loadReplayJson(exported.json).ok).toBe(true);
       expect(t.host.getState().levelId).toBe("daily-2026-12-23-1");
       day = 23;
@@ -3350,9 +3390,9 @@ describe("createGameHost", () => {
     // Settings toggles cleanly while staying on Title Screen
     mustButton(container, '[data-testid="title-btn-settings"]').click();
     expect(host.isTitleScreenVisible()).toBe(true);
-    expect(
-      mustEl(container, '[data-testid="settings-drawer"]').className,
-    ).not.toContain("hidden");
+    expect(mustEl(container, '[data-testid="settings-drawer"]').hidden).toBe(
+      false,
+    );
 
     // Swapping Retro <-> Modern on Title Screen preserves Title Screen visibility
     await host.setRenderer("modern");
@@ -3380,16 +3420,16 @@ describe("createGameHost", () => {
     expect(host.isTitleScreenVisible()).toBe(true);
     mustButton(container, '[data-testid="title-btn-replay"]').click();
     expect(host.isTitleScreenVisible()).toBe(false);
-    expect(
-      mustEl(container, '[data-testid="replay-drawer"]').className,
-    ).not.toContain("hidden");
+    expect(mustEl(container, '[data-testid="replay-drawer"]').hidden).toBe(
+      false,
+    );
 
     host.showTitleScreen();
     mustButton(container, '[data-testid="title-btn-agent"]').click();
     expect(host.isTitleScreenVisible()).toBe(false);
-    expect(
-      mustEl(container, '[data-testid="agent-drawer"]').className,
-    ).not.toContain("hidden");
+    expect(mustEl(container, '[data-testid="agent-drawer"]').hidden).toBe(
+      false,
+    );
 
     host.showTitleScreen();
     mustButton(container, '[data-testid="title-btn-classic"]').click();
@@ -3477,7 +3517,7 @@ describe("createGameHost", () => {
         expect(enter(true)).toBe(false);
         expect(enter(false)).toBe(true);
 
-        // Retro's toolbar is beside the menu, but there is no Run to pause.
+        // Its button is hidden there, because there is no Run to pause.
         press("btn-pause");
         expect(host.isPaused()).toBe(false);
 
@@ -3497,9 +3537,9 @@ describe("createGameHost", () => {
         press("banner-menu");
         expectMenu();
         expect(requests[0]?.aborted).toBe(true);
-        expect(
-          mustEl(container, '[data-testid="agent-drawer"]').className,
-        ).toContain("hidden");
+        expect(mustEl(container, '[data-testid="agent-drawer"]').hidden).toBe(
+          true,
+        );
 
         // From a course it goes back to the Levels of the mode, as after a reload.
         host.setMode("showcase");

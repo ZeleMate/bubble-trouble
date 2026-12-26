@@ -21,13 +21,6 @@ interface Placement {
   readonly alpha: number;
 }
 
-interface Rect {
-  readonly x: number;
-  readonly y: number;
-  readonly width: number;
-  readonly height: number;
-}
-
 /**
  * Paints sprites and drawn pixels onto a 2D canvas, on whole pixels. It hides where a picture is
  * kept and how it becomes something the canvas can draw. Drawn extras that a baked sheet already
@@ -96,30 +89,6 @@ export class PixelPainter {
       blit(x, y);
     }
     ctx.restore();
-  }
-
-  /** Paint part of a sprite in another size, with smooth edges. */
-  paintSmoothIcon(
-    ctx: CanvasRenderingContext2D,
-    spriteId: SpriteId,
-    to: Rect,
-    crop?: Rect,
-  ): void {
-    const { source, sx, sy, sw, sh } = this.atlas.getFrame(spriteId, 0);
-    const from = crop ?? { x: 0, y: 0, width: sw, height: sh };
-    ctx.imageSmoothingEnabled = true;
-    ctx.drawImage(
-      this.drawableOf(source),
-      sx + from.x,
-      sy + from.y,
-      from.width,
-      from.height,
-      to.x,
-      to.y,
-      to.width,
-      to.height,
-    );
-    ctx.imageSmoothingEnabled = false;
   }
 
   /** Paint drawn pixels as they are, anywhere on the canvas. */

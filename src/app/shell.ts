@@ -1,4 +1,5 @@
 import type { RendererKind } from "../render/index.js";
+import { formatDailyNote, formatMedalCount } from "./levelBoard.js";
 import { AgentDrawer } from "./shell/agentDrawer.js";
 import type {
   GameShellCallbacks,
@@ -6,7 +7,7 @@ import type {
   ShellUiSettings,
 } from "./shell/contract.js";
 import { ControlKit, blurFocusedElement } from "./shell/controlKit.js";
-import { formatDailyNote, formatMedalCount } from "./levelBoard.js";
+import { GameMenu, type MenuPanel } from "./shell/gameMenu.js";
 import { LevelBoardView } from "./shell/levelBoardView.js";
 import { HudView } from "./shell/hudView.js";
 import {
@@ -60,9 +61,9 @@ function prefersReducedMotion(
 }
 
 /**
- * Mount the shell around the Arena: the HUD, the toolbar, the Settings, Replay and Agent Run
- * drawers and the title screen. Retro and Modern have the same parts and lay them out
- * differently.
+ * Mount the shell around the Arena: the HUD with its two buttons, the menu, the Settings,
+ * Replay and Agent Run drawers and the title screen. Retro and Modern have the same parts and
+ * lay them out differently.
  */
 export function mountGameShell(
   kind: RendererKind,
@@ -70,18 +71,38 @@ export function mountGameShell(
   callbacks: GameShellCallbacks = {},
 ): GameShellHandle {
   const doc = container.ownerDocument;
-  const kit = new ControlKit(doc, kind === "modern" ? "modern" : "mac");
+  const kit = new ControlKit(doc, kind);
+  const hud = new HudView(kit, callbacks);
+  const settings = new SettingsDrawer(kit, callbacks);
+  const replay = new ReplayDrawer(kit, callbacks);
+  const agent = new AgentDrawer(kit, callbacks);
+  const setMenuOpen = (open: boolean): void => {
+    menu.setOpen(open);
+    hud.setMenuOpen(open);
+    root.classList.toggle("shell--menu-open", open);
+  };
+  const openPanel = (panel: MenuPanel, byKeyboard: boolean): void => {
+    const { drawer } = { settings, replay, agent }[panel];
+    drawer.setOpen(true);
+    if (panel === "agent") {
+      callbacks.onOpenAgentDrawer?.();
+    }
+    setMenuOpen(false);
+    if (byKeyboard) {
+      drawer.focus();
+    }
+  };
+  const menu = new GameMenu(kit, callbacks, hud.runInfo, openPanel);
+  const arena = kit.tagged("div", "arena-stage", "arena-stage");
   const parts: ShellParts = {
     title: GAME_TITLE,
-    arena: kit.tagged("div", "arena-stage", `${kit.prefix}-arena-stage`),
-    hud: new HudView(kit, callbacks),
-    settings: new SettingsDrawer(kit, callbacks),
-    replay: new ReplayDrawer(kit, callbacks),
-    agent: new AgentDrawer(kit, callbacks, (open) => {
-      root.classList.toggle(`${kind}-shell--agent-open`, open);
-    }),
+    arena,
+    hud,
+    menu,
+    settings,
+    replay,
+    agent,
   };
-  const { arena, hud, settings, replay, agent } = parts;
   const modern: ModernParts | null =
     kind === "modern"
       ? {
@@ -119,6 +140,7 @@ export function mountGameShell(
     arenaMount: arena,
     updateHud: (snapshot) => {
       hud.update(snapshot);
+      menu.update(snapshot);
     },
     updateRadar: (snapshot, visible, reducedMotion) => {
       modern?.threats.update(snapshot, visible, reducedMotion);
@@ -131,6 +153,7 @@ export function mountGameShell(
     },
     updateSettings: (next) => {
       settings.update(next);
+      menu.setLook(next.renderer ?? "retro");
       if (next.reducedMotion === "auto") {
         root.removeAttribute("data-reduced-motion");
       } else {
@@ -153,6 +176,8 @@ export function mountGameShell(
       replay.drawer.setOpen(open);
     },
     isReplayOpen: () => replay.drawer.open,
+    setMenuOpen,
+    isMenuOpen: () => menu.open,
     updateLevelBoard: (board) => {
       levelBoard.update(board);
       titleScreen.setMenuNote(
@@ -167,7 +192,9 @@ export function mountGameShell(
     isLevelBoardOpen: () => levelBoard.open,
     setTitleScreenVisible: (visible) => {
       titleScreen.setVisible(visible);
-      root.classList.toggle(`${kind}-shell--title-open`, visible);
+      hud.setOnTitle(visible);
+      menu.setOnTitle(visible);
+      root.classList.toggle("shell--title-open", visible);
     },
     isTitleScreenVisible: () => titleScreen.isVisible(),
     focusTitleMenu: () => {

@@ -24,12 +24,13 @@ Open the `http://127.0.0.1` address that Vite prints. The game runs locally and 
 | Arrow keys or `WASD` | Move Pip |
 | `Space`, `Z`, `J` or `Enter` | Push an adjacent bubble or trapped enemy |
 | `R` | Restart the current Trick Shot |
-| `P` or `Esc` | Pause or resume |
+| `P` | Pause or resume |
+| `Esc` | Open or close the menu |
 | `M` | Mute or unmute |
 | `V` | Change the Modern camera: raised, overhead or third-person |
 | `Q` / `E` | Turn the third-person camera 90° left or right |
 
-To leave a run, pause it and choose **Main menu**. The top bar switches the game mode and the renderer. It also opens the settings, replays and Agent Run.
+The menu pauses the run. It restarts or leaves it, switches between Retro and Modern, and opens the levels, settings, replays and Agent Run.
 
 ## Game modes
 
@@ -207,6 +208,6 @@ Report vulnerabilities as described in [SECURITY.md](SECURITY.md). The [threat m
 
 ## License
 
-The code is available under the [MIT License](LICENSE). The bundled fonts, Pixelify Sans and Silkscreen, use the SIL Open Font License 1.1.
+The code is available under the [MIT License](LICENSE). The bundled fonts, Marcellus, Cinzel (and Tide Pixel, made from it), Pixelify Sans and Silkscreen, use the SIL Open Font License 1.1.
 
 All code, art, audio, character names and level layouts are original. The project contains no assets, binaries or layouts from the 1996 game.

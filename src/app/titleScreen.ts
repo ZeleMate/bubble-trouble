@@ -14,9 +14,11 @@ const PLAQUE_TEXT =
 const CONTROLS_ROWS: readonly (readonly [string, string])[] = [
   ["Move", "Arrow Keys / WASD"],
   ["Push Bubble", "Space / Z"],
-  ["Pause", "P / Escape"],
-  ["Mute Audio", "M"],
+  ["Pause", "P"],
+  ["Menu", "Escape"],
+  ["Sound", "M"],
   ["Camera (Modern)", "V"],
+  ["Orbit (3rd-Person)", "Q / E"],
 ];
 
 export interface TitleScreenCallbacks {
@@ -70,7 +72,7 @@ function buildControlsPanel(
     list.append(row);
   }
   panel.append(
-    createEl(doc, "h2", "title-controls-heading", "CONTROLS"),
+    createEl(doc, "h2", "title-controls-heading", "Controls"),
     list,
     closeButton,
   );
@@ -137,7 +139,12 @@ export function mountTitleScreen(
   plaque.setAttribute("data-testid", "title-plaque");
   const overlay = createEl(doc, "div", "title-overlay");
   overlay.append(painter.emblem, menu.root, plaque);
-  const closeButton = createEl(doc, "button", "title-controls-close", "CLOSE");
+  const closeButton = createEl(
+    doc,
+    "button",
+    "text-button title-controls-close",
+    "Close",
+  );
   closeButton.type = "button";
   closeButton.setAttribute("data-testid", "title-controls-close");
   const controlsPanel = buildControlsPanel(doc, closeButton);
@@ -197,6 +204,8 @@ export function mountTitleScreen(
       if (controlsOpen) {
         if (event.key === "Escape") {
           event.preventDefault();
+          // The host would open the menu.
+          event.stopPropagation();
           closeControls();
         }
       } else if (menu.handleKey(event.key)) {
