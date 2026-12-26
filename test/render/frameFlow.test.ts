@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { redrawOf } from "../../src/render/frameFlow.js";
+import {
+  hasJumped,
+  isFastForward,
+  redrawOf,
+} from "../../src/render/frameFlow.js";
 import type { RenderFrame } from "../../src/render/index.js";
 import {
   CLASSIC_CAMPAIGN_LEVELS,
@@ -38,6 +42,33 @@ const FULL_FRAME: Required<RenderFrame> = {
   },
   nextLevelInSec: 0.3,
 };
+
+describe("hasJumped", () => {
+  const last = { levelId: STATE.levelId, lastTick: 10 };
+  const at = (tick: number, levelId = STATE.levelId) => ({
+    currState: { ...STATE, levelId, tick },
+  });
+
+  it("follows on the same Tick and on any later one", () => {
+    expect(hasJumped(last, at(10))).toBe(false);
+    expect(hasJumped(last, at(11))).toBe(false);
+    expect(hasJumped(last, at(500))).toBe(false);
+  });
+
+  it("jumps to an earlier Tick and to another Level", () => {
+    expect(hasJumped(last, at(9))).toBe(true);
+    expect(hasJumped(last, at(11, "classic-02"))).toBe(true);
+  });
+});
+
+describe("isFastForward", () => {
+  it("is on above normal speed only, which is the default", () => {
+    expect(isFastForward({})).toBe(false);
+    expect(isFastForward({ simSpeedMultiplier: 1 })).toBe(false);
+    expect(isFastForward({ simSpeedMultiplier: 2 })).toBe(true);
+    expect(isFastForward({ simSpeedMultiplier: 4 })).toBe(true);
+  });
+});
 
 describe("redrawOf", () => {
   /** What the picture shows is kept, what happens in it is dropped. A new cue has to choose. */

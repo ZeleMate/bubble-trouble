@@ -1,6 +1,6 @@
 import { PerspectiveCamera, Scene } from "three";
 import type { LevelTheme } from "../../sim/index.js";
-import { redrawOf } from "../frameFlow.js";
+import { hasJumped, redrawOf } from "../frameFlow.js";
 import { observeResize } from "../observeResize.js";
 import {
   DEFAULT_RENDERER_OPTIONS,
@@ -356,9 +356,7 @@ export class ModernRenderer implements Renderer {
     const { container, backend, stage, water } = mounted;
     const { options } = this;
     const dtSec = realSec * (frame.actionShot?.timeScale ?? 1);
-    const { levelId, tick } = frame.currState;
-    const jumped =
-      levelId !== this.vfxState.levelId || tick < this.vfxState.lastTick;
+    const jumped = hasJumped(this.vfxState, frame);
 
     this.cameraState = advanceCameraState(
       this.cameraState,

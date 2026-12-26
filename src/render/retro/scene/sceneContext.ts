@@ -1,3 +1,4 @@
+import { isFastForward } from "../../frameFlow.js";
 import { canInterpolateStates } from "../../interpolation.js";
 import type { RenderFrame, ResolvedRendererOptions } from "../../renderer.js";
 import type { CastView } from "../castMotion.js";
@@ -29,7 +30,7 @@ export function createSceneContext(
   frameCount: FrameCounter,
 ): SceneContext {
   const { reducedMotion } = options;
-  const fastForward = (frame.simSpeedMultiplier ?? 1) > 1;
+  const fastForward = isFastForward(frame);
   return {
     frame,
     vfx,
