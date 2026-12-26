@@ -1,6 +1,6 @@
 {
   "name": "bubble-trouble",
-  "version": "1.2.1",
+  "version": "1.3.0",
   "description": "Retro-inspired arcade remake of 1996 Bubble Trouble with modernized showcase levels and an OpenRouter agentic player mode",
   "private": true,
   "license": "MIT",
