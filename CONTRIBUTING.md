@@ -13,7 +13,7 @@ Contributions are welcome under the [MIT License](LICENSE). By participating in 
    - `pnpm run test:coverage`
    - `pnpm run build`
    - `pnpm run test:e2e`
-   - `uvx pre-commit run --all-files`
+   - `uvx --exclude-newer "7 days" pre-commit run --all-files`
 4. Keep `src/sim/` pure (zero DOM/Node imports, deterministic FNV-1a hashing). If simulation rules or levels change, re-record golden replays with `pnpm run replays:record` (or `pnpm run replays:rehash`).
    If a model in `src/render/cast/` or the frame plan in `scripts/sprites/` changes, run `pnpm run sprites:bake` and commit the new sheets.
    If `scripts/seabeds/` changes, run `pnpm run seabeds:bake` and commit the new pictures.
