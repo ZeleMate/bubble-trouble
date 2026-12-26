@@ -4,6 +4,7 @@ import {
 } from "../controllers/index.js";
 import {
   PEARL_LETTERS,
+  isLowOnTime,
   type GameMode,
   type PearlLetter,
   type RunState,
@@ -15,7 +16,6 @@ import type { LevelTime } from "./ghostRuns.js";
 import { formatLevelTime } from "./levelBoard.js";
 import type { MedalView } from "./medals.js";
 
-const LOW_TIME_SECONDS = 15;
 export interface PearlSlotView {
   readonly letter: PearlLetter;
   readonly collected: boolean;
@@ -347,10 +347,6 @@ export function deriveHudSnapshot(
           Math.min(1, state.arena.levelTicksRemaining / state.arena.parTicks),
         )
       : 0;
-  const lowTime =
-    state.phase === "playing" &&
-    state.arena.levelTicksRemaining > 0 &&
-    state.arena.levelTicksRemaining < LOW_TIME_SECONDS * tickRate;
 
   // Showcase Levels belong to no Act.
   const actLabel =
@@ -382,7 +378,7 @@ export function deriveHudSnapshot(
     levelName,
     timeSeconds,
     timePercent: Math.round(timeRatio * 100),
-    lowTime,
+    lowTime: isLowOnTime(state),
     hasClock: state.arena.parTimeBonus > 0,
     paused: options.paused,
     muted: options.muted,

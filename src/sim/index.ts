@@ -78,6 +78,7 @@ export {
   RulesOverridesSchema,
   parseLevelDefinition,
 } from "./levels/schema.js";
+export { isLowOnTime } from "./lowTime.js";
 export { withoutUndefined } from "./withoutUndefined.js";
 export { validateLevel } from "./levels/validateLevel.js";
 export { SHOWCASE_LEVELS } from "./levels/showcase.js";

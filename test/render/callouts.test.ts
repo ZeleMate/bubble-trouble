@@ -4,10 +4,7 @@ import {
   INITIAL_AUDIO_PLANNER_STATE,
   planAudioStep,
 } from "../../src/audio/cuePlanner.js";
-import {
-  DEFAULT_AUDIO_SETTINGS,
-  deriveAudioSyncState,
-} from "../../src/audio/audioSink.js";
+import { DEFAULT_AUDIO_SETTINGS } from "../../src/audio/audioSink.js";
 import { planModernCueRecipe } from "../../src/audio/modernAudioPlanner.js";
 import { deserializeReplay } from "../../src/controllers/index.js";
 import { decodeIntentRuns } from "../../src/controllers/replay/artifact.js";
@@ -34,6 +31,7 @@ import {
   type RunState,
   type SlidingBubble,
 } from "../../src/sim/index.js";
+import { PLAYING_SYNC } from "../support/audio.js";
 import type { InkTrapState } from "../../src/sim/types.js";
 
 const DT = 1 / 60;
@@ -436,7 +434,7 @@ describe("the reaction to a callout", () => {
   it("has a sound of its own, lower for an own goal", () => {
     const cues = planAudioStep(
       INITIAL_AUDIO_PLANNER_STATE,
-      deriveAudioSyncState(water, { callouts: [closeCall, ownGoal] }),
+      { ...PLAYING_SYNC, callouts: [closeCall, ownGoal] },
       [],
       1000,
       { ...DEFAULT_AUDIO_SETTINGS, profile: "modern" },

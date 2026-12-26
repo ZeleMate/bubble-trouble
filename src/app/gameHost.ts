@@ -1,9 +1,4 @@
-import {
-  WebAudioSink,
-  deriveAudioSyncState,
-  trackFrozenEnemies,
-  type AudioSink,
-} from "../audio/index.js";
+import { WebAudioSink, type AudioSink } from "../audio/index.js";
 import {
   HttpAgentTransport,
   KeyboardController,
@@ -215,7 +210,6 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
   let hitStopRemainingFrames = 0;
 
   // The presentation
-  let frozenEnemyIds: ReadonlySet<number> = new Set<number>();
   let lastRadarInputs: readonly unknown[] = [];
   /** The day that the menu and the Level Board were filled in for. */
   let boardDate = "";
@@ -334,12 +328,12 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
   ): void => {
     const { pip } = (shot ?? currState).arena;
     audioSink.sync(
-      deriveAudioSyncState(currState, {
+      currState,
+      {
         // The Run behind the title screen is first heard when it starts.
         paused: paused || titleScreenVisible,
         simSpeedMultiplier: replay.speedMultiplier,
         agentWaiting: agent.holdsTheRun,
-        frozenEnemyIds,
         callouts,
         listener: {
           x: pip.x,
@@ -348,7 +342,8 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
           thirdPerson: settings.isThirdPerson,
         },
         ...ending.diveCue(currState, hasLevelChanged),
-      }),
+        inShot: shot !== undefined,
+      },
       events,
     );
   };
@@ -360,7 +355,6 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
   ): void => {
     syncHud();
     syncAgentHud();
-    frozenEnemyIds = trackFrozenEnemies(frozenEnemyIds, currState, events);
     if (ending.inShot) {
       shell.setShotVisible(true, paused);
     }

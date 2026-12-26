@@ -15,6 +15,7 @@ import {
 } from "../../src/audio/diveSound.js";
 import { ModernSoundBank } from "../../src/audio/modernSoundBank.js";
 import { RetroSoundBank } from "../../src/audio/retroSoundBank.js";
+import { LIVE, runIn } from "../support/audio.js";
 
 const MODERN: AudioSettings = { ...DEFAULT_AUDIO_SETTINGS, profile: "modern" };
 const CLEARED: AudioSyncState = {
@@ -217,21 +218,21 @@ describe("the whoosh of a dive to the next Level", () => {
     });
     await sink.unlock();
     raw.state = "suspended";
-    sink.sync({ ...CLEARED, diveInSec: 0.44 }, []);
+    sink.sync(runIn("level_clear"), { ...LIVE, diveInSec: 0.44 }, []);
     expect(noises).toHaveLength(0);
     raw.state = "running";
     nowMs = 100;
-    sink.sync({ ...CLEARED, diveInSec: 0.34 }, []);
+    sink.sync(runIn("level_clear"), { ...LIVE, diveInSec: 0.34 }, []);
     expect(noises).toHaveLength(2);
-    sink.sync({ ...CLEARED, diveInSec: 0.32 }, []);
+    sink.sync(runIn("level_clear"), { ...LIVE, diveInSec: 0.32 }, []);
     expect(noises).toHaveLength(2);
 
     // Another Run starts: the whoosh ends with the dive.
-    sink.sync({ ...CLEARED, phase: "ready" }, []);
+    sink.sync(runIn("ready"), LIVE, []);
     expect(noises.map(({ stop }) => stop.mock.calls.length)).toEqual([2, 2]);
 
     // Retro cuts it off too.
-    sink.sync({ ...CLEARED, diveInSec: 0.4 }, []);
+    sink.sync(runIn("level_clear"), { ...LIVE, diveInSec: 0.4 }, []);
     sink.setSettings({ ...MODERN, profile: "retro" });
     expect(noises.at(-1)?.stop).toHaveBeenCalledTimes(2);
     sink.dispose();

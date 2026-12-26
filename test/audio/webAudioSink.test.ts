@@ -1,7 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
 import { DEFAULT_AUDIO_SETTINGS, WebAudioSink } from "../../src/audio/index.js";
-import type { AudioSyncState } from "../../src/audio/audioSink.js";
 import {
   ACT1_C_MAJOR_MOTIF,
   ACT2_D_DORIAN_MOTIF,
@@ -13,6 +12,7 @@ import {
 import { RetroSoundBank } from "../../src/audio/retroSoundBank.js";
 import type { VisibilityTarget } from "../../src/audio/webAudioSink.js";
 import type { SimEvent } from "../../src/sim/index.js";
+import { FIRST_ENEMY, LIVE, runIn, trappedBy } from "../support/audio.js";
 
 function createFakeAudioContext(initialState: AudioContextState = "suspended") {
   let state: AudioContextState = initialState;
@@ -225,26 +225,15 @@ describe("WebAudioSink and RetroSoundBank", () => {
     expect(fake.getStats().resumeCalls).toBe(1);
     expect(fake.getStats().state).toBe("running");
 
-    const baseCtx: AudioSyncState = {
-      phase: "ready",
-      musicTrack: "act1",
-      bossPhase: 0,
-      bonusMultiplier: 1,
-      freezeActive: false,
-      lowTime: false,
-      paused: false,
-      simSpeedMultiplier: 1,
-    };
-
     // Ready stinger plays
-    sink.sync(baseCtx, []);
+    sink.sync(runIn("ready"), LIVE, []);
     expect(fake.getStats().oscillatorCount).toBeGreaterThan(0);
 
     // Move to playing after 1.2s stinger finishes & schedule 116 BPM lookahead notes
     nowMs = 2000;
     fake.advanceTime(2);
     const oscBeforeMusic = fake.getStats().oscillatorCount;
-    sink.sync({ ...baseCtx, phase: "playing" }, []);
+    sink.sync(runIn("playing"), LIVE, []);
     timerRef.cb?.();
     expect(fake.getStats().oscillatorCount).toBeGreaterThan(oscBeforeMusic);
 
@@ -252,8 +241,10 @@ describe("WebAudioSink and RetroSoundBank", () => {
     nowMs = 2200;
     fake.advanceTime(0.35);
     sink.sync(
-      { ...baseCtx, phase: "playing", freezeActive: true, lowTime: true },
+      runIn("playing", { trapped: [FIRST_ENEMY], secondsLeft: 10 }),
+      LIVE,
       [
+        trappedBy("freeze"),
         {
           type: "bubbleBounced",
           tick: 10,
@@ -284,10 +275,10 @@ describe("WebAudioSink and RetroSoundBank", () => {
     expect(fake.getStats().bufferSourceCount).toBeGreaterThan(0);
 
     // Pausing suspends context; resuming resumes it.
-    sink.sync({ ...baseCtx, phase: "playing", paused: true }, []);
+    sink.sync(runIn("playing"), { ...LIVE, paused: true }, []);
     expect(fake.getStats().suspendCalls).toBe(1);
 
-    sink.sync({ ...baseCtx, phase: "playing", paused: false }, []);
+    sink.sync(runIn("playing"), LIVE, []);
     expect(fake.getStats().resumeCalls).toBe(2);
 
     // Hidden tab visibility suspends context cleanly.
@@ -313,7 +304,7 @@ describe("WebAudioSink and RetroSoundBank", () => {
     expect(fake.getStats().closed).toBe(true);
 
     // Post-dispose calls are safe no-ops.
-    sink.sync(baseCtx, []);
+    sink.sync(runIn("ready"), LIVE, []);
     sink.setSettings(DEFAULT_AUDIO_SETTINGS);
     await sink.unlock();
     sink.dispose();
@@ -515,19 +506,7 @@ describe("WebAudioSink and RetroSoundBank", () => {
       visibilityTarget: null,
     });
     await noCtxSink.unlock();
-    noCtxSink.sync(
-      {
-        phase: "playing",
-        musicTrack: "act1",
-        bossPhase: 0,
-        bonusMultiplier: 1,
-        freezeActive: false,
-        lowTime: false,
-        paused: false,
-        simSpeedMultiplier: 1,
-      },
-      [],
-    );
+    noCtxSink.sync(runIn("playing"), LIVE, []);
     noCtxSink.dispose();
 
     const fake = createFakeAudioContext("suspended");
@@ -539,38 +518,14 @@ describe("WebAudioSink and RetroSoundBank", () => {
       visibilityTarget: null,
     });
     // Sync before unlock updates planner state safely without touching graph.
-    blockedSink.sync(
-      {
-        phase: "ready",
-        musicTrack: "act1",
-        bossPhase: 0,
-        bonusMultiplier: 1,
-        freezeActive: false,
-        lowTime: false,
-        paused: false,
-        simSpeedMultiplier: 1,
-      },
-      [],
-    );
+    blockedSink.sync(runIn("ready"), LIVE, []);
     blockedSink.tickMusicScheduler();
 
     await expect(blockedSink.unlock()).resolves.toBeUndefined();
     // Rejected resume leaves sink locked/suspended and never spams resume() on subsequent sync().
     expect(fake.getStats().state).toBe("suspended");
     expect(fake.getStats().resumeCalls).toBe(0);
-    blockedSink.sync(
-      {
-        phase: "playing",
-        musicTrack: "act1",
-        bossPhase: 0,
-        bonusMultiplier: 1,
-        freezeActive: false,
-        lowTime: false,
-        paused: false,
-        simSpeedMultiplier: 1,
-      },
-      [],
-    );
+    blockedSink.sync(runIn("playing"), LIVE, []);
     expect(fake.getStats().resumeCalls).toBe(0);
     expect(fake.getStats().state).toBe("suspended");
 
@@ -589,37 +544,13 @@ describe("WebAudioSink and RetroSoundBank", () => {
         dir: "up",
       },
     ];
-    blockedSink.sync(
-      {
-        phase: "playing",
-        musicTrack: "act1",
-        bossPhase: 0,
-        bonusMultiplier: 1,
-        freezeActive: false,
-        lowTime: false,
-        paused: false,
-        simSpeedMultiplier: 1,
-      },
-      events,
-    );
+    blockedSink.sync(runIn("playing"), LIVE, events);
     blockedSink.dispose();
 
     // Default global AudioContext constructor path (both throwing and non-existent)
     const nodeDefaultSink = new WebAudioSink();
     await expect(nodeDefaultSink.unlock()).resolves.toBeUndefined();
-    nodeDefaultSink.sync(
-      {
-        phase: "playing",
-        musicTrack: "act1",
-        bossPhase: 0,
-        bonusMultiplier: 1,
-        freezeActive: false,
-        lowTime: false,
-        paused: false,
-        simSpeedMultiplier: 1,
-      },
-      [],
-    );
+    nodeDefaultSink.sync(runIn("playing"), LIVE, []);
     nodeDefaultSink.setSettings({ ...DEFAULT_AUDIO_SETTINGS, muted: true });
     nodeDefaultSink.dispose();
 
@@ -670,19 +601,8 @@ describe("WebAudioSink and RetroSoundBank", () => {
     });
     await sink.unlock();
 
-    const baseCtx: AudioSyncState = {
-      phase: "playing",
-      musicTrack: "act1",
-      bossPhase: 0,
-      bonusMultiplier: 1,
-      freezeActive: false,
-      lowTime: false,
-      paused: false,
-      simSpeedMultiplier: 1,
-    };
-
     // Start long run_won stinger (12 oscillators)
-    sink.sync({ ...baseCtx, phase: "run_won" }, []);
+    sink.sync(runIn("run_won"), LIVE, []);
     const wonOscCount = fake.getStats().oscillatorCount;
     expect(wonOscCount).toBe(12);
 
@@ -692,7 +612,7 @@ describe("WebAudioSink and RetroSoundBank", () => {
 
     // Quick restart transitions to ready before run_won finishes: stops & disconnects remaining run_won oscillators
     nowMs = 150;
-    sink.sync({ ...baseCtx, phase: "ready" }, []);
+    sink.sync(runIn("ready"), LIVE, []);
     const allOscs = fake.getStats().oscillators;
     for (let i = 1; i < wonOscCount; i += 1) {
       expect(allOscs[i]?.disconnected).toBe(true);
@@ -743,16 +663,11 @@ describe("WebAudioSink and RetroSoundBank", () => {
       fake.advanceTime(0.4);
       const before = fake.getStats().oscillatorCount;
       sink.sync(
-        {
-          phase: "playing",
+        runIn("playing", {
           musicTrack: track,
-          bossPhase: track === "kraken" ? 2 : 0,
-          bonusMultiplier: 1,
-          freezeActive: false,
-          lowTime: track === "kraken",
-          paused: false,
-          simSpeedMultiplier: 1,
-        },
+          ...(track === "kraken" ? { bossPhase: 2, secondsLeft: 10 } : {}),
+        }),
+        LIVE,
         [],
       );
       timerRef.cb?.();
@@ -763,56 +678,44 @@ describe("WebAudioSink and RetroSoundBank", () => {
 
     // Exercise Kraken Showcase events directly against WebAudioSink
     const bossEventsBefore = fake.getStats().oscillatorCount;
-    sink.sync(
+    sink.sync(runIn("playing", { musicTrack: "kraken", bossPhase: 3 }), LIVE, [
       {
-        phase: "playing",
-        musicTrack: "kraken",
-        bossPhase: 3,
-        bonusMultiplier: 1,
-        freezeActive: false,
-        lowTime: false,
-        paused: false,
-        simSpeedMultiplier: 1,
+        type: "currentDeflect",
+        tick: 1,
+        entityId: 1,
+        x: 2,
+        y: 2,
+        fromDir: "right",
+        toDir: "down",
+        deflections: 1,
       },
-      [
-        {
-          type: "currentDeflect",
-          tick: 1,
-          entityId: 1,
-          x: 2,
-          y: 2,
-          fromDir: "right",
-          toDir: "down",
-          deflections: 1,
-        },
-        { type: "currentsShifted", tick: 2, phase: 2 },
-        {
-          type: "bossTelegraph",
-          tick: 3,
-          lanes: ["N", "S"],
-          ticksRemaining: 60,
-        },
-        { type: "bossSlam", tick: 4, lanes: ["N"], tiles: [{ x: 7, y: 2 }] },
-        {
-          type: "bossDamaged",
-          tick: 5,
-          hpRemaining: 2,
-          source: "ricochet_bubble",
-          x: 7,
-          y: 5,
-        },
-        { type: "bossPhaseChanged", tick: 5, phase: 2 },
-        {
-          type: "ammoRespawned",
-          tick: 6,
-          entityId: 2,
-          kind: "bounce2",
-          x: 4,
-          y: 2,
-        },
-        { type: "bossDefeated", tick: 7, score: 15000 },
-      ],
-    );
+      { type: "currentsShifted", tick: 2, phase: 2 },
+      {
+        type: "bossTelegraph",
+        tick: 3,
+        lanes: ["N", "S"],
+        ticksRemaining: 60,
+      },
+      { type: "bossSlam", tick: 4, lanes: ["N"], tiles: [{ x: 7, y: 2 }] },
+      {
+        type: "bossDamaged",
+        tick: 5,
+        hpRemaining: 2,
+        source: "ricochet_bubble",
+        x: 7,
+        y: 5,
+      },
+      { type: "bossPhaseChanged", tick: 5, phase: 2 },
+      {
+        type: "ammoRespawned",
+        tick: 6,
+        entityId: 2,
+        kind: "bounce2",
+        x: 4,
+        y: 2,
+      },
+      { type: "bossDefeated", tick: 7, score: 15000 },
+    ]);
     expect(fake.getStats().oscillatorCount).toBeGreaterThan(bossEventsBefore);
     sink.dispose();
   });
@@ -872,87 +775,28 @@ describe("WebAudioSink and RetroSoundBank", () => {
     });
     await sink.unlock();
 
-    sink.sync(
-      {
-        phase: "playing",
-        musicTrack: "act1",
-        bossPhase: 0,
-        bonusMultiplier: 1,
-        freezeActive: false,
-        lowTime: false,
-        paused: false,
-        simSpeedMultiplier: 1,
-      },
-      [],
-    );
+    sink.sync(runIn("playing"), LIVE, []);
     sink.tickMusicScheduler();
     const oscsAfterAct1 = sinkFake.getStats().oscillatorCount;
     expect(oscsAfterAct1).toBeGreaterThan(0);
 
     // Switching track from act1 -> act2 -> act3 -> act4 resets step index and schedules new motif notes
     sinkFake.advanceTime(0.2);
-    sink.sync(
-      {
-        phase: "playing",
-        musicTrack: "act2",
-        bossPhase: 0,
-        bonusMultiplier: 1,
-        freezeActive: false,
-        lowTime: false,
-        paused: false,
-        simSpeedMultiplier: 1,
-      },
-      [],
-    );
+    sink.sync(runIn("playing", { musicTrack: "act2" }), LIVE, []);
     sink.tickMusicScheduler();
     const oscsAfterAct2 = sinkFake.getStats().oscillatorCount;
     expect(oscsAfterAct2).toBeGreaterThan(oscsAfterAct1);
 
     sinkFake.advanceTime(0.2);
-    sink.sync(
-      {
-        phase: "playing",
-        musicTrack: "act3",
-        bossPhase: 0,
-        bonusMultiplier: 1,
-        freezeActive: false,
-        lowTime: false,
-        paused: false,
-        simSpeedMultiplier: 1,
-      },
-      [],
-    );
+    sink.sync(runIn("playing", { musicTrack: "act3" }), LIVE, []);
     sinkFake.advanceTime(0.2);
-    sink.sync(
-      {
-        phase: "playing",
-        musicTrack: "act4",
-        bossPhase: 0,
-        bonusMultiplier: 1,
-        freezeActive: false,
-        lowTime: false,
-        paused: false,
-        simSpeedMultiplier: 1,
-      },
-      [],
-    );
+    sink.sync(runIn("playing", { musicTrack: "act4" }), LIVE, []);
     sink.tickMusicScheduler();
     expect(sinkFake.getStats().oscillatorCount).toBeGreaterThan(oscsAfterAct2);
     sink.dispose();
   });
 
   describe("phase stingers while audio cannot play yet", () => {
-    const READY: AudioSyncState = {
-      phase: "ready",
-      musicTrack: "act1",
-      bossPhase: 0,
-      bonusMultiplier: 1,
-      freezeActive: false,
-      lowTime: false,
-      paused: false,
-      simSpeedMultiplier: 1,
-    };
-
     function setup() {
       const fake = createFakeAudioContext("suspended");
       const clock = { nowMs: 0 };
@@ -969,20 +813,20 @@ describe("WebAudioSink and RetroSoundBank", () => {
 
     it("plays the opening ready stinger once the first gesture unlocks audio, and music waits for it", async () => {
       const { fake, clock, sink, oscillators } = setup();
-      sink.sync(READY, []);
+      sink.sync(runIn("ready"), LIVE, []);
       clock.nowMs = 1000;
-      sink.sync(READY, []);
+      sink.sync(runIn("ready"), LIVE, []);
       expect(oscillators()).toBe(0);
 
       await sink.unlock();
-      sink.sync(READY, []);
+      sink.sync(runIn("ready"), LIVE, []);
       const afterStinger = oscillators();
       expect(afterStinger).toBeGreaterThan(0);
 
       // It plays once, and is not cut off by the music when play starts 0.5 s later.
       clock.nowMs = 1500;
       fake.advanceTime(0.5);
-      sink.sync({ ...READY, phase: "playing" }, []);
+      sink.sync(runIn("playing"), LIVE, []);
       sink.tickMusicScheduler();
       expect(oscillators()).toBe(afterStinger);
       expect(fake.getStats().oscillators.every((o) => !o.disconnected)).toBe(
@@ -991,7 +835,7 @@ describe("WebAudioSink and RetroSoundBank", () => {
 
       clock.nowMs = 2300;
       fake.advanceTime(0.8);
-      sink.sync({ ...READY, phase: "playing" }, []);
+      sink.sync(runIn("playing"), LIVE, []);
       sink.tickMusicScheduler();
       expect(oscillators()).toBeGreaterThan(afterStinger);
       sink.dispose();
@@ -999,11 +843,11 @@ describe("WebAudioSink and RetroSoundBank", () => {
 
     it("skips the ready stinger when play has already started before the first gesture", async () => {
       const { clock, sink, oscillators } = setup();
-      sink.sync(READY, []);
+      sink.sync(runIn("ready"), LIVE, []);
       clock.nowMs = 5000;
-      sink.sync({ ...READY, phase: "playing" }, []);
+      sink.sync(runIn("playing"), LIVE, []);
       await sink.unlock();
-      sink.sync({ ...READY, phase: "playing" }, []);
+      sink.sync(runIn("playing"), LIVE, []);
       expect(oscillators()).toBe(0);
       sink.dispose();
     });
@@ -1011,17 +855,17 @@ describe("WebAudioSink and RetroSoundBank", () => {
     it("keeps the stinger through a pause and plays it when a restart resumes the context", async () => {
       const { clock, fake, sink, oscillators } = setup();
       await sink.unlock();
-      sink.sync({ ...READY, phase: "playing" }, []);
-      sink.sync({ ...READY, phase: "playing", paused: true }, []);
+      sink.sync(runIn("playing"), LIVE, []);
+      sink.sync(runIn("playing"), { ...LIVE, paused: true }, []);
       expect(fake.getStats().state).toBe("suspended");
 
       // Browsers report "suspended" until the resume() promise settles.
       vi.spyOn(fake.ctx, "resume").mockResolvedValueOnce(undefined);
-      sink.sync(READY, []);
+      sink.sync(runIn("ready"), LIVE, []);
       expect(oscillators()).toBe(0);
 
       clock.nowMs = 16;
-      sink.sync(READY, []);
+      sink.sync(runIn("ready"), LIVE, []);
       expect(fake.getStats().state).toBe("running");
       expect(oscillators()).toBeGreaterThan(0);
       sink.dispose();
@@ -1031,10 +875,10 @@ describe("WebAudioSink and RetroSoundBank", () => {
       const { sink, oscillators } = setup();
       await sink.unlock();
       sink.setSettings({ ...DEFAULT_AUDIO_SETTINGS, muted: true });
-      sink.sync(READY, []);
+      sink.sync(runIn("ready"), LIVE, []);
       sink.setSettings(DEFAULT_AUDIO_SETTINGS);
-      sink.sync(READY, []);
-      sink.sync(READY, []);
+      sink.sync(runIn("ready"), LIVE, []);
+      sink.sync(runIn("ready"), LIVE, []);
       expect(oscillators()).toBe(0);
       sink.dispose();
     });
@@ -1047,20 +891,66 @@ describe("WebAudioSink and RetroSoundBank", () => {
         throw new Error("Expected musicFilter");
       }
       const initialCount = musicFilter.freqValues.length;
+      const frozen = runIn("playing", { trapped: [FIRST_ENEMY] });
 
-      sink.sync({ ...READY, phase: "playing", freezeActive: false }, []);
-      sink.sync({ ...READY, phase: "playing", freezeActive: false }, []);
+      sink.sync(runIn("playing"), LIVE, []);
+      sink.sync(runIn("playing"), LIVE, []);
       expect(musicFilter.freqValues).toHaveLength(initialCount + 1);
       expect(musicFilter.type).toBe("lowpass");
 
-      sink.sync({ ...READY, phase: "playing", freezeActive: true }, []);
-      sink.sync({ ...READY, phase: "playing", freezeActive: true }, []);
+      sink.sync(frozen, LIVE, [trappedBy("freeze")]);
+      sink.sync(frozen, LIVE, []);
       expect(musicFilter.freqValues).toHaveLength(initialCount + 2);
       expect(musicFilter.type).toBe("highpass");
 
-      sink.sync({ ...READY, phase: "playing", freezeActive: false }, []);
+      sink.sync(runIn("playing"), LIVE, []);
       expect(musicFilter.freqValues).toHaveLength(initialCount + 3);
       expect(musicFilter.type).toBe("lowpass");
+      sink.dispose();
+    });
+  });
+
+  describe("a Freeze that nobody can hear", () => {
+    const FROZEN = runIn("playing", { trapped: [FIRST_ENEMY] });
+
+    it.each([
+      ["muted", "running"],
+      ["paused", "running"],
+      ["locked", "suspended"],
+      ["without a mixer", null],
+    ] as const)("is heard afterwards when %s", async (silence, audio) => {
+      const fake = createFakeAudioContext(audio ?? "running");
+      let context = audio === null ? null : fake.ctx;
+      const sink = new WebAudioSink({
+        createAudioContext: () => context,
+        setIntervalFn: () => 1,
+        clearIntervalFn: vi.fn(),
+        visibilityTarget: null,
+      });
+      if (silence === "locked") {
+        vi.spyOn(fake.ctx, "resume").mockRejectedValueOnce(
+          new Error("autoplay blocked"),
+        );
+      }
+      await sink.unlock();
+      if (silence === "muted") {
+        sink.setSettings({ ...DEFAULT_AUDIO_SETTINGS, muted: true });
+      }
+
+      // The Sim Event comes once, while it is quiet.
+      const status = { ...LIVE, paused: silence === "paused" };
+      sink.sync(FROZEN, status, [trappedBy("freeze")]);
+      sink.sync(FROZEN, status, []);
+
+      context = fake.ctx;
+      sink.setSettings(DEFAULT_AUDIO_SETTINGS);
+      await sink.unlock();
+      sink.sync(FROZEN, LIVE, []);
+      expect(fake.getStats().state).toBe("running");
+      expect(fake.getStats().filters[0]?.type).toBe("highpass");
+
+      sink.sync(runIn("playing"), LIVE, []);
+      expect(fake.getStats().filters[0]?.type).toBe("lowpass");
       sink.dispose();
     });
   });

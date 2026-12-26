@@ -43,7 +43,7 @@ flowchart LR
   ren --- retro["RetroRenderer + SpriteAtlas"]
   ren --- modern["ModernRenderer + ModelRegistry"]
 
-  app -->|"sync(AudioSyncState, SimEvent[])"| aud["AudioSink Seam (src/audio/)"]
+  app -->|"sync(RunState, AudioStatus, SimEvent[])"| aud["AudioSink Seam (src/audio/)"]
   aud --- webaudio["WebAudioSink + SoundBank"]
   aud --- nullaud["NullAudioSink"]
 
