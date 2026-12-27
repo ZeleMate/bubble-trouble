@@ -27,6 +27,7 @@ import {
   type RenderFrame,
   type Renderer,
 } from "../../src/render/index.js";
+import { NO_DIVE, advanceDive } from "../../src/render/modern/divePlanner.js";
 import {
   CLASSIC_CAMPAIGN_LEVELS,
   SHOWCASE_LEVELS,
@@ -3242,6 +3243,48 @@ describe("createGameHost", () => {
         t.step();
       }
       expect(cue()).toBeUndefined();
+      t.host.dispose();
+    });
+
+    it("keeps the dive in a paused picture when it is drawn anew", async () => {
+      // Nothing was hit, so no shot comes before the dive.
+      const [first, second] = LEVELS;
+      if (first === undefined || second === undefined) {
+        throw new Error("Expected two Levels");
+      }
+      const t = await setUp("modern", [{ ...first, enemies: [] }, second]);
+      const cue = (): number =>
+        t.fake.frames.at(-1)?.nextLevelInSec ?? Infinity;
+      /** How far up the wall of bubbles is in the last picture. */
+      const wallTop = (): number | undefined => {
+        const frame = t.fake.frames.at(-1);
+        return frame && advanceDive(NO_DIVE, frame, 0, false).curtain?.top;
+      };
+      for (let i = 0; i < 100 && cue() > DIVE_CLOSE_SEC / 2; i += 1) {
+        t.step();
+      }
+      const top = wallTop();
+      expect(top).toBeGreaterThan(0.2);
+      t.host.togglePause();
+
+      const choice = mustSelect(t.container, '[data-testid="setting-ghost"]');
+      const pictures = t.fake.frames.length;
+      choice.value = "off";
+      choice.dispatchEvent(new Event("change"));
+      expect(t.fake.frames.length).toBe(pictures + 1);
+      expect(wallTop()).toBeCloseTo(top ?? NaN);
+
+      await t.host.setRenderer("retro");
+      await t.host.setRenderer("modern");
+      expect(t.fake.frames.length).toBe(pictures + 3);
+      expect(wallTop()).toBeCloseTo(top ?? NaN);
+
+      // It goes on from there.
+      t.host.togglePause();
+      t.step();
+      expect(wallTop()).toBeCloseTo(top ?? NaN);
+      t.step();
+      expect(wallTop()).toBeGreaterThan(top ?? NaN);
       t.host.dispose();
     });
 

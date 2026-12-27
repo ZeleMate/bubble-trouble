@@ -261,7 +261,6 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
     moment: Partial<
       Pick<RenderFrame, "prevState" | "events" | "callouts">
     > = {},
-    { announcesNextLevel = true } = {},
   ): RenderFrame => ({
     prevState,
     currState,
@@ -270,15 +269,11 @@ export function createGameHost(config: GameHostConfig): GameHostHandle {
     ...moment,
     simSpeedMultiplier: replay.speedMultiplier,
     ...ghostCue(alpha),
-    ...(announcesNextLevel ? ending.nextLevelCue(currState) : {}),
+    ...ending.nextLevelCue(currState),
   });
 
-  /**
-   * The current state as a picture without motion. It doesn't announce the next Level: in a
-   * cleared Level, Modern would draw the wall of bubbles of the dive into it.
-   */
-  const stillFrame = (): RenderFrame =>
-    runFrame(0, {}, { announcesNextLevel: false });
+  /** The current state as a picture without motion. */
+  const stillFrame = (): RenderFrame => runFrame(0);
 
   // --- Keeping the shell and the sound in step with the Run ---
 
