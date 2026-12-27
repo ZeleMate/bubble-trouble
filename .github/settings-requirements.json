@@ -47,7 +47,12 @@
         "patterns_allowed": [
           "ZeleMate/*",
           "astral-sh/setup-uv@*",
-          "dependabot/fetch-metadata@*"
+          "dependabot/fetch-metadata@*",
+          "anthropics/claude-code-action@*",
+          "oven-sh/setup-bun@*",
+          "googleapis/release-please-action@*",
+          "anchore/sbom-action@*",
+          "pnpm/action-setup@*"
         ]
       },
       "name": "A selected-actions allowlist allows what the workflows call (else ci.yml fails at startup with no logs)",

@@ -6,7 +6,7 @@ Contributions are welcome under the [MIT License](LICENSE). By participating in 
 
 1. Open an issue first to discuss non-trivial changes, new mechanics, or architectural updates, and read [`GLOSSARY.md`](GLOSSARY.md) plus [`docs/spec/README.md`](docs/spec/README.md).
 2. Branch from `main`.
-3. Add or update tests alongside your changes (`>= 90%` changed-line coverage is enforced in CI) and run the verification commands in [`AGENTS.md`](AGENTS.md):
+3. Add or update tests alongside your changes (`>= 90%` changed-line coverage is enforced in CI) and run the verification commands in [the managed checks](docs/agent-rules.md#commands) and [the project guide](AGENTS.md#commands):
    - `pnpm run format:check`
    - `pnpm run lint`
    - `pnpm run typecheck`

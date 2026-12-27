@@ -1,5 +1,5 @@
 # Changes here will be overwritten by Copier. Do not edit by hand; run `copier update`.
-_commit: v3.0.1
+_commit: v3.1.0
 _src_path: gh:ZeleMate/repo-template
 agentic: true
 ai_reviewers:
@@ -19,6 +19,9 @@ project_name: Bubble Trouble
 project_slug: bubble-trouble
 publishes: false
 quality_platform: none
+quiet: false
+releases: true
 repo_name: bubble-trouble
+root_language: typescript
 ts_linter: eslint
 visibility: public
